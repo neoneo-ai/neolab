@@ -8,7 +8,7 @@ neolab：自研图像/视频生成引擎（`engine/` 子树，包 `neolab`）+ �
 1. `README.md` —— 仓库定位、两子树导航、CLI 入口
 2. `engine/docs/architecture.md` —— 分层与依赖方向的**唯一权威**（R1–R8，`engine/tests/test_architecture.py` 执法）
 3. `engine/docs/engine_api.md` —— HTTP 路由、CLI 参数面、退出码、家族识别、LoRA、会话复用
-4. 根 `RUNTIME.md` —— 双解释器映射、安装口径、端口表、GPU window 纪律、测试沙箱约定
+4. 根 `RUNTIME.md` —— 解释器映射（仓库自有 `.venv`）、安装口径、端口表、GPU window 纪律、测试沙箱约定
 5. `engine/RUNTIME.md` —— 引擎侧根环境变量、CLI 运行口径、lane 门禁明细
 6. `studio/README.md` —— Studio 模块状态表（唯一真源）与开发命令
 7. `engine/reports/index.md` —— 验收证据的模块归档
@@ -26,10 +26,13 @@ neolab：自研图像/视频生成引擎（`engine/` 子树，包 `neolab`）+ �
   `torch.cuda.mem_get_info`，`nvidia-smi` 在 Windows 虚高、只作报告附注。
 - 只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
 - 不静默降级：能力位不足、家族认不出、参数越界、出图 nan/inf/平坦 = 显式失败。
+- 文档/脚本不写机器本地绝对路径（`C:\Users\<用户名>\...` 这类）；用环境变量
+  （`%USERPROFILE%` / `%LOCALAPPDATA%` / `%TEMP%`）或项目相对描述；归档证据（`reports/`、PROGRESS.md）除外。
 
 ## 测试口径（细节与实测数字见根 RUNTIME.md）
 
-- 引擎 fast lane（**系统 py3.13**，editable 指 `engine/src`）：`cd engine && python -m pytest`
-- Studio（**系统 py3.13**，basetemp 必须钉 D:）：`cd studio && python -m pytest -q --basetemp=D:\tmp\np-studio-basetemp`
+- 解释器：仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，不依赖别的应用的环境）
+- 引擎 fast lane（editable 指 `engine/src`）：`cd engine && ..\.venv\Scripts\python -m pytest`
+- Studio（basetemp 必须钉 D:）：`cd studio && ..\.venv\Scripts\python -m pytest -q --basetemp=D:\tmp\np-studio-basetemp`
 - 依赖同步：`python scripts/check_deps_sync.py`（exit 0 = 三处一致）
 - Studio 冒烟：`studio/scripts/p0_smoke.ps1`；Web 三条冒烟 `dev-web.ps1 -Smoke`（pair 那条要 `-Listen lan`）

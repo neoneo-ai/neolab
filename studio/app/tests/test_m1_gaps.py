@@ -51,7 +51,7 @@ def test_media_type_unsupported_is_explicit(tmp_path):
 # ---------- 参考上传 ----------
 
 def test_sanitize_name_strips_path(tmp_path):
-    assert uploads.sanitize_name("C:\\Users\\tony\\Pictures\\a b.png") == "a_b.png"
+    assert uploads.sanitize_name("C:\\Users\\tester\\Pictures\\a b.png") == "a_b.png"
     assert uploads.sanitize_name("../../etc/passwd.png") == "passwd.png"
 
 

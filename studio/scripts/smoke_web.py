@@ -1,7 +1,7 @@
 """Web 模式端到端冒烟：真引擎服务上打全部应用层路由。
 
 用法：先起服务
-  C:\\Users\\tony\\.unsloth\\studio\\unsloth_studio\\Scripts\\python.exe -m neostudio.launcher --port 8765 --no-handoff
+  ..\\.venv\\Scripts\\python.exe -m neostudio.launcher --port 8765 --no-handoff   （studio/ 下跑；.venv 由仓库根 scripts/setup_venv.ps1 建）
 再跑本脚本：python scripts/smoke_web.py
 """
 import json

@@ -12,6 +12,9 @@
 
 ## 命令行入口
 
+解释器 = 仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，一份环境装下引擎 + Studio 全部依赖）；
+下文裸 `python` 均指它或激活后的解释器。
+
 引擎（详细参数面见 [`engine/docs/engine_api.md`](engine/docs/engine_api.md)）：
 
 ```powershell
@@ -34,6 +37,6 @@ npm run tauri:dev                                  # 桌面壳全链路
 ## 读顺序
 
 1. [`AGENTS.md`](AGENTS.md) —— agent 工作口径（读顺序、硬规则、测试口径）
-2. [`RUNTIME.md`](RUNTIME.md) —— 双解释器映射、安装口径、端口表、GPU window 纪律
+2. [`RUNTIME.md`](RUNTIME.md) —— 解释器映射（仓库自有 `.venv`）、安装口径、端口表、GPU window 纪律
 3. [`engine/docs/architecture.md`](engine/docs/architecture.md) —— 分层与依赖方向唯一权威（R1–R8）
 4. [`docs/merge-plan.md`](docs/merge-plan.md) —— 本仓库由 neo-engine-lab + Neo-Studio 合并而来的执行计划与验收录档

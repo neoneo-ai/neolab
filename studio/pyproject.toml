@@ -26,10 +26,17 @@ engine = [
     "av>=14",
     "einops",
 ]
-test = ["pytest>=8"]
+# 媒体测试要 Pillow（缩略图）与 imageio-ffmpeg（自带 ffmpeg 二进制）：运行时是软依赖
+# （preview.py 口径），跑全量套件必须装 —— 独立 .venv 靠这一档补齐。
+test = ["pytest>=8", "Pillow", "imageio-ffmpeg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "app/tests"]
 
 [tool.setuptools]
 packages = ["neostudio"]
+
+# 包本体在 app/ 下（运行时靠 PYTHONPATH 指 app/）；editable 安装（pip install -e studio）
+# 也要这条映射才找得到 neostudio。
+[tool.setuptools.package-dir]
+"" = "app"

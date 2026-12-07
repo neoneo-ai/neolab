@@ -35,6 +35,9 @@ if ($Dev) { $Mode = "dev" }
 if ($Smoke) { $Mode = "smoke" }
 if ($Stop) { $Mode = "stop" }
 $Root = Split-Path -Parent $PSScriptRoot
+# 解释器解析：NEO_STUDIO_PYTHON > 仓库根 .venv（scripts/setup_venv.ps1 建）> PATH 上的 python
+$RepoVenvPy = Join-Path (Split-Path -Parent $Root) ".venv\Scripts\python.exe"
+$Py = if ($env:NEO_STUDIO_PYTHON) { $env:NEO_STUDIO_PYTHON } elseif (Test-Path -LiteralPath $RepoVenvPy) { $RepoVenvPy } else { "python" }
 $LogsDir = Join-Path $Root "data\logs"
 $RunDir = Join-Path $Root "data\run"
 $State = Join-Path $RunDir "dev-web.json"
@@ -99,8 +102,8 @@ function Start-Service {
   New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
   $env:PYTHONPATH = (Join-Path $Root "app")
   Remove-Item -LiteralPath $SvcOut, $SvcErr -Force -ErrorAction SilentlyContinue
-  Note("起服务：python -m neostudio.launcher --port $Port --listen $Listen（引擎进程内直装，首启约 10–30s）")
-  $svc = Start-Process python -ArgumentList @('-m', 'neostudio.launcher', '--port', "$Port", '--listen', $Listen) `
+  Note("起服务：$Py -m neostudio.launcher --port $Port --listen $Listen（引擎进程内直装，首启约 10–30s）")
+  $svc = Start-Process $Py -ArgumentList @('-m', 'neostudio.launcher', '--port', "$Port", '--listen', $Listen) `
     -WorkingDirectory $Root -RedirectStandardOutput $SvcOut -RedirectStandardError $SvcErr `
     -WindowStyle Hidden -PassThru
 
@@ -177,13 +180,13 @@ function Start-Vite {
 
 function Run-Smoke([int]$port) {
   $base = "http://127.0.0.1:$port"
-  Note("smoke_web.py …"); & python (Join-Path $Root "scripts\smoke_web.py") $base
+  Note("smoke_web.py …"); & $Py (Join-Path $Root "scripts\smoke_web.py") $base
   $w = $LASTEXITCODE
   Note("smoke_m9.py（要 GPU 的出图判据自动跳过，手动端到端加 --gpu）…")
-  & python (Join-Path $Root "scripts\smoke_m9.py") $base
+  & $Py (Join-Path $Root "scripts\smoke_m9.py") $base
   $m = $LASTEXITCODE
   Note("smoke_pair.py（判据要局域网监听，服务跑 loopback 时必红）…")
-  & python (Join-Path $Root "scripts\smoke_pair.py") $base
+  & $Py (Join-Path $Root "scripts\smoke_pair.py") $base
   $p = $LASTEXITCODE
   Write-Host ""
   Note("冒烟退出码：web=$w m9=$m pair=$p（pair 非 0 多半是服务在 loopback，加 -Listen lan 重跑）")

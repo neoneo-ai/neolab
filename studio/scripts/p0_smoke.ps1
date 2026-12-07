@@ -33,7 +33,9 @@ if (-not $env:NEO_MODEL_ROOT) { $env:NEO_MODEL_ROOT = 'F:\models' }
 # The chain entry is neostudio.launcher: window-first, so the handoff and the ready line do NOT
 # wait for engine_link.build(); /engine/* answers 503 engine_starting until the build thread ends.
 # The Tauri window itself is out of scope here - same service assembly, headless.
-$python = if ($env:NEO_STUDIO_PYTHON) { $env:NEO_STUDIO_PYTHON } else { 'python' }
+# Interpreter: NEO_STUDIO_PYTHON > repo .venv (created by scripts/setup_venv.ps1) > PATH python
+$repoVenvPy = Join-Path (Split-Path -Parent $root) '.venv\Scripts\python.exe'
+$python = if ($env:NEO_STUDIO_PYTHON) { $env:NEO_STUDIO_PYTHON } elseif (Test-Path -LiteralPath $repoVenvPy) { $repoVenvPy } else { 'python' }
 
 $busy = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
 if ($busy) {

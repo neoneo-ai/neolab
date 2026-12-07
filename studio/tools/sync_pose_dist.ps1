@@ -6,9 +6,9 @@
 # 数据根那份优先：同步完刷新页面就生效，不必重启，也不必重新打包。
 #
 # 从仓库根运行：
-#   pwsh tools\sync_pose_dist.ps1 -Source D:\Work\projects\3d-pose-art
-#   pwsh tools\sync_pose_dist.ps1 -Source D:\Work\projects\3d-pose-art -Build   # 先 npm run build
-#   pwsh tools\sync_pose_dist.ps1 -Source ..\3d-pose-art -DataRoot D:\NeoStudioData
+#   pwsh tools\sync_pose_dist.ps1 -Source <3d-pose-art 仓库路径>
+#   pwsh tools\sync_pose_dist.ps1 -Source <3d-pose-art 仓库路径> -Build   # 先 npm run build
+#   pwsh tools\sync_pose_dist.ps1 -Source ..\3d-pose-art -DataRoot <数据根>
 param(
     [Parameter(Mandatory = $true)][string]$Source,
     [string]$DataRoot = "$(Split-Path -Parent $PSScriptRoot)\data",

@@ -9,14 +9,14 @@
 | Node | v26.3.0；npm registry 可达（`npm ping` PONG 1005ms） |
 | WebView2 Runtime | `158.0.4370.33` @ `C:\Program Files (x86)\Microsoft\EdgeWebView\Application` |
 | 系统 Python | 3.13.15（`aiohttp` 已装，`pywebview` 已装 —— 本项目不用 pywebview） |
-| 引擎解释器 | `C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe`
-  = 3.13.15 / torch 2.10.0+cu130 / `torch.cuda.is_available() == True` |
+| 引擎解释器 | 仓库根 `.venv\Scripts\python.exe`（`scripts/setup_venv.ps1` 创建）
+  = py3.13 / torch 2.15.0+cu132 / `torch.cuda.is_available() == True` |
 
 ## 解释器口径
 
-- **M0–M1 用 unsloth venv 跑**（`engine/RUNTIME.md` 指定的试验解释器，免重复下载 ~4GB GPU 库）。
-  只 import 其中的 Apache/BSD 库（torch / diffusers / transformers / av / safetensors），
-  **不 import `studio` 包本体** —— 该 venv 是库环境，不构成 AGPL 派生。
+- **开发/测试/出图出片一律用仓库根 `.venv`**（`scripts/setup_venv.ps1` 创建，依赖按
+  `constraints/gpu-deps.txt` + pyproject，全 Apache/BSD/MIT）—— 不依赖任何别的应用的环境，
+  旧口径「借 unsloth venv 跑」作废。
 - 发布构建建独立 venv（以 `pyproject.toml` 的 dependencies 为准）。
 - 纯 stdlib 件（handoff、自检、脚本）任意 Python ≥3.10 可跑。
 - 桌面壳定位解释器（`lib.rs::resolve_python`）：**环境变量 `NEO_STUDIO_PYTHON` → 设置「引擎解释器」
@@ -28,14 +28,14 @@
 
 | 套件 | 解释器 | 为什么 |
 | --- | --- | --- |
-| `engine/tests`（引擎） | 系统 Python 3.13（neolab 的 editable 安装指 `engine/src`，torch 2.13+cu132 已装） | 2026-12-07 迁移实测：unsloth venv 没装 neolab、跑不了引擎测试（旧口径有误）；lane 门禁见 `engine/RUNTIME.md` |
-| `Neo-Studio/tests` + `app/tests` | **系统 Python 3.13**（`C:\Users\tony\AppData\Local\Programs\Python\Python313\python.exe`） | `tests/test_media_preview.py` 要 `imageio-ffmpeg`（自带那份 ffmpeg），unsloth venv 没装 → 用它跑就是 6 条红项假警报 |
+| `engine/tests`（引擎） | 仓库根 `.venv\Scripts\python.exe` | `.venv` 里 neolab 是 editable（指 `engine/src`）+ torch CUDA 通道；lane 门禁见 `engine/RUNTIME.md` |
+| `Neo-Studio/tests` + `app/tests` | 同上 `.venv` | `tests/test_media_preview.py` 要 `imageio-ffmpeg`、多数媒体测试要 `Pillow` —— 两枚都在 `studio[test]`，建 `.venv` 时一并装好 |
 
 - 基线（2026-12-02 实测）：`tests + app/tests` = **314 passed**；
   `cargo test --lib root_resolution` = 3 passed；`web` 的 `npm run typecheck` 干净。
 - Studio 的测试沙箱一发要写十几份 60MB 级假权重，默认 basetemp 在 `%TEMP%`（C:）——
   实测把 C: 写到 0 剩余、套件报 `[Errno 28] No space left on device`。跑全量加
-  `--basetemp=D:\tmp\np-studio-basetemp`；长跑后清 `C:\Users\tony\AppData\Local\Temp\pytest-of-*`
+  `--basetemp=D:\tmp\np-studio-basetemp`；长跑后清 `%TEMP%\pytest-of-*`
   （本机实测一次堆 24.7GB）。
 
 ## 数据根与引擎侧根（一次搬运，重启才生效）

@@ -1,19 +1,21 @@
 # 运行环境
 
-## 双解释器映射（2026-12-07 合并实测，勿凭记忆改）
+## 解释器映射（仓库自有 `.venv`，2026-12-07 立口径，勿凭记忆改）
+
+仓库带一份独立虚拟环境 **`.venv/`**（仓库根，不入库，`scripts/setup_venv.ps1` 创建）：基底系统 Python 3.13，
+torch 走 PyTorch 官方 CUDA 通道（`+cu132`），其余按 `constraints/gpu-deps.txt` 装 `engine[gpu,test]` + `studio[test]`。
+开发、测试、出图出片、桌面壳引擎全用 `.venv\Scripts\python.exe` —— **不依赖任何别的应用的环境**
+（旧口径「借 unsloth venv 省下载」与「系统 py3.13 跑测试」均作废）。
 
 | 要跑的活 | 解释器 | 为什么 |
 | --- | --- | --- |
-| 引擎测试（fast lane） | **系统 Python 3.13**（`C:\Users\tony\AppData\Local\Programs\Python\Python313\python.exe`） | neolab 的 editable 安装指 `engine/src`（torch 2.13+cu132 已装）。旧口径「引擎测试用 unsloth venv」**有误**：venv 没装 neolab |
-| Studio 测试（`tests` + `app/tests`） | 同上系统 Python 3.13 | `studio/tests/test_media_preview.py` 要 `imageio-ffmpeg`（unsloth venv 没装 → 用它跑是 6 条假红） |
-| 桌面壳引擎解释器 / 独立跑引擎试验 | unsloth venv `C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe`（torch 2.10+cu130） | 只 import 其中的 Apache/BSD 库（torch/diffusers/transformers/av/safetensors），不构成 AGPL 派生；**注意它没装 neolab** |
+| 引擎测试（fast lane）/ Studio 测试 / GPU 出图出片 / 桌面壳引擎 | `.venv\Scripts\python.exe` | 一份环境装下全部：neolab + studio 依赖 + torch CUDA 齐；Studio 测试要的 `imageio-ffmpeg` / `Pillow` 在 `studio[test]` 里 |
 | 纯 stdlib 件（handoff、`scripts/check_deps_sync.py`、header 解剖） | 任意 Python ≥3.10 | — |
 
 ## 安装口径
 
 ```powershell
-python -m pip install -c constraints/gpu-deps.txt -e engine[gpu,test]   # 引擎；console script（neolab.exe）要重装才出
-python -m pip install -e studio                                         # Studio 服务侧（aiohttp / nvidia-ml-py）
+pwsh -File scripts\setup_venv.ps1   # 建仓库根 .venv：torch（CUDA 通道）+ engine[gpu,test] + studio[test]
 ```
 
 GPU 依赖版本唯一一份钉在 `constraints/gpu-deps.txt`；`scripts/check_deps_sync.py` 执法

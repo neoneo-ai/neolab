@@ -54,9 +54,9 @@ python -m neolab.core image --base-url http://127.0.0.1:8765 --prompt "…" --pr
 ## 事实
 
 - 模型资产全部在 `F:\models`，本项目只存路径索引，不复制大文件。
-- 参照实现：`D:\Work\projects\CodeVideoModel\cvm\video.py`（公开 diffusers modular 装配 H3 的可运行范本，官方 HF 权重路线）。
+- 参照实现：`CodeVideoModel` 项目（本机另一个项目、不在本仓库）的 `cvm/video.py`（公开 diffusers modular 装配 H3 的可运行范本，官方 HF 权重路线）。
 - 运行解释器见 RUNTIME.md。
 
 ## 许可
 
-Apache-2.0。依赖只有 torch / diffusers / transformers / accelerate / safetensors / av / einops / comfy_kitchen（Apache/BSD/MIT）。不 import、不复制 Unsloth Studio 的 AGPL 源码——它的 venv 仅作已装库的运行环境使用。模型文件按 MiniMax 社区许可本地运行。
+Apache-2.0。依赖只有 torch / diffusers / transformers / accelerate / safetensors / av / einops / comfy_kitchen（Apache/BSD/MIT）。不 import、不复制 Unsloth Studio 的 AGPL 源码——项目自有 `.venv`（`scripts/setup_venv.ps1` 建）作唯一运行环境，不依赖别的应用。模型文件按 MiniMax 社区许可本地运行。

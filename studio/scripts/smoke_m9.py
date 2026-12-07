@@ -60,7 +60,7 @@ M9g（用户挂进来的自定义目录 + 瀑布流）：
 
 
 用法：先起服务
-  C:\\Users\\tony\\.unsloth\\studio\\unsloth_studio\\Scripts\\python.exe -m neostudio.launcher --port 8765 --no-handoff
+  ..\\.venv\\Scripts\\python.exe -m neostudio.launcher --port 8765 --no-handoff   （studio/ 下跑；.venv 由仓库根 scripts/setup_venv.ps1 建）
 再跑本脚本：python scripts/smoke_m9.py
 基址可覆盖（与 smoke_web.py 同口径）：python scripts/smoke_m9.py http://127.0.0.1:8799
 

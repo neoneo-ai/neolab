@@ -1,7 +1,7 @@
 /**
  * 监控页：引擎 / 显存 / 驻留 / 分阶段 / 近期作业，一整页。
  *
- * 信息架构照 Strata 的 Monitor（`D:\Work\projects\Strata\app\host\src\screens\Monitor.tsx`）：
+ * 信息架构照 Strata 的 Monitor（Strata 项目 `app/host/src/screens/Monitor.tsx`）：
  * 状态条 + 读数卡 + 驻留账 / 分阶段 / 近期作业三块；数据面换成本引擎的契约
  * （`/studio/telemetry`、`/engine/health`、`/engine/jobs`、`/studio/tasks`）。
  *

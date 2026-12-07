@@ -1,13 +1,15 @@
 # 运行环境
 
 - header 解剖/索引脚本纯 stdlib，任意 Python ≥3.10 可跑。
-- 引擎侧需要 torch+diffusers+comfy_kitchen。首选试验解释器（已装全套 GPU 库，免重复下载 ~4GB）：
+- 引擎侧需要 torch+diffusers+comfy_kitchen。出图/出片与试验一律用仓库根 **`.venv`**
+  （`scripts/setup_venv.ps1` 创建：基底系统 py3.13、torch 走 PyTorch CUDA 通道、其余按
+  `constraints/gpu-deps.txt`；不入库，不依赖任何别的应用的环境）：
 
   ```
-  C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe   # py3.13, torch 2.10+cu130, diffusers 0.42.1, transformers, av
+  ..\.venv\Scripts\python.exe   # py3.13、torch 2.15+cu132、diffusers 0.42.1、transformers、av（以 .venv 实装为准）
   ```
 
-  说明：只 import 其中的 Apache/BSD 库（torch/diffusers/transformers/av/safetensors），不 import studio 包本体；该 venv 是库环境，不构成 AGPL 派生。
+  说明：依赖全为 Apache/BSD/MIT 开源库（以 `constraints/gpu-deps.txt` 与 pyproject 为准），不 import、不复制任何 AGPL 源码。
 - 正式引擎发布时建独立 venv（pyproject 的 dependencies 为准）。
 
 ## 引擎侧根（环境变量是唯一配置口径）
@@ -30,7 +32,7 @@
 
 | 要跑的活 | 用哪个解释器 | 说明 |
 | --- | --- | --- |
-| 真发图 / 真出片（`image` / `video`） | 首选 GPU 解释器（上面的 unsloth venv） | 本地模式 = 进程内 `EngineAPI`，要 torch/diffusers 全套 |
+| 真发图 / 真出片（`image` / `video`） | 仓库根 `.venv`（上面的解释器） | 本地模式 = 进程内 `EngineAPI`，要 torch/diffusers 全套 |
 | 查询与干跑（`health` / `models` / `manifest` / `--dry-run`） | 装了引擎依赖的解释器 | 引擎包 import 期就拖 torch/diffusers 级重件（家族注册表随包走） |
 | 客户端模式（给了 `--base-url`） | 同上，**本机不需要有 GPU** | HTTP 腿是 stdlib `urllib.request`，不引第三方 HTTP 依赖；产物路径看 `health` 的 `out_root` |
 | 起服务（`serve`） | GPU 解释器 | 转接 `neolab.core.server.main`，与独立入口逐位同源 |

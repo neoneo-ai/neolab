@@ -11,9 +11,9 @@
 # 同 id 谁赢、origin 怎么标都在那一份实现里，这里只搬文件 + 取那份索引。
 #
 # 从仓库根运行：
-#   pwsh tools\sync_pose_lib.ps1 -Source D:\Work\projects\3d-pose-art
-#   pwsh tools\sync_pose_lib.ps1 -Source D:\Work\projects\3d-pose-art -Light   # 只带轻量预览
-#   pwsh tools\sync_pose_lib.ps1 -Source D:\Work\projects\3d-pose-art -All     # 连 depth 一起带
+#   pwsh tools\sync_pose_lib.ps1 -Source <3d-pose-art 仓库路径>
+#   pwsh tools\sync_pose_lib.ps1 -Source <3d-pose-art 仓库路径> -Light   # 只带轻量预览
+#   pwsh tools\sync_pose_lib.ps1 -Source <3d-pose-art 仓库路径> -All     # 连 depth 一起带
 param(
     [Parameter(Mandatory = $true)][string]$Source,
     [string]$DataRoot = "$(Split-Path -Parent $PSScriptRoot)\data",

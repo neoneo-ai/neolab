@@ -1,6 +1,6 @@
 # 桌面壳（Tauri 2）
 
-范本是本机已装的 Unsloth Studio：`C:\Users\tony\.unsloth\studio\`。逐条对照取证：
+范本是本机已装的 Unsloth Studio：`%USERPROFILE%\.unsloth\studio\`。逐条对照取证：
 
 | 范本证据 | 本项目采纳 |
 | --- | --- |

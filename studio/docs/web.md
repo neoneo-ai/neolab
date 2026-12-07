@@ -128,7 +128,7 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
 ## 监控页（2026-12-04）
 
 顶栏最右一组（系统）多了一页 `#/monitor`：**引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业**。
-信息架构照 Strata 的 Monitor（`D:\Work\projects\Strata\app\host\src\screens\Monitor.tsx`）——
+信息架构照 Strata 的 Monitor（Strata 项目 `app/host/src/screens/Monitor.tsx`）——
 状态条 + 读数卡 + 三块表；数据面换成本引擎的契约，**不引第二套 UI 框架**（仍是 `views/*.ts` + `el()`）。
 
 - **数据面四条**：`/studio/telemetry`（本轮新增：NVML 优先、`nvidia-smi` 兜底，逐卡

@@ -89,12 +89,12 @@ powershell -File packaging\build.ps1
   （`pwsh -File scripts\dev-web.ps1 dev` 与 `-Dev` 同效）。
 - `-Stop` 认的是**端口**：`8765..8770` 与 `5173` 上还在听的进程一并收掉（清端口顺延留下的孤儿）。
   **手动起的 launcher 占着这些端口也会被一起收走**——不想被收就用 `-Port` 换端口起脚本。
-- 手动等价（脚本内部就是这一发，解释器口径见 [RUNTIME.md](RUNTIME.md)）：
+- 手动等价（脚本内部就是这一发，解释器口径见 [RUNTIME.md](RUNTIME.md)；`.venv` 由仓库根 `scripts/setup_venv.ps1` 建，
+  在 `studio/` 下跑，aiohttp 等依赖已含）：
 
   ```powershell
-  python -m pip install aiohttp
   $env:PYTHONPATH = "$PWD\app"
-  C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe -m neostudio.launcher --port 8765
+  ..\.venv\Scripts\python.exe -m neostudio.launcher --port 8765
   ```
 
 
@@ -132,7 +132,7 @@ powershell -File packaging\build.ps1
 - 引擎：同仓库 `engine/` 子树（aiohttp 服务 + 出图 + 双流视频 + 全参考已验收）。
 - 引擎契约：`engine/docs/engine_api.md`（路由、请求体、30+ 错误码、帧网格 `17n+5`）。
 - 模型资产：`F:\models`（引擎 registry 的 `MODEL_ROOT`，本项目配置化，默认沿用）。
-- 桌面框架范本：`C:\Users\tony\.unsloth\studio\`（`src-tauri` / `backend` / `frontend` /
+- 桌面框架范本：`%USERPROFILE%\.unsloth\studio\`（`src-tauri` / `backend` / `frontend` /
   `run/desktop_backend.json` / `desktop_capability_cache.json` / `tauri.log`）。
 - 运行解释器与工具链实测见 [RUNTIME.md](RUNTIME.md)。
 

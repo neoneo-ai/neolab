@@ -1,3 +1,5 @@
 # 本地 Kilo 配置不入库（沿用旧引擎仓库惯例）：skills 经 engine/skills/ 挂载
 .kilo/
 kilo.json
+# 仓库自有开发虚拟环境（scripts/setup_venv.ps1 创建，不入库）
+.venv/

@@ -1,5 +1,7 @@
 __pycache__/
 .venv/
+# editable 安装产物（pip install -e 生成，本机元数据，不入库）
+*.egg-info/
 .pytest_cache/
 tmp/
 logs/

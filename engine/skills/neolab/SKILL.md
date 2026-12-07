@@ -10,9 +10,9 @@ description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.core / �
 
 ## 0. 前提
 
-- **解释器**（`RUNTIME.md` 口径）：出图/出片/serve → GPU 解释器
-  `C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe`（py3.13、torch 2.10+cu130、diffusers 0.42.1）；
-  查询/干跑/客户端模式 → 装了引擎依赖的解释器即可（客户端模式本机不需要 GPU）。
+- **解释器**（`RUNTIME.md` 口径）：仓库根 `.venv`（`scripts/setup_venv.ps1` 创建：py3.13 + torch CUDA 通道 +
+  diffusers 0.42.1 + neolab editable）—— 出图/出片/serve/查询/干跑全用 `.venv\Scripts\python.exe -m neolab.core …`
+  （或激活后 `python -m neolab.core …`）；客户端模式本机不需要 GPU。
 - **安装**：`python -m pip install -e .[gpu,test]`（pyproject 新加 console script 后要重装一次才出 exe）。
 - **三种入口形态**（同一份 `cli.main`）：`neolab …` / `python -m neolab.core …` /
   `python src\neolab\core\cli.py …`。服务另有 `neolab-server`；终端向导 `neolab-wizard`
