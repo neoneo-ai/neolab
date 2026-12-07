@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# monorepo 口径：本 workflow 只管 studio/ 子树（引擎 lane 暂不进 CI，决定见 MERGE_PLAN P6；
+# monorepo 口径：本 workflow 只管 studio/ 子树（引擎 lane 暂不进 CI，决定见 docs/merge-plan.md P6；
 # 引擎侧本机纪律不变：fast lane + Tier B，门禁见 engine/RUNTIME.md）。
 # 三个 job 统一 working-directory: studio —— 子树内部相对布局与旧仓库一致，
 # 命令面逐条等价迁移；唯二的实改：typecheck 错调用修复（P2 发现）与 artifact 路径改仓库根相对。

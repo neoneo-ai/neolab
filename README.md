@@ -35,4 +35,4 @@ npm run tauri:dev                                  # 桌面壳全链路
 1. [`AGENTS.md`](AGENTS.md) —— agent 工作口径（读顺序、硬规则、测试口径）
 2. [`RUNTIME.md`](RUNTIME.md) —— 双解释器映射、安装口径、端口表、GPU window 纪律
 3. [`engine/docs/architecture.md`](engine/docs/architecture.md) —— 分层与依赖方向唯一权威（R1–R8）
-4. `MERGE_PLAN.md` —— 本仓库由 neo-engine-lab + Neo-Studio 合并而来的执行计划（P7 后归档）
+4. [`docs/merge-plan.md`](docs/merge-plan.md) —— 本仓库由 neo-engine-lab + Neo-Studio 合并而来的执行计划与验收录档

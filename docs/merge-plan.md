@@ -257,14 +257,15 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 
 ### P7 全量验证与切换（0.5 天）
 
-- [ ] 全量验证矩阵（数字落 §6 附录）：
-  - 引擎：Tier A fast + Tier B；**GPU window GO 时**加 Tier C（`scripts/harness/gpu_window.py` 包 `m6_engine_smoke.py` + `m6_bench.py`，与基线 13.9GB / 10.9s 同量级）；NO-GO 则 commit message 标 `gpu-smoke: deferred` 并列复跑命令
-  - Studio：pytest + tsc + build + test:js + `smoke_web` + `p0_smoke`（+ 可选 `tauri:dev` 人工过一眼）
-  - 守卫：check_deps_sync + test_architecture（含 R8）
-- [ ] 旧仓库处理：重命名 `neo-engine-lab` → `neo-engine-lab.archive`、`Neo-Studio` → `Neo-Studio.archive`（remote 已是历史归档；保留两周无碍再删）
-- [ ] Kilo 以 `D:\Work\projects\neolab` 为新工作区打开；旧 `.kilo/agent-manager.json` 状态不带入
-- [ ] 可选：`git remote add origin https://github.com/niexuping/neolab.git && git push -u origin main`（**默认决定：建**；历史是新仓库起点）
-- [ ] `MERGE_PLAN.md` 移至 `neolab/docs/merge-plan.md`；打 tag `v0.1.0-merge`；末次提交
+- [x] 全量验证矩阵（数字落 §6 附录）：
+  - 引擎：**Tier A fast `772 passed / 1 skipped / 6 deselected / exit=0`**（2026-12-07 P7 复跑；比 P1 的 771 多 1 = P4 新增 R8 守卫。1 skip = 缺 MOSS_ae 权重件；6 deselected = GPU window NO-GO 摘 Tier C）；**Tier B `import_smoke.py` PASS**（P7 复跑）。**Tier C deferred**：GPU window NO-GO（显存余量 558MB，常驻 LLM 占着）——`gpu-smoke: deferred`，window GO 后复跑口径 = `scripts/test.ps1 -Lane gpu` + `gpu_window.py` 包 `m6_engine_smoke.py`/`m6_bench.py`（见 `engine/RUNTIME.md` lane 表）
+  - Studio：pytest **416 passed**（P4）· typecheck/build/test:js **全绿**（P6）· `smoke_web` **exit=0**（P3）· `p0_smoke` **PASS**（P3）· tauri NSIS release build **成功**（P6，本机第一次真跑）——P4–P6 未动对应代码路径，矩阵数字按各自实测时点记录
+  - 守卫：check_deps_sync **exit=0** · test_architecture + test_no_comfy_import **exit=0** · studio deps 判据 **1 passed**（P7 终录复跑全绿）
+- [ ] 旧仓库处理：重命名 `neo-engine-lab` → `neo-engine-lab.archive`、`Neo-Studio` → `Neo-Studio.archive` —— **用户定夺（2026-12-07）：先不改**，旧仓库保留原名；改名命令留档：
+      `Rename-Item D:\Work\projects\neo-engine-lab neo-engine-lab.archive; Rename-Item D:\Work\projects\Neo-Studio Neo-Studio.archive`
+- [ ] Kilo 以 `D:\Work\projects\neolab` 为新工作区打开；旧 `.kilo/agent-manager.json` 状态不带入（用户动作，随时可做——新仓库已收口）
+- [ ] GitHub 远端：`git remote add origin https://github.com/niexuping/neolab.git && git push -u origin main --tags` —— **用户定夺（2026-12-07）：暂不推送**，只收口；命令留档，以后想推直接跑这两条
+- [x] `MERGE_PLAN.md` 移至 `neolab/docs/merge-plan.md`；打 tag `v0.1.0-merge`；末次提交（本条即收口 commit，`gpu-smoke: deferred` 标记在它的 message 里）
 
 ---
 
@@ -299,14 +300,14 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 | P4 依赖 + R8 | 0.5 天 | ☑ `6a183f5` |
 | P5 文档合并 | 0.5 天 | ☑ `eb4b3eb` |
 | P6 CI 迁移 | 0.5 天 | ☑ 2026-12-07 |
-| P7 验证切换 | 0.5 天 | ☐ |
+| P7 验证切换 | 0.5 天 | ☑ 收口（改名/推送按用户定夺留档待做） |
 | **合计** | **4–5 人日** | |
 
 ### 附录：验证数字（执行时填写）
 
 | 项 | 迁移前基线 | 迁移后实测 |
 | --- | --- | --- |
-| 引擎 fast lane | 547 passed / 144 skipped / 51s（RAM window NO-GO 口径） | **771 passed / 1 skipped / 6 deselected / 350s**（window GO，heavy 全跑；1 skip = 缺 MOSS_ae 权重件） |
+| 引擎 fast lane | 547 passed / 144 skipped / 51s（RAM window NO-GO 口径） | P1：**771 passed / 1 skipped / 6 deselected / 350s**；P7 终录：**772 passed / 1 skipped / 6 deselected / exit=0**（+1 = R8 守卫；6 deselected = GPU window NO-GO 摘 Tier C，`gpu-smoke: deferred`） |
 | 引擎 Tier B import_smoke | PASS | **PASS**（78 模块 / 5 家族，系统 python 与 unsloth venv 各验一次） |
 | Studio pytest（tests + app/tests） | 314 passed（12-02 旧口径） | **415 passed / 43s，零失败**（P2 时点）；P4 后 **416 passed / 46s**（+deps 同步判据） |
 | tsc --noEmit / test:js / vite build | 零错 / 全绿 / 成功 | **零错 / 24 判据文件全绿 / 1.49s** |
