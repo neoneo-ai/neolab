@@ -12,7 +12,7 @@
 
 ## 引擎侧根（环境变量是唯一配置口径）
 
-| 变量 | 生效处（都是 import 期读一次） | 不设时的默认 | 桌面端（Neo-Studio）填的 |
+| 变量 | 生效处（都是 import 期读一次） | 不设时的默认 | 桌面端（studio/ 子树）填的 |
 | --- | --- | --- | --- |
 | `NEO_MODEL_ROOT` | `registry.MODEL_ROOT`（扫盘与解析根） | `F:\models` | 设置「模型根」→ `paths.model_root()` |
 | `NEO_ENGINE_CACHE` | `registry.FAMILY_CACHE`（家族签名缓存整份落点） | `reports/engine_model_families.json`（跟进程 CWD） | `<数据根>/cache/engine_model_families.json` |
@@ -72,8 +72,9 @@
 | gpu | `scripts/test.ps1 -Lane gpu` | GPU window GO：显存余量 ≥ `NEO_GPU_MIN_FREE_MB`（默认 12000MB，多卡看最空那张） |
 | all | `scripts/test.ps1 -Lane all` | 双 GO —— 即 `.clinerules/env.md` 的「开 GPU window」（先停常驻大模型） |
 
-- 门禁吃**实测余量**（`nvidia-smi` + `GlobalMemoryStatusEx`，一进程一测），收尾必打明账：
-  余量实测、window GO/NO-GO、摘掉几发、CPU 线程压顶值。
+- 门禁吃**实测余量**（显存 = `torch.cuda.mem_get_info`、RAM = `GlobalMemoryStatusEx`，一进程一测；
+  `nvidia-smi` 在 Windows 虚高、只作报告附注绝不当判据——见 `scripts/harness/gpu_window.py`），
+  收尾必打明账：余量实测、window GO/NO-GO、摘掉几发、CPU 线程压顶值。
 - `heavy` marker = 真件权重装载/大前向级别（`pytest.ini` 有说明）：这类件在内存 NO-GO 时 skip，
   就是为了让"Studio 在跑、LLM 在跑"的机器还能跑测试。
 - 人为确认过余量够才强制开门：`NEO_GPU_WINDOW=1`、`NEO_RUN_HEAVY=1`；线程压顶 `NEO_TEST_THREADS`。

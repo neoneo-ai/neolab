@@ -1,0 +1,38 @@
+# neolab
+
+自研 H3 视频引擎与其桌面端，**一个仓库、两个包**：
+
+| 子树 | 包 | 是什么 |
+| --- | --- | --- |
+| [`engine/`](engine/README.md) | `neolab`（Python ≥3.10） | 引擎本体：safetensors header 解剖与量化挂载、家族注册表（minimax_h3 / krea2 / qwen21 / moss / z_image）、出图出片、CLI 与常驻 HTTP 服务。**家族中立**（R1）、零 ComfyUI（R2） |
+| [`studio/`](studio/README.md) | `neostudio` + Tauri 2 桌面壳 + Vite/TS 前端 | 桌面端与 Web 端：aiohttp 服务进程内直装引擎（窗口先出、引擎后台装），首页 / 出图 / 出片 / 编辑 / 画布 / 素材库 / 模型库 / 任务中心 / 设置 |
+
+模型资产全部在模型根（`NEO_MODEL_ROOT`，默认 `F:\models`），仓库只存路径索引、不复制大文件。
+许可 Apache-2.0；只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
+
+## 命令行入口
+
+引擎（详细参数面见 [`engine/docs/engine_api.md`](engine/docs/engine_api.md)）：
+
+```powershell
+python -m neolab.engine manifest --pretty          # 或 console script：neolab
+python -m neolab.engine image --prompt "…" --size 1024x1024 --steps 8 --brief
+python -m neolab.engine serve --port 8765          # 常驻服务；客户端模式加 --base-url
+```
+
+stdout 恒为一份 JSON、进度走 stderr、成败看退出码（0 成功 / 2 入队前被拒 / 3 作业失败 / 4 超时 / 5 连不上 / 130 Ctrl-C）。
+
+Studio（在 `studio/` 下跑，细节见 [`studio/README.md`](studio/README.md)）：
+
+```powershell
+pwsh -File scripts\dev-web.ps1                     # 构建 + 起服务 → http://127.0.0.1:8765/
+pwsh -File scripts\dev-web.ps1 -Dev                # 加 vite 热更新 → :5173
+npm run tauri:dev                                  # 桌面壳全链路
+```
+
+## 读顺序
+
+1. [`AGENTS.md`](AGENTS.md) —— agent 工作口径（读顺序、硬规则、测试口径）
+2. [`RUNTIME.md`](RUNTIME.md) —— 双解释器映射、安装口径、端口表、GPU window 纪律
+3. [`engine/docs/architecture.md`](engine/docs/architecture.md) —— 分层与依赖方向唯一权威（R1–R8）
+4. `MERGE_PLAN.md` —— 本仓库由 neo-engine-lab + Neo-Studio 合并而来的执行计划（P7 后归档）

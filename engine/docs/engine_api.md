@@ -114,7 +114,7 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
 
 - 一次性出图、跑完收工 = 不给 `--base-url`（进程内引擎，进程退出显存自动释放）。
   **代价**是每次重装载权重：别在桌面端出图中途插 `unload`，也别把一次性进程当服务用。
-- 接已起的引擎（`neolab serve` 或 Neo-Studio 的常驻引擎）= 给 `--base-url`：
+- 接已起的引擎（`neolab serve` 或 Studio 桌面端的常驻引擎）= 给 `--base-url`：
   复用常驻会话与缓存，可 `--detach` 之后拿 `job` 复查。
 
 ```powershell
@@ -263,9 +263,9 @@ LoRA 文件没有基模键（键 = `<基模权重键> + LoRA 尾巴`），所以
   （`qwen21` / `minimax_h3` / `krea2` / `moss` / `z_image`）或 `unsupported(lora_family_unsupported)`，
   不再是 `n/a`；其余角色的口径不变（`engine_family` = 家族 id 或 `unsupported(code)`）。
   **家族缓存是 CWD 相对的**（`reports/engine_model_families.json` 相对当前工作目录）：
-  新家族签名落地后，各入口根（引擎根 / Neo-Studio 根 / `Neo-Studio/app`）的旧缓存里的
+  新家族签名落地后，各入口根（引擎根 / `studio` 根 / `studio/app`）的旧缓存里的
   `unsupported(...)` 条目要显式刷新，否则面板照旧报「认不出」。
-- **这一发就是"这颗 LoRA 属于哪家"的唯一权威**：Neo-Studio 的编辑页把扩图 / 换头 / 换身钉在
+- **这一发就是"这颗 LoRA 属于哪家"的唯一权威**：Studio 的编辑页把扩图 / 换头 / 换身钉在
   它那颗 LoRA 的这一发上（`/studio/caps` 的 LoRA 行带 `family`）。按能力位挑第一家会钉错 ——
   本机 krea2 的 `capabilities.lora` 与 `edit_multi_ref` 两位都真，而那三发文件签出来是 `qwen21`，
   钉到 krea2 就是内核一句显式 `lora_family_*`。
@@ -297,24 +297,24 @@ TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形�
 - **缓存只在「没记过」时补算**：`family_of` / `te_family` / `vae_family` / `lora_family` 命中缓存直接返，
   新家族落地后旧条目**不会自动重算** —— 落地前被判成 `unsupported(...)` 的权重会一直挂着旧答案。
   真机故障（2026-12-01）：MOSS 三刀落地后，本机 7 发 MOSS DiT + 5 发 MOSS LoRA 在
-  Neo-Studio 侧的 `reports/engine_model_families.json` 里仍是 `unsupported(...)`，UI 侧就是
-  「这一家没有能吃的 DiT / 找不到默认模型」。重扫口径 = `Neo-Studio/app/neostudio/model_families.py:clear_family_cache`
+  Studio 侧的 `reports/engine_model_families.json` 里仍是 `unsupported(...)`，UI 侧就是
+  「这一家没有能吃的 DiT / 找不到默认模型」。重扫口径 = `studio/app/neostudio/model_families.py:clear_family_cache`
   （默认只清 `unsupported(...)` 那批，认出的签名不碰）+ 下一次 `list_models` 逐发重落真值。
 - **刷新口径的三条坑**（2026-12-01 实测，MOSS TE/VAE 行就卡在这上面）：
-  1. **清的是哪份文件**：`model_families.clear_family_cache` 按 Neo-Studio 自己的根落盘（`Neo-Studio/app/reports/…`），
-     而服务端吃的是**进程 CWD 相对**的那份（`Neo-Studio/reports/…`）—— 在根目录跑它清不到服务读的那份。
+  1. **清的是哪份文件**：`model_families.clear_family_cache` 按 Studio 自己的根落盘（`studio/app/reports/…`），
+     而服务端吃的是**进程 CWD 相对**的那份（`studio/reports/…`）—— 在根目录跑它清不到服务读的那份。
   2. **同进程重扫等于没扫**：`registry` 在导入时就把缓存读进内存，清空文件后在同一进程里 `list_models`
      会把**旧内存值**重新写回文件。清与扫必须分两个进程。
   3. **空串也是粘性值**：默认清理只动 `unsupported(...)`，`vae_kind: -> ""` 这类空值不会被重算
      （真机 `flux2-vae_small` 的 kind 就一直空着，UI 的图像/视频/音频候选格因此筛不到它）。
-     要全量重落就把整份文件删掉再重扫（`list_models` 会重建），本机三根（引擎根 / Neo-Studio 根 / `Neo-Studio/app`）
+     要全量重落就把整份文件删掉再重扫（`list_models` 会重建），本机三根（引擎根 / `studio` 根 / `studio/app`）
      删档重扫后 = 911 行、17 行签成 `moss`（7 dit + 5 lora + 3 te + 2 vae）、`vae_kind=image` 9 行。
 
 ## `list_models` 的进程内 memo（2026-12-03，桌面端「初始化很慢」的根治）
 
 负判定不粘读侧（`_cached_positive`）是**必要的**，代价实测在桌面端暴露：`F:\models` 的 911 发权重里
 有 343 条负签名，其中 **51 发是 DiT** —— 它们每次清单请求都要重读 header（一发 `header_shapes`
-连 `.comfy_quant` 层表 0.6~0.7 秒），一次 `/engine/models` = 三十多秒。Neo-Studio 的模型面板与首页
+连 `.comfy_quant` 层表 0.6~0.7 秒），一次 `/engine/models` = 三十多秒。Studio 的模型面板与首页
 卡片弹窗每次都付这一笔，且跑在 aiohttp 事件循环里 = 整屏陪着卡。
 
 - **memo 口径 = 同指纹不重判**（不是"负判定变粘"）：`list_models` 先 `scan` + 逐文件 stat 算指纹，
@@ -323,8 +323,8 @@ TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形�
   + 已注册家族集（外加 `detect` 位）。新权重落盘、清过签名缓存、注册新家族、换模型根 → 指纹立刻变，
   照旧逐发重判 —— 上面那三条坑逐条不破，"往模型目录丢一发就要看得见"不许等重启。
 - **成本**：指纹 = 一次扫盘 + 逐文件 stat（实测 2742 文件 0.15 秒）；memo 命中不再读一发 header。
-  未命中（首扫/指纹变）照旧付逐发 header 的钱 ——  Neo-Studio 侧另有清单级缓存与非阻塞读取兜住首扫
-  （`Neo-Studio/app/neostudio/model_families.py` 的 `listing_cached` 与 `run_in_executor`）。
+  未命中（首扫/指纹变）照旧付逐发 header 的钱 ——  Studio 侧另有清单级缓存与非阻塞读取兜住首扫
+  （`studio/app/neostudio/model_families.py` 的 `listing_cached` 与 `run_in_executor`）。
 - **量化形态落盘**（`qform:` 命名空间）：`quant_form_of` 的判定结果（含 `plain`）写进同一张签名缓存，
   跨进程复用，换进程首扫不再重读那一批发。读不动 = 空串**不落盘**（空串是"读不到"，落盘就粘成事实，
   与上面第 3 条坑同一口径）。签名按路径记账 = 原地重写过的文件要重扫才更新（与 `shapes` 签名同样）。
@@ -350,7 +350,7 @@ TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形�
 ## 模型取件（`neolab download`）与缺口清单
 
 模型缺口清单的唯一真源 = `src/neolab/engine/catalog/models.json`（v2，`engine/catalog.py`
-读取；Neo-Studio 经 `engine_link` 引导解析后读同一份，不再各存副本）。清单条目声明：
+ 读取；Studio 经 `engine_link` 引导解析后读同一份，不再各存副本）。清单条目声明：
 家族 id（与 `families.base.FAMILIES` 逐位一致）、角色、模型根相对目录 `category`、
 正选/备选文件名 `files`/`alt_files`、双源 `sources`（ModelScope `resolve/master` +
 HuggingFace `resolve/main`，HF 端点可换镜像）；`path` 为空 = 只认到仓库（引擎专属
@@ -793,8 +793,8 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `acquire_disabled`        | `NEO_NO_ACQUIRE=1` 取件总开关关           |
 | `gaps_local_only`         | `models --gaps` 给了 `--base-url`（远程路径对不了本地模型根） |
 
-## Neo-Studio 不支持节点清单
+## Studio 不支持节点清单
 
 `manifest()` 里的 `nodes_unsupported` 是引擎 v1 明确不接的 ComfyUI 节点（合并 checkpoint、LoRA
-加载、ControlNet、TAESD、tiled 编解码、放大/高清修复等）。Neo-Studio 侧的翻译表命中即报
+加载、ControlNet、TAESD、tiled 编解码、放大/高清修复等）。Studio 侧的翻译表命中即报
 `node_unsupported`，引擎不接、也不悄悄丢掉该节点。

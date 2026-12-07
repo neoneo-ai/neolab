@@ -215,13 +215,24 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 
 ### P5 文档与 agent 上下文合并（0.5 天）
 
-- [ ] 仓库根 `README.md`：neolab = 引擎 + Studio 的定位、两子树导航、CLI 入口、模型根口径
-- [ ] 仓库根 `AGENTS.md`：合并旧引擎 AGENTS.md 的读顺序（architecture → engine_api → RUNTIME → reports → skills）+ Studio 文档导览 + R8；`engine/AGENTS.md` 保留为引擎内部权威
-- [ ] 仓库根 `RUNTIME.md`：双解释器映射表（**按 P1 发现更正**：引擎 fast lane = 系统 py3.13（editable 已指新树），unsloth venv 没装 neolab；Studio 测试 = 系统 py3.13）、`--basetemp` 约定、端口表、GPU window 纪律、首建 cargo 耗时预期、**安装口径（P4 移交）**：`pip install -c constraints/gpu-deps.txt -e engine[gpu]`
-- [ ] 根 `kilo.json`：`skills.paths → ["./engine/skills"]`（**默认决定：不入库**，沿用旧引擎 `.gitignore` 惯例；要入库在 P7 前改）
-- [ ] 引擎 `docs/engine_api.md` 里引 Neo-Studio 的现行口径更新（历史记录节不动）；`reports/index.md:94` 路径更新
-- 验收：全部文档链接可解析（人工或脚本过一遍）；Kilo 在新根能加载 `skills/neolab`
-- 提交
+- [x] 仓库根 `README.md`：定位（一仓两包）、两子树导航表、CLI 入口（引擎 JSON 口径 + Studio 三发）、模型根口径、读顺序
+- [x] 仓库根 `AGENTS.md`：合并版读顺序 8 条（engine 权威源 1–3 + 根 RUNTIME + engine RUNTIME + studio README + reports 索引 + skills）、
+      硬口径 7 条（含 R8 与依赖同步）、测试口径 4 条；`engine/AGENTS.md` 保留为引擎内部权威（仅 P3 改过身份行）
+- [x] 仓库根 `RUNTIME.md`：双解释器映射表（**按 P1 发现更正**：引擎 fast lane = 系统 py3.13、unsloth venv 没装 neolab）、
+      安装口径（P4 移交，`pip install -c constraints/gpu-deps.txt -e engine[gpu]` + studio 侧）、`--basetemp` 约定、
+      端口表（8765/5173/8188/8191）、GPU window 纪律（`mem_get_info` 判据 + `nvidia-smi` 仅附注）、构建耗时（首建 cargo 实测 ~4 分钟）
+- [x] 根 `kilo.json`：`skills.paths → ["./engine/skills"]`，**不入库**（`git check-ignore` 确认被忽略）；
+      补建仓库根 `.gitignore`（`.kilo/` + `kilo.json`，沿用旧引擎惯例——旧惯例住在 engine/.gitignore，管不到根层）
+- [x] 引擎文档现行口径更新：`docs/engine_api.md` 12 处（路径改 `studio/…` 子树口径、称谓改 Studio；
+      带日期的故障叙事保留）· `reports/index.md:94` · `RUNTIME.md:15` 表头；
+      **顺带修** `engine/RUNTIME.md:75` 门禁口径旧账（原文写 `nvidia-smi` 当判据，与权威源 `gpu_window.py`
+      「只认 `torch.cuda.mem_get_info`、nvidia-smi 仅附注」矛盾，按权威源更正）
+- 验收：
+  - [x] 全部文档链接可解析：脚本过一遍根 README/AGENTS/RUNTIME + 两子树 README —— markdown 链接与
+        反引号内联路径 **零断裂**（首轮抓到 2 处子树相对路径歧义，已补 `studio/` 前缀）
+  - [x] `skills/neolab` 可加载的文件级验证：`kilo.json` 是合法 JSON、`./engine/skills` 目录在、
+        `SKILL.md` frontmatter `name: neolab` 齐 —— Kilo 实际加载在 P7 以新根打开工作区时见真章
+- [x] 提交（见下条 commit）
 
 ### P6 CI 迁移（0.5 天）
 
@@ -272,7 +283,7 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 | P1 引擎迁入 | 0.5 天 | ☑ `638d0e4` |
 | P2 Studio 迁入 | 0.5 天 | ☑ `684622f` |
 | P3 耦合切换 | 1–2 天 | ☑ `7f25043` |
-| P4 依赖 + R8 | 0.5 天 | ☑ 见下条 commit |
+| P4 依赖 + R8 | 0.5 天 | ☑ `6a183f5` |
 | P5 文档合并 | 0.5 天 | ☐ |
 | P6 CI 迁移 | 0.5 天 | ☐ |
 | P7 验证切换 | 0.5 天 | ☐ |

@@ -91,7 +91,7 @@ run 键与探针脚本名）；`docs/` 与 `README.md` 已不再使用，代码�
 
 1. **运行时落点**——代码写死的路径，搬了要改代码或破坏跨项目契约：
    `engine/`（`engine/api.py` 的 `DEFAULT_OUT_ROOT`）、`engine_model_families.json`
-   （`engine/registry.py` 的 `FAMILY_CACHE`，**Neo-Studio 按 CWD 相对读它**）、
+   （`engine/registry.py` 的 `FAMILY_CACHE`，**Studio（studio/ 子树）按 CWD 相对读它**）、
    `embeds/`（`engine/families/minimaxh3.py` 的 `EMBEDS_CACHE`）、`samples/`（harness 冒烟根）、
    `gpu_window*.json`（`scripts/harness/gpu_window.py`）。
 2. **未入库的逐发产物**——`*.pt` / `*.png` / `*.mp4` / `*.log` / `*.json`（约 200 件、~1.5 GB）。

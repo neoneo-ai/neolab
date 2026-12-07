@@ -1,0 +1,35 @@
+# AGENTS.md
+
+neolab：自研 H3 视频引擎（`engine/` 子树，包 `neolab`）+ 桌面与 Web 端（`studio/` 子树，包 `neostudio` + Tauri 2 壳），
+一个仓库两个包。模型资产全在模型根（`NEO_MODEL_ROOT`，默认 `F:\models`），仓库只存路径索引、不复制大文件。
+
+## 读顺序（权威源）
+
+1. `README.md` —— 仓库定位、两子树导航、CLI 入口
+2. `engine/docs/architecture.md` —— 分层与依赖方向的**唯一权威**（R1–R8，`engine/tests/test_architecture.py` 执法）
+3. `engine/docs/engine_api.md` —— HTTP 路由、CLI 参数面、退出码、家族识别、LoRA、会话复用
+4. 根 `RUNTIME.md` —— 双解释器映射、安装口径、端口表、GPU window 纪律、测试沙箱约定
+5. `engine/RUNTIME.md` —— 引擎侧根环境变量、CLI 运行口径、lane 门禁明细
+6. `studio/README.md` —— Studio 模块状态表（唯一真源）与开发命令
+7. `engine/reports/index.md` —— 验收证据的模块归档
+8. `engine/skills/neolab/SKILL.md` —— agent 任务式 cookbook（Kilo 经根 `kilo.json` 自动加载）
+
+引擎内部细则以 `engine/AGENTS.md` 与 `engine/docs/` 为权威；Studio 进展明细以 `studio/PROGRESS.md` 为准。
+
+## 硬口径
+
+- CLI stdout 恒为一份 JSON、进度走 stderr、成败看退出码（0/2/3/4/5/130）；不要解析人读文本。
+- 家族中立（R1）：engine 核心不写家族名、不写角色词表；词表住家族声明、经 `manifest` 透出。
+- monorepo 隔离（R8）：`engine/src/neolab/**` 不得 import / 引用 `neostudio`（`scripts/`、`tools/` 驱动脚本豁免）。
+- 依赖清单三处一致：`constraints/gpu-deps.txt` ↔ `engine[gpu]` ↔ `studio[engine]`，`scripts/check_deps_sync.py` 执法。
+- GPU 任务先开显存窗口（`engine/scripts/harness/gpu_window.py`），跑完必恢复；门禁只认
+  `torch.cuda.mem_get_info`，`nvidia-smi` 在 Windows 虚高、只作报告附注。
+- 只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
+- 不静默降级：能力位不足、家族认不出、参数越界、出图 nan/inf/平坦 = 显式失败。
+
+## 测试口径（细节与实测数字见根 RUNTIME.md）
+
+- 引擎 fast lane（**系统 py3.13**，editable 指 `engine/src`）：`cd engine && python -m pytest`
+- Studio（**系统 py3.13**，basetemp 必须钉 D:）：`cd studio && python -m pytest -q --basetemp=D:\tmp\np-studio-basetemp`
+- 依赖同步：`python scripts/check_deps_sync.py`（exit 0 = 三处一致）
+- Studio 冒烟：`studio/scripts/p0_smoke.ps1`；Web 三条冒烟 `dev-web.ps1 -Smoke`（pair 那条要 `-Listen lan`）
