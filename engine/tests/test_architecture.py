@@ -1,4 +1,4 @@
-"""架构守卫（棘轮）：执法 docs/architecture.md §1 的 R1/R3/R4/R5。
+"""架构守卫（棘轮）：执法 docs/architecture.md §1 的 R1、R3–R8。
 
 机制：每条守卫带一份 BASELINE（已登记的历史违规计数），断言「当前计数 == BASELINE」。
   - 新增违规 -> 红；
@@ -79,6 +79,14 @@ CROSS_IMPORT_BASELINE: dict[tuple[str, str], int] = {
     ("src/neolab/parts/krea2/dit.py", "q21"): 1,     # 借 q21 的 is_sidecar
     ("src/neolab/parts/qwen3vl/te.py", "q21"): 1,    # 借 q21 的 is_sidecar
 }
+
+# R8：monorepo 隔离 —— src/neolab/** 不得 import / 引用 neostudio（Studio 包）。
+# 引擎是下层、Studio 是上层消费者（方向同 R3，对象换成另一子树）：引擎不得知道桌面端存在。
+# 判据大小写敏感钉的是**包名** `neostudio`（Python import 大小写敏感）；parts/h3/te.py
+# 里那个 `NeoStudio-Minimal-1.6.0` 是第三方 ComfyUI 包目录（R6 基线在册），不是包引用，不误伤。
+# `scripts/` `tools/` 是驱动脚本不是库，不在扫描面（startup_account.py 是驱动 harness）。
+# 基线 = monorepo 合并时点（2026-12-07）实测：engine/src 零命中，新增即红。
+NEOSTUDIO_BASELINE: dict[tuple[str, str], int] = {}
 
 
 def _lines(path):
@@ -176,6 +184,28 @@ def scan_cross_asset_imports():
     return hits
 
 
+def scan_neostudio_refs():
+    """R8 实测：src/neolab 里 AST 级的 neostudio import + 字符串常量里的包名引用。"""
+    import ast
+    hits = Counter()
+    for path in SRC.rglob("*.py"):
+        rel = _rel(path)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "neostudio" or alias.name.startswith("neostudio."):
+                        hits[(rel, alias.name)] += 1
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                if mod == "neostudio" or mod.startswith("neostudio."):
+                    hits[(rel, mod)] += 1
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if "neostudio" in node.value:
+                    hits[(rel, "string")] += 1
+    return hits
+
+
 def test_family_names_stay_in_families():
     """R1：engine 核心（除 families/）不得出现家族名 —— 引擎不认具体家族。"""
     hits = scan_family_names()
@@ -217,3 +247,10 @@ def test_parts_do_not_import_each_other():
     hits = scan_cross_asset_imports()
     if hits != Counter(CROSS_IMPORT_BASELINE):
         _fail("R7 零件跨资产 import", CROSS_IMPORT_BASELINE, dict(hits))
+
+
+def test_engine_src_never_references_studio():
+    """R8：src/neolab 不得 import / 引用 neostudio —— 引擎是下层，不得知道桌面端存在。"""
+    hits = scan_neostudio_refs()
+    if hits != Counter(NEOSTUDIO_BASELINE):
+        _fail("R8 monorepo 隔离（引擎不引用 Studio）", NEOSTUDIO_BASELINE, dict(hits))

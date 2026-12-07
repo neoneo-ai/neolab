@@ -11,7 +11,7 @@
   `engine/` = 旧 neo-engine-lab 仓库根原样（Python 包 `neolab`，零核心依赖），
   `studio/` = 旧 Neo-Studio 仓库根原样（Python 包 `neo-studio` + Tauri 2 壳 + web 前端）。
 - **不做什么**：不改产品名 / 包名 / CLI（`neolab` 命令、`ai.neoneo.neostudio` identifier 照旧）；
-  不合 git 历史（两仓库的 GitHub remote 已是归档）；不动引擎架构（只新增 R6 守卫）；
+  不合 git 历史（两仓库的 GitHub remote 已是归档）；不动引擎架构（只新增 R8 隔离守卫）；
   不动 Studio 功能（只改跨仓库路径引用）；不统一双解释器口径。
 - **为什么可行**：两子树各自保持旧仓库根原样 → 各仓库内部相对路径**零改动**
   （`install_root()=parents[2]`、tauri `frontendDist`、`build.ps1` 的 `$root`、pytest `testpaths` 全不动），
@@ -80,7 +80,7 @@
 
 ```
 D:\Work\projects\neolab\            # 新仓库，git init -b main
-├── AGENTS.md                       # 合并版单一入口（旧引擎 AGENTS.md 读顺序 + Studio 导览 + R6）
+├── AGENTS.md                       # 合并版单一入口（旧引擎 AGENTS.md 读顺序 + Studio 导览 + R8）
 ├── README.md                       # 新写：neolab 定位 + 两子树导航 + CLI 入口
 ├── MERGE_PLAN.md                   # 本计划（P7 后归档到 docs/）
 ├── RUNTIME.md                      # 新写：双解释器口径映射表 + basetemp 约定 + 端口表 + GPU window 纪律
@@ -189,19 +189,35 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
      干净数据目录 + 无 `--gpu` 时必红；旧仓库一直靠 `data/output` 里 55 件历史产物通过。验收时在干净目录种一张图通过；
      修脚本属功能改动，超出本次边界，留给后续
 
-### P4 依赖统一 + R6 守卫（0.5 天）
+### P4 依赖统一 + R8 隔离守卫（0.5 天）
 
-- [ ] `constraints/gpu-deps.txt`：`torch>=2.9` / `diffusers==0.42.1` / `transformers>=5.0` / `accelerate>=1.13` / `safetensors>=0.5` / `comfy-kitchen==0.2.40` / `av>=14` / `einops`
-- [ ] `scripts/check_deps_sync.py`：解析 `engine/pyproject.toml [gpu]` 与 `studio/pyproject.toml [engine]`，与 constraints 逐项比对，不符即红；挂进 Studio pytest（`tests/test_deps_sync.py`）
-- [ ] 引擎 `tests/test_architecture.py` 新增 **R6**：`src/neolab/**` 不得 import / 引用 `neostudio`（AST 守卫；`scripts/` 豁免——`startup_account.py` 是驱动脚本不是库）；`docs/architecture.md` 规则表同步加行
-- 验收：check_deps_sync 绿；R6 守卫绿，且人为塞一处违规能红（自测后撤掉）
-- 安装口径写进根 RUNTIME.md：`pip install -c constraints/gpu-deps.txt -e engine[gpu]`
+- [x] `constraints/gpu-deps.txt`：8 项与计划口径逐字一致（两处 pyproject extra 实查也逐项相同，零漂移）
+- [x] `scripts/check_deps_sync.py`：tomllib 解析两处 extra 与 constraints 比对，差异逐条打出、退出码 0/1；
+      Studio pytest 判据 `studio/tests/test_deps_sync.py` 以子进程挂上
+- [x] 引擎 `tests/test_architecture.py` 新增隔离守卫 —— **编号改 R8**（计划写的 R6 已被「资产路径唯一真源」占用、
+      R7 被「零件跨资产 import」占用；见下发现 2）：AST 守卫，`src/neolab/**` 不得 `import neostudio` /
+      `from neostudio...` / 字符串常量含包名 `neostudio`（大小写敏感钉包名，不误伤 `NeoStudio-Minimal-1.6.0`
+      那种第三方目录名——它在 R6 基线在册）；`scripts/`/`tools/` 不在扫描面；基线 = 零
+- [x] `engine/docs/architecture.md` 规则表同步：补 **R6/R7 两行既有缺行**（守卫早已执法但表里没有）+ 新增 R8 行
+- 验收：
+  - [x] check_deps_sync 绿（8/8/8 项一致，exit=0）
+  - [x] R8 守卫绿（`test_architecture.py` 全量 7 条 exit=0），且人为塞违规能红：
+        临时 `src/neolab/_r8_probe.py`（`import neostudio` + `from neostudio.app import paths`）→ exit=1、
+        明细打出；撤掉 → exit=0
+  - [x] Studio 全量 pytest：**416 passed / 46s**（415 + 新判据 1 条）
+- [ ] 安装口径写进根 RUNTIME.md：`pip install -c constraints/gpu-deps.txt -e engine[gpu]` —— **根 RUNTIME.md 是 P5 件，
+      此行移交 P5**（已并入 P5 清单）
+- [x] **执行中发现（两条）**：
+  1. **GBK 控制台编码**：脚本 stdout 里的 `↔`（U+2194）在 GBK 代码页下 `UnicodeEncodeError`，把退出码语义都吞了。
+     与 `p0_smoke.ps1` 的 ASCII-only 规矩同源——脚本输出只用 GBK 可编码字符，docstring 不受限
+  2. **规则编号与文档滞后**：`test_architecture.py` 实际已执法 R6（盘符资产路径，棘轮基线在册）/ R7（零件跨资产
+     import），但宪法文档规则表只写到 R5、计划又拿 R6 当新规则号——本次新守卫落 **R8**，并把 R6/R7 缺行补进文档
 
 ### P5 文档与 agent 上下文合并（0.5 天）
 
 - [ ] 仓库根 `README.md`：neolab = 引擎 + Studio 的定位、两子树导航、CLI 入口、模型根口径
-- [ ] 仓库根 `AGENTS.md`：合并旧引擎 AGENTS.md 的读顺序（architecture → engine_api → RUNTIME → reports → skills）+ Studio 文档导览 + R6；`engine/AGENTS.md` 保留为引擎内部权威
-- [ ] 仓库根 `RUNTIME.md`：双解释器映射表（引擎测试 = unsloth venv；Studio 测试 = 系统 py3.13）、`--basetemp` 约定、端口表、GPU window 纪律、首建 cargo 耗时预期
+- [ ] 仓库根 `AGENTS.md`：合并旧引擎 AGENTS.md 的读顺序（architecture → engine_api → RUNTIME → reports → skills）+ Studio 文档导览 + R8；`engine/AGENTS.md` 保留为引擎内部权威
+- [ ] 仓库根 `RUNTIME.md`：双解释器映射表（**按 P1 发现更正**：引擎 fast lane = 系统 py3.13（editable 已指新树），unsloth venv 没装 neolab；Studio 测试 = 系统 py3.13）、`--basetemp` 约定、端口表、GPU window 纪律、首建 cargo 耗时预期、**安装口径（P4 移交）**：`pip install -c constraints/gpu-deps.txt -e engine[gpu]`
 - [ ] 根 `kilo.json`：`skills.paths → ["./engine/skills"]`（**默认决定：不入库**，沿用旧引擎 `.gitignore` 惯例；要入库在 P7 前改）
 - [ ] 引擎 `docs/engine_api.md` 里引 Neo-Studio 的现行口径更新（历史记录节不动）；`reports/index.md:94` 路径更新
 - 验收：全部文档链接可解析（人工或脚本过一遍）；Kilo 在新根能加载 `skills/neolab`
@@ -220,7 +236,7 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 - [ ] 全量验证矩阵（数字落 §6 附录）：
   - 引擎：Tier A fast + Tier B；**GPU window GO 时**加 Tier C（`scripts/harness/gpu_window.py` 包 `m6_engine_smoke.py` + `m6_bench.py`，与基线 13.9GB / 10.9s 同量级）；NO-GO 则 commit message 标 `gpu-smoke: deferred` 并列复跑命令
   - Studio：pytest + tsc + build + test:js + `smoke_web` + `p0_smoke`（+ 可选 `tauri:dev` 人工过一眼）
-  - 守卫：check_deps_sync + test_architecture（含 R6）
+  - 守卫：check_deps_sync + test_architecture（含 R8）
 - [ ] 旧仓库处理：重命名 `neo-engine-lab` → `neo-engine-lab.archive`、`Neo-Studio` → `Neo-Studio.archive`（remote 已是历史归档；保留两周无碍再删）
 - [ ] Kilo 以 `D:\Work\projects\neolab` 为新工作区打开；旧 `.kilo/agent-manager.json` 状态不带入
 - [ ] 可选：`git remote add origin https://github.com/niexuping/neolab.git && git push -u origin main`（**默认决定：建**；历史是新仓库起点）
@@ -252,11 +268,11 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 
 | 阶段 | 预估 | 状态 |
 | --- | --- | --- |
-| P0 准备 | 0.5 h | ☐ |
-| P1 引擎迁入 | 0.5 天 | ☐ |
-| P2 Studio 迁入 | 0.5 天 | ☐ |
-| P3 耦合切换 | 1–2 天 | ☐ |
-| P4 依赖 + R6 | 0.5 天 | ☐ |
+| P0 准备 | 0.5 h | ☑ 2026-12-07 |
+| P1 引擎迁入 | 0.5 天 | ☑ `638d0e4` |
+| P2 Studio 迁入 | 0.5 天 | ☑ `684622f` |
+| P3 耦合切换 | 1–2 天 | ☑ `7f25043` |
+| P4 依赖 + R8 | 0.5 天 | ☑ 见下条 commit |
 | P5 文档合并 | 0.5 天 | ☐ |
 | P6 CI 迁移 | 0.5 天 | ☐ |
 | P7 验证切换 | 0.5 天 | ☐ |

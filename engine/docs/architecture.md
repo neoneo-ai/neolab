@@ -36,6 +36,9 @@
 | R3 | 下层（`parts/ quant/ media/ metrics/` 与根模块）**不得 import `neolab.engine`** | 守卫 2 |
 | R4 | 跨模块**不得 import 下划线私有名** | 守卫 3 |
 | R5 | `src/neolab/` 根层**不得平铺业务模块**（只允许 `__init__.py` 与包） | 守卫 4 |
+| R6 | 零件层/家族层**不得自带盘符资产路径**（资产路径唯一真源 = `engine/registry.py`） | `test_architecture.py` |
+| R7 | 零件**不得跨资产 import**（`parts/<A>` 不得 import `parts/<B>`；共享件住基座 quant/media/metrics） | `test_architecture.py` |
+| R8 | `src/neolab/**` **不得 import / 引用 `neostudio`**（monorepo 隔离：引擎是下层，不得知道桌面端存在；`scripts/`/`tools/` 驱动脚本豁免） | `test_architecture.py` |
 
 R1 的理由：引擎里写家族名 = 引擎知道家族 = 加家族要改引擎。普查实证这条已造成真实故障（见 §5 债 1）。
 
