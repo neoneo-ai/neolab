@@ -160,6 +160,11 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         "te_residency": runner.te_residency, "te_pinned": runner.te_pinned,
         "dit_freed_bytes": runner.dit_freed,
         "dit_residency": runner.dit_residency, "dit_pinned": runner.dit_pinned,
+        # 装载档落账（自动降档的显式证据）："resident" = 整副驻卡 / "block_stream" =
+        # 块级流式 / None = 本发没走核心决策（角色没装或家族流式自管）。与 residency 的
+        # "政策/落档分离"同构：降档不静默，sidecar 里看得见。
+        "dit_load_mode": session.info.get("dit_load_mode"),
+        "te_load_mode": session.info.get("te_load_mode"),
         "lora": runner.lora_stats,
 
         "image": st, "png": str(png) if png else None,

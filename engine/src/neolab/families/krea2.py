@@ -12,13 +12,15 @@ from neolab.families.base import (Capabilities, FamilySpec, LatentSpec, RoleSpec
 from neolab.errors import EngineError
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.te import load_tokenizer
-from neolab.parts.qwen3vl.te import encode_krea2, load_qwen3vl_te, te_signature
+from neolab.parts.qwen3vl.te import (attach_qwen3vl_streaming, encode_krea2, load_qwen3vl_te,
+                                     te_signature)
 from neolab.parts.q21.vae import (decode_latent, image_tensor, load_qwen_vae, normalize_latent,
-                                  vae_kind, vae_signature)
+                                   vae_kind, vae_signature)
 from neolab.parts.krea2.dit import krea2_cfg, load_krea2_dit, simple_sigmas
 from neolab.parts.krea2.lora import lora_signature
 from neolab.quant.mount import (enable_nvfp4_activation_quant, nvfp4_activation_quant_enabled,
                                 nvfp4_supported)
+from neolab.quant.streaming import place_streaming
 
 
 def detect(keys):
@@ -32,12 +34,21 @@ def cfg_from_header(shapes):
 
 
 def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=None):
-    """分阶段装载（显存账）：条件阶段 TE/VAE，采样阶段 DiT，解码阶段 VAE。"""
+    """分阶段装载（显存账）：条件阶段 TE/VAE，采样阶段 DiT，解码阶段 VAE。
+
+    流式档（`options["te_streaming"]` / `["dit_streaming"]`，核心按显存自动降档）：
+    `device="cpu"` 装载 → 常驻小块上卡 → 块组挂逐块搬运 hook；驻卡档 = 旧行为。
+    """
     roles = tuple(roles) if roles else ("te", "vae", "dit")
+    options = options or {}
     assets, stats = {}, {}
     if "te" in roles:
         tok = load_tokenizer()
-        te, derived, te_stats = load_qwen3vl_te(str(paths["te"]), device=device, dtype=dtype)
+        if options.get("te_streaming"):
+            te, derived, te_stats = load_qwen3vl_te(str(paths["te"]), device="cpu", dtype=dtype)
+            attach_qwen3vl_streaming(te, device=device)
+        else:
+            te, derived, te_stats = load_qwen3vl_te(str(paths["te"]), device=device, dtype=dtype)
         assets.update({"tokenizer": tok, "te": te, "te_derived": derived})
         stats["te"] = te_stats
     if "vae" in roles:
@@ -59,8 +70,15 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
         if keep_nvfp4:
             # fp4 核的快路要两个操作数都是 fp4：装激活侧现量化（W4A4），否则逐次反量化权重
             enable_nvfp4_activation_quant()
-        dit, cfg, dit_stats = load_krea2_dit(dit_path, device=device, dtype=dtype,
-                                             keep_fp8=quant == "fp8", keep_nvfp4=keep_nvfp4)
+        if options.get("dit_streaming"):
+            # 流式档：28 块留宿主内存逐块上卡/归还；first/tmlp/txtfusion/txtmlp/last/
+            # tproj/pe_embedder 常驻上卡（txtfusion 自带文本塔层，体量小，驻卡口径同 H3 root）。
+            dit, cfg, dit_stats = load_krea2_dit(dit_path, device="cpu", dtype=dtype,
+                                                 keep_fp8=quant == "fp8", keep_nvfp4=keep_nvfp4)
+            place_streaming(dit, device, ("blocks",))
+        else:
+            dit, cfg, dit_stats = load_krea2_dit(dit_path, device=device, dtype=dtype,
+                                                 keep_fp8=quant == "fp8", keep_nvfp4=keep_nvfp4)
         # 键名 = 角色名（dit）：会话机制（复用判定 / 驻留安置 / 装载计数）全按角色名查。
         # 键名与角色名漂移就会让 keep_role 空转 —— 卸载政策失效 + 连发第二发新旧权重
         # 同瞬态（实测峰 26017 > 卡总量 24455 MiB，WDDM 溢到系统内存，步时劣化 8 倍；

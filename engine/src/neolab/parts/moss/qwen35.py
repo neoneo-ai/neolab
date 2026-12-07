@@ -281,6 +281,24 @@ def encode_moss_cond(model, tok, prompts, max_length=None, device=None, dtype=to
     return ctx.to(dtype), mask, ids, pad_id
 
 
+def attach_moss_te_streaming(model, device="cuda", buffer_device="cpu"):
+    """流式档一站式安置（Qwen3.5-9B 文本塔）：decoder 层 + final norm 逐组上卡/归还，
+    `embed_tokens` 常驻上卡（248320 词表查表热路径；`_NO_QT_TARGETS` 白名单保证它在
+    fp 域，`module.to()` 搬得动——`move_qt_weights` 只是保险）。
+
+    出数 = `last_hidden_state`（norm 之后）：norm 在流式组里，算前上卡，不会设备错位。
+    `rotary_emb` 不用搬：forward 内自适应输入设备。线性注意力层的 conv1d 权重在层模块
+    子树里，随块一起搬。基座 = `quant/streaming.py`。
+    """
+    from neolab.quant.mount import move_qt_weights
+    from neolab.quant.streaming import attach_streamed_groups
+
+    model.embed_tokens.to(device)
+    move_qt_weights(model.embed_tokens, device)
+    return attach_streamed_groups([*model.layers, model.norm],
+                                  device=device, buffer_device=buffer_device)
+
+
 def te_release(model):
     """条件编完交还显存（`release_role_after_condition` 政策的落地动作：常驻字节先算后清）。"""
     freed = resident_bytes(model)

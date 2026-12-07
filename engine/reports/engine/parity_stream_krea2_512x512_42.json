@@ -1,0 +1,338 @@
+{
+  "request": {
+    "prompt": "a red apple on a table",
+    "family": "krea2",
+    "negative": "",
+    "width": 512,
+    "height": 512,
+    "seed": 42,
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "shift": null,
+    "models": {},
+    "refs": [],
+    "ref_method": "index_timestep_zero",
+    "ref_resolution": 1024,
+    "lora": [],
+    "out_prefix": "parity_stream",
+    "check_determinism": false,
+    "attn": "flex",
+    "quant": "int8",
+    "residency": "",
+    "dit_residency": ""
+  },
+  "metrics": {
+    "family": "krea2",
+    "grid": [
+      64,
+      64
+    ],
+    "tokens": 1024,
+    "shift": 1.0,
+    "sigmas": [
+      1.0,
+      0.875,
+      0.75,
+      0.625,
+      0.5,
+      0.375,
+      0.25,
+      0.125,
+      0.0
+    ],
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "seed": 42,
+    "quant": "int8",
+    "attn": "flex",
+    "trajectory": [
+      [
+        -0.017889,
+        0.884859,
+        1.351956
+      ],
+      [
+        -0.022332,
+        0.770982,
+        1.098995
+      ],
+      [
+        -0.030617,
+        0.66998,
+        1.080824
+      ],
+      [
+        -0.038873,
+        0.584588,
+        1.077927
+      ],
+      [
+        -0.047742,
+        0.522417,
+        1.07041
+      ],
+      [
+        -0.057143,
+        0.492507,
+        1.051606
+      ],
+      [
+        -0.067165,
+        0.498452,
+        1.025545
+      ],
+      [
+        -0.077411,
+        0.537873,
+        0.946353
+      ]
+    ],
+    "step_seconds": [
+      1.313,
+      1.174,
+      1.185,
+      1.11,
+      1.189,
+      1.162,
+      1.161,
+      1.154
+    ],
+    "mean_step_seconds": 1.181,
+    "first_step_bitwise": null,
+    "peak_bytes": 1916708352,
+    "condition_seconds": 2.342,
+    "stage_seconds": {
+      "condition_load": 10.252,
+      "condition": 2.342,
+      "dit_load": 9.263,
+      "step0": 1.314,
+      "step5": 5.821,
+      "sampling": 2.316,
+      "decode_load": 1.043,
+      "decode": 0.133
+    },
+    "spans": [
+      {
+        "name": "load.condition_load",
+        "seconds": 10.252
+      },
+      {
+        "name": "condition",
+        "seconds": 2.342
+      },
+      {
+        "name": "release.te",
+        "seconds": 0.574
+      },
+      {
+        "name": "load.dit_load",
+        "seconds": 8.689
+      },
+      {
+        "name": "sampling",
+        "seconds": 9.451
+      },
+      {
+        "name": "release.dit",
+        "seconds": 0.504
+      },
+      {
+        "name": "trim.pool",
+        "seconds": 0.0
+      },
+      {
+        "name": "load.decode_load",
+        "seconds": 0.54
+      },
+      {
+        "name": "decode",
+        "seconds": 0.133
+      }
+    ],
+    "load_counts": {
+      "te": 1,
+      "dit": 1,
+      "vae": 1
+    },
+    "promote_counts": {},
+    "residency": {},
+    "te_freed_bytes": 9653543936,
+    "te_residency": "off",
+    "te_pinned": false,
+    "dit_freed_bytes": 13485053080,
+    "dit_residency": "off",
+    "dit_pinned": false,
+    "dit_load_mode": "block_stream",
+    "te_load_mode": "block_stream",
+    "lora": {
+      "targets": 0,
+      "baked": 0,
+      "bypass": 0,
+      "unmapped": [],
+      "forms": {},
+      "entries": []
+    },
+    "image": {
+      "shape": [
+        1,
+        3,
+        512,
+        512
+      ],
+      "nan": 0,
+      "inf": 0,
+      "rms": 0.623419,
+      "channel_stats": [
+        {
+          "mean": -0.019549,
+          "std": 0.518839,
+          "min": -0.996094,
+          "max": 0.980469
+        },
+        {
+          "mean": -0.378005,
+          "std": 0.543264,
+          "min": -1.0,
+          "max": 0.960938
+        },
+        {
+          "mean": -0.469232,
+          "std": 0.488034,
+          "min": -1.0,
+          "max": 0.945312
+        }
+      ],
+      "flat": false
+    },
+    "png": "reports\\engine\\parity_stream_krea2_512x512_42.png",
+    "png_bytes": 259893,
+    "png_seconds": 0.023,
+    "post_seconds": {
+      "decode_call": 1.176,
+      "image_stats": 0.022,
+      "to_uint8": 0.008
+    },
+    "latent_shape": [
+      1,
+      16,
+      64,
+      64
+    ],
+    "session": {
+      "family": "krea2",
+      "models": {
+        "dit": "F:\\models\\diffusion_models\\Krea2\\krea2_turbo_int8_convrot.safetensors",
+        "te": "F:\\models\\text_encoders\\qwen3vl_4b_fp8_scaled.safetensors",
+        "vae": "F:\\models\\vae\\qwen_image_vae.safetensors"
+      },
+      "resident_bytes": {
+        "te": 9653543936,
+        "dit": 13485053080,
+        "vae": 253785062
+      },
+      "file_bytes": {
+        "te": 5242467968,
+        "dit": 13492686496,
+        "vae": 253806246
+      },
+      "quantized": {
+        "te": 0,
+        "dit": 224,
+        "vae": 0
+      },
+      "peak_bytes": 1916708352,
+      "load_counts": {
+        "te": 1,
+        "dit": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency": {},
+      "streamed": {
+        "te": true,
+        "dit": true
+      },
+      "te_load_mode": "block_stream",
+      "budget_probe": {
+        "cuda": true,
+        "driver_free_mib": 20761,
+        "total_mib": 24427,
+        "allocated_mib": 0,
+        "reserved_mib": 1880,
+        "cache_blocks_mib": 1879,
+        "usable_mib": 22640
+      },
+      "budget_advised": true,
+      "stages": [
+        {
+          "stage": "condition_load",
+          "allocated": 777912320,
+          "reserved": 796917760,
+          "free": 23151509504,
+          "t": 10.252
+        },
+        {
+          "stage": "condition",
+          "allocated": 778588160,
+          "reserved": 1048576000,
+          "free": 22694330368,
+          "t": 12.594
+        },
+        {
+          "stage": "dit_load",
+          "allocated": 1327872000,
+          "reserved": 1363148800,
+          "free": 22379757568,
+          "t": 21.857
+        },
+        {
+          "stage": "step0",
+          "allocated": 1328397824,
+          "reserved": 1971322880,
+          "free": 0,
+          "t": 23.171
+        },
+        {
+          "stage": "step5",
+          "allocated": 1328405504,
+          "reserved": 1971322880,
+          "free": 0,
+          "t": 28.992
+        },
+        {
+          "stage": "sampling",
+          "allocated": 1328003072,
+          "reserved": 1971322880,
+          "free": 21769486336,
+          "t": 31.308
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 254622720,
+          "reserved": 1971322880,
+          "free": 21769486336,
+          "t": 32.351
+        },
+        {
+          "stage": "decode",
+          "allocated": 256195584,
+          "reserved": 1971322880,
+          "free": 21769486336,
+          "t": 32.484
+        }
+      ],
+      "released": [
+        "te",
+        "dit"
+      ],
+      "dit_load_mode": "block_stream",
+      "settle_seconds": 0.149
+    },
+    "settle_seconds": 0.149,
+    "timing_log": "reports\\engine\\timings.jsonl"
+  }
+}

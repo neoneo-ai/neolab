@@ -1031,6 +1031,9 @@ MINIMAXH3 = register(FamilySpec(
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
     budget_peak_mib=16000,
+    # 块级流式常开（装载侧无条件挂 hook，见 load_assets）：不参与核心的自动降档决策——
+    # 决策产出 resident/block_stream 落账，对常开家族是假账；空集 = 家族自己管流式。
+    stream_roles=(),
     te_unload_after_condition=True,
     unload_dit_before_decode=True,
     condition_roles=("te", "video_vae"),

@@ -125,6 +125,34 @@ def test_gguf_is_a_dit_not_an_llm():
     assert detect_quant_form(GGUF) == "gguf_q8"
 
 
+def test_build_processor_assembles_without_torchvision():
+    """transformers 5.26 在无 torchvision 环境把 `VideoProcessorMixin` 顶层导出门控成 dummy，
+    `ProcessorMixin` 对必填 video_processor 的类型检查落到扫 dummy `VIDEO_PROCESSOR_MAPPING`
+    = AttributeError（整族装载卡死，t2i 与参考图都过不去）。回归钉：build_processor 回填真类，
+    装配成功，图像路产出齐且自洽（图像 token 数 = grid.prod() // merge²，格 = 边长/patch）。"""
+    from PIL import Image
+
+    from neolab.parts.h3.te import load_tokenizer
+    from neolab.parts.qwen3vl.te import PROMPT_TEMPLATE_TI2I, build_processor
+
+    try:
+        tok = load_tokenizer()
+    except FileNotFoundError as exc:
+        pytest.skip(f"tokenizer 不在本机：{exc}")
+    proc = build_processor(tok, {"vision_patch_size": 16, "vision_temporal_patch_size": 2})
+    assert proc.image_processor is not None
+    assert proc.video_processor is not None
+
+    img = Image.new("RGB", (512, 512), (180, 40, 40))
+    out = proc(text=[PROMPT_TEMPLATE_TI2I.format("a red cube")], images=[img],
+               padding=True, padding_side="left", return_tensors="pt")
+    grid = out["image_grid_thw"][0]
+    assert [int(t) for t in grid] == [1, 32, 32]              # 512 / patch16 = 每边 32
+    n_tokens = int((out["mm_token_type_ids"][0] == 1).sum())
+    assert n_tokens == int(grid.prod()) // 4                  # merge² = 4
+    assert torch.isfinite(out["pixel_values"]).all()
+
+
 if __name__ == "__main__":
     import tempfile
 

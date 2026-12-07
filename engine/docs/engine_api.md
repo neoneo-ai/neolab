@@ -429,7 +429,7 @@ python scripts/harness/gpu_window.py --dry-run -- python scripts/harness/lokr_gp
 `metrics` 关键字段：`family, grid, tokens, shift, quant, attn, sigmas, trajectory, step_seconds, mean_step_seconds,
 first_step_bitwise, peak_bytes, condition_seconds, stage_seconds, spans, timing_log, load_counts, promote_counts, residency,
 te_freed_bytes, te_residency, te_pinned, dit_freed_bytes, dit_residency, dit_pinned,
-image, png, png_bytes, latent_shape, lora, session`。
+dit_load_mode, te_load_mode, image, png, png_bytes, latent_shape, lora, session`。
 `session.stages` 是分阶段显存账，出图/出片同一份阶段名（见下节"阶段机与角色契约"）：
 `dit_load / condition_load / condition / [lora_apply] / sampling / decode_load / decode`，
 出片侧在 `sampling` 内额外一个 `streams`。旧阶段名 `sampling_load` / `stepN` 已废弃。
@@ -524,6 +524,18 @@ int8 档 6.3 GB 解码期付得起 → **每发零搬运**；bf16 档 11.5 GB �
 （解码峰值不变，下一发 pinned 升回 0.43 s，仍比磁盘重读 8.9-9.4 s 快 20 倍）。
 CPU 档的 pinned 缓冲由 `quant/mount.py` 的**宿主影子表**常驻复用（`host_shadow_bytes` 落账），
 角色真正卸掉时由 `release_role` 归还（`host_shadow_dropped_bytes`）。
+
+块级流式自动降档（显存不足时）：装载前核心按「角色常驻体积（header 估计）+ 余量 vs 可用显存」
+给家族声明的可流式角色（`FamilySpec.stream_roles`，默认 dit/te）定档——放得下 = `resident`
+（整副驻卡，旧行为），放不下 = `block_stream`（块组留宿主内存、前向逐块上卡/归还，峰值 ≈
+单块 + 激活；基座 `quant/streaming.py`，与 MiniMaxH3 常开的流式同构）。**降档是显式落账的**：
+实际档位写 `metrics.dit_load_mode` / `metrics.te_load_mode`（`null` = 本发没走核心决策）。
+流式档角色与驻留政策的交互：`vram` 兑现不了（整副放不放得下正是流式的前提）→ 落 `cpu` 账且
+`freed` 记 0（没搬张量不报"省了显存"）；布局（常驻小块在卡 + 块组在宿主 + hook）本身就是
+可复用状态，`promote_roles` 对流式档跳过（整副升回 = 块组全上卡，流式失去意义）。
+验证用强制开关（不进请求契约）：`NEO_DIT_STREAM` / `NEO_TE_STREAM` = `1` 强制流式、`0` 强制驻卡、
+未设 = 自动。流式常开自管的家族（视频家族）声明 `stream_roles=()` 排除在决策外。
+margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定）。
 
 池政策：一发之内卸角色**不** `empty_cache()`（CUDA 段留给下一阶段与下一发复用；
 Windows 无 `expandable_segments`，每发重建段 = 采样期 `reserved` 涨到 2x、`free` 归 0），

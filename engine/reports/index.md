@@ -38,9 +38,9 @@ reports/
 |---|---|---|
 | 量化基座 | `src/neolab/quant/` | `quant/anatomy.md` |
 | H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `h3/{heartbeat,text-encoder,vram-quality,ecosystem,video-engine,ref2va,validation,int8-fc1-regression}.md` |
-| 图像引擎与家族 | `core/{image,image_prep}.py` + `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity}.md` + `images/quant-tiers/` |
+| 图像引擎与家族 | `core/{image,image_prep}.py` + `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity,qwen21-processor-transformers526}.md` + `images/quant-tiers/` |
 | MOSS-Image 家族 | `families/moss.py` + `parts/moss/` | `moss/acceptance.md`（家族验收明细）· `moss/lora.md` |
-| 引擎核心运行时 | `engine/{api,server,cli,registry,session,pipeline,sampler,manifest,jobs}.py` | `engine-core/{families-api,validation,startup-import-budget,comfyui-loading-comparison}.md` |
+| 引擎核心运行时 | `engine/{api,server,cli,registry,session,pipeline,sampler,manifest,jobs}.py` | `engine-core/{families-api,validation,startup-import-budget,comfyui-loading-comparison,block-streaming-image-families}.md` |
 | 叶子工具 | `src/neolab/{media,metrics}/` + `errors.py` | `media/review.md` |
 | 性能对标 | `scripts/perf/` + `tools/reference/` | `perf/`（保留原名） |
 | 一次性探针 | `scripts/spike/` | `spike/`（保留原名） |

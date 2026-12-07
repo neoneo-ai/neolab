@@ -152,6 +152,72 @@ def test_off_residency_is_the_legacy_release():
     assert "te" not in session.info["residency"]
 
 
+# ------------------------------------------------- 块级流式档：决策落账 + 驻留政策交互
+def test_streaming_options_decide_and_record(monkeypatch, tmp_path):
+    """自动降档判据（家族中立）：估常驻 + 余量 > 可用 → block_stream，否则 resident；
+    两档都落 `<role>_load_mode` 与 `streamed` 标记（sidecar 的显式降档证据）。"""
+    from safetensors.torch import save_file
+
+    p = tmp_path / "m.safetensors"
+    save_file({"w": torch.zeros(100)}, str(p))
+    spec = types.SimpleNamespace(stream_roles=("dit",))
+
+    tight = EngineSession(device="cpu")
+    monkeypatch.setattr(tight, "cuda", lambda: True)
+    monkeypatch.setattr(tight, "probe_vram", lambda: {"usable_mib": 100})
+    opts = tight._streaming_options(spec, {"quant": "int8"}, {"dit": p}, ("dit",))
+    assert opts["dit_streaming"] is True
+    assert tight.info["dit_load_mode"] == "block_stream"
+    assert tight.info["streamed"]["dit"] is True
+
+    roomy = EngineSession(device="cpu")
+    monkeypatch.setattr(roomy, "cuda", lambda: True)
+    monkeypatch.setattr(roomy, "probe_vram", lambda: {"usable_mib": 100_000})
+    opts2 = roomy._streaming_options(spec, {}, {"dit": p}, ("dit",))
+    assert opts2["dit_streaming"] is False
+    assert roomy.info["dit_load_mode"] == "resident"
+    assert roomy.info["streamed"]["dit"] is False
+
+
+def test_streaming_env_override_forces_mode(monkeypatch, tmp_path):
+    """`NEO_<ROLE>_STREAM` 是验证口径的强制开关：1 = 强制流式（显存再足也流）。"""
+    from safetensors.torch import save_file
+
+    p = tmp_path / "m.safetensors"
+    save_file({"w": torch.zeros(100)}, str(p))
+    spec = types.SimpleNamespace(stream_roles=("dit",))
+    session = EngineSession(device="cpu")
+    monkeypatch.setattr(session, "cuda", lambda: True)
+    monkeypatch.setattr(session, "probe_vram", lambda: {"usable_mib": 100_000})
+    monkeypatch.setenv("NEO_DIT_STREAM", "1")
+    opts = session._streaming_options(spec, {}, {"dit": p}, ("dit",))
+    assert opts["dit_streaming"] is True and session.info["dit_load_mode"] == "block_stream"
+
+
+def test_streamed_role_keeps_layout_and_lands_cpu():
+    """流式档角色的驻留政策：vram 兑现不了（整副放不放得下正是流式的前提）→ 落 cpu 账；
+    不跑 module_to_cpu/module_to_device（布局本来就是可复用状态），freed 记 0 不记整副
+    （没搬张量却报"省了显存"就是假账）；promote 跳过（整副升回 = 块组全上卡）。"""
+    session = EngineSession(device="cpu")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    session.info["streamed"]["te"] = True
+    session.info["te_load_mode"] = "block_stream"
+    session.info["resident_bytes"]["te"] = 6 * 2**30
+
+    mode, freed, pinned = session.keep_role("te", RESIDENCY_VRAM)
+    assert (mode, freed, pinned) == (RESIDENCY_CPU, 0, False)
+    assert session.info["residency"]["te"] == RESIDENCY_CPU
+    assert session.assets["te"] is not None                 # 角色留着（复用不重读磁盘）
+
+    session.promote_roles(("te",))                          # 流式档：不升回
+    assert session.info["residency"]["te"] == RESIDENCY_CPU
+    assert not session.info.get("promote_counts")
+
+    mode, freed, _ = session.keep_role("te", RESIDENCY_OFF)  # off 照常释放
+    assert mode == RESIDENCY_OFF and freed == 6 * 2**30
+    assert session.assets["te"] is None
+
+
 def test_stage_seconds_comes_from_snapshot_timestamps():
     """逐阶段墙钟只吃快照时间戳：同名阶段累加，没有 `t` 的旧记录跳过不猜。
 

@@ -170,6 +170,11 @@ class FamilySpec:
     condition_roles: tuple = ("te", "vae")
     sampling_roles: tuple = ("dit",)
     decode_roles: tuple = ("vae",)
+    # 可自动降档流式的角色集（显存不足时块级流式，见 core/session.py 的降档判据）：
+    # 默认两个大角色（DiT + 条件塔）；VAE 小件不流。家族可收窄（如视频家族已常开流式、
+    # 无需核心决策时给 ()）。**角色词表住家族声明**——核心只遍历这个集合，不写角色字面量
+    # （tests/test_engine_pipeline.py::test_core_has_zero_role_literals 执法）。
+    stream_roles: tuple = ("dit", "te")
     # 显存政策：采样完卸 DiT 再解码（24G 卡上量化权重保留 20 GiB，解码要腾位）
     unload_dit_before_decode: bool = False
     # ---- 视频家族字段（M7）：图像家族保持默认值，核心按 media 位分派，不写家族分支 ----

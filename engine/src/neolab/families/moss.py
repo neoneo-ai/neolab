@@ -94,6 +94,7 @@ from neolab.parts.moss import qwen35 as moss_qwen35
 from neolab.parts.moss import te as moss_te
 from neolab.parts.moss import vae as moss_vae
 from neolab.parts.moss.keymap import MOSS_PATCH, moss_cfg_from_header, moss_is_dit_keys
+from neolab.quant.streaming import place_streaming
 
 status = "preview"
 STATUS_NOTE = ("识别/签名/cfg/解析期执法 + DiT 骨架装载（逐键对账、int8 直挂）+ T2I 主路前向"
@@ -140,18 +141,22 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
         `model.visual.*` 记进 stats 的 dropped 账（静默装进骨架 = 白占 1 GB 显存的死重）。
     """
     roles = tuple(roles) if roles else ("te", "vae", "dit")
+    opts = options or {}
     assets, stats = {}, {}
     if "te" in roles:
         if "te" not in paths:
             raise EngineError("model_required", "MOSS 装载要 te 权重路径（Qwen3.5-9B 条件塔）")
-        opts = options or {}
         # 条件塔的码制策略与 DiT 同一条口径：请求档 = 计算档。
         # `quant="int8"`（默认）= 量化码直挂（int8 GEMM / fp8_scaled / w4a8），9B 塔 ≈ 9 GB；
         # `quant="bf16"` = 连 int8 码一起展开成 bf16 前向（≈ 18 GB 常驻，显存够才勾）。
+        # 流式档（核心按显存自动降档）：decoder 层留宿主内存逐组上卡/归还，
+        # embed_tokens（fp 域查表热路径）常驻上卡。
         te_model, _te_cfg, te_stats = moss_qwen35.load_qwen35_te(
-            str(paths["te"]), device=device, dtype=dtype,
-            profile=str(opts.get("te_profile", "auto")),
+            str(paths["te"]), device="cpu" if opts.get("te_streaming") else device,
+            dtype=dtype, profile=str(opts.get("te_profile", "auto")),
             dequant_int8=(str(opts.get("quant", "int8")) == "bf16"))
+        if opts.get("te_streaming"):
+            moss_qwen35.attach_moss_te_streaming(te_model, device=device)
         assets["te"] = te_model
         assets["te_path"] = str(paths["te"])
         assets["tokenizer"] = moss_qwen35.moss_tokenizer()
@@ -170,9 +175,15 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             raise EngineError("model_required", "MOSS 装载要 dit 权重路径")
         # 请求档（req.quant，家族 quant_formats 验收）：int8 = int8 码直挂 GEMM，
         # bf16 = 连 int8 码一起反量化成 bf16 前向。档由请求给，装载器不嗅探文件名。
-        quant = str((options or {}).get("quant", "int8"))
-        dit, _arch, dit_stats = moss_dit.load_moss_dit(str(paths["dit"]), device=device,
-                                                       dtype=dtype, quant=quant)
+        quant = str(opts.get("quant", "int8"))
+        # 流式档：42 联合块留宿主内存逐块上卡/归还；入口/时间路/文本塔/调制/出口常驻上卡。
+        if opts.get("dit_streaming"):
+            dit, _arch, dit_stats = moss_dit.load_moss_dit(str(paths["dit"]), device="cpu",
+                                                           dtype=dtype, quant=quant)
+            place_streaming(dit, device, ("layers",))
+        else:
+            dit, _arch, dit_stats = moss_dit.load_moss_dit(str(paths["dit"]), device=device,
+                                                           dtype=dtype, quant=quant)
         assets["dit"] = dit
         stats["dit"] = dit_stats
     assets["stats"] = stats

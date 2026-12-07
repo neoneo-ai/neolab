@@ -210,34 +210,36 @@ def load_qwen3vl_te(path, device="cpu", dtype=torch.bfloat16,
 
 
 def attach_te_streaming(model, device="cuda", buffer_device="cpu", verbose=False):
-    """逐层流式（视觉塔整块 + 每个 decoder 层 + final norm）。与 M3 的 H3 流式同构。"""
+    """逐层流式（视觉塔整块 + 每个 decoder 层 + final norm）。与 M3 的 H3 流式同构。
+
+    基座 = `quant/streaming.py:attach_streamed_groups`（Parameter / buffer / 直挂
+    QuantizedTensor 的统一搬运）。`embed_tokens` **不在**流式组里：每发前向的
+    input_ids 在卡上，查表必须同卡——流式档下由 `attach_qwen3vl_streaming` 把它
+    常驻上卡。`rotary_emb` 不用搬：forward 内 `inv_freq.to(x.device)` 自适应。
+    """
+    from neolab.quant.streaming import attach_streamed_groups
+
     lm = model.model.language_model
-    groups = [model.model.visual, *lm.layers, lm.norm]
-    per = {}
-    for group in groups:
-        qts = [(m, m.__dict__["weight"]) for m in group.modules()
-               if m.__dict__.get("weight") is not None
-               and type(m.__dict__["weight"]).__name__ == "QuantizedTensor"]
-        per[id(group)] = qts
-
-    def pre(mod, inputs):
-        mod.to(device)
-        for m, qt in per[id(mod)]:
-            m.weight = qt.to(device)
-
-    def post(mod, inputs, output):
-        mod.to(buffer_device)
-        for m, qt in per[id(mod)]:
-            m.weight = qt
-        return output
-
-    handles = []
-    for group in groups:
-        handles.append(group.register_forward_pre_hook(pre))
-        handles.append(group.register_forward_hook(post))
+    handles = attach_streamed_groups([model.model.visual, *lm.layers, lm.norm],
+                                     device=device, buffer_device=buffer_device)
     if verbose:
-        print(f"[te-stream] hooks on {len(groups)} blocks -> {device}")
+        print(f"[te-stream] hooks on {len(handles) // 2} groups -> {device}")
     return handles
+
+
+def attach_qwen3vl_streaming(model, device="cuda", buffer_device="cpu"):
+    """流式档一站式安置（Qwen-Image 2.1 / Krea2 的 Qwen3VL 条件塔）：
+    `embed_tokens` 常驻上卡（查表热路径，fp 域），其余交给 `attach_te_streaming`。
+
+    embed 通常不在量化直挂集里（plain fp）；万一有直挂码也一并搬（`module.to()`
+    搬不动 QuantizedTensor）。lm_head 不参与编码（编码只走 model.model），留宿主。
+    """
+    from neolab.quant.mount import move_qt_weights
+
+    embed = model.model.language_model.embed_tokens
+    embed.to(device)
+    move_qt_weights(embed, device)
+    return attach_te_streaming(model, device=device, buffer_device=buffer_device)
 
 
 def system_prefix_len(tokenizer):
@@ -310,9 +312,31 @@ def build_processor(tokenizer, derived):
     `process_qwen2vl_images` 的默认（3136 / 12845056）。这两个值必须够大：参考图先按
     `ref_size` 缩到 32 对齐的 resolution^2 面积，视觉格必须等于 VAE 潜变量格
     （grid_h*grid_w = latent_h*latent_w/4），否则范本 transformer 的
-    `build_token_metadata` 会报 img_shapes 与 img_mask 对不上。"""
+    `build_token_metadata` 会报 img_shapes 与 img_mask 对不上。
+
+    构造器要求三件齐（video_processor 缺或 None 都被拒），引擎图像路虽不用它，仍按官方
+    口径带上 `Qwen3VLVideoProcessor()`。transformers 5.26 兼容见下面的 `_Processor`。
+    """
     from transformers import Qwen2VLImageProcessor, Qwen3VLProcessor
     from transformers.models.qwen3_vl.video_processing_qwen3_vl import Qwen3VLVideoProcessor
+
+    class _Processor(Qwen3VLProcessor):
+        """无 torchvision 环境（本仓依赖清单从不含它）把 `VideoProcessorMixin` 的顶层导出
+        门控成 dummy，`ProcessorMixin.__init__` 对必填 video_processor 的类型检查解析不到
+        期望类名——落到扫 dummy `VIDEO_PROCESSOR_MAPPING` 的 `_extra_content` 直接
+        AttributeError（整族装载卡死，t2i 与参考图都过不去）。注意检查读的是
+        `processing_utils` 直连 import 的模块对象（`direct_transformers_import`），回填
+        顶层惰性模块无效。这里只在**解析失败**（AttributeError/ValueError）时跳过该项
+        检查；解析得通的环境照常检查，真正的类型错配（TypeError）照抛。构造件与旧版逐一
+        对应，引擎图像路径不用 video_processor，数值路径零改动。"""
+
+        def check_argument_for_proper_class(self, argument_name, argument):
+            if argument_name == "video_processor":
+                try:
+                    return super().check_argument_for_proper_class(argument_name, argument)
+                except (AttributeError, ValueError):
+                    return type(argument)
+            return super().check_argument_for_proper_class(argument_name, argument)
 
     img = Qwen2VLImageProcessor(
         patch_size=derived["vision_patch_size"],
@@ -323,8 +347,8 @@ def build_processor(tokenizer, derived):
         image_mean=[0.5, 0.5, 0.5],
         image_std=[0.5, 0.5, 0.5],
     )
-    return Qwen3VLProcessor(image_processor=img, tokenizer=tokenizer,
-                            video_processor=Qwen3VLVideoProcessor())
+    return _Processor(image_processor=img, tokenizer=tokenizer,
+                      video_processor=Qwen3VLVideoProcessor())
 
 
 @torch.no_grad()

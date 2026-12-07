@@ -23,10 +23,11 @@ from neolab.parts.q21.dit import (append_target_slots, load_q21_dit, pack_latent
                                    resident_bytes, unpack_latents)
 from neolab.parts.q21.lora import lora_signature
 from neolab.parts.h3.te import load_tokenizer
-from neolab.parts.qwen3vl.te import (build_processor, encode_te, encode_te_image,
-                                     load_qwen3vl_te, ref_size, te_signature)
+from neolab.parts.qwen3vl.te import (attach_qwen3vl_streaming, build_processor, encode_te,
+                                     encode_te_image, load_qwen3vl_te, ref_size, te_signature)
 from neolab.parts.q21.vae import (denormalize_latent, image_tensor, load_qwen_vae,
-                                  normalize_latent, vae_kind, vae_signature)
+                                   normalize_latent, vae_kind, vae_signature)
+from neolab.quant.streaming import place_streaming
 
 
 def detect(keys):
@@ -73,12 +74,22 @@ def q21_sigmas(steps, tokens, shift):
 
 
 def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=None):
-    """分阶段装载（显存账）：条件阶段 TE/VAE，采样阶段 DiT，解码阶段 VAE。"""
+    """分阶段装载（显存账）：条件阶段 TE/VAE，采样阶段 DiT，解码阶段 VAE。
+
+    流式档（`options["te_streaming"]` / `["dit_streaming"]`，核心按显存自动降档，
+    见 `core/session.py:_decide_stream_mode`）：以 `device="cpu"` 装载（块组落宿主
+    内存）→ 常驻小块上卡 → 块组挂逐块搬运 hook。驻卡档 = 旧行为（整副上卡）。
+    """
     roles = tuple(roles) if roles else ("te", "vae", "dit")
+    options = options or {}
     assets, stats = {}, {}
     if "te" in roles:
         tok = load_tokenizer()
-        te, derived, te_stats = load_qwen3vl_te(str(paths["te"]), device=device, dtype=dtype)
+        if options.get("te_streaming"):
+            te, derived, te_stats = load_qwen3vl_te(str(paths["te"]), device="cpu", dtype=dtype)
+            attach_qwen3vl_streaming(te, device=device)
+        else:
+            te, derived, te_stats = load_qwen3vl_te(str(paths["te"]), device=device, dtype=dtype)
         assets.update({"tokenizer": tok, "te": te, "te_derived": derived,
                        "processor": build_processor(tok, derived)})
         stats["te"] = te_stats
@@ -90,10 +101,17 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
     if "dit" in roles:
         # 请求档（req.quant，家族 quant_formats 验收）：int8 = int8 码直挂 GEMM，
         # bf16 = 连 int8 码一起反量化成 bf16 前向。档由请求给，装载器不嗅探文件名。
-        quant = str((options or {}).get("quant", "int8"))
-        dit, dit_stats = load_q21_dit(str(paths["dit"]), device=device, dtype=dtype,
-                                      quant=quant)
-        if options and options.get("attn") == "segmented":
+        quant = str(options.get("quant", "int8"))
+        if options.get("dit_streaming"):
+            # 流式档：32 块留宿主内存逐块上卡/归还；入口/出口/时间路/调制等常驻小块
+            # （pos_embed/time_text_embed/txt_in/img_in/modulation/norm_out/proj_out）上卡。
+            dit, dit_stats = load_q21_dit(str(paths["dit"]), device="cpu", dtype=dtype,
+                                          quant=quant)
+            place_streaming(dit, device, ("transformer_blocks",))
+        else:
+            dit, dit_stats = load_q21_dit(str(paths["dit"]), device=device, dtype=dtype,
+                                          quant=quant)
+        if options.get("attn") == "segmented":
             # 默认 flex 处理器未编译时张开全量注意力矩阵（全分辨率爆显存）；分段处理器拆成逐段 SDPA。
             from diffusers.models.transformers.transformer_qwenimage21 import QwenImage21AttnProcessor
 

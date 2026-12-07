@@ -65,6 +65,7 @@ from neolab.parts.z_image import keymap as zimage_keymap
 from neolab.parts.z_image import lora as zimage_lora
 from neolab.parts.z_image import te as zimage_te
 from neolab.parts.z_image import vae as zimage_vae
+from neolab.quant.streaming import place_streaming
 
 status = "preview"
 STATUS_NOTE = ("M-Z2：DiT 三档装载 + 主路前向 + 9 步 Euler 逐位定档；TE（Qwen3-4B，模板 + "
@@ -124,7 +125,8 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
     （`session.get_assets` 的常驻预算口径吃它）。
     """
     roles = tuple(roles) if roles else ("te", "vae", "dit")
-    quant = str((options or {}).get("quant", "int8"))
+    options = options or {}
+    quant = str(options.get("quant", "int8"))
     assets, stats = {}, {}
     if "dit" in roles:
         if "dit" not in paths:
@@ -134,20 +136,33 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                               f"Z-Image 已验收 quant {list(QUANT_STAGES)}，收到 {quant!r}"
                               "（nvfp4 / int4 / mxfp4 / fp16 在 Z-Image 侧无取证件 -> 显式拒绝）",
                               details={"quant": quant, "supported": list(QUANT_STAGES)})
-        model, arch, dit_stats = zimage_dit.load_z_image_dit(str(paths["dit"]),
-                                                              device=device, dtype=dtype,
-                                                              quant=quant)
+        # 流式档（核心按显存自动降档）：30 联合块留宿主内存逐块上卡/归还；refiner 块
+        # （noise/context 各 2）与入口/时间路/出口/位置路常驻上卡——refiner 归属
+        # （流式 or 常驻）待峰值实测后定，先按常驻（体量小、每发只跑一遍）。
+        if options.get("dit_streaming"):
+            model, arch, dit_stats = zimage_dit.load_z_image_dit(str(paths["dit"]),
+                                                                  device="cpu", dtype=dtype,
+                                                                  quant=quant)
+            place_streaming(model, device, ("layers",))
+        else:
+            model, arch, dit_stats = zimage_dit.load_z_image_dit(str(paths["dit"]),
+                                                                  device=device, dtype=dtype,
+                                                                  quant=quant)
         assets["dit"] = model
         assets["arch"] = arch
         stats["dit"] = dit_stats
     if "te" in roles:
         if "te" not in paths:
-            raise EngineError("model_required",
-                              "Z-Image 装载要 te 权重路径（Qwen3-4B 条件塔）")
+            raise EngineError("model_required", "Z-Image 装载要 te 权重路径（Qwen3-4B 条件塔）")
         # 请求档 = 计算档（与 DiT 同一条口径）：int8 码直挂；bf16 档连码一起展开
-        te_model, te_cfg, te_stats = zimage_te.load_qwen3_te(
-            str(paths["te"]), device=device, dtype=dtype,
-            quant=("bf16" if quant == "bf16" else "int8"))
+        te_quant = "bf16" if quant == "bf16" else "int8"
+        if options.get("te_streaming"):
+            te_model, te_cfg, te_stats = zimage_te.load_qwen3_te(
+                str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
+            zimage_te.attach_zimage_te_streaming(te_model, device=device)
+        else:
+            te_model, te_cfg, te_stats = zimage_te.load_qwen3_te(
+                str(paths["te"]), device=device, dtype=dtype, quant=te_quant)
         assets["te"] = te_model
         assets["te_cfg"] = te_cfg
         assets["tokenizer"] = zimage_te.zimage_tokenizer()

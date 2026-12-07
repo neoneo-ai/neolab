@@ -1,0 +1,357 @@
+{
+  "request": {
+    "prompt": "a red cube on a white table",
+    "family": "qwen21",
+    "negative": "",
+    "width": 512,
+    "height": 512,
+    "seed": 0,
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "shift": null,
+    "models": {},
+    "refs": [],
+    "ref_method": "index_timestep_zero",
+    "ref_resolution": 1024,
+    "lora": [],
+    "out_prefix": "q21fix_t2i",
+    "check_determinism": false,
+    "attn": "flex",
+    "quant": "int8",
+    "residency": "",
+    "dit_residency": ""
+  },
+  "metrics": {
+    "family": "qwen21",
+    "grid": [
+      32,
+      32
+    ],
+    "tokens": 1024,
+    "shift": 0.0,
+    "sigmas": [
+      1.0,
+      0.929295,
+      0.849235,
+      0.757831,
+      0.652489,
+      0.529758,
+      0.384945,
+      0.2115,
+      0.0
+    ],
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "seed": 0,
+    "quant": "int8",
+    "attn": "flex",
+    "trajectory": [
+      [
+        -0.017915,
+        0.936064,
+        1.984566
+      ],
+      [
+        -0.027616,
+        0.879514,
+        1.689333
+      ],
+      [
+        -0.038408,
+        0.836298,
+        1.654407
+      ],
+      [
+        -0.051249,
+        0.819703,
+        1.659485
+      ],
+      [
+        -0.066442,
+        0.847962,
+        1.655957
+      ],
+      [
+        -0.08456,
+        0.93895,
+        1.64733
+      ],
+      [
+        -0.10691,
+        1.110073,
+        1.629818
+      ],
+      [
+        -0.135351,
+        1.373587,
+        1.593382
+      ]
+    ],
+    "step_seconds": [
+      0.575,
+      0.105,
+      0.093,
+      0.086,
+      0.086,
+      0.082,
+      0.088,
+      0.084
+    ],
+    "mean_step_seconds": 0.15,
+    "first_step_bitwise": null,
+    "peak_bytes": 32988277248,
+    "condition_seconds": 1.155,
+    "stage_seconds": {
+      "dit_load": 9.121,
+      "condition_load": 14.793,
+      "condition": 1.156,
+      "step0": 1.829,
+      "step5": 0.455,
+      "sampling": 0.173,
+      "decode_load": 1.187,
+      "decode": 0.252
+    },
+    "spans": [
+      {
+        "name": "load.dit_load",
+        "seconds": 9.121
+      },
+      {
+        "name": "load.condition_load",
+        "seconds": 14.793
+      },
+      {
+        "name": "condition",
+        "seconds": 1.155
+      },
+      {
+        "name": "release.te",
+        "seconds": 0.153
+      },
+      {
+        "name": "sampling",
+        "seconds": 1.208
+      },
+      {
+        "name": "release.dit",
+        "seconds": 0.145
+      },
+      {
+        "name": "trim.pool",
+        "seconds": 0.264
+      },
+      {
+        "name": "load.decode_load",
+        "seconds": 0.777
+      },
+      {
+        "name": "decode",
+        "seconds": 0.253
+      }
+    ],
+    "load_counts": {
+      "dit": 1,
+      "te": 1,
+      "vae": 1
+    },
+    "promote_counts": {},
+    "residency": {},
+    "te_freed_bytes": 9343820256,
+    "te_residency": "off",
+    "te_pinned": false,
+    "dit_freed_bytes": 7250927616,
+    "dit_residency": "off",
+    "dit_pinned": false,
+    "dit_load_mode": "resident",
+    "te_load_mode": "resident",
+    "lora": {
+      "targets": 0,
+      "baked": 0,
+      "bypass": 0,
+      "unmapped": [],
+      "forms": {},
+      "entries": []
+    },
+    "image": {
+      "shape": [
+        1,
+        4,
+        512,
+        512
+      ],
+      "nan": 0,
+      "inf": 0,
+      "rms": 0.857736,
+      "channel_stats": [
+        {
+          "mean": 0.86736,
+          "std": 0.094715,
+          "min": 0.351562,
+          "max": 1.0
+        },
+        {
+          "mean": 0.412911,
+          "std": 0.647202,
+          "min": -1.0,
+          "max": 0.933594
+        },
+        {
+          "mean": 0.429601,
+          "std": 0.639937,
+          "min": -0.90625,
+          "max": 0.972656
+        },
+        {
+          "mean": 0.999058,
+          "std": 0.001753,
+          "min": 0.992188,
+          "max": 1.0
+        }
+      ],
+      "flat": false
+    },
+    "png": "reports\\engine\\q21fix_t2i_qwen21_512x512_0.png",
+    "png_bytes": 235511,
+    "png_seconds": 0.032,
+    "post_seconds": {
+      "decode_call": 1.439,
+      "image_stats": 0.044,
+      "to_uint8": 0.009
+    },
+    "latent_shape": [
+      1,
+      1024,
+      64
+    ],
+    "session": {
+      "family": "qwen21",
+      "models": {
+        "dit": "F:\\models\\diffusion_models\\QwenImage2.1\\qwen_image_2.1_int8_convrot.safetensors",
+        "te": "F:\\models\\text_encoders\\qwen3vl_8b_int8_convrot.safetensors",
+        "vae": "F:\\models\\vae\\qwen_image_2.1_vae_bf16.safetensors"
+      },
+      "resident_bytes": {
+        "dit": 7250927616,
+        "te": 9343820256,
+        "vae": 675480808
+      },
+      "file_bytes": {
+        "dit": 7256783064,
+        "te": 9350798360,
+        "vae": 675509688
+      },
+      "quantized": {
+        "dit": 224,
+        "te": 254,
+        "vae": 0
+      },
+      "peak_bytes": 32988277248,
+      "load_counts": {
+        "dit": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency": {},
+      "streamed": {
+        "dit": false,
+        "te": false
+      },
+      "dit_load_mode": "resident",
+      "budget_probe": {
+        "cuda": true,
+        "driver_free_mib": 22637,
+        "total_mib": 24427,
+        "allocated_mib": 0,
+        "reserved_mib": 4,
+        "cache_blocks_mib": 3,
+        "usable_mib": 22640
+      },
+      "budget_advised": true,
+      "stages": [
+        {
+          "stage": "dit_load",
+          "allocated": 7256711680,
+          "reserved": 7264534528,
+          "free": 16683892736,
+          "t": 9.121
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 16607422976,
+          "reserved": 33004978176,
+          "free": 0,
+          "t": 23.914
+        },
+        {
+          "stage": "condition",
+          "allocated": 16607661056,
+          "reserved": 33019658240,
+          "free": 0,
+          "t": 25.07
+        },
+        {
+          "stage": "step0",
+          "allocated": 7262196224,
+          "reserved": 7457472512,
+          "free": 0,
+          "t": 26.899
+        },
+        {
+          "stage": "step5",
+          "allocated": 7262203904,
+          "reserved": 7457472512,
+          "free": 0,
+          "t": 27.354
+        },
+        {
+          "stage": "sampling",
+          "allocated": 7261799424,
+          "reserved": 7457472512,
+          "free": 16283336704,
+          "t": 27.527
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 675884544,
+          "reserved": 681574400,
+          "free": 23059234816,
+          "t": 28.714
+        },
+        {
+          "stage": "decode",
+          "allocated": 677981696,
+          "reserved": 2675965952,
+          "free": 21064843264,
+          "t": 28.966
+        }
+      ],
+      "te_load_mode": "resident",
+      "released": [
+        "te",
+        "dit"
+      ],
+      "fragment_guards": 1,
+      "fragment_guard_log": [
+        {
+          "note": "post_condition",
+          "cuda": true,
+          "driver_free_mib": 0,
+          "total_mib": 24427,
+          "allocated_mib": 6920,
+          "reserved_mib": 31490,
+          "cache_blocks_mib": 24569,
+          "usable_mib": 24569
+        }
+      ],
+      "pool_trims": 1,
+      "settle_seconds": 0.164
+    },
+    "settle_seconds": 0.164,
+    "timing_log": "reports\\engine\\timings.jsonl"
+  }
+}

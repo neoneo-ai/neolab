@@ -17,11 +17,13 @@ M21（性能对标）补两条口径，都是"装载/驻留政策"，不改任�
 free 归 0 的源头），改为**一发收尾**由 `settle()` 统一交还（`engine/image.py` 的 `finally`）。
 """
 import gc
+import os
 import time
 
 import torch
 
 from neolab.families.base import EngineError
+from neolab.quant.size import estimate_resident_bytes
 
 # 驻留档（家族声明 `FamilySpec.te_residency` 的词表，会话按余量自动降级）
 RESIDENCY_VRAM = "vram"
@@ -30,6 +32,17 @@ RESIDENCY_OFF = "off"
 RESIDENCY_MODES = (RESIDENCY_VRAM, RESIDENCY_CPU, RESIDENCY_OFF)
 # 留在卡上要给采样期留的余量（激活 + 峰值 + CUDA 段取整；实测 Windows 段取整 2~3.7x）
 RESIDENCY_MARGIN_MIB = 1024
+
+# 块级流式装载档（`dit_load_mode` / `te_load_mode` 落 session.info → sidecar）：
+#   "resident"     = 整副驻卡（快路，常规显存够时的默认）；
+#   "block_stream" = 块留宿主内存、前向逐块上卡/归还（显存不足时的自动降档，峰值≈单块+激活）。
+# 降档是**显式落账**的（不静默）：实际走了哪档写进 info，与 `dit_residency` 的政策/落档分离同构。
+STREAM_RESIDENT = "resident"
+STREAM_BLOCK = "block_stream"
+# 降档判据的余量（MiB）：估常驻 + 余量 > 可用显存 → 流式。余量覆盖激活（随分辨率变）+ 常驻小块
+# （入口/出口/时间路）+ CUDA 段取整。**初值待实测标定**（reports 的流式验收要回填）：偏小→小卡仍
+# OOM，偏大→中卡无谓降档变慢。判据偏保守（宁可早流式：流式只慢不 OOM，反之家 OOM）。
+STREAM_MARGIN_MIB = 3072
 
 
 class EngineSession:
@@ -172,6 +185,48 @@ class EngineSession:
             return ""
         return "\n".join(text.splitlines()[-lines:])
 
+    def _decide_stream_mode(self, role, path, tier):
+        """单角色流式档判定（自动降档，家族中立）：常驻体积 + 余量 > 可用显存 → block_stream。
+
+        `NEO_<ROLE>_STREAM`（如 NEO_DIT_STREAM / NEO_TE_STREAM）= 1 强制流式、0 强制驻卡，
+        未设 = 自动（验证逐位对账与小卡模拟用，不进请求契约）。估不出体积（缺件/坏 header）
+        或 CPU 会话 → 驻卡（旧行为，流式对无卡会话无意义）。判据偏保守：早流式只慢不 OOM。
+        """
+        env = os.environ.get(f"NEO_{role.upper()}_STREAM")
+        if env == "1":
+            return STREAM_BLOCK
+        if env == "0":
+            return STREAM_RESIDENT
+        if not self.cuda():
+            return STREAM_RESIDENT
+        try:
+            est_mib = estimate_resident_bytes(path, tier) // (2 ** 20)
+        except (OSError, ValueError, KeyError, TypeError):
+            return STREAM_RESIDENT
+        usable_mib = self.probe_vram()["usable_mib"]
+        return STREAM_BLOCK if est_mib + STREAM_MARGIN_MIB > usable_mib else STREAM_RESIDENT
+
+    def _streaming_options(self, spec, options, paths, missing):
+        """装载前给本次要装的角色定流式档，返回带 `<role>_streaming` 位的新 options。
+
+        只对本次 `missing`（真要装）∩ 家族声明的 `stream_roles`（可流式角色集，住家族声明——
+        核心不写角色字面量）决策。落档写 `self.info["<role>_load_mode"]`（sidecar 可读，与
+        `dit_residency` 落账同构）。原 options 不改（cache_key 已用它算过，流式位不进缓存键）。
+        """
+        opts = dict(options or {})
+        tier = str(opts.get("quant", "int8"))
+        streamed = self.info.setdefault("streamed", {})
+        for role in getattr(spec, "stream_roles", ()):
+            if role not in missing or role not in paths:
+                continue
+            mode = self._decide_stream_mode(role, paths[role], tier)
+            opts[f"{role}_streaming"] = mode == STREAM_BLOCK
+            self.info[f"{role}_load_mode"] = mode
+            # 流式档标记：驻留政策（keep_role / promote_roles）对它是另一套语义——
+            # 块组本来就住宿主内存、hook 逐发搬运，整副搬卡/搬内存都是错的（见两处注释）。
+            streamed[role] = mode == STREAM_BLOCK
+        return opts
+
     def get_assets(self, spec, paths, options=None, roles=None, progress=None):
         """按角色分阶段装载：条件用 TE，编码完卸 TE，再装 DiT（24G 卡的显存账）。"""
         key = self.cache_key(spec, paths, options)
@@ -181,21 +236,26 @@ class EngineSession:
             self.assets = {}
             self.info = {"family": spec.id, "models": {r: str(p) for r, p in paths.items()},
                          "resident_bytes": {}, "file_bytes": {}, "quantized": {}, "peak_bytes": 0,
-                         "load_counts": {}, "promote_counts": {}, "residency": {}}
+                         "load_counts": {}, "promote_counts": {}, "residency": {},
+                         "streamed": {}}
 
         want = tuple(roles) if roles else tuple(sorted(paths))
         self.promote_roles(want)
         missing = tuple(r for r in want if self.assets.get(r) is None)
         if not missing:
             return self.assets
-        self.budget_advisory(spec, options)
+        # 装载前按显存给 dit/te 定流式档（自动降档；NEO_<ROLE>_STREAM 可强制，验证口径）。
+        # 落档写 info（<role>_load_mode），选项写进 opts 传给 load_assets；cache_key 用原 options
+        # （流式位不进缓存键：档由装载时显存定，不是请求输入）。
+        opts = self._streaming_options(spec, options, paths, missing)
+        self.budget_advisory(spec, opts)
         if self.cuda():
             torch.cuda.reset_peak_memory_stats(self.device)
         if progress is not None:
             progress("load", 0, 0)
         loaded = self.run_guarded(
             lambda: spec.load_assets(paths, device=self.device, dtype=self.dtype,
-                                     options=options, roles=missing),
+                                     options=opts, roles=missing),
             f"load:{'+'.join(missing)}", family=spec.id, roles=list(missing))
         counts = self.info.setdefault("load_counts", {})
         for r, v in loaded.items():
@@ -304,6 +364,22 @@ class EngineSession:
         residency = self.info.setdefault("residency", {})
         resident = int(self.info.get("resident_bytes", {}).get(role, 0))
         mode = want if want in RESIDENCY_MODES else RESIDENCY_OFF
+        if self.info.get("streamed", {}).get(role):
+            # 流式档角色：块组住宿主内存 + hook 逐发搬运、常驻小块在卡上——这个布局
+            # **就是**可复用状态，不跑 module_to_cpu / module_to_device：
+            #   · 整副落 CPU 会把常驻小块（TE 的 embed_tokens / DiT 的入口出口）也搬下去，
+            #     下一发前向的输入在卡上、查表/入口在主机 = 设备错位；
+            #   · 整副升回卡上 = 块组全上卡，流式失去意义（显存不够才流的）。
+            # "vram" 兑现不了（整副放不放得下正是流式的前提）→ 按既有降级链落 "cpu" 账
+            # （块组确实住宿主内存、下一发不重读磁盘）；流式真相由 `<role>_load_mode` 落账。
+            if mode == RESIDENCY_VRAM:
+                mode = RESIDENCY_CPU
+            if mode == RESIDENCY_CPU:
+                residency[role] = RESIDENCY_CPU
+                # freed 记 0 不记 `resident`：这一档没搬任何张量（布局本来就是可复用状态），
+                # 报整副字节就是"假装省了显存"——本仓口径里那是假账。
+                return RESIDENCY_CPU, 0, False
+            return RESIDENCY_OFF, self.release_role(role), False
         on_device = self.cuda() and module_on_device(self.assets[role], self.device)
         if mode == RESIDENCY_VRAM and self.cuda() and not on_device:
             # 单位必须对齐：`room` 是 MiB，`resident_bytes` 是字节。早先这里拿 MiB 跟字节比，
@@ -345,7 +421,12 @@ class EngineSession:
     def promote_roles(self, roles):
         """CPU 常驻的角色在复用前升回卡上（非阻塞上传）：比从磁盘重读同一副权重快一个量级。"""
         residency = self.info.get("residency") or {}
+        streamed = self.info.get("streamed") or {}
         for role in roles:
+            if streamed.get(role):
+                # 流式档角色不升回：块组由 hook 逐发上卡/归还，常驻小块本就在卡上；
+                # 整副升回 = 块组全上卡（流式失去意义 + 显存不够才流的，升回即 OOM 风险）。
+                continue
             if residency.get(role) != RESIDENCY_CPU:
                 continue
             model = self.assets.get(role) if self.assets else None

@@ -213,6 +213,10 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "te_freed_bytes": runner.te_freed, "te_residency": runner.te_residency,
         "dit_freed_bytes": runner.dit_freed, "dit_residency": runner.dit_residency,
         "dit_pinned": runner.dit_pinned,
+        # 装载档落账（与出图侧同一条口径）：核心自动降档的显式证据；None = 本发没走
+        # 核心决策（角色没装，或家族流式自管——`stream_roles=()` 排除在决策外）。
+        "dit_load_mode": session.info.get("dit_load_mode"),
+        "te_load_mode": session.info.get("te_load_mode"),
         "embeds_source": cond.get("embeds_source"),
 
         "video": st, "decode_meta": dec.get("meta", {}),
