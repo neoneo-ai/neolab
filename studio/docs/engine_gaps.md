@@ -1,6 +1,6 @@
 # 引擎服务面缺口
 
-引擎本体（`neo-engine-lab`）已验收的是**生成契约**，不是**应用契约**。桌面端要跑起来缺五件。
+引擎本体（同仓库 `engine/` 子树）已验收的是**生成契约**，不是**应用契约**。桌面端要跑起来缺五件。
 约束：**只加不改** —— 不动 `docs/engine_api.md` 已验收的路由、请求体、错误码语义，
 不动 `tests/` 里已验收单测（现 300+ 条）的判据（新增件配新增单测）。
 
@@ -42,7 +42,7 @@
   `%APPDATA%\Neo-Studio-Desktop\data`，回落原因由 `/studio/info` 与设置页原样上屏。
 - 锚点 = `%APPDATA%\Neo-Studio-Desktop\configs\studio_config.json`：只存 `data_dir` 指针与旧版遗留数据，
   永不迁；旧版设置首次启动继承到新数据目录，旧 `outputs/` `uploads/` 只在设置页告知，不自动搬。
-- 引擎侧（已落地 · `neo-engine-lab` 2026-12-02）：import 期读三枚环境变量，**不设时逐位保持现状**
+- 引擎侧（已落地 · 2026-12-02，时在旧引擎仓库）：import 期读三枚环境变量，**不设时逐位保持现状**
   （引擎既有冒烟脚本与单测一字不改）——
   - `NEO_MODEL_ROOT` → `registry.MODEL_ROOT`（模型根，早已有）；
   - `NEO_ENGINE_CACHE` → `registry.FAMILY_CACHE`（家族签名缓存整份落点，缺省
@@ -51,7 +51,7 @@
   - `NEO_OUT_ROOT` → `api.DEFAULT_OUT_ROOT`（产物根默认，缺省 `reports/engine`；
     `server.py --out` 显式传时压过它，Neo-Studio 进程内直连走 `paths.out_root()` 显式传参）。
   Neo-Studio 侧由 `paths.py` 统一给根，`paths.apply_engine_env()` 在 **import 引擎之前**把生效根搬进这三枚。
-- 判据：`neo-engine-lab/tests/test_startup_import_budget.py`（不设 = 相对落点与 `reports/engine` 逐位一致；
+- 判据：`engine/tests/test_startup_import_budget.py`（不设 = 相对落点与 `reports/engine` 逐位一致；
   设了 = `FAMILY_CACHE` / `DEFAULT_OUT_ROOT` 跟着走）；`app/tests/test_paths_roots.py`（搬运那一步）；
   `tests/test_model_families.py::test_clear_family_cache_covers_every_root`（`<数据根>/cache/` 那份在
   清缓存候选里 —— 桌面端清的是引擎真读的那一份）。`GET /studio/outputs` / `/studio/inputs` 报的是生效目录。
@@ -63,7 +63,7 @@
   于是「填了不生效、不填就撞默认」，界面还把它显示成用户钉的。
 - 现口径（两侧同一条链，`paths._resolve_root` ↔ `lib.rs::resolve_root`）：
   **环境变量 > 设置键 > 探测 > 本机默认**；
-  - 引擎仓库根的探测两级：随包 `<安装目录>/engine` → 安装目录同级 `neo-engine-lab`（开发形态）→ `DEFAULT_ENGINE_LAB`；
+  - 引擎仓库根的探测两级：随包 `<安装目录>/engine` → 安装目录同级 `engine`（开发形态 = monorepo `neolab/engine`）→ `DEFAULT_ENGINE_LAB`；
   - 引擎包目录 = `<仓库根>/src`（`paths.engine_src_root()`，`engine_link` 的 `sys.path` 吃这一发）；
   - 解释器（桌面壳）：环境变量 `NEO_STUDIO_PYTHON` → 设置 `python` → `<安装目录>/.venv` → PATH 的 `python`；
     **不再写死任何机器上的绝对路径**，本机 dev 那一条写进 `data/configs/studio_config.json` 的 `python`。
@@ -76,7 +76,7 @@
 - 启动期 import 预算（引擎侧，2026-12-02）：`families/minimaxh3.py` 的官方 modular 件从模块顶部挪进
   函数内惰性 import —— 同机同解释器同模型根、`git worktree` 取 HEAD 逐位对照：
   `import neolab.engine.api` **5840ms → 1697ms**、`engine_link.build()` 全程 **5480ms → 1627ms**
-  （账本 `neo-engine-lab/tmp/acct_*.txt`，常驻判据 `tests/test_startup_import_budget.py`）。
+  （账本存于旧引擎仓库 `tmp/acct_*.txt`，常驻判据 `tests/test_startup_import_budget.py`）。
   桌面壳的窗口与握手不为这 3.8s 等 —— 官方件在真要用的那一发才付税（3887ms，出片路径上）。
 - 设置页逐格给 `*_source`（env / config / packaged / probe / default）与 `engine_src` + `engine_src_ready`；
   改了 `data_dir` / `model_root` / `engine_repo` / `python` / `port` / `listen` 后 `restart_required`

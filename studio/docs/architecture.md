@@ -93,7 +93,7 @@ Neo-Studio/
   `paths._resolve_data_dir`），`.gitignore` 按「目录名 + 文件名」两头兜（`configs/`、
   `**/model_hub.json`、`**/llm_config.json`、`**/*.local.json`、`.env*`）。判据
   `tests/test_git_hygiene.py` 用 `git check-ignore` 真查规则，并钉「跟踪清单里不许出现这些名字」。
-  缺口清单的真源已迁去引擎侧（`neo-engine-lab/src/neolab/engine/catalog/models.json`，Studio 经
+  缺口清单的真源已迁去引擎侧（`engine/src/neolab/engine/catalog/models.json`，Studio 经
   `paths.engine_src_root()` 解析、不再随包副本），原先那条「目录资产不许被挡」的守卫随迁出退役。
 - **清除要显式**：保存口是 merged 语义（留空 = 不改），清除必须发显式空串（前端「清除 Token」按钮）。
 - **已知限制（当前接受）**：盘上那一份是明文，随数据根目录的权限走。落盘加密（DPAPI 一类）做过
@@ -166,7 +166,7 @@ Neo-Studio/
   用户对着「读取模型家族与 LoRA 清单中…」干等。
 - 刷新口径逐条不破：新权重落盘 / 清过签名缓存 / 注册新家族 / 换模型根 = 引擎指纹变 → 逐发重判；
   清签名重扫 = 后端缓存作废；补齐落位 = 后端 + 前端两侧一起作废（`done_count` 变大即触发）。
-- 判据：`neo-engine-lab/tests/test_registry_list_models_memo.py`（memo 边界与 `qform:` 落盘）、
+- 判据：`engine/tests/test_registry_list_models_memo.py`（memo 边界与 `qform:` 落盘）、
   `app/tests/test_model_listing_cache.py`（lite 形状 / 命中 / 作废 / TTL / 键敏感性 / 路由线程 /
   补齐落位作废）、`web/tests/js/m18-model-cache.test.mjs`（去重 / 作废代数 / 失败不缓存 / 预热 /
   页面契约）、`web/tests/js/m8-home.test.mjs`（「面板先开、清单随后补」）。

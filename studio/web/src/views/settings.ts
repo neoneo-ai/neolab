@@ -160,7 +160,7 @@ export async function renderSettings(host: HTMLElement, ctx?: PageContext): Prom
   ));
   form.body.appendChild(dirButtons());
   form.body.appendChild(field(t("引擎仓库根"), engineRepo,
-    [t("neo-engine-lab 仓库位置"), rootSourceLine(cur, "engine_repo"), engineSrcLine(cur)]
+    [t("引擎仓库位置"), rootSourceLine(cur, "engine_repo"), engineSrcLine(cur)]
       .filter(Boolean).join(" · ")));
   form.body.appendChild(field(t("引擎解释器"), python,
     t("填某个环境的 python.exe 绝对路径（其下要有引擎依赖 torch）；留空 = 桌面壳按 环境变量 → 设置 → .venv → PATH 探测")));

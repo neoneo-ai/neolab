@@ -69,7 +69,7 @@ GEN_LORA_STRENGTH = (0.0, 2.0)
 GEN_ROLE_MAX = 32
 GEN_PATH_MAX = 300
 # 参数键白名单与前端 `GenParamSeed`（web/src/lib/gen-params.ts）逐字一致：多收一键就是往请求体里
-# 塞一颗内核不认的键。范围照引擎契约（neo-engine-lab/docs/engine_api.md）给，超界的预设发出去必失败。
+# 塞一颗内核不认的键。范围照引擎契约（engine/docs/engine_api.md）给，超界的预设发出去必失败。
 GEN_TEXT_KEYS = ("family", "sampler", "scheduler", "attn", "quant", "negative")
 GEN_TEXT_MAX = {"negative": 800, "family": 64, "sampler": 32, "scheduler": 32, "attn": 16, "quant": 16}
 GEN_NUM_KEYS = {

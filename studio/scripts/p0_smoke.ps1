@@ -25,8 +25,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'logs') | Out-Null
 $env:NEO_STUDIO_DATA = $dataDir
 $env:NEO_STUDIO_WEB_DIST = Join-Path $root 'web\dist'
 $env:PYTHONPATH = Join-Path $root 'app'
-# NEO_ENGINE_LAB is the engine REPO root (its src/ holds the neolab package) - not the src dir.
-if (-not $env:NEO_ENGINE_LAB) { $env:NEO_ENGINE_LAB = 'D:\Work\projects\neo-engine-lab' }
+# NEO_ENGINE_LAB is the engine subtree root (its src/ holds the neolab package) - not the src dir.
+# Default: monorepo sibling engine/ (studio root's parent + engine).
+if (-not $env:NEO_ENGINE_LAB) { $env:NEO_ENGINE_LAB = (Join-Path (Split-Path -Parent $root) 'engine') }
 if (-not $env:NEO_MODEL_ROOT) { $env:NEO_MODEL_ROOT = 'F:\models' }
 
 # The chain entry is neostudio.launcher: window-first, so the handoff and the ready line do NOT

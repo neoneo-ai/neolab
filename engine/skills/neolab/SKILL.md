@@ -1,6 +1,6 @@
 ---
 name: neolab
-description: 驱动 neo-engine-lab 自研引擎（neolab CLI / python -m neolab.engine / 常驻 HTTP 服务）出图出片、查询（health/manifest/models）、模型取件（download）、预装载（preload）与 GPU 显存窗口纪律。检查引擎就绪、选家族/量化/注意力档、拼生成命令、驱动常驻服务、或跑 GPU 任务前腾显存时使用。
+description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.engine / 常驻 HTTP 服务）出图出片、查询（health/manifest/models）、模型取件（download）、预装载（preload）与 GPU 显存窗口纪律。检查引擎就绪、选家族/量化/注意力档、拼生成命令、驱动常驻服务、或跑 GPU 任务前腾显存时使用。
 ---
 
 # neolab — 自研引擎 agent cookbook

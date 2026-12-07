@@ -14,7 +14,7 @@
 
 ## 解释器口径
 
-- **M0–M1 用 unsloth venv 跑**（`neo-engine-lab/RUNTIME.md` 指定的试验解释器，免重复下载 ~4GB GPU 库）。
+- **M0–M1 用 unsloth venv 跑**（`engine/RUNTIME.md` 指定的试验解释器，免重复下载 ~4GB GPU 库）。
   只 import 其中的 Apache/BSD 库（torch / diffusers / transformers / av / safetensors），
   **不 import `studio` 包本体** —— 该 venv 是库环境，不构成 AGPL 派生。
 - 发布构建建独立 venv（以 `pyproject.toml` 的 dependencies 为准）。
@@ -28,7 +28,7 @@
 
 | 套件 | 解释器 | 为什么 |
 | --- | --- | --- |
-| `neo-engine-lab/tests`（引擎） | unsloth venv 那一发（torch / diffusers / safetensors 齐） | 引擎侧要 GPU 库与真权重；lane 门禁见 `neo-engine-lab/RUNTIME.md` |
+| `engine/tests`（引擎） | 系统 Python 3.13（neolab 的 editable 安装指 `engine/src`，torch 2.13+cu132 已装） | 2026-12-07 迁移实测：unsloth venv 没装 neolab、跑不了引擎测试（旧口径有误）；lane 门禁见 `engine/RUNTIME.md` |
 | `Neo-Studio/tests` + `app/tests` | **系统 Python 3.13**（`C:\Users\tony\AppData\Local\Programs\Python\Python313\python.exe`） | `tests/test_media_preview.py` 要 `imageio-ffmpeg`（自带那份 ffmpeg），unsloth venv 没装 → 用它跑就是 6 条红项假警报 |
 
 - 基线（2026-12-02 实测）：`tests + app/tests` = **314 passed**；
@@ -46,7 +46,7 @@
 - 引擎是 **import 期读 env** 的：`paths.apply_engine_env()` 在 import 引擎之前把生效根搬进
   `NEO_MODEL_ROOT` / `NEO_ENGINE_CACHE`（家族签名缓存 → `<数据根>/cache/`）；产物根走
   `paths.out_root()` 显式传参（`EngineAPI(out_root=...)`）。引擎侧那三枚环境变量的生效处与缺省值
-  见 `neo-engine-lab/RUNTIME.md` 的「引擎侧根」表。
+  见 `engine/RUNTIME.md` 的「引擎侧根」表。
 - 于是 `data_dir` / `model_root` / `engine_repo` / `python` / `port` / `listen` 改了要**重启**才生效：
   设置页按启动快照比对，用 `restart_required` 点名要重启的那几格 —— 界面不假装当场生效。
 - 「重扫家族」清的签名缓存候选第一项就是 `<数据根>/cache/engine_model_families.json`

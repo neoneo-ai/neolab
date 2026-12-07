@@ -1,6 +1,6 @@
 # Neo-Studio
 
-自研引擎 `neo-engine-lab` 的**桌面端与 Web 端**。零 ComfyUI：引擎进程内直装量化权重出图出片，
+自研引擎（同仓库 `engine/` 子树）的**桌面端与 Web 端**。零 ComfyUI：引擎进程内直装量化权重出图出片，
 桌面壳是 **Tauri 2**（Rust + WebView2），形态对齐 Unsloth Studio 的桌面框架。
 
 独立于原版 ComfyUI-Neo-Studio（`F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`），
@@ -129,8 +129,8 @@ powershell -File packaging\build.ps1
 
 ## 事实
 
-- 引擎：`D:\Work\projects\neo-engine-lab`（aiohttp 服务 + 出图 + 双流视频 + 全参考已验收）。
-- 引擎契约：`neo-engine-lab/docs/engine_api.md`（路由、请求体、30+ 错误码、帧网格 `17n+5`）。
+- 引擎：同仓库 `engine/` 子树（aiohttp 服务 + 出图 + 双流视频 + 全参考已验收）。
+- 引擎契约：`engine/docs/engine_api.md`（路由、请求体、30+ 错误码、帧网格 `17n+5`）。
 - 模型资产：`F:\models`（引擎 registry 的 `MODEL_ROOT`，本项目配置化，默认沿用）。
 - 桌面框架范本：`C:\Users\tony\.unsloth\studio\`（`src-tauri` / `backend` / `frontend` /
   `run/desktop_backend.json` / `desktop_capability_cache.json` / `tauri.log`）。

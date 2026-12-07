@@ -15,11 +15,11 @@ import os
 from pathlib import Path
 
 APP_NAME = "Neo-Studio-Desktop"
-DEFAULT_ENGINE_LAB = Path(r"D:\Work\projects\neo-engine-lab")
+DEFAULT_ENGINE_LAB = Path(r"D:\Work\projects\neolab\engine")
 DEFAULT_MODEL_ROOT = Path(r"F:\models")
 DEFAULT_PORT = 8765
 DATA_DIRNAME = "data"
-# 引擎仓库根的两级探测（随包形态 `<安装目录>/engine`、开发形态「安装目录同级 neo-engine-lab」）；
+# 引擎仓库根的两级探测（随包形态 `<安装目录>/engine`、开发形态「安装目录同级 engine」= monorepo `neolab/engine`）；
 # 解析顺序见 engine_lab_root()：环境变量 > 设置键 > 探测 > 本机默认。
 ENGINE_DIRNAME = "engine"
 # 可重生成缓存根：引擎家族签名缓存落这里（换数据目录 = 缓存跟着走，不污染安装目录）。
@@ -325,7 +325,7 @@ def _root_of(cfg_key: str, env_name: str, default: Path, candidates=None) -> tup
 
 
 def _engine_lab_candidates() -> list:
-    """默认根的两级探测：随包 `<安装目录>/engine`（便携形态）→ 安装目录同级 `neo-engine-lab`（开发形态）。"""
+    """默认根的两级探测：随包 `<安装目录>/engine`（便携形态）→ 安装目录同级 `engine`（开发形态 = monorepo `neolab/engine`）。"""
     root = install_root()
     return [root / ENGINE_DIRNAME, root.parent / DEFAULT_ENGINE_LAB.name]
 

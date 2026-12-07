@@ -1,7 +1,7 @@
 """aiohttp 装配：/engine/*（引擎契约）+ /studio/*（应用层）+ 静态托管前端。
 
 三条口径：
-1. 引擎契约路由与 neo-engine-lab/docs/engine_api.md 逐字对齐，错误码原样透传。
+1. 引擎契约路由与 engine/docs/engine_api.md 逐字对齐，错误码原样透传。
 2. 引擎装不起来 = 503 + engine_unavailable，绝不答假的 ok。
 3. 静态响应带 no-store（旧 JS 被缓存端出来会与新模块拼成 ES 模块图后链接错误、整页只剩顶栏）。
 """

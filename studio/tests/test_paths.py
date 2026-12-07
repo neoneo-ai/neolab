@@ -38,6 +38,11 @@ def test_defaults_match_engine_status_quo(tmp_path, monkeypatch):
     """不设环境变量时与引擎现状逐位一致（engine_gaps.md 第 4 项判据）。"""
     for key in ("NEO_STUDIO_DATA", "NEO_MODEL_ROOT", "NEO_ENGINE_LAB"):
         monkeypatch.delenv(key, raising=False)
+    # 安装目录、锚点、数据根全钉进 tmp：这条判据测的是「默认值解析」，不许读真机状态——
+    # 真机设置恰好钉着与默认同值的 engine_repo 时断言靠巧合相等，默认值一换（或 CI 新克隆）就假红。
+    monkeypatch.setenv("NEO_STUDIO_INSTALL_DIR", str(tmp_path / "install"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.setenv("NEO_STUDIO_DATA", str(tmp_path / "data"))
     paths.reset_path_cache()
     assert paths.model_root() == paths.DEFAULT_MODEL_ROOT
     assert paths.engine_lab_root() == paths.DEFAULT_ENGINE_LAB

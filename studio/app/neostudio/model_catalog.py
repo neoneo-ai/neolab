@@ -1,6 +1,6 @@
 """缺口清单：内核认得出的那几家要哪些文件、落在模型根哪一级、缺了去哪取。
 
-数据真源在引擎侧（`neo-engine-lab/src/neolab/engine/catalog/models.json`，v2）：`catalog_path()`
+数据真源在引擎侧（monorepo `engine/src/neolab/engine/catalog/models.json`，v2）：`catalog_path()`
 经 `paths.engine_src_root()` 解析（环境变量 > 设置键 > 随包探测 > 本机默认），Studio 不再
 随包副本 —— 两份副本必然漂移（仓库 / 路径 / 校验和谁真谁旧）。引擎仓库不在位时
 `load_catalog` 显式报 `catalog_missing`，缺口面板说「清单不可用」，不拿旧数据糊弄。

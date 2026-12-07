@@ -59,7 +59,7 @@ def scan(root: Path = MODELS_ROOT, min_size_mb: int = 50):
 
 
 def main(argv):
-    out = Path(r"D:\Work\projects\neo-engine-lab\reports\model_index.json")
+    out = Path(__file__).resolve().parents[3] / "reports" / "model_index.json"
     entries = scan()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")

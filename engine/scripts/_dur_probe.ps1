@@ -1,5 +1,5 @@
 param([string]$Marker = 'not gpu', [int]$Peek = 12, [string]$Tail = '60')
-$root = 'd:\Work\projects\neo-engine-lab'
+$root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 New-Item -ItemType Directory -Force -Path "$root\tmp" | Out-Null
 $argLine = "-m pytest -q --durations=$Tail -m `"$Marker`""

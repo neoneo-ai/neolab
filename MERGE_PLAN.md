@@ -123,7 +123,7 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
       （保留 `data/`、`reports/`、`skills/`；`kilo.json` 按旧惯例不入库，需要时本地另放。实跑时另排除了 `*.egg-info`）
 - [x] `git add -A` 前用 `git status` 核对：无大文件混入（`reports/*.png` 等应已被 `.gitignore` 挡住）、无凭证件
       —— 实测跟踪文件数 **415 = 旧仓库 414 + 本计划**（robocopy 把 `MERGE_PLAN.md` 带进了 engine/，已移到仓库根）
-- [ ] 提交 `chore: 迁入引擎子树（源 neo-engine-lab@072ac08）`
+- [x] 提交 `638d0e4` `chore: 迁入引擎子树（源 neo-engine-lab@072ac08）`
 - [x] **执行中发现（重要）**：引擎 fast lane 实际跑在**系统 py3.13**——neolab 的 editable 装在系统 python 上、指向旧仓库 src；unsloth venv 反而没装 neolab（studio/RUNTIME.md「引擎测试用 unsloth venv」与现实不符）。迁移时已 `pip install -e engine` 把 editable **重指向新树**（`import neolab` → `neolab/engine/src/neolab/`，实测确认）；P5 写根 RUNTIME.md 时按实测更正口径
 - 验收（fast lane 用**系统 python**；Tier B 系统 python 与 unsloth venv 各验一次）：
   - [x] `python -m pytest` fast lane：**771 passed / 1 skipped / 6 deselected / 350s，零失败**
@@ -136,7 +136,7 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 - [x] robocopy 迁入（实跑排除清单与计划略有出入：`data/run/tmp/logs/dist/web\dist` 用**全路径**排除——`pose/dist` 是跟踪资产不能按目录名 `dist` 排除；另排 `.tmp-m7`、`*.log`、`.i18n-strings.json`）
 - [x] 跟踪文件数对账：**275 = 旧仓库 275** ✓
 - [x] `npm install`；`npm --prefix web install`；`npm run build:web`（vite ✓ 1.49s）
-- [ ] 提交 `chore: 迁入 Studio 子树（源 Neo-Studio@e85a54f）`
+- [x] 提交 `684622f` `chore: 迁入 Studio 子树（源 Neo-Studio@e85a54f）`
 - [x] **执行中发现（两条命令口径坑，P6 要修 CI）**：
   1. 旧 CI 的 `npm --prefix web exec -- tsc --noEmit` 是**错调用**——npm exec 不改 CWD，tsc 在仓库根找不到 tsconfig，打 help 退出 1（旧 workflow 从未跑过发布构建，故未暴露）。正确命令 = `npm --prefix web run typecheck`
   2. **根** `package.json` 的 `test:js` 是坏捷径（直接 `node --test` 跑 .mjs，不先编 TS 到 `.tmp-m7`，必红）；正确命令 = `npm --prefix web run test:js`（先编译再逐文件跑）。根捷径原样保留不动（非本次范围）
@@ -148,22 +148,46 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 
 ### P3 跨仓库耦合切换（1–2 天，核心工作量）
 
-按 §1.2 清单逐项改，**一个子系统一个 commit**：
+按 §1.2 清单逐项改（实跑改动互相牵连——测试判据钉着新路径——P3 收口为**一个 commit**，38 个文件）：
 
-- [ ] a) `paths.py`：同级探测 `neo-engine-lab` → `engine`；`DEFAULT_ENGINE_LAB` 更新为新兜底路径
-- [ ] b) `engine_link.py`：文案改 monorepo 口径；`engine_version()` 改子树限定 `git log -1 --format=%h -- .`
-- [ ] c) `lib.rs`：Rust 侧同级探测与默认路径同步（与 a 同一条链，判据 `cargo test --lib root_resolution`）
-- [ ] d) `p0_smoke.ps1` 默认 `NEO_ENGINE_LAB`
-- [ ] e) `model_families.py` / `model_catalog.py`：文案核对 + 路径验证（机制随 `engine_lab_root()` / `engine_src_root()`）
-- [ ] f) 引擎 `scripts/harness/startup_account.py:32` → `ROOT.parent / "studio" / "app"`
-- [ ] g) 测试判据更新：`test_paths_roots.py` · `test_paths.py` · `test_service.py` · `test_model_families.py`
-- [ ] h) Studio 现行文档引用：`pyproject.toml` 注释 · `README.md` 事实节 · `RUNTIME.md` · `docs/{dev,engine_gaps,architecture,isolation}.md`
+- [x] a) `paths.py`：同级探测 `neo-engine-lab` → `engine`；`DEFAULT_ENGINE_LAB` → `D:\Work\projects\neolab\engine`
+      （`_engine_lab_candidates()` 用 `DEFAULT_ENGINE_LAB.name` 拼同级候选，改常量即切链）
+- [x] b) `engine_link.py`：文案改 monorepo 口径；`engine_version()` 改子树限定 `git log -1 --format=%h -- .`
+      （实测：新树报 `638d0e4`，不再随无关子树的提交走）
+- [x] c) `lib.rs`：Rust 侧同级探测 `join("engine")` + 默认 `D:\Work\projects\neolab\engine`；`cargo test --lib` 14 passed
+- [x] d) `p0_smoke.ps1` 默认 `NEO_ENGINE_LAB` = `Join-Path (Split-Path -Parent $root) 'engine'`（随仓库位置走，不写死）
+- [x] e) `model_families.py` / `model_catalog.py`：文案核对完毕（机制随 `engine_lab_root()`，无路径改动）
+- [x] f) 引擎 `scripts/harness/startup_account.py:32` → `ROOT.parent / "studio" / "app"`
+- [x] g) 测试判据更新：`test_paths_roots.py`（5 处，tmp 目录名同步）· `test_paths.py`（**顺手修 hermetic 洞**：
+      `test_defaults_match_engine_status_quo` 原靠真机配置碰巧过，现钉 `NEO_STUDIO_INSTALL_DIR`/`APPDATA`/`NEO_STUDIO_DATA` 到 tmp）
+      · `test_service.py` / `test_model_families.py` 核对无需改（桩路径机制不变）
+- [x] h) Studio 现行文档引用：`pyproject.toml` · `README.md` · `RUNTIME.md`（含解释器口径更正，见 P1 发现）
+      · `docs/{dev,engine_gaps,architecture,isolation}.md`；另 web 文案（`settings.ts`/`i18n-en.ts`「引擎仓库位置」）
+      与 11 个文件的注释前缀 `neo-engine-lab/` → `engine/`；引擎子树身份文案（`README.md`/`AGENTS.md`/
+      `docs/architecture.md`/`docs/index.md`/`skills/neolab/SKILL.md` 标题行）同步改 neolab 口径
 - 验收：
-  - [ ] Studio pytest 全绿（含新判据）；`cargo test --lib` 绿
-  - [ ] `scripts/p0_smoke.ps1` 全链路过（默认路径即新仓库）：`/studio/startup/status` 到 `ready`、`/engine/*` 全 200
-  - [ ] `scripts/dev-web.ps1 -Smoke` 三条冒烟过；`-Dev` 热更新链路通
-  - [ ] 引擎 `python -m pytest` 仍全绿
-  - [ ] 复扫：`neo-engine-lab` 字样只残留于历史记录（`PROGRESS.md`、`reports/`）与兜底文案
+  - [x] Studio pytest 全绿（含新判据）：`python -m pytest -q --basetemp=D:\tmp\np-studio-basetemp` **415 passed / 43s**；
+        `cargo test --lib` **14 passed**
+  - [x] `scripts/p0_smoke.ps1` 全链路过（默认路径即新仓库）：**PASS**——`engine_repo=D:\Work\projects\neolab\engine`、
+        startup `ready`、路由全 200、400 拒绝判据与 `restart_required` 判据照旧
+  - [x] `dev-web.ps1 -Smoke` 三条冒烟过（逐条实测）：`smoke_web.py` **exit=0 全绿**；`smoke_m9.py` **exit=0**
+        （8 条 GPU 出图判据按闸跳过、不计失败）；`smoke_pair.py` **exit=0**（需服务 `--listen lan`，loopback 必红属预期）。
+        `-Dev` 热更新链路通：build ✓ → 服务 8765 ✓ → vite 5173 ✓ → 代理 `/studio/info` ✓
+  - [x] 引擎 `python -m pytest` 仍全绿：**exit=0**，进度 100% 仅 1 skip（MOSS_ae 权重件缺失，环境性）、
+        GPU window NO-GO（显存余量 460MB）deselect 6 条 Tier C；最终计数行因 `*>` 重定向竞态没落进日志，以退出码为准
+  - [x] 复扫：`git grep neo-engine-lab` 残留全部为历史记录类——`reports/**`、`PROGRESS.md`、`docs/migration-plan.md`、
+        `reports/M0-M3.md`、spike 脚本默认路径、reference 工具散文、本计划自身；`engine_gaps.md` 两处带日期历史指称
+        改写为「旧引擎仓库」口径。**零功能性残留**
+- [x] **执行中发现（三条，均不阻塞，记录在案）**：
+  1. **机器级持久化设置优先于探测**：锚点指向的旧数据目录里 `studio_config.json` persist 了
+     `engine_repo=D:\Work\projects\neo-engine-lab`（config > probe > default），所以 data_dir 指旧数据目录的服务
+     仍解析到旧仓库（`engine_version=072ac08` 属此类，非迁移 bug）。**P7 旧仓库改名后这条设置会悬空**，
+     届时要清锚点与旧数据目录里的 `engine_repo`/`data_dir`/`python` 键（引擎会显式报 `engine_repo_missing`，不静默）
+  2. **`dev-web.ps1 -Smoke` 的「挂起」假象**：脚本本身跑完即退，但 smoke 模式不收摊服务/vite，detached 子进程持有
+     调用方管道句柄 → 调用侧 `*>` 重定向等 EOF 看起来像挂死。手动跑法：输出重定向到文件 + 事后 `-Stop`。本阶段不改脚本
+  3. **`smoke_m9.py` 判据 8 是既有脚本缺陷**（新旧仓库字节一致）：要求产物根已有图片行，却不理会 GPU 跳过闸——
+     干净数据目录 + 无 `--gpu` 时必红；旧仓库一直靠 `data/output` 里 55 件历史产物通过。验收时在干净目录种一张图通过；
+     修脚本属功能改动，超出本次边界，留给后续
 
 ### P4 依赖统一 + R6 守卫（0.5 天）
 

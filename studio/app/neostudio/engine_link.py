@@ -1,4 +1,4 @@
-"""引擎进程内直连：把 neo-engine-lab/src 加进 sys.path，构造 EngineAPI。
+"""引擎进程内直连：把引擎子树的 src（monorepo `engine/src`）加进 sys.path，构造 EngineAPI。
 
 不静默降级：引擎装不起来（缺 torch / 缺仓库 / import 报错）时返回显式 detail，
 由 service.py 在 /engine/* 上答 503 + 明细（engine_starting / engine_unavailable），绝不返回假的 ok。
@@ -84,8 +84,8 @@ def _build_into(handle: EngineHandle, device: str) -> EngineHandle:
             "code": "engine_repo_missing",
             "message": f"引擎仓库不存在：{lab}",
             "detail": f"引擎包目录应为 {src}（设置项「引擎仓库根」/ 环境变量 NEO_ENGINE_LAB）",
-            "remedy": "在设置「引擎仓库根」填 neo-engine-lab 的绝对路径（其下有 src/neolab），保存后重启服务；"
-                      "便携版把 engine/src 放在 exe 同级即可自动认出",
+            "remedy": "在设置「引擎仓库根」填引擎子树根（其下有 src/neolab；monorepo 开发形态即 <neolab>/engine，默认自动探测），"
+                      "保存后重启服务；便携版把 engine/src 放在 exe 同级即可自动认出",
         }
         handle.state = STATE_FAILED
         handle.stage("repo_missing", "引擎仓库缺失")
@@ -159,12 +159,13 @@ def start_build(device: str = "cuda") -> EngineHandle:
 
 
 def engine_version() -> str:
-    """引擎侧版本快照标识：仓库 git 短哈希，取不到就标 source。"""
+    """引擎侧版本快照标识：monorepo 里最近一次碰到引擎子树的提交短哈希
+    （子树限定，不跟其他子树的无关提交走），取不到就标 source。"""
     import subprocess
 
     lab = paths.engine_lab_root()
     try:
-        out = subprocess.run(["git", "-C", str(lab), "rev-parse", "--short", "HEAD"],
+        out = subprocess.run(["git", "-C", str(lab), "log", "-1", "--format=%h", "--", "."],
                              capture_output=True, text=True, timeout=5)
         if out.returncode == 0:
             return out.stdout.strip()

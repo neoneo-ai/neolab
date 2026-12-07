@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 PAYLOAD = {
     "prompt": "a portrait of an elderly woman with silver hair, warm window light, shot on 85mm",
@@ -22,7 +23,7 @@ PAYLOAD = {
     "lora": [{"path": r"F:\models\loras\MOSS\Moss-RealismEnhancer-V1.safetensors", "strength": 1.0}],
     "out_prefix": "m10_ui",
 }
-LAB = r"D:\Work\projects\neo-engine-lab"
+LAB = str(Path(__file__).resolve().parents[2])
 
 
 def call(base, path, body=None, timeout=60):

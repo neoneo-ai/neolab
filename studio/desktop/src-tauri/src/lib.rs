@@ -110,7 +110,7 @@ fn config_str(cfg: &Value, key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// 根的解析：环境变量 → 设置键 → 探测（随包 `engine/` → 安装目录同级 `neo-engine-lab`）→ 本机默认。
+/// 根的解析：环境变量 → 设置键 → 探测（随包 `engine/` → 安装目录同级 `engine`，即 monorepo 开发形态）→ 本机默认。
 /// 与 Python 侧 `paths._resolve_root` 同一条链，两边指同一个根。
 fn resolve_root(env_key: &str, cfg: &Value, cfg_key: &str, candidates: &[PathBuf], default: &str) -> PathBuf {
     if let Some(v) = std::env::var(env_key).ok().filter(|s| !s.trim().is_empty()) {
@@ -394,10 +394,10 @@ fn start_engine(app: AppHandle) {
             &cfg,
             "engine_repo",
             &[
-                install_dir.join("engine"),                                        // 随包形态
-                install_dir.parent().unwrap_or(Path::new(".")).join("neo-engine-lab"), // 开发形态：仓库同级
+                install_dir.join("engine"),                                    // 随包形态
+                install_dir.parent().unwrap_or(Path::new(".")).join("engine"), // 开发形态：monorepo 根同级（neolab/engine）
             ],
-            r"D:\Work\projects\neo-engine-lab",
+            r"D:\Work\projects\neolab\engine",
         );
         let model_root = resolve_root("NEO_MODEL_ROOT", &cfg, "model_root", &[], r"F:\models");
         let spec = sidecar::LaunchSpec {

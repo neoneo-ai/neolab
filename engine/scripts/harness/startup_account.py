@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-STUDIO_APP = ROOT.parent / "Neo-Studio" / "app"
+STUDIO_APP = ROOT.parent / "studio" / "app"
 OFFICIAL = ("diffusers.modular_pipelines.minimax_h3.before_denoise",
             "diffusers.modular_pipelines.minimax_h3.modular_pipeline")
 NAMES = ("patchify_video_latents", "MiniMaxH3PrepareLayoutStep",

@@ -4,7 +4,7 @@ import { familyShortName } from "./lib/gen-params";
 import type { GenPreset } from "./lib/gen-params";
 /**
  * 引擎契约客户端 —— 前端唯一网络出口。
- * 契约真值：neo-engine-lab/docs/engine_api.md + GET /engine/manifest
+ * 契约真值：engine/docs/engine_api.md + GET /engine/manifest
  * 铁律：错误码原样上屏，UI 不粉饰、不静默降级。
  */
 

@@ -216,8 +216,8 @@ def listing(api=None, lite: bool = False) -> dict:
 def _cache_candidates() -> list:
     """签名缓存的**所有**落点：`registry.FAMILY_CACHE` 是相对路径，跟着进程 CWD 说话。
 
-    真机同时存在三份（`D:\\Work\\projects\\Neo-Studio\\reports\\`、
-    `D:\\Work\\projects\\neo-engine-lab\\reports\\`、进程 CWD 下那份），服务端读的是
+    真机同时存在三份（monorepo 两子树的 `studio/reports/` 与 `engine/reports/`、
+    进程 CWD 下那份），服务端读的是
     它自己 CWD 那一份 —— 只清一处就是"清了一份服务端不读的文件"（`docs/engine_api.md`
     的三根坑）。候选按绝对路径去重，清的时候只动真实存在的那些。
 
@@ -232,7 +232,7 @@ def _cache_candidates() -> list:
     try:
         from neolab.engine import registry
         cands.append(Path(str(registry.FAMILY_CACHE)))
-        # 引擎仓库自己那份（`<lab>/src/neolab/engine/registry.py` 往上三级 = 仓库根）
+        # 引擎子树自己那份（`<lab>/src/neolab/engine/registry.py` 往上三级 = 引擎子树根）
         cands.append(Path(str(registry.__file__)).resolve().parents[3]
                      / "reports" / "engine_model_families.json")
     except Exception:

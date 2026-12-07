@@ -1,6 +1,6 @@
 """根设置生效链单测：模型根 / 引擎仓库根 / 解释器都要「填了就用」，并说清是谁让它生效的。
 
-口径：解析顺序 **环境变量 > 设置键 > 探测（随包 engine/ → 安装目录同级 neo-engine-lab）> 本机默认**；
+口径：解析顺序 **环境变量 > 设置键 > 探测（随包 engine/ → 安装目录同级 engine，即 monorepo 开发形态）> 本机默认**；
 `source` 一路带到设置页（从 0 起步的机器必须看得见「这一格是默认兜底」）。
 """
 from pathlib import Path
@@ -71,16 +71,16 @@ def test_engine_lab_packaged_beats_sibling(tmp_path, monkeypatch):
     """随包形态（`<安装目录>/engine`）优先于安装目录同级兄弟（开发形态）。"""
     monkeypatch.delenv("NEO_ENGINE_LAB", raising=False)
     (tmp_path / "install" / "engine").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "neo-engine-lab").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "engine").mkdir(parents=True, exist_ok=True)
     assert paths.engine_lab_root() == tmp_path / "install" / "engine"
     assert paths.engine_lab_source() == "packaged"
 
 
 def test_engine_lab_sibling_probe(tmp_path, monkeypatch):
-    """开发形态：安装目录同级有 neo-engine-lab 就认它，不再钉死 F: 盘那条默认。"""
+    """开发形态：安装目录同级有 engine（= monorepo neolab/engine）就认它，不再钉死 F: 盘那条默认。"""
     monkeypatch.delenv("NEO_ENGINE_LAB", raising=False)
-    (tmp_path / "neo-engine-lab").mkdir(parents=True, exist_ok=True)
-    assert paths.engine_lab_root() == tmp_path / "neo-engine-lab"
+    (tmp_path / "engine").mkdir(parents=True, exist_ok=True)
+    assert paths.engine_lab_root() == tmp_path / "engine"
     assert paths.engine_lab_source() == "probe"
 
 
@@ -88,7 +88,7 @@ def test_engine_lab_config_and_env_beat_probe(tmp_path, monkeypatch):
     monkeypatch.delenv("NEO_ENGINE_LAB", raising=False)
     lab = tmp_path / "pinned-lab"
     (lab / "src" / "neolab").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "neo-engine-lab").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "engine").mkdir(parents=True, exist_ok=True)
     settings.update({"engine_repo": str(lab)})
     assert paths.engine_lab_root() == lab
     assert paths.engine_lab_source() == "config"
@@ -106,7 +106,7 @@ def test_engine_lab_default_when_nothing_found(tmp_path, monkeypatch):
 def test_engine_src_root_follows_lab(tmp_path, monkeypatch):
     """engine_src_root = `<仓库根>/src`：engine_link 的 sys.path 与启动页都吃这一发。"""
     monkeypatch.delenv("NEO_ENGINE_LAB", raising=False)
-    lab = tmp_path / "neo-engine-lab"
+    lab = tmp_path / "engine"
     (lab / "src" / "neolab").mkdir(parents=True, exist_ok=True)
     assert paths.engine_src_root() == lab / "src"
     assert engine_link._engine_src() == str(lab / "src")

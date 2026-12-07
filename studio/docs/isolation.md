@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 代码位置 | `F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio` | `D:\Work\projects\Neo-Studio` |
 | 定位 | ComfyUI 插件 + 插件启动器 | **引擎桌面端 + Web 端**（无插件形态） |
-| 内核 | ComfyUI（8188）+ 桌面离线服务（8188+3 = 8191） | **neo-engine-lab（8765）**，零 ComfyUI |
+| 内核 | ComfyUI（8188）+ 桌面离线服务（8188+3 = 8191） | **neolab 引擎（8765）**，零 ComfyUI |
 | 桌面框架 | pywebview + WebView2（Python） | **Tauri 2（Rust）+ WebView2** |
 | 前端 | `studio/web/`（ComfyUI 扩展机制加载，带 shim 层） | `web/`（Vite + TS 从零写，只对接引擎契约） |
 | 单实例锁 | `Local\Neo.Studio.SingleInstance` | `Local\Neo.Studio.Desktop.SingleInstance` |

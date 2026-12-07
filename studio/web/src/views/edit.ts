@@ -365,7 +365,7 @@ export async function renderEdit(host: HTMLElement, ctx: PageContext): Promise<v
   }
 
   /* ---------------- 扩图拖框层（M14）：补边由前端画出来，补好的整图当 refs[0] ----------------
-   *  引擎不感知扩图模式（neo-engine-lab/src/neolab/engine/image_prep.py:8-12：补白后的底图当第 1 张
+   *  引擎不感知扩图模式（engine/src/neolab/engine/image_prep.py:8-12：补白后的底图当第 1 张
    *  参考图、目标画布走空潜变量、再挂扩图 LoRA）。源端把留白量交后端补，目标端自己画：拖框 →
    *  算四边留白 → 把原图连中灰边画成一张整图 → 上传 → 进 refs[0]，宽高给补边画布整幅缩到目标 MP。 */
   let outpaint: OutpaintHandle | null = null;

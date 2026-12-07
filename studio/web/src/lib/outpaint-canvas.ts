@@ -3,7 +3,7 @@
  *
  * 源端把「四边留白量」交给后端，由 ComfyUI 的 `ImagePadForOutpaint` 补在「原图归一化到 1MP
  * 那一层」，再 `ImageScaleToTotalPixels(目标 MP, steps=32)`。引擎不感知扩图模式
- * （`neo-engine-lab/src/neolab/engine/image_prep.py:8-12`：补白后的底图当第 1 张参考图、
+ * （`engine/src/neolab/engine/image_prep.py:8-12`：补白后的底图当第 1 张参考图、
  * 目标画布走空潜变量、再挂扩图 LoRA）—— 所以补边这一发在目标端由前端画出来：拖框 → 算留白
  * → 把原图连灰边一起画成一张整图 → 上传 → 进 `refs[0]`，宽高给补边画布整幅缩到目标 MP 的那一份。
  * 触发词本来就是「把纯灰区域补成场景的延续」，句子与图对得上。

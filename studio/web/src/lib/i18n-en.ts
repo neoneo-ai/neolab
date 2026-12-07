@@ -54,7 +54,7 @@ export const EN: Record<string, string> = {
   "manifest v{0} · 参考上限 图{1}": "manifest v{0} · ref limits: image{1}",
   "manifest 里没有出图家族": "No image family in the manifest",
   "manifest 里没有视频家族": "No video family in the manifest",
-  "neo-engine-lab 仓库位置": "neo-engine-lab repository location",
+  "引擎仓库位置": "engine repository location",
   "{0} / {1} 项{2}": "{0} / {1} items{2}",
   "{0} 列": "{0} columns",
   "{0} 吃 {1} 变体，DiT 已切到 {2}": "{0} takes the {1} variant - DiT switched to {2}",

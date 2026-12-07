@@ -1,7 +1,7 @@
 [project]
 name = "neo-studio"
 version = "0.1.0"
-description = "Neo-Studio desktop + web app for the neo-engine-lab engine (zero ComfyUI)"
+description = "Neo-Studio desktop + web app for the neolab engine (zero ComfyUI)"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 dependencies = [
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# 引擎本体在 D:\Work\projects\neo-engine-lab，其 GPU 依赖由引擎侧声明（见 RUNTIME.md）。
+# 引擎本体在 monorepo 的 engine/ 子树（同仓库），其 GPU 依赖由引擎侧声明（见 RUNTIME.md）。
 # 本项目不复制引擎依赖，只在需要进程内直连时把引擎 src 加进 sys.path。
 engine = [
     "torch>=2.9",

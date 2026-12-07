@@ -7,7 +7,7 @@
 3. 引擎能力位（`manifest.families[].capabilities`）是**权威来源**，本项目只在其上叠加
    「这条腿在 Neo-Studio 里到底做没做」的落地开关（`FEATURES`），不覆盖引擎的 False。
 
-引擎侧的拒绝口径（`neo-engine-lab/src/neolab/engine/schema.py`）：带 `refs` 而家族无
+引擎侧的拒绝口径（`engine/src/neolab/engine/schema.py`）：带 `refs` 而家族无
 `edit_multi_ref`、带 `lora` 而无 `lora`、带 `negative`/`cfg>1` 而无 `negative_cfg`、带锚点
 或参考而家族无对应位 —— 全是 `capability_unsupported` 显式拒绝。闸门的作用就是让这几种
 请求**在前端根本发不出去**。
