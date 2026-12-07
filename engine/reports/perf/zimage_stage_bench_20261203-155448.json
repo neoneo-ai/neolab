@@ -1,0 +1,696 @@
+{
+  "meta": {
+    "stamp": "20261203-155448",
+    "label": "int8",
+    "argv": [],
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "family": "z_image",
+    "prompt": "a small red cube on a white table, studio light, sharp focus, product photo",
+    "models_requested": {
+      "denoiser": "zimage/z_image_turbo_int8_convrot.safetensors"
+    },
+    "blocked_legs": 0,
+    "sizes": [
+      "832x1216"
+    ],
+    "steps": 9,
+    "rounds": 3,
+    "engine_policy_note": "出厂政策（M21）：check_determinism=False（首步双前向自检出厂关）；te_residency=cpu（条件塔 CPU 常驻，复用前 pinned 升回卡上）；一发收尾 session.settle() 交还缓存池（一发内不清池）"
+  },
+  "legs": [
+    {
+      "quant": "int8",
+      "residency_wanted": "off",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 25.373,
+      "stage_seconds": {
+        "denoiser_load": 7.227,
+        "condition_load": 12.848,
+        "condition": 1.395,
+        "step0": 0.683,
+        "step5": 1.3,
+        "sampling": 0.768,
+        "decode_load": 0.502,
+        "decode": 0.365
+      },
+      "condition_seconds": 1.395,
+      "mean_step_seconds": 0.29,
+      "step_seconds": [
+        0.547,
+        0.25,
+        0.282,
+        0.26,
+        0.253,
+        0.251,
+        0.264,
+        0.252,
+        0.25
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {},
+      "te_residency": "off",
+      "te_pinned": false,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477582336,
+      "first_step_bitwise": null,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_off_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22839,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "off",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 13.719,
+      "stage_seconds": {
+        "denoiser_load": 30.49,
+        "condition_load": 5.466,
+        "condition": 0.057,
+        "step0": 0.387,
+        "step5": 1.271,
+        "sampling": 0.758,
+        "decode_load": 0.453,
+        "decode": 0.011
+      },
+      "condition_seconds": 0.058,
+      "mean_step_seconds": 0.253,
+      "step_seconds": [
+        0.25,
+        0.248,
+        0.25,
+        0.251,
+        0.251,
+        0.269,
+        0.254,
+        0.251,
+        0.25
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {},
+      "te_residency": "off",
+      "te_pinned": false,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_off_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "off",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 13.71,
+      "stage_seconds": {
+        "denoiser_load": 44.305,
+        "condition_load": 5.471,
+        "condition": 0.06,
+        "step0": 0.404,
+        "step5": 1.261,
+        "sampling": 0.779,
+        "decode_load": 0.431,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.061,
+      "mean_step_seconds": 0.255,
+      "step_seconds": [
+        0.26,
+        0.251,
+        0.251,
+        0.253,
+        0.253,
+        0.251,
+        0.27,
+        0.254,
+        0.253
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {},
+      "te_residency": "off",
+      "te_pinned": false,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_off_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "off",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 13.972,
+      "stage_seconds": {
+        "denoiser_load": 4.923,
+        "condition_load": 5.449,
+        "condition": 0.038,
+        "step0": 0.647,
+        "step5": 1.268,
+        "sampling": 0.776,
+        "decode_load": 0.436,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.038,
+      "mean_step_seconds": 0.284,
+      "step_seconds": [
+        0.517,
+        0.252,
+        0.257,
+        0.253,
+        0.253,
+        0.252,
+        0.269,
+        0.255,
+        0.25
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {},
+      "te_residency": "off",
+      "te_pinned": false,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": true,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_off_det_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "off",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 22.682,
+      "stage_seconds": {
+        "denoiser_load": 19.398,
+        "condition_load": 6.094,
+        "condition": 0.064,
+        "step0": 0.802,
+        "step5": 2.345,
+        "sampling": 0.871,
+        "decode_load": 0.587,
+        "decode": 0.025
+      },
+      "condition_seconds": 0.065,
+      "mean_step_seconds": 0.427,
+      "step_seconds": [
+        0.636,
+        0.388,
+        0.552,
+        0.6,
+        0.53,
+        0.271,
+        0.277,
+        0.292,
+        0.3
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {},
+      "te_residency": "off",
+      "te_pinned": false,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": true,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_off_det_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "off",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 67.679,
+      "stage_seconds": {
+        "denoiser_load": 48.681,
+        "condition_load": 9.123,
+        "condition": 1.187,
+        "step0": 2.139,
+        "step5": 5.25,
+        "sampling": 3.05,
+        "decode_load": 1.879,
+        "decode": 0.017
+      },
+      "condition_seconds": 1.187,
+      "mean_step_seconds": 1.14,
+      "step_seconds": [
+        1.974,
+        1.058,
+        1.059,
+        1.062,
+        0.968,
+        1.101,
+        1.048,
+        1.044,
+        0.95
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {},
+      "te_residency": "off",
+      "te_pinned": false,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": true,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_off_det_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 37.659,
+      "stage_seconds": {
+        "denoiser_load": 10.619,
+        "condition_load": 11.738,
+        "condition": 0.247,
+        "step0": 5.367,
+        "step5": 1.574,
+        "sampling": 0.942,
+        "decode_load": 0.569,
+        "decode": 0.078
+      },
+      "condition_seconds": 0.247,
+      "mean_step_seconds": 0.335,
+      "step_seconds": [
+        0.503,
+        0.314,
+        0.307,
+        0.311,
+        0.312,
+        0.327,
+        0.312,
+        0.334,
+        0.294
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_cpu_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 31.34,
+      "stage_seconds": {
+        "denoiser_load": 46.819,
+        "condition_load": 14.241,
+        "condition": 0.374,
+        "step0": 1.732,
+        "step5": 1.233,
+        "sampling": 0.743,
+        "decode_load": 0.512,
+        "decode": 0.013
+      },
+      "condition_seconds": 0.373,
+      "mean_step_seconds": 0.249,
+      "step_seconds": [
+        0.275,
+        0.246,
+        0.246,
+        0.246,
+        0.247,
+        0.246,
+        0.248,
+        0.247,
+        0.246
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_cpu_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 32.347,
+      "stage_seconds": {
+        "denoiser_load": 78.942,
+        "condition_load": 11.219,
+        "condition": 0.128,
+        "step0": 1.842,
+        "step5": 1.606,
+        "sampling": 0.966,
+        "decode_load": 0.506,
+        "decode": 0.116
+      },
+      "condition_seconds": 0.128,
+      "mean_step_seconds": 0.32,
+      "step_seconds": [
+        0.31,
+        0.306,
+        0.322,
+        0.32,
+        0.319,
+        0.336,
+        0.33,
+        0.325,
+        0.309
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_cpu_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 52.142,
+      "stage_seconds": {
+        "denoiser_load": 9.722,
+        "condition_load": 17.27,
+        "condition": 0.618,
+        "step0": 5.097,
+        "step5": 4.094,
+        "sampling": 2.066,
+        "decode_load": 1.43,
+        "decode": 0.113
+      },
+      "condition_seconds": 0.619,
+      "mean_step_seconds": 0.852,
+      "step_seconds": [
+        1.518,
+        0.785,
+        1.393,
+        0.617,
+        0.655,
+        0.639,
+        0.677,
+        0.728,
+        0.657
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": true,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_cpu_det_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 41.459,
+      "stage_seconds": {
+        "denoiser_load": 67.928,
+        "condition_load": 13.902,
+        "condition": 0.24,
+        "step0": 2.167,
+        "step5": 1.538,
+        "sampling": 0.962,
+        "decode_load": 0.499,
+        "decode": 0.074
+      },
+      "condition_seconds": 0.24,
+      "mean_step_seconds": 0.344,
+      "step_seconds": [
+        0.601,
+        0.304,
+        0.301,
+        0.321,
+        0.305,
+        0.305,
+        0.307,
+        0.332,
+        0.322
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": true,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_cpu_det_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 73.291,
+      "stage_seconds": {
+        "denoiser_load": 103.945,
+        "condition_load": 13.313,
+        "condition": 0.04,
+        "step0": 10.284,
+        "step5": 21.616,
+        "sampling": 13.532,
+        "decode_load": 0.534,
+        "decode": 2.611
+      },
+      "condition_seconds": 0.04,
+      "mean_step_seconds": 4.877,
+      "step_seconds": [
+        8.749,
+        4.267,
+        4.298,
+        4.434,
+        4.261,
+        4.353,
+        4.481,
+        4.447,
+        4.601
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": true,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\perf\\m21_int8_20261203-155448_int8_cpu_det_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22607,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    }
+  ]
+}

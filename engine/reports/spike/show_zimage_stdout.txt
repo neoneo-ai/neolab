@@ -1,0 +1,80 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+=== DiT �Ǽ���״��z_image_turbo_bf16��===
+{
+ "x_embedder.weight": [
+  3840,
+  64
+ ],
+ "x_embedder.bias": [
+  3840
+ ],
+ "cap_embedder.0.weight": [
+  2560
+ ],
+ "cap_embedder.1.weight": [
+  3840,
+  2560
+ ],
+ "t_embedder.mlp.0.weight": [
+  1024,
+  256
+ ],
+ "t_embedder.mlp.2.weight": [
+  256,
+  1024
+ ],
+ "final_layer.linear.weight": [
+  64,
+  3840
+ ],
+ "final_layer.adaLN_modulation.1.weight": [
+  3840,
+  256
+ ],
+ "x_pad_token": [
+  1,
+  3840
+ ],
+ "cap_pad_token": [
+  1,
+  3840
+ ],
+ "layers.0.attention.qkv.weight": [
+  11520,
+  3840
+ ],
+ "layers.0.attention.out.weight": [
+  3840,
+  3840
+ ],
+ "layers.0.attention.q_norm.weight": [
+  128
+ ],
+ "layers.0.feed_forward.w1.weight": [
+  10240,
+  3840
+ ],
+ "layers.0.feed_forward.w2.weight": [
+  3840,
+  10240
+ ],
+ "layers.0.attention_norm1.weight": [
+  3840
+ ],
+ "layers.0.adaLN_modulation.0.weight": [
+  15360,
+  256
+ ],
+ "layers.0.adaLN_modulation.0.bias": [
+  15360
+ ],
+ "noise_refiner.0.attention.qkv.weight": [
+  11520,
+  3840
+ ],
+ "context_refiner.0.attention.qkv.weight": [
+  11520,
+  3840
+ ],
+ "context_refiner.0.adaLN_modulation.0.weight": null

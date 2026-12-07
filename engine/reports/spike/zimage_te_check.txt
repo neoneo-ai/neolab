@@ -1,0 +1,42 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+=== 1) ǩ�� ===
+  qwen_3_4b.safetensors                    sig=True keys=398  (���� True)
+  qwen_3_4b_int8_convrot.safetensors       sig=True keys=1133  (���� True)
+  qwen3vl_4b_fp8_scaled.safetensors        sig=False keys=1217  (���� False)
+  qwen3vl_8b_int8_convrot.safetensors      sig=False keys=1258  (���� False)
+  qwen3.5_9b_int8_convrot.safetensors      sig=False keys=1409  (���� False)
+=== 2) ���� ===
+  cfg={'vocab_size': 151936, 'hidden_size': 2560, 'intermediate_size': 9728, 'num_hidden_layers': 36, 'head_dim': 128, 'num_attention_heads': 32, 'num_key_value_heads': 8, 'rms_norm_eps': 1e-06, 'rope_theta': 1000000.0, 'tie_word_embeddings': False}
+  ���ȴ۸���ʽ�ܾ���te_shape_bad
+=== 3) ���� ===
+  qwen_3_4b.safetensors                    keys=398 mapped=398 dropped={} required=398
+  qwen_3_4b_int8_convrot.safetensors       keys=1133 mapped=398 dropped={'input_scale': 245} required=398
+=== 4) ���װ�� ===
+  int8  keys_in_file=1133
+  int8  mapped=398
+  int8  required=398
+  int8  filled=398
+  int8  quantized=245
+  int8  dequantized=0
+  int8  plain=153
+  int8  missing=0
+  int8  unexpected=0
+  int8  resident_gib=4.203
+  dropped={'input_scale': 245} formats={'int8_tensorwise': 245}
+  bf16  filled=398 plain=398 missing=0 unexpected=0 resident_gib=7.492
+=== 5) ����ִ����nvfp4 ��װ�� ===
+  nvfp4 ��װ��ʽ�ܾ���quant_unsupported formats={'float8_e4m3fn': 177, 'nvfp4': 12}
+=== 6) tokenizer / ģ�� ===
+  template='<|im_start|>user\na red fox<|im_end|>\n<|im_start|>assistant\n'
+  ids[:6]=[151644, 872, 198, 64, 2518, 38835] n=11 pad=151643
+ fox<|im_end|>\n<|im_start|>assistant\n'
+=== 7) ������� ===
+  ctx=(1, 15, 2560) mask_true=15 pad_id=151643 finite=True
+  ͬ prompt ��λ=True
+  �� prompt max_abs=164.000000 (���� >0)
+  ˫����=(2, 15, 2560) pad λ=2 mask_true=28
+=== 8) ж�� ===
+  freed_bytes=8044936192 resident_after=0
+
+ALL_OK=True

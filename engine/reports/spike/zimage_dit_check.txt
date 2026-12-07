@@ -1,0 +1,20 @@
+BEYOND REALITY SUPER Z IMAGE 3.0 淡妆浓抹 FP8.sa   w=453 tmpl=453 quant=413 plain=40 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+redcraftFeb1126Latest_zibDistilledReddx2.saf   w=453 tmpl=453 quant=168 plain=285 zero=0 dropped=336 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIB-moodyWildMix_v3xeasonDISTILLED.safetenso   w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-darkBeastMar2126Latest_dbzit9DIMRclaw.sa   w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-divingZImageTurbo_v60_fp16.safetensors     w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-moodyProMix_zitV13_bf16.safetensors        w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-NSW_Photorealistic_90_fp8.safetensors      w=453 tmpl=453 quant=413 plain=40 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-zImageUltimateNSW_v20.safetensors          w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-大师pornmasterZImage_turboV35.safetensors    w=453 tmpl=453 quant=413 plain=40 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-红朝Red-15_bf16.safetensors                  w=454 tmpl=453 quant=0 plain=453 zero=0 dropped=1 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+z_image_bf16.safetensors                       w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+z_image_turbo_bf16.safetensors                 w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+z_image_turbo_int8_convrot.safetensors         w=453 tmpl=453 quant=170 plain=283 zero=0 dropped=340 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+z_image_turbo_Remix_realityV2.safetensors      w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-多元亚洲版intorealismZITAsian_v10_bf16.safete   w=453 tmpl=453 quant=233 plain=220 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-完美perfeczion_20_fp8.safetensors            w=453 tmpl=453 quant=413 plain=40 zero=0 dropped=0 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+ZIT-影级写实fasciumzImageTurbo_lastMERGE_fp16.sa   w=454 tmpl=453 quant=0 plain=453 zero=0 dropped=1 unmapped=0 shape_bad=0 L=30 nr=2 cr=2 heads=30/30 ffn=10240 cap=2560 in=16 out=16 pad=32 mod=4x256
+forward out=(1, 16, 4, 6) finite=True rms=0.1664
+forward b2=(2, 16, 4, 6) finite=True
+no_pad out=(1, 16, 4, 6) finite=True

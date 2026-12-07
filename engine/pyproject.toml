@@ -1,0 +1,35 @@
+[project]
+name = "neolab"
+version = "0.1.0"
+description = "MiniMax-H3 self-engine validation lab (no ComfyUI runtime)"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = []
+
+[project.scripts]
+# 命令行入口（agent 工具口径，docs/engine_api.md 的「命令行入口」节）：
+#   neolab = CLI 子命令面（image/video/models/manifest/health/jobs/job/cancel/unload/serve/download）
+#   neolab-server = 独立 GPU 服务入口（与 python -m neolab.engine.server 逐位同源）
+neolab = "neolab.engine.cli:main"
+neolab-server = "neolab.engine.server:main"
+#   neolab-wizard = 终端开机向导（独立交互脚本：健康→缺口→取件→探针→放行；判据与 CLI 同源，
+#                   也可 `python -m neolab.engine.wizard` 直接跑，无需重装）
+neolab-wizard = "neolab.engine.wizard:main"
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.9",
+    "diffusers==0.42.1",
+    "transformers>=5.0",
+    "accelerate>=1.13",
+    "safetensors>=0.5",
+    "comfy-kitchen==0.2.40",
+    "av>=14",
+    "einops",
+]
+test = ["pytest>=8"]
+
+# 引擎包内的非 .py 资产（模型缺口清单 v2 = 引擎侧唯一真源，桌面端也读这份）：
+# 非 editable 安装时要显式带上，不然 `neolab.engine.catalog` 找不到数据文件。
+[tool.setuptools.package-data]
+"neolab.engine" = ["catalog/*.json"]

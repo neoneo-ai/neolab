@@ -1,0 +1,373 @@
+"""家族插件层契约（M6-P0）：一个家族 = 一个 spec 文件，核心只读 spec。
+
+家族侧必须实现的 7 个钩子（6 道门逐条对应）：
+  detect(keys) -> bool                                   根键签名识别
+  cfg_from_header(shapes) -> dict                        骨架参数反解（G1）
+  load_assets(paths, device, dtype) -> dict              装载：量化直挂 + 常驻字节（G2）
+  condition(assets, req, device, dtype) -> dict          条件构造，只读参照公式（G3）
+  prepare_latent(assets, req, cond, device, dtype) -> Tensor
+  predict(assets, x, sigma, cond, req, device, dtype) -> Tensor（速度场，与 x 同形）
+  decode(assets, x, req, device, dtype) -> Tensor [1,C,H,W]（值域 [-1,1]）
+
+`load_assets` 返回的 assets 里有两个核心会读的契约键（其余键家族自用，核心不认）：
+  `stats`   —— 每角色的 {resident_bytes, file_bytes, quantized}，进会话显存账
+  `variant` —— 家族自报的训练变体名（家族认自己的权重名，核心不嗅探文件名；
+               核心只把它记进 metrics，变体相关的拒绝由家族在 condition 里自己判）
+
+视频家族（`media="video"`，M7）在此之上加 3 个多流钩子：`prepare_streams` /
+`predict_streams` / `decode_video`（签名见 FamilySpec 注释）。核心 `sample_streams` 只认
+"N 条流 + N 张 sigma 表"，条件行（首尾帧锚点、参考）由家族前置，核心不认条件行语义。
+
+数据侧 4 份口径：`LatentSpec`（潜空间，含视频帧网格）、`SamplingSpec`（sigma 表 + kernel
+集合，G4）、`Capabilities`（能力位，G6）、`FamilySpec.media`（image/video 分派位）。
+`scripts/m6_family_<id>.py` 用同一套 runner 跑三族门。
+
+硬约束：`engine/` 核心（除 `families/`）不得出现家族名，也不得 import ComfyUI。
+"""
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from neolab.errors import EngineError  # 叶子层共用异常：见 docs/architecture.md §2
+from neolab.quant.header import (
+    FORM_QUANT,  # 码制事实表（出厂档判据与解析期 `check_role_quant` 同源）
+)
+
+
+@dataclass(frozen=True)
+class RoleSpec:
+    role: str               # dit / te / vae / tae / lora
+    required: bool = True
+    default: str = ""       # F:\models 下的相对文件名（registry 解析成绝对路径）
+    quant_ok: tuple = ()    # 该角色可接受的量化格式标记（文件名格式串）
+
+
+@dataclass(frozen=True)
+class LatentSpec:
+    latent_channels: int
+    spatial_down: int       # VAE 空间下采样倍率
+    patch: int              # patchify 边长（1 = 不 patchify）
+    align: int              # 像素边长必须整除（32 = 编码器只吃 32 的倍数）
+    tokens_per_slot: int = 1  # 参考图槽对目标 token 的展开倍数（img_mask 用）
+    temporal_down: int = 1  # 视频 VAE 每个编码块保留的 latent 帧数（1 = 图像家族；H3 是 5）
+    frames_chunk: int = 0   # 出厂视频 VAE 的 clip_length（0 = 走 temporal_down*(lt-1)+1 简单网格）
+    frames_base: int = 1    # 官方网格余数：frames = frames_chunk*n + frames_base
+
+    def grid(self, height, width):
+        if height % self.align or width % self.align:
+            raise EngineError("size_not_aligned",
+                              f"{height}x{width} 不能被 {self.align} 整除")
+        lh, lw = height // self.spatial_down, width // self.spatial_down
+        if lh % self.patch or lw % self.patch:
+            raise EngineError("latent_grid_indivisible",
+                              f"潜变量格 {lh}x{lw} 不能被 patch={self.patch} 整除")
+        return lh, lw
+
+    def tokens(self, height, width):
+        lh, lw = self.grid(height, width)
+        return lh * lw // self.patch ** 2
+
+    # ---- 视频格（M7）：帧网格口径由家族 latent 规格定，核心不认家族 ----
+    def video_grid(self, frames, height, width):
+        """(latent_t, lh, lw)。
+
+        口径写死、不静默降级：出厂视频 VAE 的 encode/decode 是 `clip_length*n + base` 像素帧
+        <-> `tokens_chunk*n + 2` latent 帧（H3 是 17n+5 <-> 5n+2）。收到 17/21/40 这类越格值
+        直接 `frames_invalid`，绝不向下取整——静默改帧数会让 UI 显示的时长与真实产物不一致。
+        `n = 0`（latent 2）在 VAE 的 `_decode` 里得到 0 个 chunk，所以网格下沿是 n=1。
+        """
+        lh, lw = self.grid(height, width)
+        f = int(frames)
+        if f < 1:
+            raise EngineError("frames_invalid", f"frames={f} 必须 >= 1")
+        if self.frames_chunk:
+            n = (f - self.frames_base) // self.frames_chunk
+            if f != self.frames_chunk * n + self.frames_base or n < 1:
+                raise EngineError("frames_invalid",
+                                  f"frames={f} 不在帧网格 {self.frames_chunk}n+{self.frames_base} 上"
+                                  f"（n>=1，合法：{self.frames_chunk + self.frames_base}, "
+                                  f"{2 * self.frames_chunk + self.frames_base}, ...）")
+            return self.temporal_down * n + 2, lh, lw
+        if (f - 1) % self.temporal_down:
+            raise EngineError("frames_invalid",
+                              f"frames={f} 不在帧网格 {self.temporal_down}n+1 上"
+                              f"（合法：1, {self.temporal_down + 1}, {2 * self.temporal_down + 1}, ...）")
+        return (f - 1) // self.temporal_down + 1, lh, lw
+
+    def video_frames(self, latent_t):
+        """latent 帧数 -> 解码帧数（video_grid 的逆，解码侧用它对账）。"""
+        lt = int(latent_t)
+        if self.frames_chunk:
+            return self.frames_chunk * ((lt - 2) // self.temporal_down) + self.frames_base
+        return (lt - 1) * self.temporal_down + 1
+
+    def video_tokens(self, frames, height, width):
+        lt, lh, lw = self.video_grid(frames, height, width)
+        return lt * lh * lw // self.patch ** 2
+
+
+@dataclass(frozen=True)
+class SamplingSpec:
+    shift: float            # 家族出厂 shift（Krea2 1.0 / Q21 0.69 的模板真值由家族自己定）
+    kernels: tuple          # 已实现的 sampler kernel（必须在 core 的 STEP_KERNELS 里）
+    schedulers: tuple       # 已实现的 scheduler（v1 只有 simple）
+    sigmas: Callable        # (steps, latent_tokens, shift) -> [sigma...]，末端补 0
+    cfg_min: float = 1.0
+    cfg_max: float = 12.0
+    # 家族出厂步数（UI 的出厂档，0 = 家族没声明，页面落请求契约的默认）。
+    # 为什么放在家族侧：少步蒸馏模型（Krea2 Turbo 实测 8 步出片）与常规家族（Q21 25 步）的
+    # 出厂档不是一回事，写死在前端就是每个家族一张卡。`GenerateRequest.steps` 是**请求契约**的
+    # 默认（不填步数时的值），UI 的出厂档是**这一族的实测值**，两份口径不混用。
+    default_steps: int = 0
+
+
+@dataclass(frozen=True)
+class Capabilities:
+    t2i: bool = True
+    edit_multi_ref: bool = False
+    img2img: bool = False
+    negative_cfg: bool = False
+    lora: bool = False
+    tae_preview: bool = False
+    controlnet: bool = False
+    outpaint: bool = False
+    mask_edit: bool = False
+    video: bool = False
+    # ---- 视频能力位（M7）：参考面拆两条独立机制，不合成一个 ref2v ----
+    audio: bool = False             # 家族出音轨（H3 是双流；图像家族 False）
+    t2va: bool = False              # 文本 -> 视频（+ 音频）
+    keyframe_anchors: bool = False  # 首/尾帧锚点：VAE 编码 + 0.999 噪声 + 前置条件行
+    references: bool = False        # 全参考总开关（ref2va）：视觉塔 presentation + VAE 条件行
+    ref_images: bool = False        # 图参考（≤9）：短边重采样 -> VAE 单帧条件行 + <Picture i> 视觉块
+    ref_videos: bool = False        # 视频参考（≤3）：24fps/17n+5 -> VAE 条件行 + 时间戳视觉块
+    ref_audios: bool = False        # 音频参考（≤3）：audio VAE mode -> 音频条件行
+    latent_upscale: bool = False    # latent 空间上采样后再解码
+
+    def to_dict(self):
+        return {f: getattr(self, f) for f in self.__dataclass_fields__}
+
+
+@dataclass
+class FamilySpec:
+    id: str
+    display: str
+    roles: tuple                      # tuple[RoleSpec, ...]
+    latent: LatentSpec
+    sampling: SamplingSpec
+    capabilities: Capabilities
+    quant_formats: tuple              # **请求档词表**（req.quant 的合法值：int8/bf16/fp8）
+                                      # 文件名格式串在 RoleSpec.quant_ok，两份词表不混用
+    budget_peak_mib: int              # 开窗实测峰值预估（**提醒基准，非门槛**：执法 = session 的碎片守卫 + vram_oom 兜底）
+    detect: Callable
+    cfg_from_header: Callable
+    load_assets: Callable
+    condition: Callable
+    prepare_latent: Callable
+    predict: Callable
+    decode: Callable
+    # 显存政策：TE 只用于编码，编完即卸（计划口径）。放在末尾 = 带默认的字段不能夹在必填字段前
+    te_unload_after_condition: bool = False
+    # 分阶段装载的角色集（显存账：条件阶段只装 TE/VAE，采样阶段才装 DiT）
+    condition_roles: tuple = ("te", "vae")
+    sampling_roles: tuple = ("dit",)
+    decode_roles: tuple = ("vae",)
+    # 显存政策：采样完卸 DiT 再解码（24G 卡上量化权重保留 20 GiB，解码要腾位）
+    unload_dit_before_decode: bool = False
+    # ---- 视频家族字段（M7）：图像家族保持默认值，核心按 media 位分派，不写家族分支 ----
+    media: str = "image"                 # image / video
+    video_sampling: dict = field(default_factory=dict)
+    # 多流采样钩子（核心 sample_streams 只认"N 条流 + N 张 sigma 表"，条件行对它透明）：
+    #   prepare_streams(assets, req, cond, device, dtype) -> {"streams":[x...], "sigmas":[σ表...],
+    #       "meta":{...}}  —— 流顺序即 predict_streams 返回顺序；条件行由家族前置
+    #   predict_streams(assets, xs, step, sigmas, cond, req, device, dtype) -> [v...]（与 xs 同序同形，
+    #       速度场符号约定 = 核心 euler `x += (σ_next-σ)·v`，家族侧负责换算）
+    #   decode_video(assets, xs, req, device, dtype, meta) -> {"frames":(3,T,H,W)[0,1],
+    #       "waveform":(2,n),"fps":int,"sample_rate":int,"meta":{...}}
+    prepare_streams: Callable | None = None
+    predict_streams: Callable | None = None
+    decode_video: Callable | None = None
+    video_condition_roles: tuple = ("te",)
+    video_sampling_roles: tuple = ("dit",)
+    video_decode_roles: tuple = ("video_vae", "audio_vae")
+    # ---- LoRA 注入钩子（M9）：家族给 apply/release，核心只在采样前后调用，不认注入数学 ----
+    #   apply_loras(assets, req, device, dtype) -> {"stats":{targets,baked,bypass,unmapped,entries},
+    #       "hooks":[...],"restores":[...]}  —— 量化权重走前向旁路、普通权重 bake（口径在家族件里）
+    #   release_loras(assets, state, device, dtype) -> None —— 卸钩子 + 还原 baked 权重（会话复用）
+    # 生命周期硬口径：**注入只准发生在 apply_loras，卸钩只准发生在 release_loras**。
+    # 在 load_assets 里注入 = LoRA 随会话缓存跨请求残留（下一发 lora=[] 静默继承上一发的 LoRA），
+    # 永久改权重（bake）与缓存复用天然冲突 —— 引擎路径不认 bake，bake 留在 tools/ 脚本。
+    apply_loras: Callable | None = None
+    release_loras: Callable | None = None
+    # ---- LoRA 家族签名（只识别，不注入）：家族自己认自己的 LoRA 键形 ----
+    #   lora_detect(keys) -> bool —— 前缀、尾巴、族间互斥的负标记全在家族件里
+    #   （`parts/<资产>/lora.py`），核心侧只遍历已注册家族收集命中（`registry.lora_family`），
+    #   零命中 = lora_family_unsupported、多命中 = lora_family_ambiguous，都不猜。
+    # 与 `capabilities.lora` 是两件事：能力位管"这族能不能注入 LoRA"，签名管"这发文件是哪族的"
+    # —— 能力位关着的家族照样可以声明签名（识别用于筛选，不用于注入）。
+    lora_detect: Callable | None = None
+    # ---- TE / VAE 家族签名（识别 + 解析期执法）：家族自己认自己的条件件解剖 ----
+    #   te_detect(shapes) -> bool / vae_detect(shapes) -> bool —— 判据是**形状档位**
+    #   （hidden/ffn/层数/视觉塔在不在/conv 通道/嵌套档），不是键名尾巴：同一族的量化变体
+    #   （fp8/int8/nvfp4）键名会变、形状不变。实现住在 `parts/<资产>/te.py|vae.py`
+    #   （`te_signature` / `vae_signature`），核心侧只遍历已注册家族收集命中
+    #   （`registry.te_family` / `vae_family`），零命中 = `*_family_unsupported`、
+    #   多命中 = `*_family_ambiguous`，都不猜。
+    # 与 `lora_detect` 的差别：LoRA 只识别（注入能力位另执法），条件件在 `registry.resolve_models`
+    #   真执法（`component_family_mismatch`）—— 装错 TE/VAE 现在是装载期才炸，早失败拿的是族名
+    #   不是堆栈。口径 = **装载兼容**（签名通过 = 本族的 `load_*` 装得下），不是"出处"：
+    #   同一解剖的微调/量化共用签名（q1 VAE 谱系就是 Wan2.1 / Qwen-Image 1.0 / Krea2 三支共用）。
+    te_detect: Callable | None = None
+    vae_detect: Callable | None = None
+    # ---- VAE 形状 kind（只识别，不注入）：家族自己认"这发 VAE 到底是哪种" ----
+    #   vae_kind(shapes) -> str —— "image" | "video" | "audio"（图像家族 VAE 返回 "image"）
+    #   判据 = header 的形状（conv 通道 / 嵌套档 / quant_conv 形状 / dec_in_proj 形状），
+    #   实现住在 `parts/<资产>/vae.py` 的 `vae_kind`，核心侧只在 `list_models` 里读
+    #   （`registry.vae_kind_of`），挑不出给空串 —— 文件名用来区分视频/音频 = hint 不是事实。
+    #   口径 = 装载兼容：同一解剖的量化/微调变体共用 kind（q1 谱系 = 三支图像家族共用的 image）。
+    vae_kind: Callable | None = None
+    # ---- 请求档词表：核心只按声明验收，核心自己不写词表 ----
+    # req.attn 的合法值。不消费 attn 的家族保持默认 ("flex",) —— 请求 segmented 就显式失败，
+    # 而不是"收下、忽略、metrics 里记着 segmented"（那是让 metrics 说谎）。
+    attn_modes: tuple = ("flex",)
+    # ---- 阶段机的角色名声明（P3）：核心/阶段机不写角色字面量，只读这里 ----
+    # 参考图专用条件角色：请求带 refs 才装（VAE 编码参考潜变量），无参考时不装（显存账）。
+    # 家族没有参考编码能力就给空元组 —— 核心不猜"vae 大概是编码用的"。
+    ref_condition_roles: tuple = ("vae",)
+    # 解码角色的请求开关：role -> req 上的开关字段名（真值才装）。
+    # 例：{"tae": "tae", "upscaler": "upscale"} —— TAE 预览与 latent 升档是请求级开关，
+    # 核心只按声明查开关字段，不写"tae 只在 tae=True 时装"这种家族知识。
+    decode_role_flags: dict = field(default_factory=dict)
+    # 卸载政策的角色名：条件后卸谁、解码前卸谁（政策位是 True/False，角色名是家族声明）。
+    release_role_after_condition: str = "te"
+    release_role_before_decode: str = "dit"
+    # ---- 条件角色的驻留档（M21 性能对标）：编完条件之后那个角色留在哪里 ----
+    # "off" = 当场卸（出厂默认 = 既往政策，数值与显存行为与既往逐条一致）；
+    # "vram" = 留在卡上（下一发不再重读磁盘，代价是常驻那份权重）；
+    # "cpu" = 落 CPU 常驻（pinned 上传升回卡上，代价是 CPU 内存 + 一次上传）。
+    # 会话按余量自动降级（vram → cpu → off，`session.keep_role`），**落档**写进 sidecar 的
+    # `te_residency` —— 政策兑现与否有证据，不靠声明。
+    te_residency: str = "off"
+    # ---- 解码前那个角色的落档（M21 批次 3）：`unload_dit_before_decode` 打开时，
+    # `release_role_before_decode` 不是只能"当场卸"，也可以搬到别的档（词表与 `te_residency` 同一套）：
+    # "off" = 当场卸（出厂默认 = 既往政策：解码前腾显存，下一发从磁盘重读 6.5-13 GiB）；
+    # "cpu" = 落 CPU 常驻（解码期显存照旧腾空，下一发 pinned 上传升回 —— 换来"每发不重读磁盘"）；
+    # "vram" = 留卡上（零搬运，解码期显存不腾；是否划算按该族解码峰值自己量）。
+    # 会话按余量自动降级（vram → cpu → off），**落档**写进 sidecar 的 `dit_residency`。
+    dit_residency: str = "off"
+    # ---- 装载顺序政策：默认"DiT 先装"（吸收整块 bf16 骨架的 2x 装载瞬态，见 pipeline 模块
+    # docstring）。meta 骨架家族（逐张量落地、瞬态=单张量）置 True，改走"条件先装 TE→编码→
+    # 卸 TE→再装 DiT"，避免 DiT+TE 同驻把 allocated 峰值顶高（krea2 目标 ~13G）。
+    # 判据 = 骨架实体化模式（家族级），与量化请求档无关（pipeline docstring 同口径）。----
+    condition_before_dit: bool = False
+    # ---- 分档实测峰值预估（动态显存调度）：请求档 -> 该档预估峰值 MiB ----
+    # `session.budget_advisory` 的提醒基准按档取值（缺档回退 `budget_peak_mib` 标量）——
+    # 整发峰值随档位差数 GB（int8 码直挂 vs bf16 反量化常驻），单一标量提醒必有一档失真。
+    # 值必须**开窗实测**（reserved 峰 + 余量）：advisory 不是门槛，但假数字会让提醒失信，
+    # Studio 靠它预估"这张卡跑不跑得动这一族这一档"。
+    budget_by_quant: dict = field(default_factory=dict)
+
+
+    def role(self, name):
+        for r in self.roles:
+            if r.role == name:
+                return r
+        return None
+
+    def to_dict(self):
+        return {"id": self.id, "display": self.display, "media": self.media,
+                "roles": [{"role": r.role, "required": r.required, "default": r.default,
+                           "quant_ok": list(r.quant_ok)} for r in self.roles],
+                "latent": {k: getattr(self.latent, k) for k in self.latent.__dataclass_fields__},
+                "sampling": {"shift": self.sampling.shift, "kernels": list(self.sampling.kernels),
+                             "schedulers": list(self.sampling.schedulers),
+                             "cfg_min": self.sampling.cfg_min, "cfg_max": self.sampling.cfg_max,
+                             "default_steps": self.sampling.default_steps},
+                "video_sampling": dict(self.video_sampling),
+                "capabilities": self.capabilities.to_dict(),
+                "quant_formats": list(self.quant_formats),
+                "attn_modes": list(self.attn_modes),
+                "budget_peak_mib": self.budget_peak_mib,
+                "budget_by_quant": dict(self.budget_by_quant)}
+
+
+FAMILIES: dict[str, FamilySpec] = {}
+
+
+def register(spec):
+    FAMILIES[spec.id] = spec
+    return spec
+
+
+def get_family(family_id):
+    if family_id in FAMILIES:
+        return FAMILIES[family_id]
+    raise EngineError("family_unsupported",
+                      f"家族 {family_id!r} 未注册；已注册：{sorted(FAMILIES)}")
+
+
+def detect_family(keys):
+    """按权重键集合识别家族（`family="auto"` 的路径）。多命中/零命中都显式报错。"""
+    hits = [spec for spec in FAMILIES.values() if spec.detect(keys)]
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        roots = sorted({k.split(".")[0] for k in keys})[:12]
+        raise EngineError("family_unsupported",
+                          f"权重键签名无匹配家族（根键 {roots}）；"
+                          f"已注册：{sorted(FAMILIES)}，可用 models/family 显式指定")
+    raise EngineError("family_ambiguous",
+                      f"权重键同时命中 {[s.id for s in hits]}，请用 family 显式指定")
+
+
+# plain / 无码制事实的出厂件该落哪一档：整权重直载的通名优先。各家 `quant_formats` 的出现
+# 顺序不表意（第一项一律 int8），拿 `quant_formats[0]` 当出厂档就是让 UI 首发填一份与出厂件
+# 码制不吻合的档 —— 引擎会在解析期显式拒（`quant_file_mismatch`），拒得对，是填值错。
+PLAIN_STAGE_ORDER = ("bf16", "fp8", "int8", "int4", "nvfp4")
+
+
+def default_quant_for(spec):
+    """出厂档：家族出厂 DiT 文件的**码制事实** -> 请求档词表里的那一档。
+
+    口径与解析期执法同源（`registry.check_role_quant` 吃 `FORM_QUANT[header 形态]`）：
+    出厂件是 int8_convrot 就是 int8 档，是 fp8_scaled 就是 fp8 档；
+    plain / gguf_fp（整权重无码制事实）就落 `PLAIN_STAGE_ORDER` 里家族声明的第一档
+    （Z-Image 的出厂件是 plain bf16 -> bf16 档）。
+    出厂件**不在盘上**（CI 机器、模型库换根）或 header 判不出形态 -> 落 `quant_formats[0]`
+    （与旧行为逐位一致，不猜码制）。
+
+    家族侧算这条是硬约束：`quant_formats` 是合法词表、不表意出厂值，而"出厂件是哪一发、
+    什么码制"是家族自己的事（核心侧连角色名都不该出现，见 `tests/test_engine_pipeline.py`
+    的 `test_core_has_zero_role_literals`）。registry 只借两步：出厂件定位 + 形态事实。
+    """
+    from neolab.engine import registry
+    stages = tuple(spec.quant_formats or ())
+    if not stages:
+        return ""
+    path = registry.family_default_file(spec)
+    if path is None:
+        return stages[0]
+    form = registry.quant_form_of(path)
+    want = FORM_QUANT.get(form, "")
+    if form in ("plain", "gguf_fp"):
+        want = next((s for s in PLAIN_STAGE_ORDER if s in stages), "")
+    return want if want in stages else stages[0]
+
+
+def capability_matrix():
+    return {spec.id: spec.capabilities.to_dict() for spec in FAMILIES.values()}
+
+
+__all__ = [
+    "FAMILIES",
+    "PLAIN_STAGE_ORDER",
+    "Capabilities",
+    "EngineError",
+    "FamilySpec",
+    "LatentSpec",
+    "RoleSpec",
+    "SamplingSpec",
+    "capability_matrix",
+    "default_quant_for",
+    "detect_family",
+    "get_family",
+    "register",
+]

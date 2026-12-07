@@ -1,0 +1,16 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[dit] z_image_bf16.safetensors: keys=453 weights=453 prefix='' dtypes={'BF16': 453} sidecars={}
+[dit] z_image_turbo_bf16.safetensors: keys=453 weights=453 prefix='' dtypes={'BF16': 453} sidecars={}
+[dit] z_image_turbo_int8_convrot.safetensors: keys=794 weights=453 prefix='' dtypes={'BF16': 283, 'I8': 170} sidecars={'weight_scale': 170, 'comfy_quant': 170}
+[dit] ZIT-����perfeczion_20_fp8.safetensors: keys=454 weights=453 prefix='model.diffusion_model.' dtypes={'F8_E4M3': 453} sidecars={}
+[dit] ZIT-Ӱ��дʵfasciumzImageTurbo_lastMERGE_fp16.safetensors: keys=455 weights=454 prefix='model.diffusion_model.' dtypes={'F32': 2, 'BF16': 452} sidecars={}
+[dit] ZIT-��Ԫ���ް�intorealismZITAsian_v10_bf16.safetensors: keys=453 weights=453 prefix='model.diffusion_model.' dtypes={'BF16': 180, 'F8_E4M3': 273} sidecars={}
+[dit] z_image_turbo_Remix_realityV2.safetensors: keys=454 weights=453 prefix='model.diffusion_model.' dtypes={'BF16': 453} sidecars={}
+[dit] BEYOND REALITY SUPER Z IMAGE 3.0 ��ױŨĨ FP8.safetensors: keys=454 weights=453 prefix='model.diffusion_model.' dtypes={'F8_E4M3': 453} sidecars={}
+[te] qwen_3_4b.safetensors: keys=398 weights=398 prefix='' dtypes={'BF16': 398} sidecars={}
+[te] qwen_3_4b_fp8_mixed.safetensors: keys=788 weights=398 prefix='' dtypes={'BF16': 209, 'F8_E4M3': 177, 'U8': 12} sidecars={'weight_scale': 189, 'weight_scale_2': 12, 'comfy_quant': 189}
+[te] qwen_3_4b_int8_convrot.safetensors: keys=1134 weights=643 prefix='' dtypes={'F32': 245, 'BF16': 153, 'I8': 245} sidecars={'weight_scale': 245, 'comfy_quant': 245}
+[ae] ae.safetensors: keys=245 weights=244 prefix='' dtypes={'F32': 244} sidecars={}
+[ae] Z-image-UltraFlux-v1_vae.safetensors: keys=245 weights=244 prefix='' dtypes={'F32': 244} sidecars={}
+[lora] files=139 -> D:\Work\projects\neo-engine-lab\reports\spike\zimage_header.json

@@ -1,0 +1,7 @@
+== bf16: z_image_turbo_bf16.safetensors
+plan form=plain w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 prefixes=['']
+arch dim=3840 heads=30/30 hd=128 ffn=10240 L=30 nr=2 cr=2 in=16 out=16 embed_in=64 cap=2560 pad=32
+load device=cuda t=16.7s filled=453 quantized=0 plain=453 zero=0 file=11.46GiB resident=11.46GiB
+forward sigma=1.0 832x1216 ctx=896 out=(1, 16, 104, 152) finite=True rms=1.2586 first=1.19s steady=0.47s peak=12.06GiB
+forward sigma=0.5 finite=True rms=1.0440
+forward sigma=0.0 finite=True rms=1.3485

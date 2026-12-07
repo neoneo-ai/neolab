@@ -1,0 +1,56 @@
+{
+ "meta": {
+  "stamp": "2026-12-04T14:24:44+08:00",
+  "python": "3.12.10",
+  "torch": "2.10.0+cu130",
+  "device": "NVIDIA GeForce RTX 5090 D v2",
+  "cudnn": 91200,
+  "comfy_root": "F:\\comfy\\Comfyui-WF-2026.8.8\\ComfyUI",
+  "ref_entry": "comfy.ops.scaled_dot_product_attention（ops.py:83-105 覆盖体）",
+  "ref_priority": [
+   "FLASH_ATTENTION",
+   "CUDNN_ATTENTION",
+   "EFFICIENT_ATTENTION",
+   "MATH"
+  ],
+  "ref_small_bypass_elements": 131072,
+  "shape": [
+   1,
+   30,
+   4864,
+   128
+  ],
+  "dtype": "torch.bfloat16",
+  "seed": 20261204,
+  "note": "参照侧腿：在整合包 ComfyUI 环境里跑；与引擎探针同种子同形状，可直接对表"
+ },
+ "legs": [
+  {
+   "variant": "comfy_ops_sdpa",
+   "ms": 1.6347,
+   "note": "参照出厂封装本体（本文件的基准）"
+  },
+  {
+   "variant": "torch_plain_sdpa",
+   "ms": 4.0707,
+   "parity_vs_ref": {
+    "maxabs": 6.1e-05,
+    "meanabs": 6.2e-07,
+    "maxrel": 4.053116
+   },
+   "bitwise_same_ref": false,
+   "note": "引擎改前口径（torch 出厂优先级，不含 cuDNN）"
+  },
+  {
+   "variant": "engine_ref_priority_leg",
+   "ms": 1.6444,
+   "parity_vs_ref": {
+    "maxabs": 0.0,
+    "meanabs": 0.0,
+    "maxrel": 0.0
+   },
+   "bitwise_same_ref": true,
+   "note": "引擎探针 ref_priority 腿/引擎 _sdpa 的口径（同一只队列，逐位应同）"
+  }
+ ]
+}

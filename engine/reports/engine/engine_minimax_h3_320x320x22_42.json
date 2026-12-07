@@ -1,0 +1,383 @@
+{
+  "request": {
+    "prompt": "A beautiful sunset over the ocean, cinematic lighting",
+    "family": "minimax_h3",
+    "negative": "",
+    "width": 320,
+    "height": 320,
+    "frames": 22,
+    "fps": 24,
+    "seed": 42,
+    "steps": 4,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "shift": null,
+    "models": {
+      "denoiser": "F:/models/diffusion_models/MiniMaxH3/minimax_h3_fl2va_int8_convrot.safetensors",
+      "te": "F:/models/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "video_vae": "F:/models/vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "audio_vae": "F:/models/vae/minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "lora": [],
+    "out_prefix": "engine",
+    "check_determinism": false,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0,
+    "audio": true,
+    "first_frame": "",
+    "last_frame": "",
+    "keyframe_noise": 0.999,
+    "ref_images": [],
+    "ref_videos": [],
+    "ref_audios": []
+  },
+  "metrics": {
+    "family": "minimax_h3",
+    "media": "video",
+    "grid": [
+      7,
+      20,
+      20
+    ],
+    "tokens": 700,
+    "shift": 12.0,
+    "shift_audio": 3.0,
+    "sigmas_video": [
+      1.0,
+      0.972973,
+      0.923077,
+      0.8,
+      0.0
+    ],
+    "sigmas_audio": [
+      1.0,
+      0.9,
+      0.75,
+      0.5,
+      0.0
+    ],
+    "steps": 4,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "seed": 42,
+    "frames": 22,
+    "fps": 24,
+    "decoded_frames": 22,
+    "frames_rule": "17n+5",
+    "anchors": [],
+    "keyframe_noise": 0.999,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0.0,
+    "audio": true,
+    "variant": "fl2va",
+    "lora": {
+      "targets": 0,
+      "baked": 0,
+      "bypass": 0,
+      "unmapped": [],
+      "forms": {},
+      "entries": []
+    },
+    "streams_shape": [
+      [
+        700,
+        96
+      ],
+      [
+        74,
+        32
+      ]
+    ],
+    "trajectory": [
+      [
+        [
+          0.002277,
+          0.978971,
+          1.232288
+        ],
+        [
+          0.002706,
+          0.912504,
+          0.980156
+        ]
+      ],
+      [
+        [
+          0.00634,
+          0.93182,
+          1.470812
+        ],
+        [
+          0.002618,
+          0.764695,
+          1.010162
+        ]
+      ],
+      [
+        [
+          0.01592,
+          0.832433,
+          1.444572
+        ],
+        [
+          0.00149,
+          0.551341,
+          0.971337
+        ]
+      ],
+      [
+        [
+          0.072758,
+          1.07437,
+          1.45578
+        ],
+        [
+          0.002119,
+          0.374949,
+          0.897727
+        ]
+      ]
+    ],
+    "step_seconds": [
+      45.556,
+      2.886,
+      2.882,
+      2.875
+    ],
+    "mean_step_seconds": 13.55,
+    "first_step_bitwise": null,
+    "peak_bytes": 7559367680,
+    "condition_seconds": 0.129,
+    "stage_seconds": {
+      "denoiser_load": 42.46,
+      "condition_load": 158.344,
+      "condition": 0.135,
+      "streams": 4.411,
+      "step0": 45.569,
+      "sampling": 8.644,
+      "decode_load": 2.447,
+      "decode": 0.419
+    },
+    "spans": [
+      {
+        "name": "load.denoiser_load",
+        "seconds": 42.46
+      },
+      {
+        "name": "load.condition_load",
+        "seconds": 158.349
+      },
+      {
+        "name": "condition",
+        "seconds": 0.128
+      },
+      {
+        "name": "release.te",
+        "seconds": 4.397
+      },
+      {
+        "name": "sampling",
+        "seconds": 54.227
+      },
+      {
+        "name": "release.denoiser",
+        "seconds": 2.446
+      },
+      {
+        "name": "trim.pool",
+        "seconds": 0.0
+      },
+      {
+        "name": "load.decode_load",
+        "seconds": 0.0
+      },
+      {
+        "name": "decode",
+        "seconds": 0.419
+      }
+    ],
+    "load_counts": {
+      "denoiser": 2,
+      "te": 2,
+      "video_vae": 1,
+      "audio_vae": 1
+    },
+    "promote_counts": {},
+    "residency": {},
+    "te_freed_bytes": 51506202080,
+    "te_residency": "off",
+    "denoiser_freed_bytes": 34007226880,
+    "denoiser_residency": "off",
+    "denoiser_pinned": false,
+    "embeds_source": "cache",
+    "video": {
+      "shape": [
+        3,
+        22,
+        320,
+        320
+      ],
+      "nan": 0,
+      "inf": 0,
+      "rms": 0.582221,
+      "channel_stats": [
+        {
+          "mean": 0.548526,
+          "std": 0.185549,
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "mean": 0.5308,
+          "std": 0.24291,
+          "min": 0.0,
+          "max": 0.969187
+        },
+        {
+          "mean": 0.506767,
+          "std": 0.289944,
+          "min": 0.0,
+          "max": 0.924115
+        }
+      ],
+      "flat": false,
+      "static": false,
+      "motion": 0.790137,
+      "audio_shape": [
+        2,
+        29600
+      ],
+      "audio_rms": 0.159978,
+      "audio_peak": 0.81988,
+      "audio_silent": false
+    },
+    "decode_meta": {
+      "latent_shape": [
+        1,
+        24,
+        7,
+        20,
+        20
+      ],
+      "latent_frames": 7,
+      "video_rows": 700,
+      "audio_rows": 74,
+      "n_cond_v": 0,
+      "n_cond_a": 0,
+      "upscaled": false,
+      "tae": false,
+      "vae_sampling_rate": 32000
+    },
+    "mp4": "reports\\engine\\engine_minimax_h3_320x320x22_42.mp4",
+    "mp4_bytes": 91794,
+    "latents_pt": "reports\\engine\\engine_minimax_h3_latents.pt",
+    "session": {
+      "family": "minimax_h3",
+      "models": {
+        "denoiser": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_int8_convrot.safetensors",
+        "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+        "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+        "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+      },
+      "resident_bytes": {
+        "denoiser": 34007226880,
+        "te": 51506202080,
+        "video_vae": 5207737968,
+        "audio_vae": 605128640
+      },
+      "file_bytes": {
+        "denoiser": 34038892334,
+        "te": 27141342152,
+        "video_vae": 3171670912,
+        "audio_vae": 605254808
+      },
+      "quantized": {
+        "denoiser": 1,
+        "te": 1,
+        "video_vae": 0,
+        "audio_vae": 0
+      },
+      "peak_bytes": 7559367680,
+      "load_counts": {
+        "denoiser": 2,
+        "te": 2,
+        "video_vae": 1,
+        "audio_vae": 1
+      },
+      "promote_counts": {},
+      "residency": {},
+      "budget_checked": true,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 5991727104,
+          "reserved": 6310330368,
+          "free": 17430478848,
+          "t": 42.46
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5991727104,
+          "reserved": 6310330368,
+          "free": 17430478848,
+          "t": 200.804
+        },
+        {
+          "stage": "condition",
+          "allocated": 5991750656,
+          "reserved": 6310330368,
+          "free": 17430478848,
+          "t": 200.939
+        },
+        {
+          "stage": "streams",
+          "allocated": 5992029184,
+          "reserved": 6310330368,
+          "free": 17430478848,
+          "t": 205.35
+        },
+        {
+          "stage": "step0",
+          "allocated": 5992599040,
+          "reserved": 7860125696,
+          "free": 0,
+          "t": 250.919
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5992029184,
+          "reserved": 7860125696,
+          "free": 15880683520,
+          "t": 259.563
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 5866079744,
+          "reserved": 7860125696,
+          "free": 15880683520,
+          "t": 262.01
+        },
+        {
+          "stage": "decode",
+          "allocated": 5893350400,
+          "reserved": 7866417152,
+          "free": 15874392064,
+          "t": 262.429
+        }
+      ],
+      "released": [
+        "te",
+        "denoiser",
+        "te",
+        "denoiser"
+      ]
+    },
+    "timing_log": "reports\\engine\\timings.jsonl"
+  }
+}

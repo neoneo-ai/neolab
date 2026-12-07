@@ -1,0 +1,258 @@
+{
+  "meta": {
+    "stamp": "20261203-185000",
+    "label": "clean_cpu",
+    "argv": [],
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "family": "z_image",
+    "prompt": "a small red cube on a white table, studio light, sharp focus, product photo",
+    "models_requested": {
+      "denoiser": "zimage/z_image_turbo_int8_convrot.safetensors"
+    },
+    "blocked_legs": 0,
+    "sizes": [
+      "832x1216"
+    ],
+    "steps": 9,
+    "rounds": 4,
+    "engine_policy_note": "出厂政策（M21）：check_determinism=False（首步双前向自检出厂关）；te_residency=cpu（条件塔 CPU 常驻，复用前 pinned 升回卡上）；一发收尾 session.settle() 交还缓存池（一发内不清池）"
+  },
+  "legs": [
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 30.969,
+      "stage_seconds": {
+        "denoiser_load": 9.512,
+        "condition_load": 12.764,
+        "condition": 1.29,
+        "step0": 3.774,
+        "step5": 1.324,
+        "sampling": 0.799,
+        "decode_load": 0.688,
+        "decode": 0.323
+      },
+      "condition_seconds": 1.29,
+      "mean_step_seconds": 0.333,
+      "step_seconds": [
+        0.886,
+        0.259,
+        0.267,
+        0.277,
+        0.26,
+        0.258,
+        0.264,
+        0.27,
+        0.261
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14477582336,
+      "first_step_bitwise": true,
+      "png": "reports\\perf\\m21_clean_cpu_20261203-185000_int8_cpu_det_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22839,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 11.412,
+      "stage_seconds": {
+        "denoiser_load": 6.305,
+        "condition_load": 0.041,
+        "condition": 0.308,
+        "step0": 2.067,
+        "step5": 1.29,
+        "sampling": 0.759,
+        "decode_load": 0.153,
+        "decode": 0.01
+      },
+      "condition_seconds": 0.307,
+      "mean_step_seconds": 0.283,
+      "step_seconds": [
+        0.504,
+        0.255,
+        0.254,
+        0.275,
+        0.25,
+        0.251,
+        0.25,
+        0.256,
+        0.252
+      ],
+      "load_counts": {
+        "denoiser": 2,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 1
+      },
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14647730688,
+      "first_step_bitwise": true,
+      "png": "reports\\perf\\m21_clean_cpu_20261203-185000_int8_cpu_det_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22425,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 10.889,
+      "stage_seconds": {
+        "denoiser_load": 5.8,
+        "condition_load": 0.044,
+        "condition": 0.312,
+        "step0": 2.051,
+        "step5": 1.267,
+        "sampling": 0.763,
+        "decode_load": 0.151,
+        "decode": 0.013
+      },
+      "condition_seconds": 0.312,
+      "mean_step_seconds": 0.28,
+      "step_seconds": [
+        0.496,
+        0.253,
+        0.251,
+        0.251,
+        0.253,
+        0.253,
+        0.252,
+        0.247,
+        0.262
+      ],
+      "load_counts": {
+        "denoiser": 3,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 2
+      },
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14647730688,
+      "first_step_bitwise": true,
+      "png": "reports\\perf\\m21_clean_cpu_20261203-185000_int8_cpu_det_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "check_determinism": true,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 45,
+      "wall_seconds": 10.482,
+      "stage_seconds": {
+        "denoiser_load": 5.546,
+        "condition_load": 0.027,
+        "condition": 0.31,
+        "step0": 2.001,
+        "step5": 1.248,
+        "sampling": 0.746,
+        "decode_load": 0.138,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.309,
+      "mean_step_seconds": 0.275,
+      "step_seconds": [
+        0.487,
+        0.246,
+        0.252,
+        0.255,
+        0.246,
+        0.246,
+        0.245,
+        0.252,
+        0.247
+      ],
+      "load_counts": {
+        "denoiser": 4,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 3
+      },
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "peak_bytes": 14647730688,
+      "first_step_bitwise": true,
+      "png": "reports\\perf\\m21_clean_cpu_20261203-185000_int8_cpu_det_4_z_image_832x1216_45.png",
+      "png_bytes": 722010,
+      "png_sha256": "e37e573a33bc28e13eaaa3fd91cdb3ea113ad91884035603587b21ebe45221e7",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 4
+    }
+  ]
+}

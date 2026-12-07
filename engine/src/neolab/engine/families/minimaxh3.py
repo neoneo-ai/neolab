@@ -1,0 +1,1050 @@
+"""MiniMaxH3 家族插件（M7）：t2va 双流（视频 + 音频）+ 首尾帧锚点。
+
+口径来源 = 已验脚本 `src/neolab/render_h3.py`（M2 心跳 / M2b 锚点链 / M3 对标 / M4 TAE+upscaler+LoRA）。
+本插件只做"把已验函数挂到家族契约上"，公式零改动（G3 门 = 与官方 modular pipeline 逐条对齐）。
+
+官方口径锚点（逐条对齐 `diffusers/modular_pipelines/minimax_h3/*`）：
+  首帧 = 等比拉伸填满目标画布（`resize`）；尾帧 = 等比放大后中心裁剪（`resize_for_crop` + `center_crop`）；
+  锚点潜变量 = 视频 VAE 编码，`latent_dist.sample` 用固定 seed 42 的 CPU generator（与请求 seed 无关）；
+  锚点行 = `scale_noise(cond, t, noise) = t*x0 + (1-t)*noise`，t = `keyframe_noise`（官方钉 0.999）；
+  条件行前置进 `[text | keyframe conditions | target audio | target video]`，采样期永不覆盖；
+  条件行时间步 = `max(t, keyframe_noise)`（视频流）/ `1.0`（音频流）；
+  速度场符号：官方 `x0 = x + (1-t)·v` 且 `t = 1-σ` ⇒ 核心 euler（`x += (σ_next-σ)·v`）的 v 取负。
+
+CFG 口径：H3 权重是 guidance 蒸馏产物，官方每步一次前向、无负向分支 —— 家族把 cfg 窗口钉死在
+[1.0, 1.0]，`negative_cfg=False`。请求 cfg>1 由核心显式拒绝，不存在"悄悄跑 CFG"。
+
+帧网格口径（与官方 17n+5 的偏离，M7 记录在案）：引擎走 `4n+1` 单块网格（17 帧 ↔ latent 5），
+与已验脚本 `render_h3` 的默认口径同源；官方 modular pipeline 的多块 17n+5 网格不在 M7 范围。
+"""
+import hashlib
+import inspect
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+import torch
+from PIL import Image
+
+from neolab.engine.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
+                                          RoleSpec, SamplingSpec, register)
+from neolab.engine.sampler import simple_sigmas
+from neolab.parts.q21.dit import resident_bytes
+from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
+                            move_qt_weights)
+from neolab.quant.mount import int4_supported, nvfp4_supported
+from neolab.parts.h3.tae import decode_video as tae_decode
+from neolab.parts.h3.tae import load_tae
+from neolab.parts.h3.te import load_tokenizer, te_meta
+from neolab.parts.h3.te import te_signature as h3_te_signature
+from neolab.parts.h3.visual import (VISION_MEAN, VISION_STD, attach_te_streaming,
+                                   build_presentation, build_ref_presentation, encode_presentation,
+                                   load_te_full, patchify_image, reference_pixels,
+                                   vision_cfg_from_path)
+from neolab.media.refs import decode_audio, decode_video_frames, normalize_video_frames, sample_video_blocks
+from neolab.parts.h3.upscaler import latent_stats, load_upscaler
+from neolab.parts.h3.vae import load_audio_vae, load_video_vae, vae_kind as h3_vae_kind
+from neolab.parts.h3.vae import vae_signature as h3_vae_signature
+from neolab.parts.h3.lora import apply_lora, lora_signature, release_lora
+
+# 官方件（G3 门口径的锚点）一律**函数内惰性 import**，不在模块导入期取。
+# 口径零改动：同一批官方对象、逐条对齐。变的只有时机 ——
+# `diffusers.modular_pipelines.minimax_h3.before_denoise` 一条累计 import 税 3.77s
+# （`-X importtime` 本机实测：modular_pipeline 2.87s + modeling_utils / quantizers 1.43s
+#  + transformers 0.63s），挂在模块顶部就让桌面壳的窗口与握手多等 3.7s。
+# 窗口口径 = 先把「引擎启动中」端出来（见 Neo-Studio 的 launcher / engine_link），
+# 官方件留到 `condition` / `prepare_streams` / `predict_streams` / `decode_video`
+# 真要用的那一发再取。
+
+# 官方打包常量（`before_denoise.py` 与已验脚本同源）
+PATCH = (1, 2, 2)
+VIDEO_TAG, AUDIO_TAG, TEXT_TAG = 0, 2, 1
+AUDIO_CHANNELS = 32
+
+# ================= 热子核落档（MiniMaxH3：SDPA 后端选择）=================
+# 参照 z_image 口径：本机 RTX 5090D 实测 cuDNN 最快（0.17-0.23 ms/层 vs 直连 0.30 ms/层）。
+# 通过 diffusers 的 attention_backend 上下文管理器指定后端，不改模型权重、不改数值语义。
+# 环境变量 NEOLAB_MINIMAX_HOT_PATH=0|false|off|no 关掉优化，回到默认后端（逐式复刻口径）。
+_HOT_PATH_OFF = os.environ.get("NEOLAB_MINIMAX_HOT_PATH", "1").strip().lower() in (
+    "0", "false", "off", "no")
+
+# 推荐后端优先级（按本机实测速度排序）：cuDNN > Flash > Efficient > Math
+# 注：Flash 需要编译支持，cuDNN 是 PyTorch 原生 SDPA 支持的后端之一。
+_RECOMMENDED_BACKENDS = [
+    "_native_cudnn",
+    "_native_flash",
+    "_native_efficient",
+    "_native_math",
+]
+
+# 惰性探测可用后端：None=未探 / 列表=可用后端名
+_AVAILABLE_BACKENDS: list[str] | None = None
+
+
+def _probe_available_backends() -> list[str]:
+    """探测当前环境可用的 diffusers 原生注意力后端。"""
+    global _AVAILABLE_BACKENDS
+    if _AVAILABLE_BACKENDS is not None:
+        return _AVAILABLE_BACKENDS
+    if _HOT_PATH_OFF or not torch.cuda.is_available():
+        _AVAILABLE_BACKENDS = []
+        return _AVAILABLE_BACKENDS
+    try:
+        from diffusers.models.attention_dispatch import (
+            AttentionBackendName,
+            _AttentionBackendRegistry,
+            _check_attention_backend_requirements,
+        )
+    except Exception:
+        _AVAILABLE_BACKENDS = []
+        return _AVAILABLE_BACKENDS
+    available = []
+    for backend_name in _RECOMMENDED_BACKENDS:
+        try:
+            backend_enum = AttentionBackendName(backend_name)
+            if backend_enum in _AttentionBackendRegistry._backends:
+                _check_attention_backend_requirements(backend_enum)
+                available.append(backend_name)
+        except Exception:
+            continue
+    _AVAILABLE_BACKENDS = available
+    return _AVAILABLE_BACKENDS
+
+
+def _get_optimal_backend() -> str | None:
+    """获取当前环境下的最优后端（按推荐优先级返回第一个可用的）。"""
+    available = _probe_available_backends()
+    return available[0] if available else None
+
+
+def hot_path_status() -> dict:
+    """热子核落档自证：当前机器上 MiniMaxH3 的注意力后端优化状态。"""
+    return {
+        "off_env": _HOT_PATH_OFF,
+        "recommended_backends": _RECOMMENDED_BACKENDS,
+        "available_backends": _probe_available_backends(),
+        "optimal_backend": _get_optimal_backend(),
+    }
+
+
+# `build_packed_sequence` 的 audio_channels 是**声道数**（打包成 channel-major 行表），不是 32 潜变量通道。
+# 传 32 会让 audio_indices 长度 = num_audio*32，与音频流真实行数 num_audio*2 差 16 倍。
+AUDIO_PACK_CHANNELS = 2
+# 出片容器的采样率 = audio VAE 的原生采样率（官方 `components.audio_sampling_rate`）。
+# 用 44100 写 32000 Hz 波形会把音轨拉快 1.378 倍。
+AUDIO_SAMPLE_RATE_DEFAULT = 32000
+VIDEO_CHANNELS = 24
+PIXEL_MEAN = (0.485, 0.456, 0.406)
+PIXEL_STD = (0.229, 0.224, 0.225)
+ANCHOR_ENCODE_SEED = 42          # 官方：锚点编码的 generator 固定 seed 42
+EMBEDS_CACHE = Path("reports") / "embeds"
+# 视频 VAE 默认吃 int8 码制那发（2.95GB 文件 vs fp16 4.85GB）：**默认省的是读盘，不是显存** ——
+# `parts/h3/vae.py:load_video_vae` 是 build_empty(dtype=fp16) + iter_weights(out_dtype=fp16)，
+# int8 码在装载时反量化成 fp16 前向，常驻显存与 fp16 那发一样；量化直算核（quant/mount.py:attach_qt）
+# 只挂 Linear.weight，VAE 是 conv 为主，引擎里没有 int8 卷积直算路。要 fp16 原文件在「视频 VAE」行显式选。
+VIDEO_VAE_FILE = "minimax_h3_video_vae_int8_convrot.safetensors"
+VIDEO_VAE_DEFAULT = rf"F:\models\vae\{VIDEO_VAE_FILE}"
+# 剪枝版把时间嵌入 MLP 换成了查表（`adaln_t_table`，前向走 `blocks.*.adaln_proj` 的 rank-8 表）：
+# 标准骨架没有这一支，装载侧按白名单放行（骨架侧 `time_embedder.*` 是死重，不参与前向）。
+PRUNED_ALLOWED = {"adaln_t_table"}
+
+
+def detect(keys):
+    """根键签名：双流投影 + 双流输出头（图像家族没有 audio_patch_proj）。"""
+    return ("video_patch_proj.weight" in keys and "audio_patch_proj.weight" in keys
+            and "final_layer.video_out.weight" in keys
+            and any(k.startswith("blocks.") for k in keys))
+
+
+def unmapped_variant_keys(pruned):
+    """装载侧「骨架无家可归」的键里，扣掉已验白名单后还剩什么。
+
+    非空 = 这发权重带标准骨架没有的一整支（真机 `MiniMaxH3/turbo/fasth3_omniref_8step_pruned_int8_convrot`
+    每块多一条 `attn.to_gate_compress`）：装载它等于跑一个缺这一支的模型，必须显式拒绝。
+    """
+    return sorted(set(pruned) - PRUNED_ALLOWED)
+
+
+def cfg_from_header(shapes):
+    """骨架参数反解：投影权重 = [hidden, channels*patch]，通道数从入参维除掉 patch 得到。
+
+    `condition_proj` 是 ref2va/fl2va 的条件投影槽（M8 的视觉塔输出要挂这里）；纯 t2va 权重没有它。
+    """
+    blocks = {k.split(".")[1] for k in shapes if k.startswith("blocks.")}
+    vproj = shapes.get("video_patch_proj.weight")
+    aproj = shapes.get("audio_patch_proj.weight")
+    patch = PATCH[0] * PATCH[1] * PATCH[2]
+    return {"video_channels": int(vproj[1]) // patch,
+            "audio_channels": int(aproj[1]),
+            "layers": len(blocks),
+            "hidden_size": int(vproj[0]),
+            "video_in_features": int(vproj[1]),
+            "audio_in_features": int(aproj[1]),
+            "has_condition_proj": "condition_proj.weight" in shapes}
+
+
+def variant_of(path):
+    """dit 文件名 -> 训练变体（fl2va / ref2va / hybrid / unknown）。
+
+    header 结构上三者同骨架、无法区分；文件名是唯一可用的能力声明。锚点条件行是 fl2va 的
+    训练目标，ref2va 的条件槽（condition_proj）属 M8 全参考——拿 ref2va 跑锚点不会报错，
+    但锚点不生效，所以这里必须按文件名显式判一遍，不做"看起来变了"的静默降级。
+    """
+    name = Path(path).name.lower()
+    fl, ref = "fl2va" in name, "ref2va" in name
+    if fl and ref:
+        return "hybrid"
+    if fl:
+        return "fl2va"
+    if ref:
+        return "ref2va"
+    return "unknown"
+
+
+
+# ---------------- 装载（G2 门：量化直挂 + 常驻字节 + 分阶段角色集） ----------------
+
+def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=None):
+    """分阶段装载（显存账）：条件阶段 TE/视频 VAE，采样阶段 DiT，解码阶段双 VAE/TAE/upscaler。"""
+    options = dict(options or {})
+    roles = tuple(roles) if roles else tuple(r for r in ("te", "video_vae", "audio_vae",
+                                                         "dit", "tae", "upscaler") if r in paths)
+    assets, stats = {}, {}
+    if "te" in roles:
+        tok = load_tokenizer()
+        # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
+        # 视觉塔只 ~0.9GB，常驻开销相对 50GB 文本塔可忽略，所以无条件装。
+        te = load_te_full(str(paths["te"]), device="cpu", dtype=dtype)
+        attach_te_streaming(te, device=device, buffer_device="cpu")
+        assets.update({"tokenizer": tok, "te": te,
+                       "te_vision": vision_cfg_from_path(str(paths["te"])),
+                       # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 第几层）：三者任一变了，
+                       # 缓存里的 hidden 就不是本次能用的东西，键里必须带
+                       "te_path": str(paths["te"]), "te_dtype": str(dtype),
+                       "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])})
+        stats["te"] = {"resident_bytes": resident_bytes(te),
+                       "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1}
+    if "video_vae" in roles:
+        vae = load_video_vae(str(paths["video_vae"]), device=device)
+        assets["video_vae"] = vae
+        stats["video_vae"] = {"resident_bytes": resident_bytes(vae),
+                              "file_bytes": Path(paths["video_vae"]).stat().st_size, "quantized": 0}
+    if "audio_vae" in roles:
+        avae = load_audio_vae(str(paths["audio_vae"]), device=device)
+        assets["audio_vae"] = avae
+        stats["audio_vae"] = {"resident_bytes": resident_bytes(avae),
+                              "file_bytes": Path(paths["audio_vae"]).stat().st_size, "quantized": 0}
+    if "dit" in roles:
+        quant = str(options.get("quant", "int8"))
+        # 装载档 = 家族 quant_formats：int8/int4/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
+        # 码制事实由 `registry.check_role_quant` 按 header 执法，装载器不嗅探文件名。
+        quantized = quant != "bf16"
+        if quant == "nvfp4" and not nvfp4_supported():
+            raise EngineError("quant_unsupported",
+                              "nvfp4 直挂需要 Blackwell（sm_100+）的 fp4 核，本机 GPU 不支持；"
+                              "改 quant=int8/int4 档（需对应码制文件），或走 quant=bf16 反量化档")
+        if quant == "int4" and not int4_supported():
+            raise EngineError("quant_unsupported",
+                              "int4 直挂需要 sm_80 起的 int4/int8 分组核（convrot_w4a4 / "
+                              "asym_w4a8_int8），本机 GPU 不支持；改走 quant=bf16 反量化档")
+        try:
+            model, injected, _missing, pruned = load_transformer(
+                str(paths["dit"]), device="cpu", dtype=dtype, quant=quant, verify=True)
+        except ValueError as exc:
+            # quantfunc（ComfyUI-QuantFunc 运行时容器）：装载侧显式拒绝，这里换成引擎错误码
+            if "quantfunc" in str(exc):
+                raise EngineError("quant_unsupported",
+                                  f"{Path(str(paths['dit'])).name} 是 quantfunc 码制"
+                                  f"（ComfyUI-QuantFunc 运行时容器），本引擎无该运行时；"
+                                  f"请用 int8_convrot / int4_convrot / w4a8 / nvfp4 码制的权重"
+                                  f"（{exc}）") from exc
+            raise
+        # 骨架无家可归的权重键 = 架构变体：显式失败，不许"装得上就跑"（跑了就是少一整支）。
+        # 白名单只有一条：剪枝版把时间嵌入 MLP 换成了 `adaln_t_table` 查表（前向走
+        # `blocks.*.adaln_proj`，标准骨架的 time_embedder 是死重），这是已验口径。
+        extra = unmapped_variant_keys(pruned)
+        if extra:
+            raise EngineError(
+                "weights_unsupported",
+                f"{Path(str(paths['dit'])).name} 带 {len(extra)} 条骨架没有的权重键"
+                f"（前 3 条：{extra[:3]}）—— 这发是架构变体，本引擎的 MiniMaxH3 骨架没有这一支；"
+                f"装载它等于跑一个缺这一支的模型，显式拒绝",
+                details={"file": Path(str(paths["dit"])).name,
+                         "unmapped_keys": extra[:12], "unmapped_total": len(extra)})
+        # root 常驻 GPU，50+2 个 block 逐块流式（与已验口径同：单块 bf16 ~1.2GB / int8 ~0.6GB）
+        for name, child in list(model.named_children()):
+            if name not in ("transformer_blocks", "token_refiner", "norm_out"):
+                child.to(device)
+                if quantized:
+                    move_qt_weights(child, device)
+        if quantized:
+            attach_qt_streaming(model, device=device, buffer_device="cpu")
+        else:
+            attach_block_streaming(model, buffer_device="cpu")
+        # LoRA 不在装载期注入（P2 生命周期）：注入只发生在 apply_loras，卸钩只发生在
+        # release_loras —— 装载期注入会随会话缓存跨请求残留，下一发 lora=[] 静默继承上一发的 LoRA。
+        assets["dit"] = model
+        # 训练变体由家族自己报（家族认自己的权重名）：核心只读 assets["variant"] 这一个契约键，
+        # 不再按文件名嗅探（变体名是家族知识，核心里出现 fl2va/ref2va = 家族知识漏进核心）。
+        assets["variant"] = variant_of(paths["dit"])
+        stats["dit"] = {"resident_bytes": resident_bytes(model),
+                             "file_bytes": Path(paths["dit"]).stat().st_size,
+                             "quantized": 1 if quantized else 0, "injected": len(injected),
+                             "quant_mode": quant, "variant": assets["variant"]}
+    if "tae" in roles:
+        tae = load_tae(str(paths["tae"]), device=device, dtype=torch.float16)
+        assets["tae"] = tae
+        stats["tae"] = {"resident_bytes": resident_bytes(tae),
+                        "file_bytes": Path(paths["tae"]).stat().st_size, "quantized": 0}
+    if "upscaler" in roles:
+        up = load_upscaler(str(paths["upscaler"]), device=device, dtype=torch.float16)
+        assets["upscaler"] = up
+        assets["upscaler_stats"] = latent_stats(device=device, dtype=torch.float16,
+                                                path=str(paths.get("video_vae", VIDEO_VAE_DEFAULT)))
+        stats["upscaler"] = {"resident_bytes": resident_bytes(up),
+                             "file_bytes": Path(paths["upscaler"]).stat().st_size, "quantized": 0}
+    assets["stats"] = stats
+    return assets
+
+
+
+# ---------------- 条件（G3 门：只读参照公式，prompt -> 第 50 层未归一化 hidden + 打包布局） --------
+
+def _te_fingerprint(assets):
+    """embeds 缓存的 TE 身份段：哪份 TE 权重、什么 dtype、取第几层 hidden。
+
+    缓存命中会**完全跳过 TE**（省 32B 装载），所以键里必须带 TE 身份：换了 TE 文件、
+    换了 dtype、换了取层，hidden 的生产者就变了，复用旧 embeds = 静默错条件。
+    """
+    return (f"|te={Path(str(assets.get('te_path', '?'))).name}"
+            f"|dt={assets.get('te_dtype', '?')}"
+            f"|layer={assets.get('te_layer', '?')}")
+
+
+def _embeds_cache_path(assets, prompt, anchors, height, width):
+    """缓存键含锚点：fl2va 的 presentation 带视觉块，embeds 随锚点图/画布变。
+
+    键里带视觉归一化指纹：归一化常量一改，旧缓存自动失效（否则锚点腿会读到 CLIP 归一化时代的
+    脏 embeds，且缓存命中会完全跳过 TE）。
+    键里带 TE 身份（权重文件 / dtype / 层）：见 `_te_fingerprint`。
+    """
+    key = prompt + "|" + "|".join(f"{a}:{p}" for a, p in anchors) + f"|{height}x{width}"
+    key += "|vis=" + ",".join(f"{m:.6f}/{s:.6f}" for m, s in zip(VISION_MEAN, VISION_STD))
+    key += _te_fingerprint(assets)
+    return EMBEDS_CACHE / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:16] + ".pt")
+
+
+def text_embeds(assets, req, device, images):
+    """presentation -> (1,N,5120) + 逐行 modality tag + 每张图的像素几何。命中缓存则不装 TE。
+
+    `images` 是 `(kind, path)` 序列，kind ∈ first / last / ref：
+      - 空 = t2va（prompt 原文，tag 全 1）；
+      - first/last = fl2va 锚点（目标画布几何，`anchor_raw_pixels`）；
+      - ref = ref2va 图参考（短边 `REF_IMAGE_SHORT_EDGE`，`reference_pixels`）。
+    有视觉块时 presentation = 每图 `"<Picture i>: "` + vision block + prompt，vision block
+    整段打 video_tag(0)，与官方 FL2VA / Ref2VA 文本步骤逐条同。
+    """
+    cache = _embeds_cache_path(assets, req.prompt, images, req.height, req.width)
+    if cache.is_file():
+        saved = torch.load(cache, map_location="cpu")
+        return (saved["embeds"], saved["tags"], "cache",
+                [tuple(s) for s in saved.get("shapes", [])])
+    if assets.get("te") is None:
+        raise EngineError("te_required",
+                          f"文本 embedding 缓存缺失（{cache.name}）且 TE 未装载，无法编码 prompt")
+    vision = assets["te_vision"]
+    # 像素 -> 视觉块 patch 表（几何先算，presentation 的 token 数靠它）
+    flats, grids, shapes = [], [], []
+    for kind, path in images:
+        try:
+            px = (reference_pixels(path) if kind == "ref"
+                  else anchor_raw_pixels(path, req.height, req.width, kind))
+        except ValueError as exc:
+            raise EngineError("ref_image_invalid", str(exc)) from exc
+        shapes.append((int(px.shape[3]), int(px.shape[4])))
+        flat, grid = patchify_image(px, vision)
+        flats.append(flat)
+        grids.append(grid)
+    ids, tags = build_presentation(assets["tokenizer"], req.prompt, grids,
+                                   vision["spatial_merge_size"], TEXT_TAG, VIDEO_TAG)
+    pixel_values = torch.cat(flats, dim=0) if flats else None
+    grid_thw = torch.tensor(grids, dtype=torch.long) if grids else None
+    hidden = encode_presentation(assets["te"], assets["tokenizer"], ids, pixel_values, grid_thw,
+                                 int(assets["te_layer"]), device, torch.bfloat16)
+    emb, tag_t = hidden.detach().cpu(), torch.as_tensor(tags, dtype=torch.long)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"embeds": emb, "tags": tag_t, "ids": ids, "shapes": shapes}, cache)
+    return emb, tags, "encode", shapes
+
+
+def _ref_specs(req):
+    """请求 -> 有序参考列表（图 -> 视频 -> 音频）。
+
+    契约把三类参考分成三个字段，没有统一的请求顺序；引擎把顺序写死为图、视频、音频，
+    presentation 的 `<Picture i>` / `<Video k>` / `<Audio j>` 编号与条件行的 packed 顺序都按它。
+    """
+    specs = []
+    for p in req.ref_images:
+        if str(p).strip():
+            specs.append({"kind": "image", "path": str(p)})
+    for p in req.ref_videos:
+        if str(p).strip():
+            specs.append({"kind": "video", "path": str(p)})
+    for p in req.ref_audios:
+        if str(p).strip():
+            specs.append({"kind": "audio", "path": str(p)})
+    return specs
+
+
+def _prepare_ref_media(req, specs):
+    """解码参考媒体并归一化（图不在这里编码，只留 [0,1] 像素）。
+
+    视频：24fps -> 目标帧数截断 -> `17n+5` -> 自己的 canvas；音轨截断到目标时长。
+    音频：截断到目标时长。解码/几何错误抛 ValueError，由 condition 包成显式错误码。
+    """
+    max_seconds = float(req.frames) / float(req.fps)
+    media = []
+    for spec in specs:
+        kind, path = spec["kind"], spec["path"]
+        if kind == "image":
+            media.append({"kind": "image", "path": path, "pixels": reference_pixels(path)})
+        elif kind == "video":
+            frames, fps = decode_video_frames(path)
+            # 引擎 24G 验收档：参考视频与目标同画布（官方按参考自己的比例 resolve 到 768 短边；
+            # 目标画布 22 帧编码的冷启动峰值已到 21.3 GiB，1344x768 是它的 ~8.4 倍像素）。
+            frames = normalize_video_frames(frames, fps, int(req.frames),
+                                            canvas=(int(req.height), int(req.width)))
+            media.append({"kind": "video", "path": path, "frames": frames,
+                          "audio": decode_audio(path, max_seconds=max_seconds)})
+        else:
+            audio = decode_audio(path, max_seconds=max_seconds)
+            if audio is None:
+                raise ValueError(f"ref_audio_invalid: 参考音频没有可解码音轨：{path}")
+            media.append({"kind": "audio", "path": path, "audio": audio})
+    return media
+
+
+def _ref_latent_shape(item):
+    """参考的 VAE latent 形状 `(t, h, w)`：图 = 单帧，视频 = `5n+2` 帧。"""
+    if item["kind"] == "image":
+        return (1, item["pixels"].shape[3] // 16, item["pixels"].shape[4] // 16)
+    return ((item["frames"].shape[0] - 5) // 17 * 5 + 2,
+            item["frames"].shape[1] // 16, item["frames"].shape[2] // 16)
+
+
+def _ref_audio_rows(item):
+    """参考音轨的音频条件行数 = `ceil(samples/800) * 2`（audio VAE 的 hop 与双声道）。"""
+    waveform = item.get("audio")
+    if waveform is None:
+        return 0
+    return int(math.ceil(waveform.shape[-1] / 800.0)) * 2
+
+
+def _ref_embeds_cache_path(assets, req, media):
+    """参考 presentation 的缓存键：路径/类型/目标帧数 + 视觉归一化指纹 + TE 身份。"""
+    key = req.prompt + "|" + "|".join(f"{m['kind']}:{m['path']}" for m in media)
+    key += f"|{req.frames}x{req.width}x{req.height}"
+    key += "|vis=" + ",".join(f"{m:.6f}/{s:.6f}" for m, s in zip(VISION_MEAN, VISION_STD))
+    key += _te_fingerprint(assets)
+    return EMBEDS_CACHE / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:16] + ".pt")
+
+
+def _ref_presentation(assets, req, media, device):
+    """ref2va presentation：图块 / 视频 2fps 时间戳块 / 音频纯标签 -> 第 50 层 hidden。
+
+    图与视频的视觉像素按模态分别批给 Qwen3-VL（`pixel_values` / `pixel_values_videos`），
+    音频不进条件器。命中缓存则完全不装 TE。
+    """
+    cache = _ref_embeds_cache_path(assets, req, media)
+    if cache.is_file():
+        saved = torch.load(cache, map_location="cpu")
+        return saved["embeds"], saved["tags"], "cache"
+    if assets.get("te") is None:
+        raise EngineError("te_required",
+                          f"文本 embedding 缓存缺失（{cache.name}）且 TE 未装载，无法编码参考")
+    vision = assets["te_vision"]
+    merge = int(vision["spatial_merge_size"])
+    segments, image_flats, image_grids, video_flats, video_grids = [], [], [], [], []
+    for item in media:
+        if item["kind"] == "image":
+            flat, grid = patchify_image(item["pixels"], vision)
+            image_flats.append(flat)
+            image_grids.append(grid)
+            segments.append({"kind": "image", "tokens": grid[0] * grid[1] * grid[2] // merge ** 2})
+        elif item["kind"] == "video":
+            sampled, timestamps = sample_video_blocks(item["frames"])
+            px = (torch.from_numpy(np.stack(sampled)).permute(3, 0, 1, 2)[None].float() / 255.0)
+            flat, grid = patchify_image(px, vision)
+            video_flats.append(flat)
+            video_grids.append(grid)
+            tokens = grid[1] * grid[2] // merge ** 2
+            segments.append({"kind": "video", "blocks": [(ts, tokens) for ts in timestamps],
+                             "has_audio": item.get("audio") is not None})
+        else:
+            segments.append({"kind": "audio", "has_audio": True})
+    ids, tags = build_ref_presentation(assets["tokenizer"], req.prompt, segments, merge,
+                                       TEXT_TAG, VIDEO_TAG)
+    pixel_values = torch.cat(image_flats, dim=0) if image_flats else None
+    grid_thw = torch.tensor(image_grids, dtype=torch.long) if image_grids else None
+    pv_videos = torch.cat(video_flats, dim=0) if video_flats else None
+    v_grid = torch.tensor(video_grids, dtype=torch.long) if video_grids else None
+    hidden = encode_presentation(assets["te"], assets["tokenizer"], ids, pixel_values, grid_thw,
+                                 int(assets["te_layer"]), device, torch.bfloat16,
+                                 pixel_values_videos=pv_videos, video_grid_thw=v_grid)
+    emb, tag_t = hidden.detach().cpu(), torch.as_tensor(tags, dtype=torch.long)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"embeds": emb, "tags": tag_t, "ids": ids}, cache)
+    return emb, tags, "encode"
+
+
+def _ref_layout(media, shapes, audio_rows, lt, lh, lw, num_audio, tags):
+    """ref2va 打包布局：直接调官方 `build_ref2va_packed_sequence`（图/视频/音频同一入口）。
+
+    `media` 给参考类型与 `has_audio`；`shapes` 是视觉参考的 latent 形状（按 media 顺序）；
+    `audio_rows` 是有音轨参考的音频行数（同样按 media 顺序）。布局只读形状，不编码。
+    """
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import (
+        MiniMaxH3Ref2VAPrepareLayoutStep)
+    from diffusers.modular_pipelines.minimax_h3.references import (
+        MiniMaxH3AudioReference, MiniMaxH3ImageReference, MiniMaxH3VideoReference)
+
+    references = []
+    for item in media:
+        if item["kind"] == "image":
+            references.append(MiniMaxH3ImageReference(image=Image.new("RGB", (32, 32))))
+        elif item["kind"] == "video":
+            audio = torch.zeros(1) if item.get("audio") is not None else None
+            references.append(MiniMaxH3VideoReference(
+                frames=np.zeros((1, 32, 32, 3), np.uint8), fps=24.0, audio=audio))
+        else:
+            references.append(MiniMaxH3AudioReference(audio=torch.zeros(2, 10)))
+    condition_latents = [torch.empty(1, VIDEO_CHANNELS, *shape) for shape in shapes]
+    audio_condition_latents = [torch.empty(rows, AUDIO_CHANNELS) for rows in audio_rows]
+    return MiniMaxH3Ref2VAPrepareLayoutStep.build_ref2va_packed_sequence(
+        torch.as_tensor(tags, dtype=torch.long), references, condition_latents,
+        audio_condition_latents, lt, lh, lw, num_audio, PATCH, AUDIO_PACK_CHANNELS,
+        AUDIO_TAG, VIDEO_TAG)
+
+
+def condition(assets, req, device, dtype):
+    """打包序列：t2va `[text|target]`、fl2va `[text|keyframes|target]`、ref2va `[text|refs|target]`。"""
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import (
+        MiniMaxH3PrepareLayoutStep,
+    )
+    from diffusers.modular_pipelines.minimax_h3.modular_pipeline import (
+        audio_latent_num_frames,
+    )
+
+    lt, lh, lw = MINIMAXH3.latent.video_grid(req.frames, req.height, req.width)
+    num_audio = audio_latent_num_frames(int(req.frames), float(req.fps))
+    anchors = tuple((a, p) for a, p in (("first", req.first_frame), ("last", req.last_frame))
+                    if str(p).strip())
+    ref_specs = _ref_specs(req)
+    variant = assets.get("variant", "unknown")
+    if anchors and ref_specs:
+        raise EngineError("capability_unsupported",
+                          "首尾帧锚点（fl2va）与全参考（ref2va）是两条独立管线，不能同时请求")
+    if anchors and variant == "ref2va":
+        raise EngineError(
+            "capability_unsupported",
+            "首尾帧锚点走 fl2va 的条件行（video VAE 编码 + 0.999 噪声 + 前置行），"
+            "当前 dit 是 ref2va 权重；"
+            "请用 models.dit=minimax_h3_fl2va_int8_convrot.safetensors")
+    if ref_specs and variant == "fl2va":
+        raise EngineError(
+            "capability_unsupported",
+            "全参考走 ref2va 的条件行（参考 VAE 潜变量 + 视觉塔 presentation），"
+            "fl2va 权重只训练了首尾帧锚点；"
+            "请用 models.dit=minimax_h3_ref2va_int8_convrot.safetensors")
+
+    if ref_specs:
+        try:
+            media = _prepare_ref_media(req, ref_specs)
+        except ValueError as exc:
+            raise EngineError("ref_invalid", str(exc)) from exc
+        if not any(m["kind"] in ("image", "video") for m in media):
+            raise EngineError("capability_unsupported",
+                              "纯音频参考必须伴随至少一张图或一段视频参考（官方校验）")
+        shapes = [_ref_latent_shape(m) for m in media if m["kind"] in ("image", "video")]
+        audio_rows = [_ref_audio_rows(m) for m in media if _ref_audio_rows(m)]
+        emb, tags, source = _ref_presentation(assets, req, media, device)
+        position_ids, token_tags, video_idx, audio_idx, text_idx, n_cond_v, n_cond_a = (
+            _ref_layout(media, shapes, audio_rows, lt, lh, lw, num_audio, tags))
+    else:
+        emb, tags, source, _ = text_embeds(assets, req, device, anchors)
+        position_ids, token_tags, video_idx, audio_idx, text_idx, n_cond_v, n_cond_a = (
+            MiniMaxH3PrepareLayoutStep.build_packed_sequence(
+                torch.as_tensor(tags, dtype=torch.long), lt, lh, lw, num_audio, PATCH,
+                AUDIO_PACK_CHANNELS, AUDIO_TAG, VIDEO_TAG, tuple(a for a, _ in anchors)))
+    num_text = int(emb.shape[1])
+    return {"embeds": emb, "embeds_source": source, "num_text": num_text,
+            "grid": (lt, lh, lw), "num_audio": num_audio,
+            "layout": {"position_ids": position_ids.float().to(device),
+                       "token_tags": token_tags.to(device),
+                       "video_indices": video_idx.to(device),
+                       "audio_indices": audio_idx.to(device),
+                       "text_indices": text_idx.to(device)},
+            "video_indices": video_idx, "audio_indices": audio_idx,
+            "n_cond_v": int(n_cond_v), "n_cond_a": int(n_cond_a),
+            "anchors": tuple(a for a, _ in anchors), "ref_specs": ref_specs,
+            "ref_media": media if ref_specs else [],
+            "keyframe_noise": float(req.keyframe_noise),
+            "layout_kwargs": None}
+
+
+# ---------------- 首尾帧锚点（G3 门：几何 -> VAE 编码 -> 0.999 锚点噪声 -> 前置行） ----------------
+
+def anchor_raw_pixels(path, height, width, anchor):
+    """锚点图 -> 目标画布 -> 原始像素 [0,1] [1,3,1,H,W]（Qwen3VL 视觉塔自行归一化）。
+
+    首帧 = 等比拉伸填满；尾帧 = 等比放大后中心裁剪。官方 `MiniMaxH3FL2VATextEncoderStep` 把锚点图
+    交给 `Qwen3VLProcessor.image_processor`，其归一化是 `(px/255 - 0.5)/0.5`。
+    """
+    p = Path(path)
+    if not p.is_file():
+        raise EngineError("anchor_not_found", f"锚点图像不存在：{p}")
+    with Image.open(p) as im:
+        img = im.convert("RGB")
+    iw, ih = img.size
+    if iw <= 0 or ih <= 0:
+        raise EngineError("anchor_invalid", f"锚点图像尺寸非法：{iw}x{ih}（{p.name}）")
+    if anchor == "first":
+        out = img.resize((width, height), Image.LANCZOS)
+    elif anchor == "last":
+        scale = max(width / iw, height / ih)
+        sw, sh = max(width, int(round(iw * scale))), max(height, int(round(ih * scale)))
+        img = img.resize((sw, sh), Image.LANCZOS)
+        x0, y0 = (sw - width) // 2, (sh - height) // 2
+        out = img.crop((x0, y0, x0 + width, y0 + height))
+    else:
+        raise EngineError("anchor_invalid", f"锚点位置只支持 first/last，收到 {anchor!r}")
+    arr = torch.from_numpy(np.asarray(out, dtype=np.float32) / 255.0).permute(2, 0, 1)
+    return arr.unsqueeze(0).unsqueeze(2)
+
+
+def anchor_pixels(path, height, width, anchor):
+    """锚点图 -> 目标画布 -> [1,3,1,H,W]，值域是 video VAE 的输入约定（ImageNet 归一化的 [0,1] 像素）。
+
+    官方 `encode_vae_condition` 吃的就是 `(px/255 - pixel_mean) / pixel_std`；用 `x*2-1` 编码会让
+    锚点潜变量落在训练分布外，锚点不生效。注意这条归一化只属于 video VAE，
+    Qwen3VL 视觉塔用的是 0.5/0.5（见 `anchor_raw_pixels`）。
+    """
+    arr = anchor_raw_pixels(path, height, width, anchor)  # 已是 [1,3,1,H,W]
+    mean = torch.tensor(PIXEL_MEAN).view(1, 3, 1, 1, 1)
+    std = torch.tensor(PIXEL_STD).view(1, 3, 1, 1, 1)
+    return (arr - mean) / std
+
+
+def anchor_condition_rows(assets, req, cond, gen, device, dtype):
+    """锚点 -> 视频条件潜变量行（官方链：seed 42 编码 -> 归一化 -> 0.999 锚点噪声 -> patchify）。
+
+    返回 [n_cond_v, 24*1*2*2] 的扁平行（`patchify_video_latents` 的出口就是 2-D 行表），
+    行序 = 请求顺序（first 在前、last 在后）。`gen` 是请求 generator，锚点噪声必须在目标噪声
+    **之前**抽完：官方 `PrepareConditionLatentsStep` 排在 `PrepareLatentsStep` 前面，
+    抽取顺序是 generator 复现的一部分。
+    """
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import (
+        patchify_video_latents,
+    )
+
+    vae = assets.get("video_vae")
+    if vae is None:
+        raise EngineError("model_required", "首尾帧锚点需要 video_vae（请求 models.video_vae）")
+    rows = []
+    # 官方 `encode_vae_condition` 的像素输入是 fp32（uint8 -> float32/255），VAE 内部再对齐权重 dtype。
+    mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1)
+    std = torch.tensor(vae.config.latents_std).view(1, -1, 1, 1, 1)
+    for anchor in cond["anchors"]:
+        path = req.first_frame if anchor == "first" else req.last_frame
+        px = anchor_pixels(path, req.height, req.width, anchor).to(device=device, dtype=torch.float32)
+        with torch.no_grad():
+            # 官方：锚点编码的采样 generator 固定 seed 42，与请求 seed 无关
+            enc_gen = torch.Generator(device="cpu").manual_seed(ANCHOR_ENCODE_SEED)
+            lat = vae.encode(px).latent_dist.sample(generator=enc_gen)
+        # 官方顺序是**先舍入到 float16、再归一化**（`posterior.sample -> to(float16).float().cpu()
+        # -> (lat - latents_mean)/latents_std`）。先归一化再舍入会多带 ~11 位尾数，与参照不一致。
+        lat = lat.to(torch.float16).float().cpu()
+        lat = (lat - mean) / std
+        noise = torch.randn(lat.shape, generator=gen)
+        t = float(cond["keyframe_noise"])
+        # 官方 scale_noise：x_t = t*x0 + (1-t)*noise（t 是 noise_aug 档位，不是 schedule 条目）。
+        # 官方 `randn_tensor(..., dtype=torch.float32)` + fp32 condition，条件行全程 fp32。
+        lat = lat * t + noise * (1.0 - t)
+        rows.append(patchify_video_latents(lat.to(device=device, dtype=torch.float32), PATCH))
+    return torch.cat(rows, dim=0)
+
+
+
+# ---------------- 双流起点与每步前向（G3/G4 门） ----------------
+
+def ref_condition_rows(assets, media, gen, device, dtype):
+    """参考的视觉条件行：图/视频 -> video VAE（seed42）-> fp16 舍入 -> 归一化 -> 0.999 噪声。
+
+    图与视频同一份 `encode_vae_condition` 链；像素先做 ImageNet 归一化（与锚点/官方一致），
+    视频是 `17n+5` 帧的一整段编码（VAE 的 temporal chunk 出 `5n+2` latent）。`gen` 只为
+    0.999 噪声消费，抽取顺序（按 media 顺序、先视觉后目标）是请求复现的一部分。
+    """
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import (
+        patchify_video_latents,
+    )
+
+    vae = assets.get("video_vae")
+    if vae is None:
+        raise EngineError("model_required", "全参考需要 video_vae（请求 models.video_vae）")
+    mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1)
+    std = torch.tensor(vae.config.latents_std).view(1, -1, 1, 1, 1)
+    px_mean = torch.tensor(PIXEL_MEAN).view(1, 3, 1, 1, 1)
+    px_std = torch.tensor(PIXEL_STD).view(1, 3, 1, 1, 1)
+    t = float(MINIMAXH3.video_sampling["keyframe_noise"])
+    rows = []
+    for item in media:
+        if item["kind"] == "image":
+            px = (item["pixels"] - px_mean) / px_std
+        elif item["kind"] == "video":
+            px = torch.from_numpy(item["frames"]).permute(3, 0, 1, 2)[None].float() / 255.0
+            px = (px - px_mean) / px_std
+        else:
+            continue
+        px = px.to(device=device, dtype=torch.float32)
+        with torch.no_grad():
+            lat = vae.encode(px).latent_dist.sample(
+                generator=torch.Generator(device="cpu").manual_seed(ANCHOR_ENCODE_SEED))
+        lat = lat.to(torch.float16).float().cpu()
+        lat = (lat - mean) / std
+        noise = torch.randn(lat.shape, generator=gen)
+        lat = lat * t + noise * (1.0 - t)
+        rows.append(patchify_video_latents(lat.to(device=device, dtype=torch.float32), PATCH))
+    return torch.cat(rows, dim=0)
+
+
+def ref_audio_rows(assets, media, device, dtype):
+    """参考音轨 -> 音频条件行（audio VAE 的 `posterior.mode()`，不采样；t=1.0 干净行）。
+
+    立体声两声道是 batch 的两项（channel-major），归一化后 reshape 成 `[latents*2, 32]`，
+    与官方 `audio_condition_latents` 同形。音频行不进请求 generator（mode 无随机性）。
+    """
+    avae = assets.get("audio_vae")
+    if avae is None:
+        raise EngineError("model_required", "参考音轨需要 audio_vae（请求 models.audio_vae）")
+    mean = torch.tensor(avae.config.latents_mean).view(1, 1, -1)
+    std = torch.tensor(avae.config.latents_std).view(1, 1, -1)
+    rows = []
+    for item in media:
+        waveform = item.get("audio")
+        if waveform is None:
+            continue
+        with torch.no_grad():
+            posterior = avae.encode(waveform.to(device)[:, None], return_dict=False)[0]
+        lat = posterior.mode().float().cpu().transpose(1, 2)
+        lat = (lat - mean) / std
+        rows.append(lat.reshape(-1, AUDIO_CHANNELS))
+        want = _ref_audio_rows(item)
+        if rows[-1].shape[0] != want:
+            raise EngineError(
+                "ref_audio_invalid",
+                f"参考音轨行数与布局不符：编码 {rows[-1].shape[0]}，布局 {want}"
+                f"（waveform={tuple(waveform.shape)}）")
+    return torch.cat(rows, dim=0) if rows else None
+
+
+def prepare_streams(assets, req, cond, device, dtype):
+    """双流起点：视频行 [n_video_rows, 24*1*2*2] + 音频行 [n_audio_rows, 32]，条件行前置。
+
+    流表示 = `patchify_video_latents` 的出口（2-D 行表），与模型入参 `hidden_states` 同形，
+    采样期零 reshape。噪声与已验口径同源：同一个 CPU generator，先锚点条件行，再视频
+    [1,24,T,lh,lw]，再音频 [1,32,2,T]（`render_h3.py` 的 parity 腿是无锚点时的后两抽）。
+    条件行前置在流头部，采样期由 `predict_streams` 把这几行的速度场置零，
+    核心按 sigma 表推进时对它们加 0 —— 与官方"每步丢弃条件行预测"逐位同效。
+    """
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import (
+        patchify_video_latents,
+    )
+
+    lt, lh, lw = cond["grid"]
+    gen = torch.Generator(device="cpu").manual_seed(req.seed)
+    ref_audio = None
+    if cond.get("ref_media"):
+        cond_rows = ref_condition_rows(assets, cond["ref_media"], gen, device, dtype)
+        ref_audio = ref_audio_rows(assets, cond["ref_media"], device, dtype)
+    elif cond["anchors"]:
+        cond_rows = anchor_condition_rows(assets, req, cond, gen, device, dtype)
+    else:
+        cond_rows = None
+    video = patchify_video_latents(
+        torch.randn(1, VIDEO_CHANNELS, lt, lh, lw, generator=gen), PATCH).to(device)
+    audio = torch.randn(1, AUDIO_CHANNELS, 2, cond["num_audio"], generator=gen)
+    audio = audio.permute(0, 2, 3, 1).reshape(-1, AUDIO_CHANNELS).to(device)
+    if cond_rows is not None:
+        video = torch.cat([cond_rows, video], dim=0)
+    if cond["n_cond_a"]:
+        prefix = (ref_audio.to(device) if ref_audio is not None
+                  else torch.zeros(cond["n_cond_a"], AUDIO_CHANNELS, device=device))
+        audio = torch.cat([prefix, audio], dim=0)
+    return {"streams": [video, audio],
+            "meta": {"grid": cond["grid"], "num_audio": cond["num_audio"],
+                     "n_cond_v": cond["n_cond_v"], "n_cond_a": cond["n_cond_a"],
+                     "anchors": list(cond["anchors"]), "refs": list(cond.get("refs") or ()),
+                     "keyframe_noise": cond["keyframe_noise"],
+                     "video_rows": int(video.shape[0]), "audio_rows": int(audio.shape[0])}}
+
+
+def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
+    """一步联合前向：行时间步 -> 模型 -> 速度场取负（官方 x0 = x + (1-t)·v，t = 1-σ）。
+
+    行时间步口径（`MiniMaxH3SetTimestepsStep.build_row_timesteps`）：
+      视频目标行 = 1 - σ_v；视频条件行 = max(σ_v, keyframe_noise)；音频目标行 = 1 - σ_a；
+      音频条件行 = 1.0（官方把锚点的音频条件钉在"干净端"）。
+    条件行的速度场置零 = 官方"条件行不进 scheduler 更新"的等价实现（锚点值逐步恒定）。
+    """
+    model = assets.get("dit")
+    if model is None:
+        raise EngineError("model_required", "采样阶段 DiT 未装载")
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import (
+        MiniMaxH3SetTimestepsStep,
+    )
+
+    sv, sa = float(sigmas[0]), float(sigmas[1])
+    # 条件行时间步 = max(1 - σ_v, keyframe_noise)（官方 `timestep` 是 t 约定，首步 1-12 = -11，
+    # 所以锚点行恒被钉在 0.999）。传 max(σ_v, ...) 会把锚点行报成 t=12，模型按最大噪声读它。
+    unique_ts, ts_indices = MiniMaxH3SetTimestepsStep.build_row_timesteps(
+        cond["video_indices"], cond["audio_indices"], cond["n_cond_v"], cond["n_cond_a"],
+        cond["num_text"], 1.0 - sv, 1.0 - sa,
+        max(1.0 - sv, cond["keyframe_noise"]), 1.0)
+    if cond.get("layout_kwargs") is None:
+        fwd = set(inspect.signature(model.forward).parameters)
+        cond["layout_kwargs"] = {k: v for k, v in cond["layout"].items() if k in fwd}
+    # 参照的 streams 是 fp32（`randn_tensor(..., dtype=torch.float32)`），forward 用
+    # `get_parameter_dtype(proj_in)` 把激活对齐到 patch 投影的 fp32 参数，投影输出再 cast
+    # 到 packed 序列的 bf16。这里直接 `.to(dtype)` 会在进模型前就把 streams 压成 bf16，
+    # 参照的 fp32 patchify 输入这一步就丢了。
+    # 热子核：使用最优注意力后端（cuDNN 优先，按本机实测速度）
+    optimal_backend = _get_optimal_backend()
+    if optimal_backend:
+        from diffusers.models.attention_dispatch import attention_backend
+        with attention_backend(optimal_backend):
+            vp, ap = model(
+                hidden_states=xs[0][None].to(device, torch.float32),
+                audio_hidden_states=xs[1][None].to(device, torch.float32),
+                encoder_hidden_states=cond["embeds"].to(device, dtype),
+                timestep=unique_ts.to(device),
+                timestep_indices=ts_indices.to(device),
+                return_dict=False,
+                **cond["layout_kwargs"])
+    else:
+        vp, ap = model(
+            hidden_states=xs[0][None].to(device, torch.float32),
+            audio_hidden_states=xs[1][None].to(device, torch.float32),
+            encoder_hidden_states=cond["embeds"].to(device, dtype),
+            timestep=unique_ts.to(device),
+            timestep_indices=ts_indices.to(device),
+            return_dict=False,
+            **cond["layout_kwargs"])
+    vp, ap = vp[0], ap[0]
+    n_v, n_a = cond["n_cond_v"], cond["n_cond_a"]
+    if n_v:
+        vp = vp.clone()
+        vp[:n_v] = 0.0
+    if n_a:
+        ap = ap.clone()
+        ap[:n_a] = 0.0
+    return [-vp, -ap]
+
+
+
+# ---------------- 解码（G3 门：切条件行 -> unpatchify -> 上采样/TAE -> 像素 + 波形） ----------------
+
+def decode_video(assets, xs, req, device, dtype, meta=None):
+    """解码：切掉条件行 -> unpatchify -> （latent 上采样）-> 视频 VAE / taeh3 -> 像素 + 波形。
+
+    返回 {"frames": (3,T,H,W) 值域 [0,1], "waveform": (2,n), "fps", "sample_rate", "meta"}。
+    """
+    from diffusers.modular_pipelines.minimax_h3.modular_pipeline import (
+        audio_latent_num_frames,
+    )
+
+    meta = dict(meta or {})
+    lt, lh, lw = meta.get("grid") or MINIMAXH3.latent.video_grid(req.frames, req.height, req.width)
+    n_cond_v = int(meta.get("n_cond_v", 0))
+    n_cond_a = int(meta.get("n_cond_a", 0))
+    num_audio = int(meta.get("num_audio") or audio_latent_num_frames(int(req.frames), float(req.fps)))
+    video_rows = xs[0][n_cond_v:]                        # [lt*lh/2*lw/2, 24]
+    audio_rows = xs[1][n_cond_a:]                        # [num_audio*2, 32]
+    rows = video_rows.reshape(1, lt, lh // 2, lw // 2, VIDEO_CHANNELS, 1, 2, 2)
+    latents = rows.permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, VIDEO_CHANNELS, lt, lh, lw)
+    out_meta = {"latent_shape": list(latents.shape), "latent_frames": int(lt),
+                "video_rows": int(video_rows.shape[0]), "audio_rows": int(audio_rows.shape[0]),
+                "n_cond_v": n_cond_v, "n_cond_a": n_cond_a, "upscaled": False, "tae": bool(req.tae)}
+    if float(req.upscale) > 0:
+        up = assets.get("upscaler")
+        if up is None:
+            raise EngineError("model_required", "upscale>0 需要 upscaler（请求 models.upscaler）")
+        mean, std = assets["upscaler_stats"]
+        size = (lt, int(round(lh * float(req.upscale))), int(round(lw * float(req.upscale))))
+        with torch.no_grad():
+            latents = up(latents.to(device, torch.float16), size, mean, std)
+        out_meta["upscaled"] = True
+        out_meta["latent_shape"] = list(latents.shape)
+    if req.tae:
+        tae = assets.get("tae")
+        if tae is None:
+            raise EngineError("model_required", "tae=True 需要 TAE（请求 models.tae）")
+        with torch.no_grad():
+            frames = tae_decode(tae, latents.to(device, torch.float16))
+        frames = frames.float().clamp(0, 1)
+    else:
+        vae = assets.get("video_vae")
+        if vae is None:
+            raise EngineError("model_required", "解码需要 video_vae（请求 models.video_vae）")
+        mean = torch.tensor(vae.config.latents_mean, device=device).view(1, -1, 1, 1, 1)
+        std = torch.tensor(vae.config.latents_std, device=device).view(1, -1, 1, 1, 1)
+        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+            px = vae.decode(latents.to(device, torch.float16) * std + mean, return_dict=False)[0]
+        frames = (px.float()
+                  * torch.tensor(PIXEL_STD, device=device).view(1, -1, 1, 1, 1)
+                  + torch.tensor(PIXEL_MEAN, device=device).view(1, -1, 1, 1, 1)).clamp(0, 1)
+    avae = assets.get("audio_vae")
+    if avae is None:
+        raise EngineError("model_required", "音轨解码需要 audio_vae（请求 models.audio_vae）")
+    a_mean = torch.tensor(avae.config.latents_mean, device=device).view(1, -1, 1)
+    a_std = torch.tensor(avae.config.latents_std, device=device).view(1, -1, 1)
+    with torch.no_grad():
+        waveform = avae.decode(audio_rows.reshape(2, num_audio, AUDIO_CHANNELS).permute(0, 2, 1)
+                               * a_std + a_mean, return_dict=False)[0].float().permute(1, 0, 2)[0]
+    sample_rate = int(getattr(avae.config, "sampling_rate", AUDIO_SAMPLE_RATE_DEFAULT))
+    out_meta["vae_sampling_rate"] = sample_rate
+    return {"frames": frames[0], "waveform": waveform, "fps": int(req.fps),
+            "sample_rate": sample_rate, "meta": out_meta}
+
+
+
+def apply_loras(assets, req, device, dtype):
+    """LoRA 注入（P2 生命周期）：采样前挂前向旁路，采样后由核心调 `release_loras` 还原。
+
+    引擎路径只认 attach（前向旁路：基座 GEMM 逐位不变，低秩支路 bf16 相加）。
+    **不认 bake**：bake 永久改权重，与会话缓存复用天然冲突（一发 bake 的权重会留给下一发
+    `lora=[]` 的请求），bake 留在 `parts/h3/lora.py` 给离线脚本用。
+    """
+    model = assets.get("dit")
+    specs = list(req.lora or [])
+    empty = {"stats": {"targets": 0, "baked": 0, "bypass": 0, "unmapped": [], "forms": {},
+                       "entries": []},
+             "state": []}
+    if not model or not specs:
+        return empty
+    state, entries = [], []
+    bypass, overrides, unmapped = 0, 0, []
+    for spec in specs:
+        path = str(spec.get("path") if isinstance(spec, dict) else spec)
+        scale = float(spec.get("strength", 1.0)) if isinstance(spec, dict) else 1.0
+        patched, overridden, unm = apply_lora(model, path, scale=scale, device=device, state=state)
+        bypass += patched
+        overrides += overridden
+        unmapped += unm
+        entries.append({"file": Path(path).name, "scale": scale, "targets": patched,
+                        "overrides": overridden})
+    return {"stats": {"targets": bypass + overrides, "baked": 0, "bypass": bypass,
+                      "unmapped": unmapped, "entries": entries},
+            "state": state}
+
+
+def release_loras(assets, state, device, dtype):
+    """卸前向旁路钩子 + 还原被覆盖的整权重（会话复用：下一发请求回到基座权重）。"""
+    model = assets.get("dit")
+    if not model:
+        return 0
+    return release_lora(model, (state or {}).get("state", []))
+
+
+def te_detect(shapes):
+    """TE 家族签名（H3 = Qwen3-VL-32B 截断 50 层 conditioner）：hidden 5120 档的截断解剖。
+
+    判据在 `parts/h3/te.py:te_signature(shapes)`：50 层截断 + 无 final norm（conditioning 就是
+    第 50 层未归一化 hidden）+ hidden/ffn = 5120/25600。4B/8B 档与完整 64 层 32B 都不命中。
+    """
+    return h3_te_signature(shapes)
+
+
+def vae_detect(shapes):
+    """VAE 家族签名（H3 双 VAE：视频 24 潜通道 transformer 解码器 / 音频 32 潜通道声码器）。
+
+    判据在 `parts/h3/vae.py:vae_signature(shapes)`；两个角色（video_vae / audio_vae）同一钩子 ——
+    解剖互斥，一发文件只会命中其中一支。
+    """
+    return h3_vae_signature(shapes)
+
+
+def vae_kind(shapes):
+    """H3 VAE 的形状 kind："video"（24 潜通道 transformer 解码器）/ "audio"（32 潜通道声码器）/ ""。
+
+    同一组判据写成两条分支，`vae_signature` 只问 yes/no，`vae_kind` 要能说出这发是哪一种 ——
+    选择器看视频/音频两格的候选就靠这一枚字段，文件名区分 = hint 不是事实。
+    """
+    return h3_vae_kind(shapes)
+
+
+MINIMAXH3 = register(FamilySpec(
+    id="minimax_h3",
+    display="MiniMaxH3（双流 t2va + 首尾帧锚点，Qwen3-VL-32B TE + 视频/音频 VAE）",
+    media="video",
+    roles=(RoleSpec("dit", True, "minimax_h3_ref2va_int8_convrot.safetensors",
+                    ("int8_convrot", "fp8_scaled", "nvfp4", "int4_convrot", "w4a8_int8")),
+           RoleSpec("te", True, "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+                    ("int8_convrot", "nvfp4", "int4_convrot")),
+           RoleSpec("video_vae", True, VIDEO_VAE_FILE, ()),
+           RoleSpec("audio_vae", True, "minimax_h3_audio_vae_fp32.safetensors", ()),
+           RoleSpec("tae", False, "taeh3.safetensors", ()),
+           RoleSpec("upscaler", False, "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors", ()),
+           RoleSpec("lora", False, "", ())),
+    latent=LatentSpec(latent_channels=VIDEO_CHANNELS, spatial_down=16, patch=2, align=32,
+                      temporal_down=5, frames_chunk=17, frames_base=5),
+    sampling=SamplingSpec(shift=12.0, kernels=("euler",), schedulers=("simple",),
+                          sigmas=lambda steps, tokens, shift: simple_sigmas(steps, shift),
+                          cfg_min=1.0, cfg_max=1.0,
+                          # 出厂 8 步 = 出片口径（VideoRequest.steps 默认 8，M3/M4 的实测跑法就是 8 步）
+                          default_steps=8),
+    video_sampling={"shift_video": 12.0, "shift_audio": 3.0, "fps": 24,
+                    # 帧网格 = 出厂视频 VAE 的 encode/decode 几何（`clip_length=17`, `tokens_chunk_size=5`,
+                    # `token_drop=3`）：17n+5 像素帧 <-> 5n+2 latent 帧。n=0（latent 2）在 `_decode`
+                    # 里得到 0 个 chunk，所以下沿是 n=1（22 帧）。
+                    "frames_min": 22, "frames_max": 362, "frames_rule": "17n+5",
+                    "keyframe_noise": 0.999, "anchor_encode_seed": ANCHOR_ENCODE_SEED,
+                    "audio_channels": AUDIO_CHANNELS, "audio_rows_per_frame": 2,
+                    "audio_latents_per_second": 40, "sample_rate": AUDIO_SAMPLE_RATE_DEFAULT,
+                    "duration_seconds": "0.92s..15.08s @24fps"},
+    capabilities=Capabilities(t2i=False, video=True, audio=True, t2va=True,
+                              keyframe_anchors=True, references=True, ref_images=True, ref_videos=True, ref_audios=True,
+                              negative_cfg=False,
+                              lora=True, tae_preview=True, latent_upscale=True,
+                              edit_multi_ref=False),
+    quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
+    budget_peak_mib=16000,
+    te_unload_after_condition=True,
+    unload_dit_before_decode=True,
+    condition_roles=("te", "video_vae"),
+    sampling_roles=("dit",),
+    decode_roles=("video_vae", "audio_vae"),
+    video_condition_roles=("te", "video_vae", "audio_vae"),
+    video_sampling_roles=("dit",),
+    video_decode_roles=("video_vae", "audio_vae", "tae", "upscaler"),
+    # 角色开关与参考编码角色由家族声明（P3）：出片侧的 TAE 预览 / latent 升档是请求级开关，
+    # 本家族无参考图编码路径（edit_multi_ref=False），参考角色集为空
+    decode_role_flags={"tae": "tae", "upscaler": "upscale"},
+    ref_condition_roles=(),
+    detect=detect,
+    cfg_from_header=cfg_from_header,
+    load_assets=load_assets,
+    condition=condition,
+    prepare_latent=None,
+    predict=None,
+    decode=None,
+    prepare_streams=prepare_streams,
+    predict_streams=predict_streams,
+    decode_video=decode_video,
+    apply_loras=apply_loras,
+    release_loras=release_loras,
+    lora_detect=lora_signature,
+    te_detect=te_detect,
+    vae_detect=vae_detect,
+    vae_kind=vae_kind,
+))

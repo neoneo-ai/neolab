@@ -1,0 +1,12 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 09:52:29.693000 12612 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+== device=cpu te=qwen3.5_9b_int8_convrot.safetensors dit=moss_image_sft_int8_convrot.safetensors
+te_load_s: 17.8
+te stats: {"path": "F:\\models\\text_encoders\\qwen3.5_9b_int8_convrot.safetensors", "keys_in_file": 1409, "mapped": 426, "required": 426, "filled": 426, "quantized": 200, "dequantized": 1, "plain": 225, "missing": 0, "missing_sample": [], "unexpected": 0, "unexpected_sample": [], "dropped": {"model.visual": 333, "mtp": 15, "lm_head": 1}, "dropped_seen": 349, "resident_bytes": 8961156096, "resident_gib": 8.346, "dtype": "torch.bfloat16", "device": "cpu", "rope_theta": 10000000.0, "profile": "local_qwen35_9b", "profile_deltas_vs_official": ["linear_attn.in_proj_qkv �� 8192 != Ҫ�� 6144", "linear_attn.conv1d ͨ�� 8192 != Ҫ�� 6144", "linear_attn.in_proj_a �� 32 != ֵͷ�� 16"], "full_layers": 8}
+cond_s: 9.7
+cond: {'context_shape': (1, 17, 4096), 'mask_sum': 17, 'seq_lens': [17, 17], 'pad_id': 248044, 'finite': True, 'neg_shape': (1, 17, 4096), 'seq_delta': 0, 'te_release': 8961156096, 'te_after_condition_assets_te': None}
+dit_out: {'shape': (1, 32, 8, 8), 'finite': True, 'absmean_pos': 0.258305, 'maxdiff_vs_zero': 1.414062, 'maxdiff_vs_other_prompt': 1.142578, 'maxdiff_cfg_vs_pos': 0.082031}
+total_s: 74.9

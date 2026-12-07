@@ -1,0 +1,369 @@
+"""引擎请求契约（M6-P0）：JSON 进出、能力校验、Neo-Studio 不支持节点清单。
+
+校验口径：能力位不足 = 显式 `EngineError`，绝不静默降级（计划里写了"节点在核心里是显式失败，
+不是静默降级"）。`family="auto"` 时由 registry 读权重 header 反解家族，认不出 = `family_unsupported`。
+"""
+from dataclasses import dataclass, field
+
+from neolab.engine.families.base import EngineError, get_family
+
+# Neo-Studio 里存在、引擎 v1 明确不接的 ComfyUI 节点。翻译表命中即报 node_unsupported，
+# 不做"悄悄丢掉这个节点"的降级（v1 能力矩阵是唯一真值）。
+UNSUPPORTED_NODES = [
+    "CheckpointLoaderSimple",   # 引擎用 role 拆分装载（dit/te/vae 各一），不认合并 checkpoint
+    "CheckpointsLoader",
+    "LoraLoader",
+    "LoraLoaderModelOnly",
+    "ControlNetLoader",
+    "ControlNetApply",
+    "ControlNetApplyAdvanced",
+    "TAESDLoader",
+    "VAEDecodeTiled",
+    "VAEEncodeTiled",
+    "PostprocessImage",
+    "HiResFix",
+    "UpsampleImage",
+]
+
+# LoRA 是通用能力，不是出图模式：引擎只认 `lora: [{path, strength}]` 这张表，不预设
+# 「扩图 / 换头 / 换身」这类模式标签 —— 模式 = LoRA 集合 + 参考顺序 + 提示词模板 +（可选）
+# 备图，全部由调用方（Neo-Studio）用通用原语组合，引擎不感知。
+# 源端判据：face_swap / body_swap 的 workflow.json 与基础多参考编辑逐字节相同（2232B、
+# 节点集合一致），差异只在 config.json 的 `loras` 与 `default_prompt`；identity_swap 干脆
+# 没有 `loras` 字段（走 PE 扩写）。引擎一旦枚举模式，就会开始拒绝它没预设的合法组合。
+LORA_STRENGTH_LIMIT = 2.0    # 源端 LoraLoader 的 strength 窗口 [-2, 2]
+
+# 条件塔 / 解码前 DiT 的驻留档（M21 性能政策位，纯装载/驻留政策，不进数值路径）：
+# "" = 用家族声明的默认档（`FamilySpec.te_residency` / `FamilySpec.dit_residency`）；
+# 其余三档 = 显式要求。会话按显存余量自动降级（vram → cpu → off），**落档**在 sidecar 的
+# `metrics.te_residency` / `metrics.dit_residency` 里，声明与实际分离记录
+# （政策兑现与否要有证据）。两位共用同一套词表：off / cpu / vram。
+RESIDENCY_STAGES = ("", "off", "cpu", "vram")
+
+
+
+def lora_entries(lora):
+    """LoRA 请求项归一 + 显式校验：`[{"path","strength"}]` -> 同形列表（默认 strength 1.0）。
+
+    核心只校验形状与范围，注入数学在家族 LoRA 件里（`neolab/parts/*/lora.py`）。
+    """
+    out = []
+    for item in lora:
+        if not isinstance(item, dict):
+            raise EngineError("lora_entry_invalid",
+                              f"lora 条目必须是 {{path, strength}} 字典，收到 {type(item).__name__}")
+        unknown = [k for k in item if k not in ("path", "strength")]
+        if unknown:
+            raise EngineError("lora_field_unknown", f"lora 条目未知字段：{sorted(unknown)}")
+        path = str(item.get("path", "")).strip()
+        if not path:
+            raise EngineError("lora_not_found", "lora 条目缺 path")
+        strength = float(item.get("strength", 1.0))
+        if abs(strength) > LORA_STRENGTH_LIMIT:
+            raise EngineError("lora_strength_invalid",
+                              f"strength={strength} 不在 [{-LORA_STRENGTH_LIMIT}, {LORA_STRENGTH_LIMIT}]")
+        out.append({"path": path, "strength": strength})
+    return out
+
+
+def _from_dict(cls, d):
+    """JSON -> 请求：未知字段显式失败（不静默丢字段），prompt 必填。"""
+    known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
+    unknown = [k for k in d if k not in cls.__dataclass_fields__]
+    if unknown:
+        raise EngineError("request_field_unknown", f"未知请求字段：{sorted(unknown)}")
+    if not str(known.get("prompt", "")).strip():
+        raise EngineError("request_invalid", "prompt 不能为空")
+    return cls(**known)
+
+
+@dataclass
+class GenerateRequest:
+    prompt: str
+    family: str = "auto"          # auto = 由权重 header 反解
+    negative: str = ""
+    width: int = 1024
+    height: int = 576
+    seed: int = 0
+    steps: int = 25
+    cfg: float = 1.0
+    sampler: str = "euler"
+    scheduler: str = "simple"
+    shift: float | None = None    # None = 用家族出厂 shift
+    models: dict = field(default_factory=dict)   # role -> 相对文件名（相对 F:\models）
+    refs: list = field(default_factory=list)      # 参考图路径（a4 的多参考口径）
+    ref_method: str = "index_timestep_zero"
+    ref_resolution: int = 1024
+    lora: list = field(default_factory=list)      # [{"path":..., "strength":1.0}]，通用注入表
+    out_prefix: str = "engine"
+    # 首步双前向自检（M6 的自证开关）：M21 起出厂**关**（默认关）。
+    # 既往默认开 = 每一步出图都为自检多跑一次 DiT 前向（首步 2x 计算），是"引擎比 ComfyUI 慢"
+    # 的账面成本之一。关掉不改任何数值路径（`first_step_bitwise` 只是不再自检，轨迹逐位不变）；
+    # 需要自证的脚本与测试显式传 `check_determinism=True`。
+    check_determinism: bool = False
+    attn: str = "flex"          # 注意力实现：合法值在家族 attn_modes 里（核心不写词表）
+    quant: str = "int8"         # DiT 装载档：合法值在家族 quant_formats 里（核心不写词表）
+    # 条件塔驻留档（M21 性能，纯政策位、不改数值）："" = 用家族声明的默认档；
+    # "off" = 编完即卸（既往行为）/ "cpu" = 落 CPU 常驻 / "vram" = 留在卡上。
+    # 会话按余量自动降级，落档进 sidecar 的 `metrics.te_residency`。
+    residency: str = ""
+    # 解码前 DiT 的落档（M21 批次 3，纯政策位、不改数值）："" = 用家族声明的默认档；
+    # "off" = 解码前卸掉（既往行为，下一发重读磁盘）/ "cpu" = 落 CPU 常驻（下一发 pinned 升回）/
+    # "vram" = 留卡上。落档进 sidecar 的 `metrics.dit_residency`。
+    dit_residency: str = ""
+
+
+    def to_dict(self):
+        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+
+    @classmethod
+    def from_dict(cls, d):
+        return _from_dict(cls, d)
+
+
+@dataclass
+class VideoRequest:
+    """视频请求（M7）：t2va + 首尾帧锚点。字段契约一次定死，M8 全参考只加能力位不改字段。"""
+    prompt: str
+    family: str = "auto"
+    negative: str = ""
+    width: int = 480
+    height: int = 256
+    frames: int = 22              # 解码帧数（帧网格口径见 LatentSpec.video_grid）
+    fps: int = 24                 # 出厂帧率由家族声明给；核心只写进容器，不改采样
+    seed: int = 0
+    steps: int = 8
+    cfg: float = 1.0              # guidance 蒸馏权重：官方无负向分支，cfg 必须落在家族窗口
+    sampler: str = "euler"
+    scheduler: str = "simple"
+    shift: float | None = None    # None = 家族 video_sampling.shift_video
+    models: dict = field(default_factory=dict)
+    lora: list = field(default_factory=list)
+    out_prefix: str = "engine"
+    # 首步双前向自检：出厂关（口径与出图请求同一条，见 GenerateRequest.check_determinism）
+    check_determinism: bool = False
+    quant: str = "int8"           # int8 / bf16（DiT 装载档，家族 quant_formats 验收）
+    tae: bool = False             # 预览解码（跳过视频 VAE）；需家族验收 tae_preview
+    upscale: float = 0.0          # latent 空间上采样倍数（0 = 不升）
+    audio: bool = True            # 家族出音轨（双流）；False 需要家族支持静音出流
+    # ---- 参考面（M7 只接锚点；全参考 = M8，字段先定契约）----
+    first_frame: str = ""         # 首帧锚点（i2v / fl2v）
+    last_frame: str = ""          # 尾帧锚点（l2v / fl2v）
+    keyframe_noise: float = 0.999  # 锚点噪声档（官方钉 t=0.999；随快照落盘）
+    ref_images: list = field(default_factory=list)   # 有序参考图（<=9）
+    ref_videos: list = field(default_factory=list)   # 有序参考视频（<=3，第一个即源视频）
+    ref_audios: list = field(default_factory=list)   # 有序参考音频（<=3）
+
+    def to_dict(self):
+        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+
+    @classmethod
+    def from_dict(cls, d):
+        return _from_dict(cls, d)
+
+
+@dataclass
+class PreloadRequest:
+    """预装载请求（常驻会话预热，`POST /engine/session/load`）：家族必填，其余是可选覆盖位。
+
+    精简契约：预装载只做「把家族权重装进常驻会话」，不出图 —— 不吃 prompt / 尺寸 / 步数。
+    `models` / `quant` / `attn` 与生成请求同词表同口径；缺省位由 api 侧落家族出厂档 /
+    首个合法注意力档（解析后回写进作业请求，执行体重解析逐位一致）。
+    `family="auto"` 照生成请求的口径：要靠 `models` 给出 DiT 权重路径供 header 反解家族
+    （`registry.family_of_request` 的同一条路）。
+    """
+    family: str = ""
+    models: dict = field(default_factory=dict)
+    quant: str = ""
+    attn: str = ""
+
+    @property
+    def steps(self):
+        """作业快照同形位：预装载没有步数概念（快照的 steps 恒 0，队列与快照结构不变）。"""
+        return 0
+
+    def to_dict(self):
+        return {k: getattr(self, k) for k in self.__dataclass_fields__}
+
+    @classmethod
+    def from_dict(cls, d):
+        """JSON -> 请求：未知字段显式失败（与生成请求同一条哲学）；家族必填。
+
+        不复用 `_from_dict`：那条强制 prompt 必填，预装载没有 prompt 这一说。
+        """
+        known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
+        unknown = [k for k in d if k not in cls.__dataclass_fields__]
+        if unknown:
+            raise EngineError("request_field_unknown", f"未知请求字段：{sorted(unknown)}")
+        if not str(known.get("family", "")).strip():
+            raise EngineError("request_invalid",
+                              "预装载需要 family（auto 家族要靠模型权重路径反解，见 models 位）")
+        return cls(**known)
+
+
+def validate(req, spec):
+    """请求 + 家族 spec -> 归一化的可执行参数。能力位不足 = 显式失败。"""
+    if spec.media != "image":
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 是 {spec.media} 家族，不接受出图请求（视频走 /engine/video/generate）")
+    if req.family != "auto" and req.family != spec.id:
+        raise EngineError("family_unsupported",
+                          f"请求家族 {req.family!r} 与权重家族 {spec.id!r} 不一致")
+    lh, lw = spec.latent.grid(req.height, req.width)
+    if not 1 <= req.steps <= 150:
+        raise EngineError("request_invalid", f"steps={req.steps} 不在 1..150")
+    if req.sampler not in spec.sampling.kernels:
+        raise EngineError("sampler_unsupported",
+                          f"{spec.id} 家族已实现 kernel {list(spec.sampling.kernels)}，收到 {req.sampler!r}")
+    if req.scheduler not in spec.sampling.schedulers:
+        raise EngineError("scheduler_unsupported",
+                          f"{spec.id} 家族已实现 scheduler {list(spec.sampling.schedulers)}，收到 {req.scheduler!r}")
+    if req.attn not in spec.attn_modes:
+        raise EngineError("attn_unsupported",
+                          f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
+    if req.quant not in spec.quant_formats:
+        raise EngineError("quant_unsupported",
+                          f"{spec.id} 验收 quant {list(spec.quant_formats)}，收到 {req.quant!r}")
+    if req.residency not in RESIDENCY_STAGES:
+        raise EngineError("residency_unsupported",
+                          f"residency 合法值 {list(RESIDENCY_STAGES)}（空串 = 家族默认档），"
+                          f"收到 {req.residency!r}")
+    # 解码前 DiT 的落档与条件塔同一套词表：越表显式失败（不静默当"没写"）
+    if getattr(req, "dit_residency", "") not in RESIDENCY_STAGES:
+        raise EngineError("residency_unsupported",
+                          f"dit_residency 合法值 {list(RESIDENCY_STAGES)}"
+                          f"（空串 = 家族默认档），收到 {req.dit_residency!r}")
+    shift = spec.sampling.shift if req.shift is None else float(req.shift)
+
+    if not spec.sampling.cfg_min <= req.cfg <= spec.sampling.cfg_max:
+        raise EngineError("cfg_out_of_range",
+                          f"cfg={req.cfg} 不在 [{spec.sampling.cfg_min}, {spec.sampling.cfg_max}]")
+    if req.cfg > spec.sampling.cfg_min and not spec.capabilities.negative_cfg:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收 CFG/负 prompt 能力（cfg>1 需要 negative_cfg=True）")
+    if req.negative and not spec.capabilities.negative_cfg:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收 negative_cfg 能力")
+    if req.refs:
+        if not spec.capabilities.edit_multi_ref:
+            raise EngineError("capability_unsupported",
+                              f"{spec.id} 未验收多参考编辑（edit_multi_ref）")
+        for p in req.refs:
+            if not str(p).strip():
+                raise EngineError("request_invalid", "参考图路径为空")
+    if req.lora and not spec.capabilities.lora:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收 LoRA 注入能力")
+    loras = lora_entries(req.lora)
+    for node in UNSUPPORTED_NODES:
+        pass  # 翻译表在 Neo-Studio 侧查；这里只作为 manifest 的清单出口
+    return {"req": req, "spec": spec, "shift": shift, "grid": (lh, lw),
+            "tokens": spec.latent.tokens(req.height, req.width), "lora": loras,
+            "quant": req.quant, "attn": req.attn}
+
+
+def resolve_family(req, header_keys):
+    """`family="auto"`：用权重 header 的根键签名认家族；显式指定则直接取 spec。"""
+    if req.family == "auto":
+        from neolab.engine.families.base import detect_family
+        return detect_family(header_keys)
+    return get_family(req.family)
+
+
+# 生产侧参考面上限（视频生成口径：参考图 <=9 / 参考视频 <=3 / 参考音频 <=3）。
+REF_LIMITS = {"ref_images": 9, "ref_videos": 3, "ref_audios": 3}
+
+
+def validate_video(req, spec):
+    """视频请求 + 家族 spec -> 归一化可执行参数。能力位不足 = 显式失败，绝不静默降级。
+
+    三条硬口径：
+      1 CFG：guidance 蒸馏权重官方无负向分支，cfg 必须落在家族窗口（家族 cfg 范围声明）；
+      2 参考面拆两条能力位——首尾帧锚点 `keyframe_anchors`（M7）与全参考 `references`（M8），
+         请求带锚点/参考而家族没验收 = `capability_unsupported`，不静默丢参考；
+      3 帧网格/时长窗由家族 `video_sampling` 给，越界 = `frames_invalid`。
+    """
+    if spec.media != "video":
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 是 {spec.media} 家族，不接受视频请求（出图走 /engine/image/generate）")
+    if not spec.capabilities.video:
+        raise EngineError("capability_unsupported", f"{spec.id} 未验收视频生成（video=False）")
+    if not spec.video_sampling:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 声明 video=True 但未提供 video_sampling 口径")
+    if req.family != "auto" and req.family != spec.id:
+        raise EngineError("family_unsupported",
+                          f"请求家族 {req.family!r} 与权重家族 {spec.id!r} 不一致")
+    vs = spec.video_sampling
+    if not 1 <= req.steps <= 150:
+        raise EngineError("request_invalid", f"steps={req.steps} 不在 1..150")
+    if req.sampler not in spec.sampling.kernels:
+        raise EngineError("sampler_unsupported",
+                          f"{spec.id} 家族已实现 kernel {list(spec.sampling.kernels)}，收到 {req.sampler!r}")
+    if req.scheduler not in spec.sampling.schedulers:
+        raise EngineError("scheduler_unsupported",
+                          f"{spec.id} 家族已实现 scheduler {list(spec.sampling.schedulers)}，收到 {req.scheduler!r}")
+    if req.quant not in spec.quant_formats:
+        raise EngineError("quant_unsupported",
+                          f"{spec.id} 验收 quant {list(spec.quant_formats)}，收到 {req.quant!r}")
+    shift = float(req.shift) if req.shift is not None else float(vs.get("shift_video",
+                                                                        spec.sampling.shift))
+    shift_audio = float(vs.get("shift_audio", shift))
+    if not spec.sampling.cfg_min <= req.cfg <= spec.sampling.cfg_max:
+        raise EngineError("cfg_out_of_range",
+                          f"cfg={req.cfg} 不在 [{spec.sampling.cfg_min}, {spec.sampling.cfg_max}]"
+                          f"（{spec.id} 是 guidance 蒸馏权重，官方无 CFG/负向分支）")
+    if req.negative and not spec.capabilities.negative_cfg:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收 negative_cfg 能力（官方无负向分支，每步一次前向）")
+    lt, lh, lw = spec.latent.video_grid(req.frames, req.height, req.width)
+    fmin, fmax = int(vs.get("frames_min", 1)), int(vs.get("frames_max", 10 ** 9))
+    if not fmin <= req.frames <= fmax:
+        raise EngineError("frames_invalid",
+                          f"frames={req.frames} 不在 {spec.id} 的时长窗 {fmin}..{fmax}"
+                          f"（{vs.get('duration_seconds', '')}）")
+    if not 1 <= int(req.fps) <= 240:
+        raise EngineError("request_invalid", f"fps={req.fps} 不在 1..240")
+    if not 0.0 <= float(req.keyframe_noise) <= 1.0:
+        raise EngineError("request_invalid",
+                          f"keyframe_noise={req.keyframe_noise} 不在 0..1（官方口径 0.999）")
+    anchors = tuple(a for a, p in (("first", req.first_frame), ("last", req.last_frame))
+                    if str(p).strip())
+    if anchors and not spec.capabilities.keyframe_anchors:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收首尾帧锚点（keyframe_anchors），收到 {list(anchors)}")
+    refs = {k: [str(p) for p in getattr(req, k)] for k in REF_LIMITS}
+    for k, items in refs.items():
+        for p in items:
+            if not p.strip():
+                raise EngineError("request_invalid", f"{k} 路径为空")
+        if len(items) > REF_LIMITS[k]:
+            raise EngineError("refs_limit", f"{k} 最多 {REF_LIMITS[k]} 个，收到 {len(items)}")
+    if any(refs.values()) and not spec.capabilities.references:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收全参考输入（references；"
+                          f"需要带条件投影槽的 DiT 权重 + TE 视觉塔）")
+    for key in REF_LIMITS:
+        if refs[key] and not getattr(spec.capabilities, key):
+            raise EngineError("capability_unsupported",
+                              f"{spec.id} 未验收 {key} 参考（收到 {len(refs[key])} 个）")
+    if req.tae and not spec.capabilities.tae_preview:
+        raise EngineError("capability_unsupported", f"{spec.id} 未验收 TAE 预览解码")
+    if float(req.upscale) < 0:
+        raise EngineError("request_invalid", f"upscale={req.upscale} 不能为负（0 = 不升）")
+    if float(req.upscale) > 0 and not spec.capabilities.latent_upscale:
+        raise EngineError("capability_unsupported", f"{spec.id} 未验收 latent 上采样（latent_upscale）")
+    if req.lora and not spec.capabilities.lora:
+        raise EngineError("capability_unsupported", f"{spec.id} 未验收 LoRA 注入能力")
+    if req.audio and not spec.capabilities.audio:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 不出音轨（audio=False），请求 audio=True")
+    if not req.audio and spec.capabilities.audio:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 是双流家族，音轨恒出（audio=False 无意义）")
+    video_tokens = lt * lh * lw // spec.latent.patch ** 2
+    return {"req": req, "spec": spec, "shift": shift, "shift_audio": shift_audio,
+            "grid": (lt, lh, lw), "tokens": video_tokens,
+            "decoded_frames": spec.latent.video_frames(lt), "fps": int(req.fps),
+            "anchors": anchors, "keyframe_noise": float(req.keyframe_noise),
+            "refs": refs}

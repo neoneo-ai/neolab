@@ -1,0 +1,503 @@
+{
+  "generated": "2026-11-27 22:27:33",
+  "runs": [
+    {
+      "report": "M6_smoke_krea2_256.json",
+      "family": "krea2",
+      "size": "256x256",
+      "steps": 4,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 0,
+      "png": "M6_smoke_krea2_256_0_krea2_256x256_0.png",
+      "mean_step_s": 0.159,
+      "condition_s": 1.351,
+      "peak_mib": 22873,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "prompt_delta_gt12": true,
+        "bitwise_reproducible": true
+      },
+      "prompt_delta": 95.431,
+      "ref_delta": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 13494982656,
+          "reserved": 13589544960,
+          "free": 10358882304
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 23206480896,
+          "reserved": 24115150848,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 23241608192,
+          "reserved": 24146608128,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 13530273792,
+          "reserved": 14371782656,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 13530175488,
+          "reserved": 14371782656,
+          "free": 9345957888
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 13786588160,
+          "reserved": 14380171264,
+          "free": 9337569280
+        },
+        {
+          "stage": "decode",
+          "allocated": 13786981376,
+          "reserved": 14394851328,
+          "free": 9322889216
+        }
+      ]
+    },
+    {
+      "report": "M6_smoke_krea2_576.json",
+      "family": "krea2",
+      "size": "576x576",
+      "steps": 8,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 0,
+      "png": "M6_smoke_0_krea2_576x576_0.png",
+      "mean_step_s": 0.252,
+      "condition_s": 1.065,
+      "peak_mib": 22873,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "prompt_delta_gt12": true,
+        "bitwise_reproducible": true
+      },
+      "prompt_delta": 90.17,
+      "ref_delta": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 13494982656,
+          "reserved": 13589544960,
+          "free": 10358882304
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 23206480896,
+          "reserved": 24115150848,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 23241608192,
+          "reserved": 24146608128,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 13530939392,
+          "reserved": 14369685504,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 13530939392,
+          "reserved": 14369685504,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 13530275840,
+          "reserved": 14369685504,
+          "free": 9348055040
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 13786688512,
+          "reserved": 14380171264,
+          "free": 9337569280
+        },
+        {
+          "stage": "decode",
+          "allocated": 13788785664,
+          "reserved": 15548284928,
+          "free": 8169455616
+        }
+      ]
+    },
+    {
+      "report": "M6_smoke_krea2_refs2.json",
+      "family": "krea2",
+      "size": "576x576",
+      "steps": 8,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 2,
+      "png": "M6_smoke_krea2_refs2_0_krea2_576x576_0.png",
+      "mean_step_s": 1.808,
+      "condition_s": 8.231,
+      "peak_mib": 29410,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "bitwise_reproducible": true,
+        "ref_changed_image_gt12": true
+      },
+      "prompt_delta": null,
+      "ref_delta": 27.792,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 13494982656,
+          "reserved": 13589544960,
+          "free": 10358882304
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 23462795264,
+          "reserved": 24127733760,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 30345701888,
+          "reserved": 30987517952,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 20635033088,
+          "reserved": 22200451072,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 20635033088,
+          "reserved": 22200451072,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 20634535424,
+          "reserved": 22200451072,
+          "free": 1029787648
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 20634535424,
+          "reserved": 22200451072,
+          "free": 1029787648
+        },
+        {
+          "stage": "decode",
+          "allocated": 20636632576,
+          "reserved": 22846373888,
+          "free": 383864832
+        }
+      ]
+    },
+    {
+      "report": "M6_smoke_q21_1step.json",
+      "family": "qwen21",
+      "size": "512x512",
+      "steps": 1,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 0,
+      "png": "M6_smoke_q21_1step_0_qwen21_512x512_0.png",
+      "mean_step_s": 0.826,
+      "condition_s": 1.785,
+      "peak_mib": 31468,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "prompt_delta_gt12": true,
+        "bitwise_reproducible": true
+      },
+      "prompt_delta": 68.764,
+      "ref_delta": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 7256711680,
+          "reserved": 21218983936,
+          "free": 2265583616
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 16613878272,
+          "reserved": 33061601280,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 16647777280,
+          "reserved": 33086767104,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 7296283136,
+          "reserved": 7520387072,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 7295886336,
+          "reserved": 7520387072,
+          "free": 16197353472
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 7976259584,
+          "reserved": 8011120640,
+          "free": 15706619904
+        },
+        {
+          "stage": "decode",
+          "allocated": 7978356736,
+          "reserved": 10185867264,
+          "free": 13531873280
+        }
+      ]
+    },
+    {
+      "report": "M6_smoke_q21_256.json",
+      "family": "qwen21",
+      "size": "256x256",
+      "steps": 4,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 0,
+      "png": "M6_smoke_q21_256_0_qwen21_256x256_0.png",
+      "mean_step_s": 0.402,
+      "condition_s": 1.755,
+      "peak_mib": 31468,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "prompt_delta_gt12": true,
+        "bitwise_reproducible": true
+      },
+      "prompt_delta": 60.491,
+      "ref_delta": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 7256711680,
+          "reserved": 21218983936,
+          "free": 2121023488
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 16613878272,
+          "reserved": 33061601280,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 16647777280,
+          "reserved": 33086767104,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 7295496704,
+          "reserved": 7361003520,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 7295394816,
+          "reserved": 7361003520,
+          "free": 16356737024
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 7980060672,
+          "reserved": 8019509248,
+          "free": 15698231296
+        },
+        {
+          "stage": "decode",
+          "allocated": 7980584960,
+          "reserved": 8547991552,
+          "free": 15169748992
+        }
+      ]
+    },
+    {
+      "report": "M6_smoke_q21_512.json",
+      "family": "qwen21",
+      "size": "512x512",
+      "steps": 25,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 0,
+      "png": "M6_smoke_0_qwen21_512x512_0.png",
+      "mean_step_s": 0.082,
+      "condition_s": 1.609,
+      "peak_mib": 31473,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "prompt_delta_gt12": true,
+        "bitwise_reproducible": true
+      },
+      "prompt_delta": 75.915,
+      "ref_delta": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 7256711680,
+          "reserved": 7260340224,
+          "free": 16688087040
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 16619866624,
+          "reserved": 33040629760,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 16653765632,
+          "reserved": 33065795584,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 7296286720,
+          "reserved": 7520387072,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 7296286720,
+          "reserved": 7520387072,
+          "free": 0
+        },
+        {
+          "stage": "step10",
+          "allocated": 7296286720,
+          "reserved": 7520387072,
+          "free": 0
+        },
+        {
+          "stage": "step15",
+          "allocated": 7296286720,
+          "reserved": 7520387072,
+          "free": 0
+        },
+        {
+          "stage": "step20",
+          "allocated": 7296286720,
+          "reserved": 7520387072,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 7295755264,
+          "reserved": 7520387072,
+          "free": 16197353472
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 7976128512,
+          "reserved": 8011120640,
+          "free": 15706619904
+        },
+        {
+          "stage": "decode",
+          "allocated": 7978225664,
+          "reserved": 10185867264,
+          "free": 13531873280
+        }
+      ]
+    },
+    {
+      "report": "M6_smoke_q21_refs.json",
+      "family": "qwen21",
+      "size": "256x256",
+      "steps": 8,
+      "seed": 0,
+      "cfg": 1.0,
+      "refs": 2,
+      "png": "M6_smoke_q21_refs_0_qwen21_256x256_0.png",
+      "mean_step_s": 0.724,
+      "condition_s": 4.906,
+      "peak_mib": 31468,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat": true,
+        "bitwise_reproducible": true,
+        "ref_changed_image_gt12": true
+      },
+      "prompt_delta": null,
+      "ref_delta": 38.73,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 7256711680,
+          "reserved": 21218983936,
+          "free": 2052231168
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 17293661696,
+          "reserved": 33069989888,
+          "free": 0
+        },
+        {
+          "stage": "condition",
+          "allocated": 21346755072,
+          "reserved": 33093058560,
+          "free": 0
+        },
+        {
+          "stage": "step0",
+          "allocated": 11994803200,
+          "reserved": 13937672192,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 11994803200,
+          "reserved": 13937672192,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 11994437632,
+          "reserved": 13937672192,
+          "free": 9754902528
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 11994437632,
+          "reserved": 13937672192,
+          "free": 9754902528
+        },
+        {
+          "stage": "decode",
+          "allocated": 11994961920,
+          "reserved": 14027849728,
+          "free": 9664724992
+        }
+      ]
+    }
+  ],
+  "all_pass": true
+}

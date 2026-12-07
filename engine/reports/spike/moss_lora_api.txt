@@ -1,0 +1,34 @@
+71: FUSED_SEGMENT_ORDER = "verified:comfy_lora_map_row_slice_qkv"
+72: MOSS_LORA_SLICE_EVIDENCE = ("comfy/lora.py:359-369 (MOSSImage: proj.{q,k,v} -> "
+74: MOSS_LORA_REJECT_TARGETS = ("proj.ffn_up", "proj.ffn_gate")
+75: STRENGTH_LIMIT = 2.0          # 源端 LoraLoader 的 strength 窗口 [-2, 2]（与 q21/krea2 同）
+78: MOSS_FUSED_SEGMENT_ORDER_REF = {"proj.qkv": ("proj.q", "proj.k", "proj.v"),
+80: MOSS_FUSED_SEGMENT_ORDER_EVIDENCE = ("reference:ldm_moss_image_model.py:144/153-155 + "
+82: MOSS_LORA_MERGE = {"proj.q": ("proj.qkv", FUSED_SEGMENT_ORDER, 0),
+87: MOSS_LORA_FUSED = MOSS_FUSED_SEGMENTS
+88: MOSS_LORA_WIDTH = {t: (MOSS_WIDTHS[t][1], MOSS_WIDTHS[t][0]) for t in MOSS_LORA_TARGETS}
+91: LORA_INJECT_READY = True
+94: MOSS_LORA_MARKS = tuple(f"proj.{t.split('.')[1]}" for t in MOSS_LORA_TARGETS) + \
+96: MOSS_LORA_PATHS = ("layers.", "lora_unet_layers_")
+99: MOSS_LORA_FOREIGN_MARKS = ("attention.qkv", "attention.to_q", "attention.to_k", "attention.to_v",
+109: MOSS_LORA_FOREIGN_PATHS = ("transformer_blocks", "double_blocks", "single_blocks", "refiner",
+113: _B_SUFFIXES = (".lora_B.weight", ".lora_B.default.weight", ".lora_up.weight",
+115: _A_SUFFIXES = (".lora_A.weight", ".lora_A.default.weight", ".lora_down.weight",
+117: _KOHYA_PREFIX = "lora_unet_"
+118: _TARGET_ALT = "q|k|v|qkv|o|ffn_up|ffn_gate|ffn_up_gate|ffn_down"
+119: _TAIL_RE = re.compile(rf"^layers\.(\d+|N)\.proj\.({_TARGET_ALT})$")
+120: _KOHYA_RE = re.compile(rf"^lora_unet_layers_(\d+|N)_proj_({_TARGET_ALT})$")
+124: def moss_lora_targets(layers):
+129: def moss_lora_tail_ok(tail):
+134: def moss_lora_param(tail):
+150: def lora_signature(keys):
+171: def moss_lora_pairs(keys):
+207: def read_moss_lora_header(path, dit_header=None):
+271: def moss_lora_segment(target):
+301: def moss_lora_expand(target, layer, a, b, scale, source, form="lora"):
+324: def load_moss_loras(loras, device="cpu", dtype=torch.bfloat16):
+380: def _resolve(model, param):
+389: def attach_bypass(mod, entry):
+411: def apply_moss_loras(model, entries):
+473: def release_moss_loras(model, state):
+481: def _slice_rows(entry, out_width):

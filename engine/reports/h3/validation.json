@@ -1,0 +1,342 @@
+{
+  "generated": "2026-11-24 22:33:53",
+  "runs": [
+    {
+      "report": "M7_g5_anchor.json",
+      "family": "minimax_h3",
+      "size": "480x256",
+      "frames": 22,
+      "steps": 8,
+      "quant": "int8",
+      "tae": false,
+      "upscale": 0.0,
+      "anchor": "first",
+      "mp4": "M7_g5_anchor_0_minimax_h3_480x256x22_0.mp4",
+      "mp4_kib": 45.2,
+      "out_size": "480x256",
+      "mean_step_s": 4.52,
+      "condition_s": 0.078,
+      "peak_mib": 6626,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat_static_silent": true,
+        "bitwise_reproducible": true,
+        "anchor_changed_video_gt12": true,
+        "anchor_gain_gt10": true
+      },
+      "prompt_delta": null,
+      "anchor_delta": 105.201,
+      "anchor_gain": 61.506,
+      "last_anchor_gain": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 124868096,
+          "reserved": 138412032,
+          "free": 23810015232
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5338478080,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "condition",
+          "allocated": 5338512384,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "streams",
+          "allocated": 5338890752,
+          "reserved": 5901385728,
+          "free": 17908629504
+        },
+        {
+          "stage": "step0",
+          "allocated": 5349612032,
+          "reserved": 7449083904,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 5349612032,
+          "reserved": 7449083904,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5348845568,
+          "reserved": 7449083904,
+          "free": 16350445568
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 5843958784,
+          "reserved": 6314524672,
+          "free": 17485004800
+        },
+        {
+          "stage": "decode",
+          "allocated": 5876636160,
+          "reserved": 6381633536,
+          "free": 17417895936
+        }
+      ]
+    },
+    {
+      "report": "M7_g5_fl2v.json",
+      "family": "minimax_h3",
+      "size": "480x256",
+      "frames": 22,
+      "steps": 8,
+      "quant": "int8",
+      "tae": false,
+      "upscale": 0.0,
+      "anchor": "fl2v",
+      "mp4": "M7_g5_fl2v_0_minimax_h3_480x256x22_0.mp4",
+      "mp4_kib": 41.8,
+      "out_size": "480x256",
+      "mean_step_s": 6.251,
+      "condition_s": 0.086,
+      "peak_mib": 6649,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat_static_silent": true,
+        "bitwise_reproducible": true,
+        "anchor_changed_video_gt12": true,
+        "anchor_gain_gt10": true,
+        "last_anchor_gain_gt10": true
+      },
+      "prompt_delta": null,
+      "anchor_delta": 102.494,
+      "anchor_gain": 106.23,
+      "last_anchor_gain": 66.868,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 124868096,
+          "reserved": 138412032,
+          "free": 23810015232
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5338478080,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "condition",
+          "allocated": 5338519552,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "streams",
+          "allocated": 5338944000,
+          "reserved": 5901385728,
+          "free": 17908629504
+        },
+        {
+          "stage": "step0",
+          "allocated": 5349803520,
+          "reserved": 7449083904,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 5349803520,
+          "reserved": 7451181056,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5348944896,
+          "reserved": 7451181056,
+          "free": 16348348416
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 5844058112,
+          "reserved": 6312427520,
+          "free": 17487101952
+        },
+        {
+          "stage": "decode",
+          "allocated": 5876735488,
+          "reserved": 6379536384,
+          "free": 17419993088
+        }
+      ]
+    },
+    {
+      "report": "M7_g5_t2va.json",
+      "family": "minimax_h3",
+      "size": "480x256",
+      "frames": 22,
+      "steps": 8,
+      "quant": "int8",
+      "tae": false,
+      "upscale": 0.0,
+      "anchor": "-",
+      "mp4": "M7_g5_t2va_0_minimax_h3_480x256x22_0.mp4",
+      "mp4_kib": 35.8,
+      "out_size": "480x256",
+      "mean_step_s": 8.346,
+      "condition_s": 0.078,
+      "peak_mib": 6602,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat_static_silent": true,
+        "prompt_delta_gt12": true,
+        "bitwise_reproducible": true
+      },
+      "prompt_delta": 74.754,
+      "anchor_delta": null,
+      "anchor_gain": null,
+      "last_anchor_gain": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 124868096,
+          "reserved": 138412032,
+          "free": 23810015232
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5338478080,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "condition",
+          "allocated": 5338505728,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "streams",
+          "allocated": 5338838016,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "step0",
+          "allocated": 5349421056,
+          "reserved": 7245660160,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 5349421056,
+          "reserved": 7245660160,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5348746752,
+          "reserved": 7245660160,
+          "free": 16553869312
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 5841762816,
+          "reserved": 6316621824,
+          "free": 17482907648
+        },
+        {
+          "stage": "decode",
+          "allocated": 5874440192,
+          "reserved": 6385827840,
+          "free": 17413701632
+        }
+      ]
+    },
+    {
+      "report": "M7_g5_tae_upscale.json",
+      "family": "minimax_h3",
+      "size": "480x256",
+      "frames": 22,
+      "steps": 8,
+      "quant": "int8",
+      "tae": true,
+      "upscale": 2.0,
+      "anchor": "first",
+      "mp4": "M7_g5_tae_upscale_0_minimax_h3_480x256x22_0.mp4",
+      "mp4_kib": 96.7,
+      "out_size": "960x512",
+      "mean_step_s": 7.775,
+      "condition_s": 0.12,
+      "peak_mib": 6626,
+      "criteria": {
+        "bitwise_first_step": true,
+        "not_flat_static_silent": true,
+        "bitwise_reproducible": true,
+        "anchor_changed_video_gt12": true,
+        "anchor_gain_gt10": true
+      },
+      "prompt_delta": null,
+      "anchor_delta": 107.334,
+      "anchor_gain": 49.631,
+      "last_anchor_gain": null,
+      "stages": [
+        {
+          "stage": "denoiser_load",
+          "allocated": 124868096,
+          "reserved": 138412032,
+          "free": 23810015232
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5338478080,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "condition",
+          "allocated": 5338512384,
+          "reserved": 5651824640,
+          "free": 18296602624
+        },
+        {
+          "stage": "streams",
+          "allocated": 5338890752,
+          "reserved": 5901385728,
+          "free": 17908629504
+        },
+        {
+          "stage": "step0",
+          "allocated": 5349612032,
+          "reserved": 7449083904,
+          "free": 0
+        },
+        {
+          "stage": "step5",
+          "allocated": 5349612032,
+          "reserved": 7449083904,
+          "free": 0
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5348845568,
+          "reserved": 7449083904,
+          "free": 16350445568
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 6559350784,
+          "reserved": 6855589888,
+          "free": 16943939584
+        },
+        {
+          "stage": "decode",
+          "allocated": 6601530880,
+          "reserved": 10399776768,
+          "free": 13399752704
+        }
+      ]
+    }
+  ],
+  "all_pass": true
+}

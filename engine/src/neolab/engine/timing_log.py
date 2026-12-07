@@ -1,0 +1,68 @@
+"""作业计时账：一行一作业，追加到 `<out_root>/timings.jsonl`（`NEO_TIMING_LOG` 可覆盖）。
+
+为什么要它：`stage_seconds` / `spans` 只躺在每发的 sidecar 里 —— 几十发之后要横向比
+「换代后 decode 到底快没快」就得逐个开 JSON。这一份是**追加账本**：`jq` / pandas 直接读。
+
+三条口径：
+1. **不改数值路径**：只抄 metrics 里已有的计数段，不重算、不采样；
+2. **不记提示词正文**：那是 sidecar 的事（账本要小、要能整份贴出来）；
+3. **写失败不砸作业**：日志是账不是产物 —— 写不进去落一条 warning，作业照常成功。
+"""
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+# 请求形状只抄这几格（提示词正文、参考图路径、LoRA 文件名一律不进账本）
+SHAPE_KEYS = ("width", "height", "steps", "seed", "quant", "attn", "sampler", "scheduler",
+              "frames", "fps", "upscale", "tae", "audio")
+
+
+def timing_path(out_root):
+    """账本落点：`NEO_TIMING_LOG` 显式给就吃它，否则 `<out_root>/timings.jsonl`。"""
+    override = os.environ.get("NEO_TIMING_LOG")
+    return Path(override) if override else Path(out_root) / "timings.jsonl"
+
+
+def _request_shape(job, metrics):
+    request = getattr(job, "request", None) or {}
+    shape = {key: request[key] for key in SHAPE_KEYS if key in request}
+    shape["family"] = metrics.get("family", "")
+    shape["kind"] = getattr(job, "kind", "")
+    return shape
+
+
+def append_job_timing(out_root, job, metrics):
+    """把这一发的计时账追加一行；返回落点，写不进去返回 None（绝不抛）。"""
+    path = timing_path(out_root)
+    started = getattr(job, "started", None)
+    session = metrics.get("session") if isinstance(metrics.get("session"), dict) else {}
+    record = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "job": getattr(job, "id", ""),
+        "kind": getattr(job, "kind", ""),
+        "family": metrics.get("family", ""),
+        "wall_seconds": round(time.time() - float(started), 3) if started else None,
+        "condition_seconds": metrics.get("condition_seconds"),
+        "mean_step_seconds": metrics.get("mean_step_seconds"),
+        "step_seconds": metrics.get("step_seconds", []),
+        "settle_seconds": metrics.get("settle_seconds"),
+        "stage_seconds": metrics.get("stage_seconds", {}),
+        "spans": metrics.get("spans", []),
+        "peak_bytes": metrics.get("peak_bytes"),
+        "load_counts": metrics.get("load_counts", {}),
+        "promote_counts": metrics.get("promote_counts", {}),
+        "resident_bytes": session.get("resident_bytes", {}),
+        "request": _request_shape(job, metrics),
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+    except OSError as exc:
+        logger.warning("计时日志写不进去（%s）：%s", path, exc)
+        return None
+    return path

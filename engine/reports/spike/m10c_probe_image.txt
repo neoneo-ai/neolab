@@ -1,0 +1,7 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 09:54:22.226000 7452 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+
+### 端到端 · 潜空间采样 -> Flux2 AE 解码（零条件）
+    Dirty-MossV2-CONVROT8.safetensors + flux2-vae_small.safetensors: load_s=9.17 steps=10 shift=5.0 latent=(1, 32, 8, 8) cond=zero
+    image=(1, 3, 64, 64) rms=0.3512 flat=False nan=0 inf=0 ch0={'mean': -0.247869, 'std': 0.276794, 'min': -0.957031, 'max': 1.140625} sample_s=41.8 dec_s=0.04 png=D:\Work\projects\neo-engine-lab\reports\spike\m10_latent_only.png

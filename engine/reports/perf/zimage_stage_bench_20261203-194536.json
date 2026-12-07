@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "stamp": "20261203-194536",
+    "label": "b3_trim_bf16",
+    "argv": [],
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "family": "z_image",
+    "prompt": "a small red cube on a white table, studio light, sharp focus, product photo",
+    "models_requested": {
+      "denoiser": "zimage/z_image_turbo_bf16.safetensors"
+    },
+    "blocked_legs": 1,
+    "sizes": [
+      "832x1216"
+    ],
+    "steps": 9,
+    "rounds": 3,
+    "engine_policy_note": "出厂政策（M21）：check_determinism=False（首步双前向自检出厂关）；te_residency=cpu（条件塔 CPU 常驻，复用前 pinned 升回卡上）；denoiser_residency=cpu（批次 3：解码前落 CPU 常驻 + pinned 宿主缓冲复用，每发不重读去噪器）；一发收尾 session.settle() 交还缓存池（一发内不清池）"
+  },
+  "legs": [
+    {
+      "quant": "bf16",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "round": 1,
+      "error": "vram_budget",
+      "error_message": "z_image 峰值预算 21000MiB > 空闲 8526MiB（cuda）；先卸常驻权重或换小档",
+      "error_details": {
+        "family": "z_image",
+        "device": "cuda",
+        "budget_peak_mib": 21000,
+        "vram_free_mib": 8526
+      }
+    }
+  ]
+}

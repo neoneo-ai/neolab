@@ -1,0 +1,273 @@
+"""M21 驻留 / 计时执法（fast lane）：装载次数、CPU 常驻、自动降级、池交还、逐阶段墙钟。
+
+口径：驻留是**政策位**（权重住在哪一档），不进数值路径；兑现与否必须落在账上 ——
+`load_counts`（这一发重读了几次磁盘）、`promote_counts`（CPU 常驻升回卡上几次）、
+`residency`（落档）、`stage_seconds`（逐段墙钟）。吃真实显存的条目没有卡就显式 skip，不假绿。
+"""
+import sys
+import time
+import types
+from pathlib import Path
+
+import pytest
+import torch
+from torch import nn
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from neolab.engine.session import (
+    RESIDENCY_CPU,
+    RESIDENCY_OFF,
+    RESIDENCY_VRAM,
+    EngineSession,
+)
+
+PATHS = {"dit": "d.safetensors", "te": "t.safetensors"}
+needs_gpu = pytest.mark.skipif(not torch.cuda.is_available(), reason="驻留落地要真设备")
+
+
+def _stub_spec(width=64):
+    """最小家族替身：每个角色一副 tiny Linear（真张量，能真搬设备，驻留路径全程可跑）。"""
+
+    def load_assets(paths, device="cuda", dtype=torch.float32, options=None, roles=None):
+        assets, stats = {}, {}
+        for role in roles:
+            mod = nn.Module()
+            mod.lin = nn.Linear(width, width, bias=False, dtype=torch.float32)
+            assets[role] = mod.to(device)
+            stats[role] = {"resident_bytes": sum(p.numel() * p.element_size()
+                                                 for p in mod.parameters()),
+                           "file_bytes": 0, "quantized": 0}
+        assets["stats"] = stats
+        return assets
+
+    return types.SimpleNamespace(id="resfam", budget_peak_mib=1, load_assets=load_assets)
+
+
+def _param_devices(session, role):
+    return {str(p.device) for p in session.assets[role].parameters()}
+
+
+def test_get_assets_counts_loads_and_reuses_without_reread():
+    """会话缓存命中 = 零装载；`load_counts` 是"每发重读磁盘"这件事的唯一证据。"""
+    session = EngineSession(device="cpu")
+    spec = _stub_spec()
+    assets = session.get_assets(spec, PATHS, roles=("te",))
+    assert session.info["load_counts"] == {"te": 1}
+    assert session.info["resident_bytes"]["te"] > 0
+    again = session.get_assets(spec, PATHS, roles=("te",))
+    assert again["te"] is assets["te"]
+    assert session.info["load_counts"] == {"te": 1}
+    session.get_assets(spec, PATHS, roles=("dit",))
+    assert session.info["load_counts"] == {"te": 1, "dit": 1}
+
+
+@needs_gpu
+def test_release_role_keeps_the_pool_and_settle_returns_it_once(monkeypatch):
+    """卸角色只清引用不清 CUDA 段（下一阶段/下一发复用）；一发收尾交还一次。"""
+    calls = []
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("empty"))
+    session = EngineSession(device="cuda")
+    monkeypatch.setattr(EngineSession, "free_vram_mib", lambda self: 30000)
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))   # 新会话键 = 上一次会话的池交还
+    calls.clear()                                            # 这一发之内的政策才是本条要执法的
+    assert session.release_role("te") > 0
+    assert calls == []
+
+    session.settle()
+    assert calls == ["empty"]
+    session.unload()
+    assert calls == ["empty", "empty"]
+
+
+@needs_gpu
+def test_cpu_residency_moves_params_out_and_promotes_them_back():
+    """CPU 常驻的完整闭环：落 CPU → 角色对象留着 → 复用前升回卡上（升回 ≠ 重读磁盘）。"""
+    session = EngineSession(device="cuda")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    assert _param_devices(session, "te") == {"cuda:0"}
+    mode, freed, pinned = session.keep_role("te", RESIDENCY_CPU)
+    assert mode == RESIDENCY_CPU and freed > 0
+    assert session.assets["te"] is not None
+    assert _param_devices(session, "te") == {"cpu"}
+    assert session.info["residency"]["te"] == RESIDENCY_CPU
+    assert session.info["residency_pinned"]["te"] is pinned
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    assert _param_devices(session, "te") == {"cuda:0"}
+    assert session.info["promote_counts"] == {"te": 1}
+    assert session.info["load_counts"] == {"te": 1}
+
+
+@needs_gpu
+def test_vram_residency_demotes_to_cpu_when_there_is_no_room():
+    """付不起显存就降级（绝不假装省了）：**要升回**才谈余量，vram 吃不下退 cpu。"""
+    session = EngineSession(device="cuda")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    assert session.keep_role("te", RESIDENCY_CPU)[0] == RESIDENCY_CPU   # 先落 CPU
+    session.info["resident_bytes"]["te"] = 40 * 2**30       # 40 GiB：24G 卡付不起升回
+    mode, freed, _ = session.keep_role("te", RESIDENCY_VRAM)
+    assert mode == RESIDENCY_CPU and freed > 0
+    assert session.info["residency"]["te"] == RESIDENCY_CPU
+    assert session.info["residency_need_mib"]["te"] == 40 * 1024
+    assert _param_devices(session, "te") == {"cpu"}          # 没有偷偷升回
+
+
+@needs_gpu
+def test_vram_residency_does_not_gate_an_already_resident_role(monkeypatch):
+    """已经在卡上的角色留卡是**零分配**：卡上空一格都不能拿"付不起"去判（bf16 误降级的回归）。
+
+    实测背景：bf16 档 11.5 GB 的 DiT 本来就在卡上，旧判据拿"空闲 < 常驻"把它每发判成
+    付不起 → 白搬 1.22 s/发。门控只该对"要从 CPU 升回"的情况生效。
+    """
+    session = EngineSession(device="cuda")
+    session.get_assets(_stub_spec(), PATHS, roles=("dit",))
+    monkeypatch.setattr(EngineSession, "free_vram_mib", lambda self: 0)
+    mode, freed, _ = session.keep_role("dit", RESIDENCY_VRAM)
+    assert (mode, freed) == (RESIDENCY_VRAM, 0)
+    assert "residency_room_mib" not in session.info
+    assert _param_devices(session, "dit") == {"cuda:0"}
+
+
+@needs_gpu
+def test_vram_residency_keeps_the_role_when_there_is_room():
+    """余量够就必须留在卡上：**单位对齐**的回归（MiB vs 字节比错过一次，vram 档从来没有生效过）。"""
+    session = EngineSession(device="cuda")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    mode, freed, _ = session.keep_role("te", RESIDENCY_VRAM)
+    assert (mode, freed) == (RESIDENCY_VRAM, 0)
+    assert session.info["residency"]["te"] == RESIDENCY_VRAM
+    assert _param_devices(session, "te") == {"cuda:0"}       # 一个张量都没搬
+    assert "residency_room_mib" not in session.info          # 没走到降级分支
+
+
+def test_off_residency_is_the_legacy_release():
+    """"off" = 既往政策（当场卸）：落档、卸载表、释放字节三条账都要在。"""
+    session = EngineSession(device="cpu")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    session.info["resident_bytes"]["te"] = 1234
+    mode, freed, _ = session.keep_role("te", RESIDENCY_OFF)
+    assert (mode, freed, session.assets["te"]) == (RESIDENCY_OFF, 1234, None)
+    assert session.info["released"] == ["te"]
+    assert "te" not in session.info["residency"]
+
+
+def test_stage_seconds_comes_from_snapshot_timestamps():
+    """逐阶段墙钟只吃快照时间戳：同名阶段累加，没有 `t` 的旧记录跳过不猜。
+
+    第一条快照的差分局点是"会话起点"（`stage_seconds` 从 0 起算），所以第一格近 0 是口径，
+    不是丢账 —— 阶段之间的耗时才是这条要执法的。
+    """
+    session = EngineSession(device="cpu")
+    session.snapshot("dit_load")
+    time.sleep(0.02)
+    session.snapshot("condition")
+    out = session.stage_seconds()
+    assert set(out) == {"dit_load", "condition"}
+    assert out["condition"] >= 0.015
+    session.snapshot("decode")
+    total = sum(session.stage_seconds().values())
+    assert total >= out["condition"]                                  # 累加不吞前段
+    session.info["stages"].append({"stage": "legacy"})                # 旧形状（无 t）
+    assert "legacy" not in session.stage_seconds()
+
+
+
+@needs_gpu
+def test_start_job_zeroes_the_stage_clock_and_keeps_the_ledgers():
+    """常驻会话连发：阶段墙钟按发归零，装载/升回/驻留三本账跨发累积（证据不能被抹）。
+
+    本机实测过的假账：warm 会话连发时阶段名重复，跨发差分把前一发的耗时并进后一发
+    （`dit_load` 累到 300 s）。归零只作用在时间轴上。
+    """
+    session = EngineSession(device="cpu")
+    spec = _stub_spec()
+    session.get_assets(spec, PATHS, roles=("te",))
+    session.snapshot("dit_load")
+    assert session.keep_role("te", RESIDENCY_CPU)[0] == RESIDENCY_CPU
+    session.get_assets(spec, PATHS, roles=("te",))       # 复用 = 升回，不重读
+    ledgers = (dict(session.info["load_counts"]), dict(session.info["promote_counts"]),
+               dict(session.info["residency"]))
+    assert session.info["promote_counts"] == {"te": 1}
+    assert session.stage_seconds()["dit_load"] >= 0.0
+
+    session.start_job()
+    assert session.stage_seconds() == {}                       # 时间轴归零
+    assert (session.info["load_counts"], session.info["promote_counts"],
+            session.info["residency"]) == ledgers              # 三本账原样留着
+
+
+def test_quantized_tensor_weights_survive_the_cpu_roundtrip():
+    """驻留政策的硬前提：直挂量化张量能落 CPU 也能升回卡上（int8 码不落 CPU 就整发降级）。"""
+    from neolab.quant import mount
+
+    lin = nn.Module()
+    lin.weight = mount.qt_from(torch.zeros(64, 32, dtype=torch.int8).cuda(),
+                               torch.full((64,), 0.01).cuda(), torch.bfloat16)
+    host = nn.Module()
+    host.lin = lin
+    moved, _ = mount.module_to_cpu(host)
+    assert moved and str(lin.weight.device) == "cpu"
+    assert sum(1 for p in host.parameters()) == 0            # 直挂权重不是 Parameter
+    mount.module_to_device(host, "cuda")
+    assert str(lin.weight.device) == "cuda:0"
+
+
+# ------------------------------------------------- 批次 3：解码前 DiT 驻留 + pinned 宿主缓冲复用
+@needs_gpu
+def test_dit_cpu_residency_replaces_the_disk_reread():
+    """批次 3 主判据：DiT 落 CPU 常驻后，下一发只付一次升回，`load_counts` **不涨**。
+
+    这就是"每发重读 6.5 GiB"变成"每发搬一次 pinned 6.5 GiB"的那本账：`load_counts.dit`
+    1→1（不重读）、`promote_counts.dit` 1（升回一次）。两者都是政策兑现的证据。
+    """
+    session = EngineSession(device="cuda")
+    spec = _stub_spec(width=256)
+    session.get_assets(spec, PATHS, roles=("dit",))
+    assert session.info["load_counts"] == {"dit": 1}
+    mode, freed, pinned = session.keep_role("dit", RESIDENCY_CPU)
+    assert mode == RESIDENCY_CPU and freed > 0 and pinned
+    assert _param_devices(session, "dit") == {"cpu"}
+
+    session.get_assets(spec, PATHS, roles=("dit",))     # 下一发：复用 = 升回
+    assert _param_devices(session, "dit") == {"cuda:0"}
+    assert session.info["promote_counts"] == {"dit": 1}
+    assert session.info["load_counts"] == {"dit": 1}    # 零重读
+    assert session.info["host_shadow_bytes"]["dit"] > 0  # CPU 侧成本有账
+
+
+@needs_gpu
+def test_host_shadow_is_reused_across_demote_promote_cycles():
+    """pinned 宿主缓冲跨发复用：第二次落 CPU 是原地覆盖，不是重新分配 + 重新页锁定。"""
+    from neolab.quant import mount
+
+    session = EngineSession(device="cuda")
+    model = session.get_assets(_stub_spec(width=256), PATHS, roles=("dit",))["dit"]
+
+    assert session.keep_role("dit", RESIDENCY_CPU)[0] == RESIDENCY_CPU
+    shadow_bytes = mount.host_shadow_bytes(model)
+    first = [p.data.data_ptr() for p in model.parameters()]   # 落 CPU 后参数就是影子缓冲本体
+    assert shadow_bytes > 0 and first and all(first)
+
+    session.get_assets(_stub_spec(width=256), PATHS, roles=("dit",))   # 升回卡上（影子留着）
+    assert mount.host_shadow_bytes(model) == shadow_bytes
+    assert session.keep_role("dit", RESIDENCY_CPU)[0] == RESIDENCY_CPU
+    assert [p.data.data_ptr() for p in model.parameters()] == first          # 同一块内存
+    assert mount.host_shadow_bytes(model) == shadow_bytes                   # 没有新分配
+
+
+@needs_gpu
+def test_release_role_drops_the_pinned_host_shadow():
+    """落档转 "off" = 影子缓冲真的还回去：页锁定内存留着就是白占 RAM（连发前的 RAM 账）。"""
+    from neolab.quant import mount
+
+    session = EngineSession(device="cuda")
+    model = session.get_assets(_stub_spec(width=256), PATHS, roles=("dit",))["dit"]
+    session.keep_role("dit", RESIDENCY_CPU)
+    shadow = mount.host_shadow_bytes(model)
+    assert shadow > 0
+
+    assert session.release_role("dit") > 0
+    assert mount.host_shadow_bytes(model) == 0
+    assert session.info["host_shadow_dropped_bytes"] >= shadow
+    assert session.assets["dit"] is None

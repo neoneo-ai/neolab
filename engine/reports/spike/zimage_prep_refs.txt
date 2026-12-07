@@ -1,0 +1,15 @@
+image.py:57: x = spec.prepare_latent(assets, req, cond, runner.device, runner.dtype)
+pipeline.py:118: """采样阶段：`run(assets)` 由媒体侧给（出图 = prepare_latent + sample，出片 =
+base.py:8: prepare_latent(assets, req, cond, device, dtype) -> Tensor
+base.py:161: prepare_latent: Callable
+krea2.py:85: def prepare_latent(assets, req, cond, device, dtype):
+krea2.py:174: prepare_latent=prepare_latent,
+minimaxh3.py:924: prepare_latent=None,
+moss.py:16: · TE（Qwen3.5 条件塔）与 VAE（Flux2 AE）角色、`condition` / `prepare_latent` / `decode`
+moss.py:217: def prepare_latent(assets, req, cond, device, dtype):
+moss.py:344: "qwen35_te_builder", "qwen35_encode", "prepare_latent", "decode")
+moss.py:385: condition=condition, prepare_latent=prepare_latent, predict=predict, decode=decode,
+moss.py:395: "prepare_latent", "release_loras", "status", "te_detect", "vae_detect", "vae_kind"]
+qwen21.py:151: def prepare_latent(assets, req, cond, device, dtype):
+qwen21.py:154: # txt2img 初始噪声不做 mean/std 归一（范本 prepare_latents），原样 pack
+qwen21.py:244: prepare_latent=prepare_latent,

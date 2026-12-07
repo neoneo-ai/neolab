@@ -1,0 +1,5 @@
+74: # ---- LoRA 目标 -> (out_features, in_features)（本机 139 发实测 + DiT header 事实） ----
+92: ZIMAGE_LORA_TARGETS = tuple(ZIMAGE_WIDTHS)
+98: ZIMAGE_LORA_MERGE = {"attention.to_q": ("attention.qkv", 0),
+102: ZIMAGE_LORA_RENAME = {"attention.to_out.0": "attention.out"}
+107:     "attention.to_q": "拆开档 q（整权重无此形，LoRA 目标全是这一形）",

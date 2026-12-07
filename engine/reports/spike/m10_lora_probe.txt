@@ -1,0 +1,23 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 10:42:30.469000 26696 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+### LoRA 注入 · plan（header-only，不载权重）
+    inject_ready=True seg_order=verified:comfy_lora_map_row_slice_qkv
+    slice_evidence=comfy/lora.py:359-369 (MOSSImage: proj.{q,k,v} -> (proj.qkv, (0, i*third, third)))
+    reject_targets=['proj.ffn_up', 'proj.ffn_gate'] strength_limit=2.0
+    Moss-RealismEnhancer-V1.safetensors: sig=True pairs=246 mapped=246 ranks={'16': 246} forms={'diffusers': 246} alpha=0 layers=41 entries=246 segmented=123 width_ok=True width_mismatch=[] dit_targets_present=123
+    moss_pussy_lora_v3.0_8steps.safetensors: sig=True pairs=168 mapped=168 ranks={'288': 168} forms={'diffusers': 168} alpha=168 layers=42 entries=168 segmented=0 width_ok=True width_mismatch=[] dit_targets_present=168
+    moss_pussy_lora_v3.0_face.safetensors: sig=True pairs=168 mapped=168 ranks={'32': 168} forms={'diffusers': 168} alpha=0 layers=42 entries=168 segmented=0 width_ok=True width_mismatch=[] dit_targets_present=168
+    MysticXXX-Moss-V1.safetensors: sig=True pairs=246 mapped=246 ranks={'32': 246} forms={'diffusers': 246} alpha=0 layers=41 entries=246 segmented=123 width_ok=True width_mismatch=[] dit_targets_present=123
+    PenisLoraMossNoTriggerwords.safetensors: sig=True pairs=252 mapped=252 ranks={'18': 252} forms={'kohya': 252} alpha=252 layers=42 entries=252 segmented=126 width_ok=True width_mismatch=[] dit_targets_present=126
+    PornMaster_Moss_Detail_Slider_V1.safetensors: sig=True pairs=210 mapped=210 ranks={'1': 210} forms={'diffusers': 210} alpha=0 layers=35 entries=210 segmented=105 width_ok=True width_mismatch=[] dit_targets_present=105
+    PornMaster_Moss_Realism_slider_V1.safetensors: sig=True pairs=114 mapped=114 ranks={'1': 114} forms={'diffusers': 114} alpha=0 layers=19 entries=114 segmented=57 width_ok=True width_mismatch=[] dit_targets_present=57
+### LoRA 注入 · 真件 int8 DiT（前向旁路 + 卸钩还原）
+    load_s=8.9 quantized=168 text_dim=4096 apply_s=0.0
+    targets=414 bypass=414 baked=0 segmented=123 unmapped=0 sources=['Moss-RealismEnhancer-V1.safetensors', 'moss_pussy_lora_v3.0_face.safetensors']
+    finite=True maxdiff_vs_base=1.09375 mean=-0.02271 restore_bitwise=True hooks_left=0
+### LoRA 注入 · 出图影响（er_sde 10 步，零条件）
+    lora: targets=246 bypass=246 segmented=123 sample_s=45.7 no_lora_s=85.6
+    with_lora rms=0.3327 flat=False nan=0 inf=0 ch0={'mean': -0.136851, 'std': 0.270013, 'min': -0.847656, 'max': 0.867188}
+    base    rms=0.3276 flat=False nan=0 inf=0 ch0={'mean': -0.120625, 'std': 0.258162, 'min': -0.847656, 'max': 0.765625}
+    image_maxdiff=1.1406 latent_maxdiff=0.63672 seed_repro_bitwise=True png=D:\Work\projects\neo-engine-lab\reports\spike\m10_lora_image.png

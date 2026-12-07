@@ -1,0 +1,800 @@
+# 引擎 HTTP API
+
+服务入口：`python -m neolab.engine.server --host=127.0.0.1 --port=8765 --device=cuda --out=reports/engine`。
+`neolab.engine.api.EngineAPI` 是同一门面的进程内入口（冒烟脚本与测试直调 `api.run(payload)`）。
+
+约定三条：
+
+1. 校验在入队前完成（家族、能力位、模型路径、参数范围）。失败 = 显式 `EngineError`，直接 400，不进队列。
+2. GPU 上作业串行执行；取消在步间生效。
+3. 不静默降级：能力位不足、家族认不出、出图 nan/inf/平坦，一律显式失败。
+
+## 路由
+
+| 方法 | 路径                           | 成功返回                                   |
+| ---- | ------------------------------ | ------------------------------------------ |
+| GET  | `/engine/health`               | `{ok, device, cuda, vram_free_mib, session, families, out_root}`（`out_root` = 产物根：客户端侧靠它定位 `metrics.png` / `artifacts` 落在哪台机器的哪条路径） |
+| GET  | `/engine/manifest`             | 家族能力矩阵（UI 的能力真值）              |
+| GET  | `/engine/models`               | `{models: [...]}` 模型索引（LoRA / TE / VAE 条目带 `engine_family`，见「LoRA 家族识别」「TE / VAE 家族识别」） |
+| POST | `/engine/image/generate`       | 202 + 作业快照                             |
+| POST | `/engine/video/generate`       | 202 + 作业快照（`kind="video"`）           |
+| GET  | `/engine/jobs`                 | `{jobs: [...]}` 按创建时间排序             |
+| GET  | `/engine/jobs/{job_id}`        | 作业快照                                   |
+| POST | `/engine/jobs/{job_id}/cancel` | 取消后的作业快照                           |
+| POST | `/engine/session/load`         | 202 + 作业快照（`kind="preload"`）：预装载常驻会话（与生成同一条串行队列，见「预装载与就绪探测」） |
+| POST | `/engine/session/unload`       | `{unloaded: true}` 释放常驻权重            |
+
+## 命令行入口（`neolab`，agent 工具口径）
+
+同一条契约的第二张脸：命令行**不新增能力**，只做参数装配、传输选择、作业轮询、退出码。
+生成逻辑照旧经 `EngineAPI` 门面 / `/engine/*` 路由 —— 命令行出的一发与进程内直调、桌面端出的一样。
+实现：`src/neolab/engine/cli.py`（家族中立：不写家族名、不写角色词表，R1 守卫扫得到它）。
+
+三种叫法（同一份 `cli.main`）：
+
+| 形态 | 命令 | 前提 |
+| --- | --- | --- |
+| console script | `neolab image --prompt ...` | 装过包（`pip install -e .[gpu,test]`；`pyproject.toml` 新加 `[project.scripts]` 后要**重装一次**才出 exe） |
+| 模块入口 | `python -m neolab.engine image --prompt ...` | 包在 `sys.path` 上（editable 安装，或 `$env:PYTHONPATH='src'`） |
+| 直跑文件 | `python src\neolab\engine\cli.py image ...` | 同上（`python -m neolab.engine.cli` 的平替） |
+
+### 子命令
+
+| 子命令 | 动作 | 本地（不给 `--base-url`） | 客户端（给 `--base-url`） |
+| --- | --- | --- | --- |
+| `image` / `video` | 入队 + 轮询到终态 | ✅ | ✅（`--detach` = 只入队即返回） |
+| `models` / `manifest` / `health` | 查询 | ✅ | ✅ |
+| `models --gaps` | 清单缺口扫描（按家族汇总缺几项/缺多少 GB） | ✅ | ❌ `gaps_local_only` |
+| `jobs` / `job` / `cancel` / `unload` | 常驻服务的作业与会话 | ❌ `client_mode_required` | ✅ |
+| `download` | 模型取件（清单驱动本地下载：断点续传 + 校验 + 落位） | ✅（仅本地，不建 EngineAPI） | ❌（无 `--base-url`） |
+| `preload` | 预装载家族权重进常驻会话（轮询到终态；`--detach` 只入队） | ✅（本机冷装载基准） | ✅（给常驻服务预热） |
+| `serve` | 起引擎 HTTP 服务（转接 `server.main`，口径不变） | ✅ | — |
+
+作业表与常驻会话活在**常驻服务进程**里：一次性进程看不见它，所以这四条显式要 `--base-url`。
+
+### 输出与退出码
+
+stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` 的进度行与诊断走 stderr；
+`--traceback` 才把栈放进 `details.traceback`。信封头三项 = `command` / `transport` /（本地）`device`
+与 `out_root`，或（客户端）`base_url`。
+
+成功：
+
+```json
+{"command":"image","transport":"local","device":"cuda","out_root":"E:/studio/data/output",
+ "ok":true,"job":{…作业快照…},"metrics":{…指标，与 /engine/jobs/{id} 逐字…},
+ "artifacts":["E:/…png","E:/…json"],"wall_seconds":12.3}
+```
+
+被拒 / 作业失败 / 连不上（`code` 逐字透传引擎侧，不翻译）：
+
+```json
+{"command":"image","transport":"http","base_url":"http://127.0.0.1:8765",
+ "ok":false,"code":"quant_file_mismatch","message":"…","details":{"form":"plain"}}
+```
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 成功（含 `--detach` 入队成功） |
+| 2 | 入队前被拒：家族 / 能力位 / 码制 / 路径 / 参数越界 / CLI 参数自相矛盾（argparse 自身也是 2） |
+| 3 | 作业终态 `failed` / `cancelled`：`code` 取快照的 `code`，缺则 `job_failed` / `job_cancelled` |
+| 4 | `--timeout` 到点：**已对作业发取消**（`details.last_status` 给最后一眼） |
+| 5 | 传输层失败：连不上 `engine_unreachable` / 响应体违约 `engine_response_invalid` |
+| 130 | Ctrl-C：**已发取消** |
+| 1 | 未预期异常（`code=internal`，`details.exception` 给异常名） |
+
+### 参数面（flag 与请求体是同一份契约字段）
+
+- 请求体三条腿：`--request body.json`（`-` = stdin）、`--request-json '{…}'`、逐字段 flag；
+  **flag 覆盖请求体**（flag 是显式意图）。CLI 在入队前先过一遍 `schema.from_dict`，
+  两条腿共用同一份执法（客户端模式不发垃圾）。
+- 生成通用：`--prompt` `--negative` `--family` `--size 1024x576` `--seed` `--steps` `--cfg`
+  `--sampler` `--scheduler` `--shift` `--model 角色=名`（可重复）`--lora 路径[:强度]`（可重复，
+  按**最后一个**冒号切强度，Windows 盘符不碎）`--out-prefix` `--quant` `--check-determinism`。
+- `--dit` `--te` `--vae` 是**公共角色简写位**，等价 `--model 角色=路径`；两处同写同一角色时
+  **简写位赢**。家族专有角色（`video_vae` `audio_vae` `tae` `upscaler` `first_frame_vae`）没有简写位，
+  一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 = 引擎侧显式拒（`model_role_unknown`）。
+- 出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--attn` `--residency`
+  `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--no-audio`
+  `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）。
+  子命令只声明自己契约里存在的字段（出片侧没有 `--attn`/`--residency`：`VideoRequest` 没这两字段）。
+- 运行控制：`--timeout`（秒，0 = 不限；**吃整发墙钟**，含排队与装载）`--poll` `--progress`
+  `--detach`（需 `--base-url`）`--dry-run`（本地解析 + 校验，不入队不占显存）`--brief` `--pretty`
+  `--traceback`；本地另有 `--device auto|cuda|cpu`（auto = 看 `torch.cuda.is_available()`）
+  `--out <产物根>`；客户端另有 `--base-url` `--header K=V`（可重复）`--http-timeout`。
+- `--quant` 不给 = 问家族侧要出厂档（`registry.family_of_request` 定位家族 +
+  `families.base.default_quant_for` 读出厂件码制事实，与解析期执法同源）。
+  家族定位失败**不静默换档**：显式拒并要 `--quant`（客户端模式的定位吃**本地**模型根，消息里说破）。
+- `--brief` 只剔「逐 token 轨迹 / sigma 表 / 逐段计时账 / 会话装载明细 / 逐条 LoRA 注入表」这类调试证据
+  （`lora` 的 `targets/baked/bypass/unmapped` 计数留着），并显式打 `metrics_brief: true` +
+  `metrics_dropped: [...]`；**默认不瘦**（判据与调试面照全给）。
+- 客户端模式拿到的产物路径是**服务端那台的**：`health` 里的 `out_root` 就是产物根。
+
+### 两条腿怎么选
+
+- 一次性出图、跑完收工 = 不给 `--base-url`（进程内引擎，进程退出显存自动释放）。
+  **代价**是每次重装载权重：别在桌面端出图中途插 `unload`，也别把一次性进程当服务用。
+- 接已起的引擎（`neolab serve` 或 Neo-Studio 的常驻引擎）= 给 `--base-url`：
+  复用常驻会话与缓存，可 `--detach` 之后拿 `job` 复查。
+
+```powershell
+neolab health
+neolab manifest --family=<族id> --pretty
+neolab models --role=dit --limit=5
+neolab image --prompt "…" --size 1024x1024 --steps 8 --brief
+neolab video --prompt "…" --frames 39 --first-frame E:\refs\a.png
+neolab serve --host 127.0.0.1 --port 8765          # 另开终端
+neolab image --base-url http://127.0.0.1:8765 --prompt "…" --detach
+neolab job <job_id>
+```
+
+## 请求体（`POST /engine/image/generate`）
+
+| 字段               | 类型    | 默认     | 说明                                              |
+| ------------------ | ------- | -------- | ------------------------------------------------- |
+| `prompt`           | string  | 必填     | 空 = `request_invalid`                            |
+| `family`           | string  | `"auto"` | `auto` = 由权重 header 反解家族                   |
+| `negative`         | string  | `""`     | 需要家族 `negative_cfg=True`                      |
+| `width` / `height` | int     | 1024/576 | 需满足家族 latent 对齐（否则 `size_not_aligned`） |
+| `seed`             | int     | 0        |                                                   |
+| `steps`            | int     | 25       | 1..150；UI 的出厂档看家族 `sampling.default_steps`（krea2 8 / qwen21 25 / minimax_h3 8） |
+| `cfg`              | float   | 1.0      | 家族 `cfg_min..cfg_max` 内                        |
+| `sampler`          | string  | `"euler"`| 必须在家族 `sampling.kernels` 内                  |
+| `scheduler`        | string  | `"simple"`| 必须在家族 `sampling.schedulers` 内               |
+| `shift`            | float   | null     | null = 家族出厂 shift                             |
+| `models`           | dict    | `{}`     | role -> 相对模型文件名                            |
+| `refs`             | list    | `[]`     | 参考图路径；需要 `edit_multi_ref=True`            |
+| `ref_method`       | string  | `"index_timestep_zero"` |                             |
+| `ref_resolution`   | int     | 1024     |                                                   |
+| `lora`             | list    | `[]`     | `[{path, strength}]`，strength ∈ [-2,2]；需要 `lora=True` |
+| `out_prefix`       | string  | `"engine"`| 产物文件名前缀                                   |
+| `check_determinism`| bool    | false    | 首步双前向逐位自检（出厂**关**：既往默认开 = 每发为自检多跑一次首步前向）。关掉不改任何数值轨迹，自证要显式传 `true` |
+| `attn`             | string  | `"flex"` | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`） |
+| `quant`            | string  | `"int8"` | DiT 装载档：合法值在家族 `quant_formats` 内（krea2 = `int8`/`fp8`/`nvfp4`，qwen21 = `int8`/`bf16`） |
+| `residency`        | string  | `""`     | 条件塔驻留档（政策位，纯装载/驻留，不改数值）：`""` = 家族声明的默认档，`"off"`/`"cpu"`/`"vram"` = 显式要求；越表 = `residency_unsupported`。会话按显存余量自动降级（vram→cpu→off），**落档**在 `metrics.te_residency` |
+| `dit_residency` | string | `""`   | 解码前 DiT 落档（同一套词表与同一条降级链）：`""` = `FamilySpec.dit_residency`；**落档**在 `metrics.dit_residency`，释放/常驻字节在 `dit_freed_bytes`，CPU 档的 pinned 缓冲字节在 `session.host_shadow_bytes` |
+
+
+词表住在家族声明里，核心不写词表：`attn`/`quant` 越出家族声明 = `attn_unsupported` / `quant_unsupported`。
+`quant` 与权重文件的码制形态也要吻合，形态的出处是 **header**（`registry.quant_form_of`：int8 码 + 层表 /
+`.weight_scale` / `.weight_scale_2`），文件名里那串标记只在 header 判不出形态时兜底，不参与家族判定；
+不吻合 = `quant_file_mismatch`（details 带 `header_form`）。`int8`/`fp8`/`nvfp4` 是量化码直挂 GEMM，
+`bf16` 是反量化后前向，任何码制都能跑。`nvfp4` 直挂要 Blackwell（sm_100+）的 fp4 核，非 Blackwell 卡请求它
+= `quant_unsupported`（不静默反量化：12.1B 反量化成 bf16 是 24 GiB 级）。`nvfp4` 装载时装**激活侧现量化（W4A4）**
+快路（`quant/mount.py:enable_nvfp4_activation_quant`，钉在 `aten.mm`/`addmm`/`linear`）：与 ComfyUI 的 nvfp4 前向
+同口径，真机同尺寸 0.913 s/步（不装快路 8.93 s/步）。ComfyUI repack 的
+`model.diffusion_model.` 前缀在签名、cfg 反解、装载三条路上同一条规则归一（全键同前缀才剥）。
+装载瞬态与 `quant` 档无关（int8 档全程不反量化），见"阶段机与角色契约"节的装载瞬态口径。
+
+未知字段 = `request_field_unknown`（不忽略、不静默丢弃）。
+
+## LoRA 注入（通用能力，不是出图模式）
+
+引擎只认 `lora: [{"path": ..., "strength": 1.0}]` 这张表，**请求契约里没有 mode 字段**：
+扩图 / 换头 / 换身 = LoRA 集合 + 参考顺序 + 提示词模板 +（可选）备图，全部由调用方用
+通用原语组合。源端判据：`face_swap` 与 `body_swap` 的 workflow 与基础多参考编辑逐字节
+相同（2232B、节点集合一致），差异只在 `config.json` 的 `loras` 与 `default_prompt`；
+`identity_swap` 干脆没有 `loras`（走 PE 扩写，不是 LoRA）。
+
+- **条目**：`path` 必填（绝对路径），`strength` ∈ [-2, 2]（源端 `LoraLoader` 窗口）；
+  `strength = 0` = 跳过注入。LoRA 不绑参考图——风格 LoRA + 纯 T2I 是合法组合。
+- **键式**：`diffusion_model.*` 前缀下的 `.lora_A/.lora_B`、`.lora_A.default/.lora_B.default`、
+  ComfyUI 原生 `.lora_down/.lora_up` 三种都吃；Krea2 侧还吃裸 `.A/.B`（本机
+  `krea2DepthControlnet_v10` 那一档）与 kohya 平铺的 `lora_unet_blocks_0_attn_wq` 形。
+- **alpha 规则**：存在 `<base>.weight.alpha`（平铺写者是 `<base>.alpha`）时 `scale = alpha / rank`；
+  **没有 alpha 键时 `scale = 1.0`**（本机 outpaint / 换头 / 换身三条 LoRA 均无 alpha 键）。
+- **LoKr 形（Krea2，LyCORIS 的 Kronecker 分解）**：`<base>.lokr_w1` + `<base>.lokr_w2` 是直接档，
+  ΔW = `kron(w1, w2)`，`w1` 行列 × `w2` 行列必须逐条 == 基座权重形状（本机 43 发 11008 对全中）。
+  **直接档的 `.alpha` 键不参与 scale** —— 源端 `calculate_weight` 只在 w1/w2 由 `_a/_b` 重建时
+  才有 `dim`，直接档 `alpha_eff = 1.0` → `scale = 1.0 × strength`（本机 alpha 常是 1024.0 这类
+  大数，按 LoRA 口径折成 alpha/rank 会把注入强度放大一个数量级）。`_a/_b` 分解档才有
+  `alpha / rank`，而源端两条路取法自己不一致（bake 的 `dim` 被 w2 分支覆盖 = rank_b，
+  前向旁路优先 w1_b = rank_a）：引擎逐路径镜像源端，`scale`（bake）与 `scale_bypass`（旁路）
+  两条都算出来并落进 `metrics.lora.entries`，不自创第三条规则。
+  `lokr_t2`（Tucker 分解，源端只给 conv 用，Krea2 骨架全 Linear 无 conv 目标）与 `lokr_factor`
+  （源端 `LoKrAdapter.load` 根本不读这个键）= `lora_form_unsupported`，不静默吞。
+- **注入路径两条（按基座权重类型逐条分）**：量化权重（int8 convrot / fp8 / nvfp4 的
+  `QuantizedTensor`）走**前向旁路** —— 基座 GEMM 逐位不变，低秩支路在激活侧以 bf16 相加
+  （源端 `sd.py:145 load_bypass_lora_for_models` 就是给量化权重用的那条路）；普通权重
+  （bf16 反量化档）走 **bake**（`W += (scale · B@A)`，ΔW 在 fp32 里算）。bake 不是永久的：
+  被改的旧权重逐条进 `release_loras` 的还原表，采样后逐位还原（会话缓存复用下下一发
+  `lora=[]` 不许继承上一发；缓存键含 LoRA 指纹，见下条生命周期）。永久 bake 只有
+  `parts/h3/lora.py:bake_lora`，留给离线脚本用（`scripts/spike/m2_m4_heartbeat.py`），不在引擎路径里。
+- **融合层**：`img_mlp.gate_up` 的 LoRA B 拆成 `gate_layer` / `proj` 两条注入条目，共用同一条 A
+  （2.1 独有；Krea2 的 `mlp.gate/up/down` 三条独立，没有拆二）。
+- **Krea2 键表**（`parts/krea2/lora.py`，本机 LoRA 目录全量 header 实测：177 发签名命中 = 133 发全映射
+  + 43 发 LoKr + 1 发非 LoRA，形状零不符）：写者三种都归一到骨架键 ——
+  native `diffusion_model.*`、diffusers repack `transformer.*`、kohya 平铺 `lora_unet_blocks_0_attn_wq`，
+  外加裸 `.A/.B`。repack 的 `time_embed.linear_N` / `txt_in.linear_N` 是 **1-based**（`linear_1`→`tmlp.0`、
+  `linear_2`→`tmlp.2`；`txt_in.linear_1`→`txtmlp.1`、`linear_2`→`txtmlp.3`），按 0-based 折会整片错位。
+  `txtfusion.0/.1/.2` 是双键权重（`txt_norm`+`txt` / `img_norm`+`context` / `out`+`out_bias`），
+  只训一半的 LoRA 只注入它自己的那半。LoKr 的基键（`<base>.lokr_w1` 的 `<base>`）走同一条归一，
+  同一张键表（越表尾巴同样 `lora_target_unsupported`）。
+- **生命周期（P2/P3 硬口径）**：注入只准发生在家族的 `apply_loras`（采样前），卸钩只准发生在
+  `release_loras`（采样后 `finally`）——**装载期不注入**：装载期注入会随会话缓存跨请求残留，
+  下一发 `lora=[]` 静默继承上一发的 LoRA。成对钩子由阶段机 `StageRunner.sampling` 强制（出图/
+  出片同一条路径，媒体侧不直接调钩子；家族缺钩 = `capability_unsupported`，核心不猜"没钩子当
+  无 LoRA 跑"）。会话缓存键含 LoRA 指纹，带 LoRA 的会话不与无 LoRA 的会话共用；卸钩是逐位还原
+  （前向旁路与整权重覆盖都进还原表）。
+- **`metrics.lora`** = `{targets, baked, bypass, unmapped, forms, entries}`：`targets` = 注入到的基座权重数，
+  `baked` / `bypass` = 两条注入路径的条数（量化权重走前向旁路，bf16 基座走 bake），`unmapped` =
+  映射不到基座权重的 LoRA 键，`forms` = 形态分布（`lora` / `lokr`），`entries` = 逐条注入明细
+  （param/source/rank/scale/fused/form/mode）。
+  无 LoRA 时为全零空表（由阶段机的 `lora_stats_empty()` 给出，媒体侧不自己造空表）。
+  MOSS 侧的 `forms` 是**写者档名**（`diffusers` / `kohya` —— MOSS 骨架没有 LoKr 目标），并额外给
+  `segmented`（走行切片落进融合权重的条目数）与 `sources`（这一发的 LoRA 文件名清单）两条明细。
+- **备图不在引擎契约里**：扩图的 pad/scale 是调用方工具（`engine/image_prep.py` 的
+  `pad_for_outpaint` / `scale_to_total_pixels` / `outpaint_canvas`），产出当第 1 张参考图传进 `refs`。
+
+## LoRA 家族识别（`registry.lora_family`）
+
+LoRA 文件没有基模键（键 = `<基模权重键> + LoRA 尾巴`），所以它不能走 `family_of` 的根键签名。
+引擎给家族加了一个契约位 `FamilySpec.lora_detect(keys) -> bool`（`engine/families/base.py`），
+实现住在各族零件里（`parts/q21/lora.py`、`parts/h3/lora.py`、`parts/krea2/lora.py`、
+`parts/moss/lora.py`、`parts/z_image/lora.py`）：
+
+- **判据 = header 的键**：只读 safetensors header，不载权重、不要 GPU。尾巴先归一
+  （剥 `model.diffusion_model.` / `diffusion_model.` / `transformer.` 前缀、剥 LoRA 尾巴、
+  数字段折成 N、去掉 kohya 顺带训进同一文件的文本塔侧键），再按**末段精确匹配**判族
+  （子串匹配会撞：`img_mlp.gate_up` 含子串 `mlp.gate`）。
+- **正/负双判**：正 = 命中本族独有的权重命名（2.1 的 `img_mlp.gate_up`/`gate_layer`+`proj`、
+  H3 的 `attn.qkv_proj`+`mlp.fc1/fc2`、Krea2 的 `attn.wq`/`attn.gate`/`mlp.gate`/`attn.to_gate`/
+  `txtfusion`/`text_fusion`、MOSS 的 `layers.N.proj.{q,k,v,o,qkv,ffn_up_gate,ffn_down}` —— 点号形
+  与 kohya 平铺形 `lora_unet_layers_N_proj_q` 两条都吃）；负 = 没有任何尾巴命中别族键（双流
+  `attn.add_*`/`to_add_out`、Z-Image 的 `attention.qkv`/`feed_forward.*`、WAN 的
+  `self_attn`/`cross_attn`/`ffn`、Flux 的 `img_attn.qkv`…）。两支同判才让各族互斥 ——
+  Z-Image 与 MOSS 同为 `layers.N` 前缀、FFN 命名还相撞，只靠 `layers.` 判族会把 Z-Image 判进 MOSS。
+- **出口三条**：`lora_family(path)` -> 家族 id；零命中 -> `lora_family_unsupported`；
+  多命中 -> `lora_family_ambiguous`。核心侧只遍历声明了 `lora_detect` 的家族，零命中与多命中
+  都显式失败，不猜、不取第一个。结果缓存在 `reports/engine_model_families.json`（与基模同表）。
+- **识别 ≠ 注入（位开的唯一判据 = 双钩齐）**：签名先落地、注入刀后落地是既定顺序 ——
+  `capabilities.lora` 关着的家族照样声明签名（识别用来在 LoRA 选择器里筛掉它，注入仍由能力位门
+  显式拒绝 `capability_unsupported`）。Krea2 走过这条顺序，MOSS 的 LoRA 注入刀也走完了
+  （`lora_detect` 先落 → 段序取证 → `apply_moss_loras`/`release_moss_loras` 落地 → 位随刀开）。
+  走完这条顺序的最新样本 = **Z-Image（M-Z2）**：`lora_detect` 已落地（本机
+  `F:/models/loras/zimage` 139 发实测 136 发判是、3 发判否且判族不落 `z_image`；判是的发
+  `width_mismatch` 合计 0），注入刀也已落地（`apply_zimage_loras` / `release_zimage_loras`，
+  拆开形 `attention.to_q/to_k/to_v` 按段序折进融合键 `attention.qkv` 的行切三段，bake + 旁路两路
+  同 MOSS 第三刀口径）→ `capabilities.lora=True` + 双钩齐。
+  钉死这条顺序的回归 = `tests/test_registry_lora_family.py::test_lora_capability_bit_tracks_injection_hooks`。
+- **文件名与目录名是 hint，不是事实**：本机实测有发文件名叫 `...2.1...` 而键形是双流形，
+  也有发躺在 `QwenImage2511` 目录里而键形是 2.1 形 —— 判族只认 header 的键。
+- **`/engine/models` 的 LoRA 条目**：`role="lora"` 的条目 `engine_family` 现在是家族 id
+  （`qwen21` / `minimax_h3` / `krea2` / `moss` / `z_image`）或 `unsupported(lora_family_unsupported)`，
+  不再是 `n/a`；其余角色的口径不变（`engine_family` = 家族 id 或 `unsupported(code)`）。
+  **家族缓存是 CWD 相对的**（`reports/engine_model_families.json` 相对当前工作目录）：
+  新家族签名落地后，各入口根（引擎根 / Neo-Studio 根 / `Neo-Studio/app`）的旧缓存里的
+  `unsupported(...)` 条目要显式刷新，否则面板照旧报「认不出」。
+- **这一发就是"这颗 LoRA 属于哪家"的唯一权威**：Neo-Studio 的编辑页把扩图 / 换头 / 换身钉在
+  它那颗 LoRA 的这一发上（`/studio/caps` 的 LoRA 行带 `family`）。按能力位挑第一家会钉错 ——
+  本机 krea2 的 `capabilities.lora` 与 `edit_multi_ref` 两位都真，而那三发文件签出来是 `qwen21`，
+  钉到 krea2 就是内核一句显式 `lora_family_*`。
+- **成本**：签名只读 header，本机 750 发 LoRA 全量判族 2.4 s（`list_models` 扫盘时顺带做完）。
+
+## TE / VAE 家族识别（`registry.te_family` / `vae_family`）
+
+TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形状**：判族走家族声明的
+`te_detect(shapes) -> bool` / `vae_detect(shapes) -> bool`（`engine/families/base.py` 契约位），
+实现住在零件里（`parts/qwen3vl/te.py`、`parts/h3/te.py`、`parts/q21/vae.py`、`parts/h3/vae.py`
+的 `te_signature` / `vae_signature`）：
+
+- **判据 = header 的形状，不是键名尾巴**：同一族的量化变体（fp8/int8/nvfp4）键名会变、形状不变 ——
+  TE 靠 hidden/ffn/层数/视觉塔在不在分档（4B 2560/9728 + 36 层、8B 4096/12288 + 36 层、
+  32B 截断 50 层 5120/25600），VAE 靠 conv 通道（`conv1 = 2z`）、潜通道 z、`downsamples/upsamples`
+  一级还是两级嵌套、`quant_conv`/`post_quant_conv`/`dec_in_proj` 形状分解剖。
+- **口径 = 装载兼容，不是"出处"**：签名通过 = 本族的 `load_*` 装得下。16 潜通道的 q1 解剖被
+  Wan2.1 / Qwen-Image 1.0 / Krea2 三支共用（同一 VAE 谱系，`Krea2-HD-vae` 与 `qwen_image_vae`
+  逐键同形），所以它们都判成 `krea2`；64 潜通道 + 两级嵌套的 2.1 解剖才唯一。
+- **负标记**（本机实测都进测试）：纯文本 Qwen3-4B/8B 与 VL 文本塔**同形状但没有视觉塔**、
+  `model.language_model.*` 前缀（transformers v5 布局）不是 `map_te_key` 认的键、完整 64 层 32B
+  （不是截断 50 层）、wan2.2 VAE（conv1=96）、flux2 VAE（quant_conv 64）、music3 声码器
+  （`dec_in_proj` 64 通道）—— 谁都不命中。
+- **出口三条**（与 LoRA 同形）：`te_family(path)` / `vae_family(path)` -> 家族 id；
+  零命中 -> `te_family_unsupported` / `vae_family_unsupported`；多命中 ->
+  `te_family_ambiguous` / `vae_family_ambiguous`。缓存与基模/LoRA 同一张表
+  （`reports/engine_model_families.json`），但键带 `te:` / `vae:` 命名空间 —— 同一路径在
+  "基模族"与"条件件族"两个维度上可以给出不同答案，裸路径键会互相污染。
+- **缓存只在「没记过」时补算**：`family_of` / `te_family` / `vae_family` / `lora_family` 命中缓存直接返，
+  新家族落地后旧条目**不会自动重算** —— 落地前被判成 `unsupported(...)` 的权重会一直挂着旧答案。
+  真机故障（2026-12-01）：MOSS 三刀落地后，本机 7 发 MOSS DiT + 5 发 MOSS LoRA 在
+  Neo-Studio 侧的 `reports/engine_model_families.json` 里仍是 `unsupported(...)`，UI 侧就是
+  「这一家没有能吃的 DiT / 找不到默认模型」。重扫口径 = `Neo-Studio/app/neostudio/model_families.py:clear_family_cache`
+  （默认只清 `unsupported(...)` 那批，认出的签名不碰）+ 下一次 `list_models` 逐发重落真值。
+- **刷新口径的三条坑**（2026-12-01 实测，MOSS TE/VAE 行就卡在这上面）：
+  1. **清的是哪份文件**：`model_families.clear_family_cache` 按 Neo-Studio 自己的根落盘（`Neo-Studio/app/reports/…`），
+     而服务端吃的是**进程 CWD 相对**的那份（`Neo-Studio/reports/…`）—— 在根目录跑它清不到服务读的那份。
+  2. **同进程重扫等于没扫**：`registry` 在导入时就把缓存读进内存，清空文件后在同一进程里 `list_models`
+     会把**旧内存值**重新写回文件。清与扫必须分两个进程。
+  3. **空串也是粘性值**：默认清理只动 `unsupported(...)`，`vae_kind: -> ""` 这类空值不会被重算
+     （真机 `flux2-vae_small` 的 kind 就一直空着，UI 的图像/视频/音频候选格因此筛不到它）。
+     要全量重落就把整份文件删掉再重扫（`list_models` 会重建），本机三根（引擎根 / Neo-Studio 根 / `Neo-Studio/app`）
+     删档重扫后 = 911 行、17 行签成 `moss`（7 dit + 5 lora + 3 te + 2 vae）、`vae_kind=image` 9 行。
+
+## `list_models` 的进程内 memo（2026-12-03，桌面端「初始化很慢」的根治）
+
+负判定不粘读侧（`_cached_positive`）是**必要的**，代价实测在桌面端暴露：`F:\models` 的 911 发权重里
+有 343 条负签名，其中 **51 发是 DiT** —— 它们每次清单请求都要重读 header（一发 `header_shapes`
+连 `.comfy_quant` 层表 0.6~0.7 秒），一次 `/engine/models` = 三十多秒。Neo-Studio 的模型面板与首页
+卡片弹窗每次都付这一笔，且跑在 aiohttp 事件循环里 = 整屏陪着卡。
+
+- **memo 口径 = 同指纹不重判**（不是"负判定变粘"）：`list_models` 先 `scan` + 逐文件 stat 算指纹，
+  命中就直接回上一份清单行（浅拷贝，调用侧就地改字段不污染缓存）。
+- **指纹四要素**：模型根 + 全库权重文件 `(路径, mtime_ns, size)` + 签名缓存文件 `(mtime_ns, size)`
+  + 已注册家族集（外加 `detect` 位）。新权重落盘、清过签名缓存、注册新家族、换模型根 → 指纹立刻变，
+  照旧逐发重判 —— 上面那三条坑逐条不破，"往模型目录丢一发就要看得见"不许等重启。
+- **成本**：指纹 = 一次扫盘 + 逐文件 stat（实测 2742 文件 0.15 秒）；memo 命中不再读一发 header。
+  未命中（首扫/指纹变）照旧付逐发 header 的钱 ——  Neo-Studio 侧另有清单级缓存与非阻塞读取兜住首扫
+  （`Neo-Studio/app/neostudio/model_families.py` 的 `listing_cached` 与 `run_in_executor`）。
+- **量化形态落盘**（`qform:` 命名空间）：`quant_form_of` 的判定结果（含 `plain`）写进同一张签名缓存，
+  跨进程复用，换进程首扫不再重读那一批发。读不动 = 空串**不落盘**（空串是"读不到"，落盘就粘成事实，
+  与上面第 3 条坑同一口径）。签名按路径记账 = 原地重写过的文件要重扫才更新（与 `shapes` 签名同样）。
+- 判据 = `tests/test_registry_list_models_memo.py`（同指纹不重读 / 交拷贝 / 新权重与 mtime 变化立刻重判 /
+  清缓存与注册新家族立刻重判 / `qform:` 落盘与空串不落盘 / `detect` 位不共用）。
+
+- **解析期真执法（与 LoRA 的差别）**：LoRA 只识别（注入能力位另执法），条件件在
+  `registry.resolve_models` 里逐角色执法 —— 解析出的 TE/VAE 解剖不是本族的 =
+  `component_family_mismatch`（details 带 `role` / `family` / `detected` / `file`）。装错条件件
+  本来要到装载期才炸（形状/键名不吻合），早失败拿的是族名不是堆栈。`tae` / `upscaler` 不在
+  执法表里（`COMPONENT_ROLE_KIND`），照常解析。
+- **`/engine/models` 的 TE/VAE 条目**：`role="te"` / `"vae"` / `"audio_vae"` 的 `engine_family`
+  现在是家族 id 或 `unsupported(te_family_unsupported | vae_family_unsupported)`，
+  不再是清一色 `unsupported(family_unsupported)`；`tae` / `upscaler` 仍是 `n/a`。
+  选择器按这一列筛条件件即可（同解剖的量化/微调变体都在同一族下）。
+- **VAE 的形状 kind**（`vae_kind` 契约位）：图像 VAE（q1/q21 谱系）返回 `"image"`，H3 双 VAE 返回
+  `"video"`（`quant_conv 48 -> post_quant_conv 24` + transformer 解码器）/ `"audio"`（`dec_in_proj
+  2048 -> 32` + 声码器头）。`/engine/models` 的 VAE 条目带 `vae_kind` 字段（认不出 = 空串，
+  非 VAE 角色 = 空串）—— 选择器看视频/音频两格的候选就靠它，文件名区分 = hint 不是事实。
+  `registry.vae_kind_of(path)` 是这一枚字段的出口（缓存键带 `vae_kind:` 命名空间）。
+- **成本**：只读 header（不载权重、不要 GPU）；`list_models` 扫盘时顺带做完并落缓存。
+
+## 模型取件（`neolab download`）与缺口清单
+
+模型缺口清单的唯一真源 = `src/neolab/engine/catalog/models.json`（v2，`engine/catalog.py`
+读取；Neo-Studio 经 `engine_link` 引导解析后读同一份，不再各存副本）。清单条目声明：
+家族 id（与 `families.base.FAMILIES` 逐位一致）、角色、模型根相对目录 `category`、
+正选/备选文件名 `files`/`alt_files`、双源 `sources`（ModelScope `resolve/master` +
+HuggingFace `resolve/main`，HF 端点可换镜像）；`path` 为空 = 只认到仓库（引擎专属
+重打包件），取件落 `repo_only` 状态并给仓库指引，不编造文件直链。v2 可选字段：
+source 条目可带 `sha256` / `size_bytes`（实测回填，`tools/backfill_catalog_hashes.py`）。
+
+```
+neolab download <family> [--role ROLE] [--all] [--source modelscope|huggingface]
+              [--hf-endpoint URL] [--token T] [--force] [--dry-run] [--quiet]
+```
+
+- **只由显式命令触发**：出图/出片永不自动取件 —— 缺模型显式报错（`model_not_found` /
+  `model_required`，`details.catalog` 带取件指引：公开双源哪一发能顶 + 建议命令）。
+- **缺省取件面**：该族全部必填条目；`--all` 连可选条目；`--role` 单一角色。
+- **落点**：`MODEL_ROOT / category / 源文件名`（仓库名原样保留、不改名 —— 改名会让
+  「这发文件在仓库里到底是哪一发」失去对账；与内核出厂名不同时出图显式传
+  `--model 角色=<名>`）。落点必须在模型根内、且一级目录在该角色的 `ROLE_DIRS`
+  解析目录里，否则 `catalog_invalid_dest`（清单写错显式拒，不落解析不到的地方）。
+- **断点续传**：`<name>.part` + `<name>.part.meta.json`（url/total/etag/done），续传前对
+  URL 与 ETag，对不上 = 远端文件换了，清掉重下；完成后原子替换正式名，不留 `.done`
+  标记文件（完成 = 正式名存在且大小/hash 吻合）。网络类失败重试 3 轮（退避 5s×轮次）。
+- **校验**：source 带 `sha256` -> 完成即校验（不吻合 = `.part` 改名 `.bad` 保留现场、
+  `checksum_mismatch`，不静默删）；没有 hash -> 按 `size_bytes`/Content-Length 字节数对账。
+- **磁盘**：下载前 `shutil.disk_usage` 对账剩余空间（总大小已知才对账），不足 =
+  `disk_full`（留 512MB 余量，别把盘顶满殃及别的写）。
+- **换源是显式决定**：直连失败 = `download_source_unreachable`（退出码 5）+ 代理/镜像
+  提示，不自动换源。`NEO_NO_ACQUIRE=1` = 取件总开关关（`acquire_disabled`）。
+- **环境变量**：`NEO_MODEL_ROOT`（模型根，与 registry 同源）、`NEO_HF_ENDPOINT`（HF
+  端点/镜像）、`HF_TOKEN` / `MODELSCOPE_TOKEN`（对应源的 token 兜底；`--token` 不回显进输出）。
+
+缺口扫描（CLI 侧）= `neolab models --gaps`（仅本地模式 —— 行内绝对路径要按本地
+模型根对相对目录）：按家族汇总缺几项 / 缺多少 GB / 必需缺不缺（`engine_family_ready`
+= 内核认不认这一家，数据判定不读 header）。命中判据 = 文件名（正选或备选）+ 目录，
+桌面端缺口面板与 `model_catalog.gaps` 同口径。
+
+## GPU 显存窗口（跑 GPU 任务前腾显存，跑完必恢复）
+
+24 GiB 卡上引擎与本机 LLM 服务（Strata，`127.0.0.1:8080`）抢显存，跑 GPU 任务要先开窗。
+封装脚本 = `scripts/harness/gpu_window.py`：
+
+```
+python scripts/harness/gpu_window.py --reserve-mib=20000 -- python scripts/harness/m6_engine_smoke.py --family=krea2 --lora=...
+python scripts/harness/gpu_window.py --perf -- python scripts/harness/m6_engine_smoke.py --family=krea2 --size=1024x1024 --steps=20 --lora=... --baseline
+python scripts/harness/gpu_window.py --dry-run -- python scripts/harness/lokr_gpu_check.py
+```
+
+- **两个卸载口，别混**：`POST :8765/engine/session/unload` 只释放引擎常驻权重（无鉴权）；
+  Strata 侧 `POST :8080/unload` 才是把 LLM 整块显存还给卡。
+- **Strata 控制口契约**（`Authorization: Bearer <key>` + `Content-Type: application/json` + 带 body，
+  且请求不能带 `Origin` 头 —— 它的 `_own_page` 把「无 Origin」视作非浏览器才放行）：
+  `GET /metrics`（新 schema 不再带 `engine.vram_free_mib` / `expert_cache_mib` / `vram_elastic`；只有
+  `live.state` 可作窗口态读，恢复验证一律走 `/v1/vram` 响应 body，不依赖 `/metrics` 字段）、
+  `POST /v1/vram {"reserve_mib": N|null}`（弹性归还，`null` = 回到启动预留）、
+  `POST /unload[?wait=s]`（200 `unloaded|not loaded` / 409 `busy`）、
+  `POST /load`（200 `loaded` / 503 + `Retry-After`）。key 从 `--api-key=` > env > `%LOCALAPPDATA%\Strata\launch\*.json` 取。
+- **门禁只认 `torch.cuda.mem_get_info`**（与 `probe_vram` 实时显存账同源）。`nvidia-smi` 在 Windows 上虚高
+  （本机实测：nvidia-smi 报 1369 MiB free，引擎报 21767 MiB free），只进报告作附注，不当开跑判据。
+- **模式口径**：默认 `auto` = **全卸载**（`/unload` -> 任务 -> `/load`）。弹性（`--mode=elastic`）会把 expert
+  cache 从 13 GiB 压到 1 GiB 级（实测 13068 -> 1024 MiB），窗口期间 Strata 的 prefill 明显变慢，所以只在
+  「小窗口 + 要秒级收回」时显式要它；**性能测量必须 `--perf`**（强制全卸载：弹性残留分配会污染显存账与步时）。
+  全卸载的恢复代价：`/load` 0.01 s 就回 `loaded` 是**假快**，expert cache 填回实测 **145 s**（cache 6548→12960 MiB，
+  `vram_free_mib_after=2116`）。恢复门禁 = `/load` 200；只有有基线可校验的弹性路径才判 expert cache
+  填回窗口前 ≥60%（`cache_refilled`），全卸载路径新 schema 下缺基线，标注 `cache_gate=unavailable`（不假 PASS，
+  不因此硬失败）。`--keep-down` 连跑多轮时跳过恢复。
+- 恢复在 `finally` 里做（任务失败也要把 LLM 载回去），恢复失败 = 非零退出 + 打印监控页链接；
+  全过程落 `reports/gpu_window.json`（前后空闲 MiB、归还 MiB、实际模式与是否降级、任务退出码）。
+
+## 作业快照
+
+`id, request, status, stage, step, steps, family, created, started, finished, artifacts, metrics, code, error`
+
+- `status`：`queued / running / succeeded / failed / cancelled`
+- `stage`：`queued / load / condition / denoise / decode / done`
+- 出图失败（`image_nonfinite`、`image_flat`、`internal`）落在快照的 `code`/`error`，不是 HTTP 状态码——生成是异步的。
+
+`metrics` 关键字段：`family, grid, tokens, shift, quant, attn, sigmas, trajectory, step_seconds, mean_step_seconds,
+first_step_bitwise, peak_bytes, condition_seconds, stage_seconds, spans, timing_log, load_counts, promote_counts, residency,
+te_freed_bytes, te_residency, te_pinned, dit_freed_bytes, dit_residency, dit_pinned,
+image, png, png_bytes, latent_shape, lora, session`。
+`session.stages` 是分阶段显存账，出图/出片同一份阶段名（见下节"阶段机与角色契约"）：
+`dit_load / condition_load / condition / [lora_apply] / sampling / decode_load / decode`，
+出片侧在 `sampling` 内额外一个 `streams`。旧阶段名 `sampling_load` / `stepN` 已废弃。
+每条快照带 `t`（相对**这一发起点**的秒）：`metrics.stage_seconds` 就是相邻 `t` 的差分逐段墙钟
+（同名阶段累加），采样期每 5 步的 `stepN` 刻度也进这张表。**"装载吃了多少秒"从此不靠推断。**
+每发起点由 `session.start_job()` 归零（出图/出片入口调用）—— 常驻会话连发时阶段名会重复，
+不归零就会把前一发的耗时并进后一发（实测到 `dit_load` 累到 300 s 的假账）。
+`load_counts` = 本会话每角色装载次数（**跨发累积，不归零**：连发复用时第 2 发起应为 0 增量，
+DiT 若每发 +1 就是"每发重读磁盘"的实证），
+`promote_counts` = CPU 常驻升回卡上的次数，`residency` = 角色落档（`vram`/`cpu`）。
+
+### 逐段计时账（`spans` 与 `timings.jsonl`）
+
+`metrics.stage_seconds` 是"快照与快照之间"的差分，**释放角色 / 清缓存池**这两段以前落在
+"墙钟 − 阶段和"的残差里。本版起阶段机在边界上直接打 span，出图/出片同一份名字：
+
+| span | 含义 |
+| --- | --- |
+| `load.dit_load` / `load.condition_load` / `load.decode_load` | 该组角色的装载墙钟 |
+| `condition` | 家族 `condition`（TE 编码 + 参考图预处理） |
+| `release.te` | 按 `te_residency` 安置条件塔（卸 / 落 CPU / 留卡） |
+| `lora.apply` / `lora.release` | LoRA 挂 / 卸（只有请求带 LoRA 时出现） |
+| `sampling` | 采样段（与 `stage_seconds.sampling` 同口径） |
+| `release.dit` | 解码前按 `dit_residency` 安置 DiT |
+| `trim.pool` | 解码前清缓存池（`session.trim_pool`） |
+| `decode` | 解码段 |
+
+- 形状：`metrics.spans = [{"name": "...", "seconds": 0.0}, ...]`，**按发生顺序追加**；
+  异常段也记（失败的那一发看得见"卡在哪一段"），同名段不去重（逐步 / 逐次都留着）。
+- 落盘：每发作业在 `<out_root>/timings.jsonl` 追加一行 —— `NEO_TIMING_LOG` 显式给就落那份，
+  路径回写进 `metrics.timing_log`（监控页把它原样显示出来）。
+  一行 = `at / job / kind / family / wall_seconds / condition_seconds / mean_step_seconds /
+  step_seconds / settle_seconds / stage_seconds / spans / peak_bytes / load_counts /
+  promote_counts / resident_bytes / request(形状)`。
+- **不记提示词正文、参考图路径、LoRA 文件名**：账本要小、要能整份贴出来；那几样在 sidecar 里。
+- 写失败只落一条 warning，作业照常成功（账本是账，不是产物）；`timing.py` 只 import 标准库，
+  不拖 GPU 库进启动链。
+
+
+## 会话复用（缓存键与动态显存调度）
+
+会话按 `(家族, device, dtype, 权重路径集, quant, attn, LoRA 指纹)` 建键——装载产物由这些共同
+决定，少一项就会跨请求复用错权重（换了 `quant`/`attn` 的第二发会直接复用上一发装载好的模型）。
+键变即整会话卸载重装，不做部分失效。
+
+显存预算是**预估提醒，不是门槛**（动态感知版；与 ComfyUI 装载/逐出策略的对标见
+`reports/engine-core/comfyui-loading-comparison.md`）：会话首次装载前 `budget_advisory` 探测实时显存账
+（`info["budget_probe"]`：驱动空闲 + 进程内缓存块 + allocated/reserved），预估按档取家族
+`budget_by_quant[quant]`（缺档回退 `budget_peak_mib` 标量），预估 > 可用时把
+`info["budget_advisory"]` 落进会话（**每会话一次**，Studio 读 sidecar 做提醒展示）——
+**永不拒绝**。不做门槛的理由：静态阈值看不见其他进程占用、分辨率驱动的激活需求与碎片状态；
+不够显存的真实出口是运行期 `vram_oom`（结构化诊断 + 完整卸载，不重试）。
+
+运行期两件执法（ComfyUI 同口径）：
+- **碎片守卫**（`fragmentation_guard`，两道边界）：进程内缓存块（reserved − allocated）
+  > 25% × 总可用时 `empty_cache()` 交还段。① TE 先行家族的装 DiT 边界（`pre_dit_load`）——
+  TE 卸完后池里是按旧权重形状切的大段，DiT 要的是另一批形状的段，不还段则 reserved 顶过
+  allocated（不守卫实测 16692 vs 13146 MiB，16G 卡必 OOM）；② 条件边界（`post_condition`，
+  TE 安置后、采样前）——`release_role` 不再 `empty_cache`（池政策），不 trim 则采样期
+  reserved 顶过物理显存走 WDDM 溢页系统内存（q21 512² 实测 31.5GB > 24.4GB、步时
+  0.08→4.6 s/step；trim 后逐 leg 150.9→27.6s / 103.6→16.9s，PNG 逐位同，reports §7.4）。
+  子显存家族阈值自闸不触发（krea2/z_image，连发提速面不受影响）。
+- **OOM 兜底**（`run_guarded`，装载/采样/解码三段包裹）：CUDA OOM = probe + 显存账尾部
+  （`memory_summary_tail`）落 `details` → 完整卸载 → `vram_oom` 显式失败。
+
+预估值必须取**开窗实测**，不是估的（纪律不变：假数字让提醒失信。Z-Image 的档：出图路径 M-Z2
+`reports/gpu_window_zimage_t2i_{int8,bf16}.json`，832x1216 / 9 步 / CFG=1.0，全程驻留 TE+DiT+AE ——
+int8 码直挂 peak 13969 MiB、bf16 档 peak 19769 MiB；家族 `budget_peak_mib=21000` 取 bf16 档
++ 1024x1408 放大余量。M-Z1 的 16000 是 DiT-only 口径（`reports/gpu_window_zimage.json`，
+int8 6.48 GiB / bf16 12.14 GiB），角色面一变就要重取实测）。
+
+分阶段装载的显存政策由家族声明（核心不写角色字面量）：`condition_roles` / `sampling_roles` /
+`decode_roles` 决定每阶段装谁，`te_unload_after_condition` + `release_role_after_condition`
+= 条件编完安置条件塔（Z-Image 实测释放 7.49 GiB），`unload_dit_before_decode` +
+`release_role_before_decode` = 解码前散 DiT 再装 AE。
+
+条件塔驻留档（`FamilySpec.te_residency` + 请求位 `residency`）三档：
+`off` = 当场卸（出厂默认，既往逐条一致）；`cpu` = 落 CPU 常驻（pinned 优先，下一发复用前
+`promote_roles` 升回卡上，比从磁盘重读同一副权重快一个量级）；`vram` = 留在卡上（采样期
+峰值要付这份常驻）。会话按余量**自动降级**（`vram` 付不起退 `cpu`，量化件落不了 CPU 退 `off`），
+落档写进 `metrics.te_residency` —— 声明与兑现分开记。Z-Image 出厂声明 `cpu`：int8 档 TE
+4.2 GiB / bf16 档 7.5 GiB，落 CPU 常驻让采样期峰值一位不长（`vram` 会把 bf16 档顶穿 24G 卡）。
+
+解码前 DiT 走**同一套**落档（`FamilySpec.dit_residency` + 请求位
+`dit_residency`）：`unload_dit_before_decode` 打开时，那个角色不再只有"当场卸"一条路，
+而是按落档留在卡上 / 落 CPU 常驻 / 卸掉。降级判据用真实空闲显存，余量账
+（`residency_room_mib`）与需求账（`residency_need_mib`）都进 `session.info`，落档进
+`metrics.dit_residency`。Z-Image 出厂声明 `vram`（起手留卡）：
+int8 档 6.3 GB 解码期付得起 → **每发零搬运**；bf16 档 11.5 GB 也**真留卡**
+（"留卡"是零分配动作，不该用"空闲 < 常驻"去门控 —— 那条判据只对"从 CPU 升回"成立；
+实测这让 bf16 每发白搬 1.22 s），只有在**要搬张量**时才按余量降级。
+（解码峰值不变，下一发 pinned 升回 0.43 s，仍比磁盘重读 8.9-9.4 s 快 20 倍）。
+CPU 档的 pinned 缓冲由 `quant/mount.py` 的**宿主影子表**常驻复用（`host_shadow_bytes` 落账），
+角色真正卸掉时由 `release_role` 归还（`host_shadow_dropped_bytes`）。
+
+池政策：一发之内卸角色**不** `empty_cache()`（CUDA 段留给下一阶段与下一发复用；
+Windows 无 `expandable_segments`，每发重建段 = 采样期 `reserved` 涨到 2x、`free` 归 0），
+一发收尾由 `session.settle()` 统一交还操作系统（出图/出片入口的 `finally`，失败与取消也走到）。
+缓存键变（换家族/换权重/换 quant）= 整会话卸载，那时就清池。
+
+
+LoRA 只在采样期注入（`apply_loras` / `release_loras` 成对，由阶段机 `StageRunner.sampling` 的
+`finally` 保证卸钩），装载期不注入。快照里 `metrics.lora` 的口径见上节 LoRA 注入。
+
+## 预装载与就绪探测（`POST /engine/session/load`）
+
+向导式「下载 → 校验 → 启动」的最后一环：把家族权重装进常驻会话，首发出图不必再等冷装载。
+契约与生成作业同形 —— 入队 202 + 作业快照，`kind="preload"`，与出图/出片**同一条串行队列**
+（显存不打架、可取消、监控页可见）：
+
+```json
+{"family": "z_image", "models": {}, "quant": "", "attn": ""}
+```
+
+- `family` 必填（`auto` 要靠 `models` 给出 DiT 权重路径反解，与生成请求同一条路）；
+  `models` / `quant` / `attn` 与生成请求同词表同口径，缺省落家族出厂档 / 首个合法注意力档
+  （`default_quant_for` 的码制事实口径），落值回写进作业请求并在成功快照的 `metrics` 里回显。
+- 角色集 = 家族声明的条件/采样/解码三段 ∩ 已解析路径（`ref_condition_roles` 与
+  `decode_role_flags` 开关角色不预载 —— 预装载服务的是无参考的探测/首发出图）。
+  全角色同驻的显存账只是预估提醒（`budget_advisory` 落 `metrics.session`，非门槛；不够显存表现为运行期 `vram_oom`）。
+- **永不取件**：缺件 = 400 `model_required` / `model_not_found`（`details.catalog` 给取件指引）。
+  取件（`download` / Studio 模型页）与启动（本路由）显式分离 —— 与生成路径同一条纪律。
+- 成功快照的 `metrics`：`{family, roles, quant, attn, loaded_seconds, session}`（`--brief`
+  剔掉 `session` 明细）。`loaded_seconds` 是这一发的装载墙钟（冷/热差别一目了然）。
+- **会话复用对齐**：缓存键含 `quant`/`attn`（见上节）—— 预装载的档与生成请求的档一致
+  才命中复用（复用实证 = 生成作业的装载次数不涨）。Studio 向导的就绪探测按这个口径对齐：
+  预装载回显解析后的档，探测发用同一档提交最小生成（`steps=1`、最小合法尺寸、固定 seed、
+  `out_prefix="probe/…"`），作业成功 = 就绪是**验过的**，不是假设。
+- 命令行：`neolab preload <family> [--model 角色=路径] [--quant] [--attn]
+  [--base-url]` —— 客户端模式给常驻服务预热（轮询到终态，`--detach` 只入队）；
+  本地模式 = 本机冷装载基准（进程退出即释放显存）。
+
+## 阶段机与角色契约（出图 / 出片同一份）
+
+出图与出片共用 `engine/pipeline.py:StageRunner` 的同一份生命周期阶段机。快照 `stages` 是固定
+阶段名序列（无 LoRA 时不含 `lora_apply`）：
+
+```
+dit_load → condition_load → condition → [lora_apply] → sampling → decode_load → decode
+```
+
+出片侧在 `sampling` 内部额外打一个 `streams` 快照（多流分配的显存账，出片特有）。逐阶段快照 +
+`resident_bytes` / `peak_bytes` 让"哪一步把显存吃满"可定位——出片 OOM 时不必再靠人肉计时。
+
+**角色（role）是家族声明的契约键**，核心侧不写家族角色名（`tests/test_engine_pipeline.py` 的
+`test_core_has_zero_role_literals` 执法）。家族在 `FamilySpec` 声明：
+
+| 字段 | 含义 |
+|---|---|
+| `condition_roles` / `sampling_roles` / `decode_roles` | 出图侧三阶段各装哪些角色 |
+| `video_condition_roles` / `video_sampling_roles` / `video_decode_roles` | 出片侧同上 |
+| `ref_condition_roles` | 参考图编码角色：请求无 `refs` 时不装（无参考不装 VAE） |
+| `decode_role_flags` | 解码角色 → 请求字段名开关，例 `{"tae": "tae", "upscaler": "upscale"}`；关着不装 |
+| `release_role_after_condition` / `release_role_before_decode` | 卸载政策指向的角色名（配合 `te_unload_after_condition` / `unload_dit_before_decode`） |
+
+角色集最终还要与 `paths` 取交集：家族目录里没有该角色的路径就不装（不猜）。`upscale` 为负 =
+`request_invalid`（0 = 不升，没有负数档位）。
+
+新增家族只写 `families/<家族>.py` 的声明 + 家族模块；核心侧改动只允许出现在 `pipeline.py` 的
+政策位。出片侧不再有第二份解码角色函数（原 `video.decode_roles_for` 已删除）。
+**`RoleSpec.default` 是家族声明的出厂权重**（随 manifest 的 `families[].roles[].default` 透出）：
+请求 `models` 不给某一角色时，`registry.resolve_models` 用这一格兜底；家族不给、请求也不给 =
+显式 `model_required`（前端表现就是「找不到默认模型」——没有任何可点的默认发）。默认必须是
+**本族形状签名认得出的那一发**：解析期的 `check_role_quant`（DiT 码制）与 `check_role_family`
+（条件件解剖）两道执法当场把它钉住，`tests/test_moss_header.py::test_moss_family_defaults_are_named_and_self_family`
+按 MOSS 执法这一条。MOSS（preview 家）三档出自官方模板 `image_moss_image_t2i.json`：DiT
+`moss_image_sft_int8_convrot`（header 码制 `int8_convrot` = 出厂 `quant="int8"` 的直挂档）、
+TE `qwen3.5_9b_int8_convrot`（模板点名 `qwen3.5_9b_w4a8_gptq`，本机无件 → 取同解剖那发，判族吃
+header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号 AE）。
+
+
+
+**`sampling.default_steps` 是家族声明的出厂步数**（`SamplingSpec.default_steps`，随 manifest 的
+`families[].sampling` 透出）：少步蒸馏档与常规家族的出厂档不是一回事 —— Krea2 Turbo 实测 8 步出片
+（`scripts/m5_b12.py` 与 `m6_engine_smoke --family=krea2 --steps=8` 同一口径），Qwen21 走 25 步，
+出片家族 8 步。前端照这一格铺「步数」的出厂值，写死在前端就是每个家族一张卡。请求契约的
+`steps=25` 是**不填步数时**的默认，与这一格是两份口径：前者管请求，后者管 UI 开局给什么。
+0 = 家族没声明（前端落请求契约的默认，不猜）。
+
+### 装载瞬态（`stages` 里的数怎么读）
+
+- **瞬态的来源是骨架实体化，不是反量化**：`quant="int8"` 全程不反量化（量化码直挂 GEMM），
+  只有 `quant="bf16"` 反量化，且反量化逐张量流式、瞬态只多一张量，撑不出整模型量级的瞬态。
+  DiT 装载的瞬态 = 骨架构造时参数落卡的体积：骨架走 meta 逐张量落地
+  （`quant/mount.py:build_empty` 的 `param_device="meta"` + `put_param`）时瞬态 = 单张量；
+  骨架整块实体化时瞬态 = 整副 bf16 参数体积（≈ 2x 常驻）。装载顺序把 DiT 排在全空卡
+  第一位，就是为了吸收这一段（预算门同样只在空卡的首次装载执法）。
+- **`reserved` 高于 `allocated` 不是数据**：`allocated` 是真实张量字节，`reserved` 是 CUDA
+  缓存分配器的段取整（Windows 无 `expandable_segments`，实测可达常驻的 2~3.7x）。
+  读显存账先看 `allocated` 与 `resident_bytes`，`reserved` 只回答"卡上还有没有连续段"。
+- `resident_bytes.<role>` 是装载完成后的常驻字节（meta 参数无存储不计数，量化权重只数
+  blob 本体），`peak_bytes` 是整发作业峰值。
+
+## 请求体（`POST /engine/video/generate`）
+
+视频与出图是**两条独立契约**：`/engine/image/generate` 不接受视频家族（`capability_unsupported`），
+反之亦然。字段集与出图**不共用**——视频没有 `cfg` 自由度、没有 `attn` 选择、没有 `refs` 单列。
+
+| 字段               | 类型   | 默认      | 说明                                                       |
+| ------------------ | ------ | --------- | ---------------------------------------------------------- |
+| `prompt`           | string | 必填      | 空 = `request_invalid`                                     |
+| `family`           | string | `"auto"`  | `auto` = 由权重 header 反解家族                            |
+| `negative`         | string | `""`      | H3 官方无负向分支 → 非空即 `capability_unsupported`        |
+| `width` / `height` | int    | 480 / 256 | 需满足家族 latent 对齐（`size_not_aligned`）               |
+| `frames`           | int    | 22        | 解码帧数，`17n+5` 网格；越出家族时长窗 = `frames_invalid`  |
+| `fps`              | int    | 24        | 只写进容器，不改采样（1..240）                             |
+| `seed`             | int    | 0         |                                                            |
+| `steps`            | int    | 8         | 1..150                                                     |
+| `cfg`              | float  | 1.0       | H3 窗口 `[1.0, 1.0]`，越界 = `cfg_out_of_range`            |
+| `sampler`          | string | `"euler"` | 必须在家族 `sampling.kernels` 内                           |
+| `scheduler`        | string | `"simple"`| 必须在家族 `sampling.schedulers` 内                        |
+| `shift`            | float  | null      | null = 家族 `video_sampling.shift_video`（H3 是 12.0）     |
+| `models`           | dict   | `{}`      | role -> 相对模型文件名（`dit/te/video_vae/audio_vae/tae/upscaler/lora`） |
+| `lora`             | list   | `[]`      | 需要 `lora=True`                                           |
+| `quant`            | string | `"int8"`  | DiT 装载档：合法值在家族 `quant_formats` 内（H3 = `int8`/`bf16`；`int8` = int8-GEMM 直算，`bf16` = 反量化后前向） |
+| `tae`              | bool   | false     | taeh3 预览解码（跳过视频 VAE），需要 `tae_preview=True`；`false` 时解码阶段不装 TAE 角色 |
+| `upscale`          | float  | 0.0       | latent 空间上采样倍数，需要 `latent_upscale=True`；`0` = 不升且不装上采样角色，负数 = `request_invalid` |
+| `audio`            | bool   | true      | 双流家族必须出音轨（`audio=False` 无意义）                 |
+| `first_frame`      | string | `""`      | 首帧锚点（i2v / fl2v），需要 `keyframe_anchors=True`       |
+| `last_frame`       | string | `""`      | 尾帧锚点（l2v / fl2v），同上                               |
+| `keyframe_noise`   | float  | 0.999     | 锚点噪声档（官方钉 t=0.999，随快照落盘）                   |
+| `ref_images`       | list   | `[]`      | ≤9；需要 `references=True` + `ref_images=True`                  |
+| `ref_videos`       | list   | `[]`      | ≤3，第一个即源视频；需要 `references=True` + `ref_videos=True`  |
+| `ref_audios`       | list   | `[]`      | ≤3；需要 `references=True` + `ref_audios=True`，必须伴随图/视频 |
+| `out_prefix`       | string | `"engine"`| 产物文件名前缀                                             |
+| `check_determinism`| bool   | false     | 首步双前向逐位自检（出厂关，口径同出图请求）              |
+
+
+未知字段 = `request_field_unknown`。参考面拆两条能力位：锚点走 `keyframe_anchors`（已验收），
+全参考走 `references`（需要 TE 视觉塔）——请求带参考而家族没验收 = 显式失败，**不静默丢参考**。
+
+### 锚点腿的权重口径
+
+首尾帧锚点走 **fl2va** 的条件行（video VAE 编码 -> 0.999 噪声 -> 打包序列前置行）；
+`ref2va` 权重的 `condition_proj` 是全参考的出口，没有训练过锚点行——拿它跑锚点
+不会报错但锚点不生效。变体判定住在家族里：`families/minimaxh3.py` 读自己的权重文件名得出
+`assets["variant"]`（fl2va / ref2va / hybrid），并在 `condition` 里自己拒绝"锚点 + ref2va 权重"；
+核心只把家族自报的变体记进 metrics 的 `variant`，**不按文件名嗅探**（变体名是家族知识，
+核心侧零变体名，由 `tests/test_architecture.py` 的 R1 守卫执法）。冒烟脚本的锚点腿在未显式给
+`models.dit` 时自动选 `minimax_h3_fl2va_int8_convrot.safetensors`。
+
+### 参考腿的权重口径（图 / 视频 / 音频）
+
+参考请求统一走 **ref2va** 权重：条件行（video / audio VAE）+ Qwen3-VL presentation，布局直接用官方
+`build_ref2va_packed_sequence`。图/视频/音频可混合，顺序即请求顺序（`ref_images` -> `ref_videos` ->
+`ref_audios`），presentation 依次给 `<Picture i>` / `<Video k>` / `<Audio j>` 标签。
+
+- **图参考（≤9）**：短边 **512**（官方 checkpoint 是 2048；24G 显存偏离，报告登记）、两轴 32
+  对齐、LANCZOS；同一份像素进 video VAE（官方 `encode_vae_condition` 链：seed42 采样 → 先 fp16
+  舍入再归一化 → 0.999 噪声）与视觉塔 vision block。
+- **视频参考（≤3）**：24 fps 重采样（整帧丢/重复）→ 截断到目标帧数 → `17n+5` 下取整 →
+  canvas → LANCZOS；画布用**目标画布**（官方按参考自身比例落到 768 短边、面积上限 `768*1344`，
+  24G 上放不下，报告登记为显式偏离）。视觉塔按官方 **2 fps** 采样 + temporal patch 2，块标签带
+  时间戳（`<0.2 seconds>`），块数 = `ceil(采样帧数/2)`。参考视频自带音轨时同时产出音频条件行
+  （`n_cond_a = ceil(samples/800) * 2`，单声道上混立体声）。
+- **音频参考（≤3）**：截断到目标时长 → 上混 stereo → 32 kHz → audio VAE `posterior.mode()`
+  （不采样、无随机性）→ channel-major `[latents*2, 32]` 行，时间步 t=1.0（干净行）。纯音频参考
+  必须至少伴随一个图/视频参考（官方校验），只有音频 = `capability_unsupported`。
+- **行数一致性**：音频条件行编码后若与布局的 `ceil(samples/800)*2` 不符 = `ref_audio_invalid`
+  （前置行数与布局音频 token 数不匹配会让模型 `index_copy` 直接失败，引擎在条件阶段提前报错）。
+- **解码失败**：参考视频/音频不存在、无对应流 = `ref_invalid`（`ref_video_not_found` /
+  `ref_video_invalid` / `ref_audio_not_found` / `ref_audio_invalid` 的正文随错误码返回）。
+- 参考视频若取自同 prompt/seed 的出片，"带参考 vs 无参考" 的 delta 会很小（模型本来就收敛到同一
+  内容），这是机制自证而非条件失效；G5 对视频参考用**换参考**（A vs B）做强判据。
+
+### 帧网格口径（写死，UI 侧照此生成候选）
+
+`帧数 = 17n + 5`，`latent 时间格数 = 5n + 2`（n ≥ 1），即 `22, 39, 56, 73, ...`。
+这条网格就是出厂视频 VAE 的 encode/decode 几何（`clip_length=17`、`tokens_chunk_size=5`、
+`token_drop=3`）：`n=0` 的 5 帧在 `_decode` 里得到 0 个 chunk，直接 `torch.cat` 空列表，所以不进窗口。
+H3 时长窗 `[22, 362]`（22 帧 = 0.92 秒，362 帧 = 24fps 下 15.08 秒）。越格/越窗即 `frames_invalid`，
+UI 侧只列合法值。
+
+### 产物
+
+`{out}_{WxH}_{seed}.mp4`（含音轨时带 AAC 流）+ 同名 `.json` sidecar + `{out}_latents.pt`。
+sidecar 记录双流 sigma 表（`sigmas_video` / `sigmas_audio`）、`streams_shape`、`trajectory`、
+`decode_meta`（潜变量形状 / 解码帧数 / 条件行数 / 上采样与 TAE 标记 / audio VAE 采样率）、
+分阶段显存账与逐秒耗时。
+
+`metrics` 关键字段：`family, grid, tokens, shift, shift_audio, quant, variant, sigmas_video, sigmas_audio,
+streams_shape, trajectory, mean_step_seconds, condition_seconds, first_step_bitwise, peak_bytes,
+mp4, mp4_bytes, latents_pt, decode_meta, video, session`。
+`variant` = 家族自报的训练变体（`assets["variant"]`，核心不嗅探文件名）。
+`video` 是出片判据：`shape, nan, inf, rms, channel_stats, flat, static, motion, audio_shape,
+audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.sampling_rate`（32000），
+出片容器按它写 AAC 流。
+
+## 错误码 -> HTTP
+
+
+`job_not_found` -> 404，其余 -> 400，响应体 `{"error": {"code", "message", "details"}}`
+（`details` 是结构化补充，只在错误带的时候出现，例如 `vram_oom` 给 `context` / `probe`
+（实时显存账）/ `memory_summary_tail`，`quant_file_mismatch` 给 `markers` / `file`；
+作业快照同名字段落盘）。
+
+| code                      | 触发点                                   |
+| ------------------------- | ---------------------------------------- |
+| `request_invalid`         | prompt 空、steps 越界、参考路径为空      |
+| `request_field_unknown`   | 请求体出现契约外字段                     |
+| `family_unsupported`      | 请求家族与权重家族不一致、家族未注册     |
+| `family_ambiguous`        | `auto` 反解命中多个家族                  |
+| `sampler_unsupported`     | sampler 不在家族 kernels 内              |
+| `scheduler_unsupported`   | scheduler 不在家族 schedulers 内         |
+| `kernel_unsupported`      | 采样核心未实现该 kernel                  |
+| `attn_unsupported`        | `attn` 越出家族 `attn_modes` 声明          |
+| `cfg_out_of_range`        | cfg 越出家族区间                         |
+| `capability_unsupported`  | 负 prompt / CFG / 多参考 / LoRA 能力位不足|
+| `size_not_aligned`        | 尺寸不满足 latent 对齐                   |
+| `latent_grid_indivisible` | latent 网格无法被家族 patch 整除         |
+| `frames_invalid`          | 视频帧数越出家族时长窗（`17n+5` 网格）    |
+| `refs_limit`              | 参考面数量越出上限（图 ≤9 / 视频 ≤3 / 音频 ≤3） |
+| `quant_unsupported`       | `quant` 越出家族 `quant_formats` 声明      |
+| `quant_file_mismatch`     | `quant` 档与权重文件的 header 码制形态不吻合（`registry.quant_form_of`）|
+| `vram_oom`                | 运行期 CUDA OOM（装载/采样/解码任一段；`details` 给 `probe` + `memory_summary_tail`，完整卸载不落半截会话）|
+| `anchor_not_found`        | 首/尾帧锚点图像文件不存在                |
+| `anchor_invalid`          | 锚点图像尺寸非法或位置不是 first/last    |
+| `ref_image_invalid`       | 参考图缺失/尺寸非法/宽高比越出 1:4..4:1  |
+| `te_required`             | embeds 缓存缺失且 TE 未装载（无法编码）  |
+| `decode_failed`           | 视频/音频 VAE（或 TAE）解码抛错          |
+| `video_nonfinite`         | 出片含 nan/inf                           |
+| `video_flat`              | 出片平坦（最大通道 std < 1e-3）          |
+| `video_static`            | 出片逐帧全等（运动量 < 1e-5）            |
+| `audio_silent`            | 音轨逐样本全零（要求出音轨时）           |
+| `model_role_unknown`      | `models` 里出现家族没有的 role           |
+| `model_not_found`         | 角色对应的文件不存在（`details.catalog` 带取件指引） |
+| `model_required`          | 家族必需 role 未提供（`details.catalog` 带取件指引） |
+| `steps_invalid`           | sigma 表步数 < 1                         |
+| `streams_empty`           | 多流采样没有流                           |
+| `streams_mismatch`        | 流数量与 sigma 表/速度场数量不一致       |
+| `streams_steps_mismatch`  | 各流 sigma 表步数不一致                  |
+| `sigmas_empty`            | sigma 表少于 2 项（缺末端 0）            |
+| `job_not_found`           | 查询/取消不存在的 job_id（404）          |
+| `job_cancelled`           | 步间取消（落在作业快照）                 |
+| `image_nonfinite`         | 出图含 nan/inf                           |
+| `image_flat`              | 出图平坦（最大通道 std < 1e-3）          |
+| `lora_entry_invalid`      | `lora` 条目不是 dict                   |
+| `lora_field_unknown`      | `lora` 条目出现 `path`/`strength` 之外的字段 |
+| `lora_not_found`          | LoRA 文件不存在或缺 `path`             |
+| `lora_strength_invalid`   | `strength` 越出 [-2, 2] 或非数值       |
+| `lora_key_unmapped`       | LoRA 键映射不到基座权重                |
+| `lora_target_unsupported` | 目标层不在注入白名单（含 gate_up 拆分越界） |
+| `lora_rank_mismatch`      | 同一基座权重的 A/B rank 不一致         |
+| `lora_shape_mismatch`     | A/B 与基座权重形状不吻合（LoKr = `kron(w1,w2)` 的行列不吻合） |
+| `lora_form_unsupported`   | LoKr 形态不在注入契约里（`lokr_t2` Tucker / `lokr_factor` / 部件不成对） |
+| `lora_family_unsupported` | LoRA 键签名无匹配家族（识别出口，见「LoRA 家族识别」） |
+| `lora_family_ambiguous`   | LoRA 键同时命中多个家族，需显式指定目标家族 |
+| `te_family_unsupported`   | TE 形状签名无匹配家族（识别出口，见「TE / VAE 家族识别」） |
+| `te_family_ambiguous`     | TE 形状同时命中多个家族，需显式指定目标家族 |
+| `vae_family_unsupported`  | VAE 形状签名无匹配家族（识别出口） |
+| `vae_family_ambiguous`    | VAE 形状同时命中多个家族，需显式指定目标家族 |
+| `component_family_mismatch` | 解析出的 TE/VAE 不是本族的解剖（解析期执法，details 带 `role`/`family`/`detected`） |
+| `catalog_unavailable`     | 清单缺失/损坏（取件与 `models --gaps` 拒绝瞎猜） |
+| `not_in_catalog`          | `download` 的家族/角色不在清单里          |
+| `catalog_invalid_dest`    | 清单落点越出模型根或不在该角色的解析目录里 |
+| `source_invalid`          | `--source` 越出 modelscope/huggingface    |
+| `http_error`              | 源返回 4xx（除 408/429），不重试；401/403 带 token 提示 |
+| `download_source_unreachable` | 网络类失败重试耗尽（CLI 退出码 5），带代理/镜像提示 |
+| `checksum_mismatch`       | sha256 与清单 pin 不吻合（`.part` 改名 `.bad` 保留现场） |
+| `disk_full`               | 磁盘剩余空间不足（总大小已知才对账，留 512MB 余量） |
+| `acquire_disabled`        | `NEO_NO_ACQUIRE=1` 取件总开关关           |
+| `gaps_local_only`         | `models --gaps` 给了 `--base-url`（远程路径对不了本地模型根） |
+
+## Neo-Studio 不支持节点清单
+
+`manifest()` 里的 `nodes_unsupported` 是引擎 v1 明确不接的 ComfyUI 节点（合并 checkpoint、LoRA
+加载、ControlNet、TAESD、tiled 编解码、放大/高清修复等）。Neo-Studio 侧的翻译表命中即报
+`node_unsupported`，引擎不接、也不悄悄丢掉该节点。

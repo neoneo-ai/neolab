@@ -1,0 +1,7 @@
+# 一行一个提示词（UTF-8）。# 开头的行与空行跳过。消费方：scripts/m5_b13_prompts.py
+a portrait of an elderly woman with silver hair, warm window light, shot on 85mm
+a young man playing an acoustic guitar on a rooftop at dusk, city skyline behind him
+two children flying a kite in a green meadow on a sunny day
+一位穿红色连衣裙的年轻女子站在樱花树下，逆光人像
+a street musician playing violin in a rainy Tokyo alley at night, neon reflections
+a team of engineers around a whiteboard arguing over a robot design, bright office

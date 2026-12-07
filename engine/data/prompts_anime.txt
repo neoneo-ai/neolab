@@ -1,0 +1,7 @@
+# 动漫风格提示词（UTF-8，一行一个）。消费方：scripts/m5_b13_prompts.py --prompts-file=data/prompts_anime.txt
+anime style illustration of a silver haired elf archer in a pine forest, cel shading, clean line art
+anime style portrait of a schoolgirl with short blue hair reading a book on a morning train, soft light
+anime style samurai warrior in red armor standing in a snowy mountain pass, dynamic pose, bold outlines
+一位穿白色和服的动漫少女站在竹林里，手绘赛璐璐风格，清晰线稿
+anime style mecha pilot in a hangar with a giant robot behind her, cel shaded sci-fi illustration
+anime style old fisherman mending nets on a seaside quay at sunset, warm colors, hand drawn

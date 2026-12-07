@@ -1,0 +1,321 @@
+{
+  "meta": {
+    "stamp": "2026-12-04T12:28:25+08:00",
+    "python": "3.13.15",
+    "torch": "2.10.0+cu130",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "cudnn": 91200,
+    "comfy_kitchen": null,
+    "sdpa_set_priority": true,
+    "ref_priority": [
+      "FLASH_ATTENTION",
+      "CUDNN_ATTENTION",
+      "EFFICIENT_ATTENTION",
+      "MATH"
+    ],
+    "small_input_bypass_elements": 131072,
+    "quant": "int8",
+    "dit_path": "F:/models/diffusion_models/zimage/z_image_turbo_int8_convrot.safetensors",
+    "layers": 30,
+    "form": "int8_convrot",
+    "joint_tokens": 4864,
+    "x_tokens": 3952,
+    "cap_tokens": 5,
+    "probe_note": "参照口径 = 本机 ComfyUI 出厂态：SDPA 优先级 comfy/ops.py:66-105、融合 rms_rope comfy/ldm/lumina/model.py:159-169、前处理 norm comfy/ops.py:237-260；数字只代表本机"
+  },
+  "legs": [
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "auto",
+      "ms": 5.9977,
+      "baseline": true
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "flash",
+      "error": "RuntimeError: No available kernel. Aborting execution."
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "mem_eff",
+      "ms": 6.2994,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "cudnn",
+      "ms": 0.2301,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.003906,
+        "meanabs": 6e-08,
+        "maxrel": 1.806338
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "math",
+      "ms": 0.9356,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.015625,
+        "meanabs": 0.00026795,
+        "maxrel": 754.348938
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "ref_priority",
+      "ms": 0.139,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.003906,
+        "meanabs": 6e-08,
+        "maxrel": 1.806338
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "auto",
+      "ms": 0.4022,
+      "baseline": true
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "flash",
+      "error": "RuntimeError: No available kernel. Aborting execution."
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "mem_eff",
+      "ms": 0.3986,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "cudnn",
+      "ms": 0.2629,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.007812,
+        "meanabs": 6e-08,
+        "maxrel": 2.065693
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "math",
+      "ms": 1.9872,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.015625,
+        "meanabs": 0.00026795,
+        "maxrel": 1212.410645
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "ref_priority",
+      "ms": 0.2766,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.007812,
+        "meanabs": 6e-08,
+        "maxrel": 2.065693
+      }
+    },
+    {
+      "leg": "qk_rope",
+      "variant": "engine_fp32",
+      "ms": 0.8405,
+      "baseline": true
+    },
+    {
+      "leg": "qk_rope",
+      "variant": "ck_rms_rope",
+      "ms": 0.1617,
+      "baseline": false,
+      "parity_q": {
+        "maxabs": 0.015625,
+        "meanabs": 2e-08,
+        "maxrel": 39.215828
+      },
+      "parity_k": {
+        "maxabs": 0.015625,
+        "meanabs": 3e-08,
+        "maxrel": 0.089041
+      },
+      "out_dtype": "torch.bfloat16"
+    },
+    {
+      "leg": "qk_rope",
+      "variant": "native_bf16",
+      "ms": 0.6461,
+      "baseline": false,
+      "parity_q": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      },
+      "parity_k": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "pre_norm",
+      "variant": "engine_fp32_upcast",
+      "ms": 0.2634,
+      "baseline": true
+    },
+    {
+      "leg": "pre_norm",
+      "variant": "native_bf16",
+      "ms": 0.0295,
+      "baseline": false,
+      "parity": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "engine_current",
+      "ms_per_layer": 4.8943,
+      "ms_x34": 146.829,
+      "parity": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "sdpa_priority",
+      "ms_per_layer": 3.0358,
+      "ms_x34": 91.074,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.03438755,
+        "maxrel": 139648.4375
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "sdpa_priority_nocontig",
+      "ms_per_layer": 2.9427,
+      "ms_x34": 88.281,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.03438755,
+        "maxrel": 139648.4375
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "ck_rope_sdpa_priority",
+      "ms_per_layer": 2.3168,
+      "ms_x34": 69.504,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.03447963,
+        "maxrel": 139648.4375
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "ck_rope_priority_nocontig",
+      "ms_per_layer": 2.1721,
+      "ms_x34": 65.163,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.03447963,
+        "maxrel": 139648.4375
+      }
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "engine_current",
+      "ms_per_step": 246.2943,
+      "baseline": true
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "sdpa_priority",
+      "ms_per_step": 189.3503,
+      "baseline": false,
+      "parity": {
+        "maxabs": 2.476562,
+        "meanabs": 0.03169184,
+        "maxrel": 4925.152832
+      },
+      "denoised_top100_overlap": 97
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "ck_rope_sdpa_priority",
+      "ms_per_step": 166.3885,
+      "baseline": false,
+      "parity": {
+        "maxabs": 1.570312,
+        "meanabs": 0.03527807,
+        "maxrel": 19190.478516
+      },
+      "denoised_top100_overlap": 93
+    }
+  ],
+  "chain9": {
+    "engine_current": {
+      "wall_seconds": 2.22,
+      "mean_step_seconds": 0.2467,
+      "x0_absmean": 1.304688
+    },
+    "sdpa_priority": {
+      "wall_seconds": 1.708,
+      "mean_step_seconds": 0.1898,
+      "x0_absmean": 1.296875
+    },
+    "parity": {
+      "maxabs": 2.769531,
+      "meanabs": 0.08567742,
+      "maxrel": 5875.869629
+    },
+    "x0_top100_overlap": 78
+  }
+}

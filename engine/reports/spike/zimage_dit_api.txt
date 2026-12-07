@@ -1,0 +1,36 @@
+57: ZIMAGE_DROPPED_KEYS = ("norm_final.weight",)
+58: ZIMAGE_ZERO_FILL_SUFFIX = ".bias"
+62: def pad_to_patch_size(x, patch_size=(2, 2), padding_mode="circular"):
+72: def patchify(x, patch=ZIMAGE_PATCH):
+85: def unpatchify(x, height, width, patch=ZIMAGE_PATCH, channels=16):
+99: def pad_tokens(feats, pad_token, multiple):
+109: def timestep_embedding(t, dim=ZIMAGE_T_EMBED_DIM, max_period=10000):
+125: def _supports_fp64(device):
+137: def rope(pos, dim, theta):
+154: class EmbedND(nn.Module):
+169: def apply_rope1(x, freqs_cis):
+179: def modulate(x, scale):
+184: def apply_gate(gate, x):
+189: class RMSNorm(nn.Module):
+203: def zimage_ffn_width(dim, multiple_of=256, multiplier=8.0 / 3.0):
+210: class JointAttention(nn.Module):
+257: class FeedForward(nn.Module):
+270: class JointTransformerBlock(nn.Module):
+311: class FinalLayer(nn.Module):
+329: def pos_ids_x(start_t, h_tokens, w_tokens, batch_size, device):
+346: class TimestepEmbedder(nn.Module):
+367: class ZImageDiT(nn.Module):
+482: def zimage_dit_shapes(path):
+496: def _tails(shapes, group, idx):
+501: def _complete(shapes, group, idx, required, no_adaln=False):
+509: def zimage_dit_arch(shapes):
+602: def build_z_image_dit(shapes, device="cpu", dtype=torch.bfloat16, param_device="meta"):
+615: def qt_fp8_from(qdata, scale, dtype):
+629: def _quant_pair(header, key, bare):
+638: def _has_layer_table_scale(header, key, bare):
+646: def _logical_shape(header, key, packed=None):
+653: def _fp8_plain_keys(header):
+666: def zimage_dit_map(header, path="", form="", packed=None):
+724: def zimage_dit_plan(path):
+731: def load_z_image_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", strict=True):
+824: __all__ = ["EmbedND", "FeedForward", "FinalLayer", "JointAttention", "JointTransformerBlock",

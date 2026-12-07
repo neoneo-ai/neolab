@@ -1,0 +1,40 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 09:49:17.194000 14140 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+
+### 采样口径 · 官方模板 / 官方配置 / sigma 表
+    supported_models.py: class_hit=True multiplier=1.0 shift=5.0
+    workflow_file=image_moss_image_t2i.json
+      UNETLoader#29: ['MOSS\\moss_image_sft_int8_convrot.safetensors', 'default']
+      CLIPLoader#31: ['qwen3.5_9b_int8_convrot.safetensors', 'moss_image', 'default']
+      KSampler#32: [438829726369282, 'randomize', 25, 2.5, 'er_sde', 'simple', 1]
+      VAELoader#33: ['flux2-vae_small.safetensors']
+      ComfySwitchNode#35: [True]
+      EmptyFlux2LatentImage#36: [1024, 1024, 1]
+      SkipLayerGuidanceDiTSimple#39: ['', '22', 0, 0.5]
+      ComfySwitchNode#40: [False]
+    workflow_file=▶MOSS-Image-25步Spectrum加速+Krea2二采（W自用）+.json
+      KSampler#16: [666, 'randomize', 25, 2.5, 'er_sde', 'simple', 1]
+      VAELoader#27: ['flux2-vae_small.safetensors']
+      UNETLoader#28: ['MOSS\\Moss-dirtyMoss_int8_convrot.safetensors', 'default']
+      CLIPLoader#29: ['qwen3.5_9b_int8_convrot.safetensors', 'moss_image', 'default']
+      SpectrumMOSSImageAdaptive#30: [7, 1, 1, 2, 2, 0.5, 'main_device', 1, 0.75]
+      UNETLoader#269: ['Krea2\\Krea2-日常相机Softrealism_v10_int8-★★★★真实高清.safetensors', 'default']
+      CLIPLoader#270: ['qwen3vl_4b_fp8_scaled.safetensors', 'krea2', 'default']
+      VAELoader#271: ['qwen_image_vae.safetensors']
+      LatentUpscaleBy#275: ['bicubic', 1.2]
+      KSamplerAdvanced#276: ['enable', 1023341120218104, 'randomize', 8, 1, 'er_sde', 'beta', 4, 99, 'disable']
+    template UNETLoader moss_image_sft_int8_convrot.safetensors: 本机有件 layers=42 family=moss
+    template CLIPLoader qwen3.5_9b_int8_convrot.safetensors: 本机有件 layout=v5 n=32 hidden=4096 sig=True loadable=True
+    template VAELoader flux2-vae_small.safetensors: 本机有件 bn_mode=running_stats latent_ch=32 sig=True kind=image loadable=True
+    template VAELoader flux2-vae_small.safetensors: 本机有件 bn_mode=running_stats latent_ch=32 sig=True kind=image loadable=True
+    template UNETLoader Moss-dirtyMoss_int8_convrot.safetensors: 本机有件 layers=42 family=moss
+    template CLIPLoader qwen3.5_9b_int8_convrot.safetensors: 本机有件 layout=v5 n=32 hidden=4096 sig=True loadable=True
+    template UNETLoader Krea2-日常相机Softrealism_v10_int8-★★★★真实高清.safetensors: 本机有件 非 MOSS DiT（family_unsupported）
+    template CLIPLoader qwen3vl_4b_fp8_scaled.safetensors: 本机有件 layout=classic n=36 hidden=2560 sig=False loadable=True
+    template VAELoader qwen_image_vae.safetensors: 本机有件 bn_mode=None latent_ch=None sig=False kind=video loadable=True
+    family SAMPLING: shift=5.0 kernels=['euler', 'er_sde'] schedulers=['simple'] default_steps=25
+    kernels_subset_of_STEP_KERNELS=True er_sde_implemented=True
+    er_sde smoke: seed_repeat=True seed_matters=True finite=True
+    sigmas[25]: head=[1.0, 0.991736, 0.982906] tail=[0.30303, 0.172414, 0.0] monotone=True
+    模板默认开关：SLG off（ComfySwitchNode False -> on_false 直连模型）、prompt upsampler on（switch True，走同一发 TE）；负 prompt 在 -> cfg 2.5 是双路 CFG

@@ -1,0 +1,8 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 09:49:39.414000 13448 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+
+### 采样链 · 真权重潜空间冒烟（int8 DiT + zero cond + shift 5.0）
+    Dirty-MossV2-CONVROT8.safetensors kernel=er_sde steps=10 shift=5.0 form=int8_convrot quantized=168 out=(1, 128, 4, 4) finite=True absmax=3.6562 step_s=4.354 total_s=43.55 cos_vs_er_sde=1.000000
+    Dirty-MossV2-CONVROT8.safetensors kernel=euler steps=10 shift=5.0 form=int8_convrot quantized=168 out=(1, 128, 4, 4) finite=True absmax=3.7344 step_s=5.339 total_s=53.39 cos_vs_er_sde=0.949430
+    er_sde 同 seed 复现（第二次跑）：bitwise=True

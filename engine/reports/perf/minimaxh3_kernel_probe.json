@@ -1,0 +1,153 @@
+{
+  "meta": {
+    "stamp": "2026-12-04T17:04:23+08:00",
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "cudnn": 92000,
+    "quant": "int8",
+    "dit_path": "F:/models/diffusion_models/MiniMaxH3/minimax_h3_fl2va_int8_convrot.safetensors",
+    "layers": 50,
+    "form": "int8",
+    "hot_path": {
+      "off_env": false,
+      "recommended_backends": [
+        "_native_cudnn",
+        "_native_flash",
+        "_native_efficient",
+        "_native_math"
+      ],
+      "available_backends": [
+        "_native_cudnn",
+        "_native_flash",
+        "_native_efficient",
+        "_native_math"
+      ],
+      "optimal_backend": "_native_cudnn"
+    },
+    "joint_tokens": 4945,
+    "video_tokens": 4940,
+    "cap_tokens": 5,
+    "probe_note": "MiniMaxH3 SDPA 后端性能对比：cuDNN 优先 vs 默认"
+  },
+  "legs": [
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4945,
+      "variant": "default",
+      "ms": 77.9775,
+      "baseline": true
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4945,
+      "variant": "_native_cudnn",
+      "ms": 80.9587,
+      "baseline": false,
+      "parity_vs_default": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4945,
+      "variant": "_native_flash",
+      "ms": 70.9462,
+      "baseline": false,
+      "parity_vs_default": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4945,
+      "variant": "_native_efficient",
+      "ms": 70.4082,
+      "baseline": false,
+      "parity_vs_default": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4945,
+      "variant": "_native_math",
+      "ms": 70.8517,
+      "baseline": false,
+      "parity_vs_default": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "default",
+      "ms_per_layer": 84.91,
+      "ms_x50": 4245.5,
+      "baseline": true
+    },
+    {
+      "leg": "attention_block",
+      "variant": "cudnn",
+      "ms_per_layer": 33.9103,
+      "ms_x50": 1695.515,
+      "baseline": false,
+      "parity": {
+        "maxabs": 0.25,
+        "meanabs": 0.00795723,
+        "maxrel": 34423.828125
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "flash",
+      "error": "RuntimeError: No available kernel. Aborting execution."
+    },
+    {
+      "leg": "attention_block",
+      "variant": "efficient",
+      "ms_per_layer": 85.7789,
+      "ms_x50": 4288.945,
+      "baseline": false,
+      "parity": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "math",
+      "ms_per_layer": 3742.6499,
+      "ms_x50": 187132.495,
+      "baseline": false,
+      "parity": {
+        "maxabs": 0.261719,
+        "meanabs": 0.01354244,
+        "maxrel": 52978.515625
+      }
+    },
+    {
+      "leg": "transformer_blocks_50",
+      "variant": "hot_on",
+      "error": "RuntimeError: mat1 and mat2 must have the same dtype, but got BFloat16 and Float"
+    },
+    {
+      "leg": "transformer_blocks_50",
+      "variant": "hot_off",
+      "error": "RuntimeError: mat1 and mat2 must have the same dtype, but got BFloat16 and Float"
+    }
+  ]
+}

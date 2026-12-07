@@ -1,0 +1,31 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Traceback (most recent call last):
+  File "D:\Work\projects\neo-engine-lab\scripts\spike\zimage_dit_profile.py", line 65, in <module>
+    out.append(f"layer0={timed(lambda: model.layers[0](xp, x_pe.unsqueeze(1), ada)) * 1e3:.2f} ms")
+                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\Work\projects\neo-engine-lab\scripts\spike\zimage_dit_profile.py", line 31, in timed
+    fn()
+    ~~^^
+  File "D:\Work\projects\neo-engine-lab\scripts\spike\zimage_dit_profile.py", line 65, in <lambda>
+    out.append(f"layer0={timed(lambda: model.layers[0](xp, x_pe.unsqueeze(1), ada)) * 1e3:.2f} ms")
+                                       ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\nn\modules\module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\nn\modules\module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "D:\Work\projects\neo-engine-lab\src\neolab\parts\z_image\dit.py", line 301, in forward
+    self.attention(modulate(self.attention_norm1(x), scale_msa), freqs_cis)))
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\nn\modules\module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\nn\modules\module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "D:\Work\projects\neo-engine-lab\src\neolab\parts\z_image\dit.py", line 246, in forward
+    xq = apply_rope1(self.q_norm(xq), freqs_cis)
+  File "D:\Work\projects\neo-engine-lab\src\neolab\parts\z_image\dit.py", line 174, in apply_rope1
+    out = freqs_cis[..., 0] * x_[..., 0]
+          ~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~
+RuntimeError: The size of tensor a (30) must match the size of tensor b (3952) at non-singleton dimension 2

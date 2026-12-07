@@ -1,0 +1,43 @@
+ZIMAGE_DIM = 3840                     # 隐藏宽度（cap_embedder.1 的行宽）
+ZIMAGE_HEADS = 30                     # q 头数
+ZIMAGE_KV_HEADS = 30                  # k/v 头数（Z-Image 无 GQA：qkv = 3*dim）
+ZIMAGE_HEAD_DIM = 128
+ZIMAGE_FFN_MULTIPLE_OF = 256
+ZIMAGE_FFN_MULTIPLIER = 8.0 / 3.0
+ZIMAGE_FFN_WIDTH = 10240              # int(8/3*3840) 对齐 256 的倍数
+ZIMAGE_LATENT_CHANNELS = 16
+ZIMAGE_PATCH = 2
+ZIMAGE_EMBED_IN = 64                  # patch^2 x 16 = DiT 入口宽
+ZIMAGE_CAP_FEAT_DIM = 2560            # == TE 出数宽（Qwen3-4B hidden）
+ZIMAGE_AXES_DIMS = (32, 48, 48)       # 三轴 RoPE 轴宽，和 = head_dim
+ZIMAGE_AXES_LENS = (1536, 512, 512)   # 只作记录（EmbedND 不消费 axes_lens）
+ZIMAGE_ROPE_THETA = 256.0
+ZIMAGE_NORM_EPS = 1e-5
+ZIMAGE_T_EMBED_DIM = 256              # sinusoid 维（TimestepEmbedder.frequency_embedding_size）
+ZIMAGE_T_HIDDEN = 1024                # min(dim, 1024)
+ZIMAGE_MOD_IN = 256                   # min(dim, 256)（z_image_modulation 档）
+ZIMAGE_MOD_TOKENS = 4                 # scale_msa | gate_msa | scale_mlp | gate_mlp
+ZIMAGE_TIME_SCALE = 1000.0
+ZIMAGE_PAD_MULTIPLE = 32
+ZIMAGE_LAYERS = (12, 64)              # 层数合理窗（本机 8 发实测全是 30）
+ZIMAGE_LAYERS_MEASURED = 30
+ZIMAGE_REFINER_LAYERS = (1, 4)        # noise/context refiner 的合理层数窗
+ZIMAGE_REFINERS_MEASURED = 2
+ZIMAGE_SPATIAL_DOWN = 8               # Flux.1 AE 的空间下采样
+ZIMAGE_LATENT_ALIGN = 16              # AE /8 x patch 2
+ZIMAGE_SHIFT = 3.0                    # supported_models.py:1246-1249 ZImage.sampling_settings
+ZIMAGE_SIGMA_MAX = 1.0
+ZIMAGE_STEPS_DEFAULT = 9              # Turbo 出厂档（少步蒸馏）
+ZIMAGE_CFG_DEFAULT = 1.0
+ZIMAGE_RES_EXAMPLE = (832, 1216)
+ZIMAGE_WIDTHS = {
+ZIMAGE_LORA_TARGETS = tuple(ZIMAGE_WIDTHS)
+ZIMAGE_FUSED_SEGMENTS = {"attention.qkv": ("attention.to_q", "attention.to_k", "attention.to_v")}
+ZIMAGE_LORA_MERGE = {"attention.to_q": ("attention.qkv", 0),
+ZIMAGE_LORA_RENAME = {"attention.to_out.0": "attention.out"}
+ZIMAGE_LAYER_FACTS = {
+ZIMAGE_LAYER_REQUIRED = ("attention.qkv", "attention.out", "attention.q_norm", "attention.k_norm",
+ZIMAGE_MAIN_REQUIRED = ZIMAGE_LAYER_REQUIRED + ("adaLN_modulation.0",)
+ZIMAGE_GLOBAL_REQUIRED = ("x_embedder.weight", "cap_embedder.1.weight", "t_embedder.mlp.0.weight",
+ZIMAGE_PAD_KEYS = ("x_pad_token", "cap_pad_token")
+ZIMAGE_EXTRA_SIDECARS = ()

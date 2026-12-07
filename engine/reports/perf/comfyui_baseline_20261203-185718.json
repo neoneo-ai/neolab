@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "stamp": "20261203-185718",
+    "label": "comfy_int8",
+    "base": "http://127.0.0.1:8188",
+    "argv": [],
+    "blocked_legs": 3,
+    "workflow_note": "Z-Image 出厂形态：UNETLoader + CLIPLoader(lumina2) + ModelSamplingSD3(shift=3.0) + KSampler(euler/simple, CFG=1.0, 9 步) + VAEDecode + SaveImage（`docs/z_image.md` §5c）",
+    "baseline_state_note": "基线的出厂优化态（mmap / fast-disk / 编译 / VAE tile / attention 后端）以 comfy_system + flags_declared 为准；报告必须先写清它开了什么，再谈差距归属"
+  },
+  "legs": [
+    {
+      "round": 1,
+      "size": "832x1216",
+      "seed": 42,
+      "weight_dtype": "default",
+      "unet": "zimage\\z_image_turbo_int8_convrot.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors",
+      "error": "RuntimeError",
+      "error_message": "HTTP 400 http://127.0.0.1:8188/prompt: {\"error\": {\"type\": \"prompt_outputs_failed_validation\", \"message\": \"Prompt outputs failed validation\", \"details\": \"\", \"extra_info\": {}}, \"node_errors\": {\"6\": {\"errors\": [{\"type\": \"required_input_missing\", \"message\": \"Required input is missing\", \"details\": \"negative\", \"extra_info\": {\"input_name\": \"negative\"}}, {\"type\": \"required_input_missing\", \"message\": \"Requ"
+    },
+    {
+      "round": 2,
+      "size": "832x1216",
+      "seed": 43,
+      "weight_dtype": "default",
+      "unet": "zimage\\z_image_turbo_int8_convrot.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors",
+      "error": "RuntimeError",
+      "error_message": "HTTP 400 http://127.0.0.1:8188/prompt: {\"error\": {\"type\": \"prompt_outputs_failed_validation\", \"message\": \"Prompt outputs failed validation\", \"details\": \"\", \"extra_info\": {}}, \"node_errors\": {\"6\": {\"errors\": [{\"type\": \"required_input_missing\", \"message\": \"Required input is missing\", \"details\": \"negative\", \"extra_info\": {\"input_name\": \"negative\"}}, {\"type\": \"required_input_missing\", \"message\": \"Requ"
+    },
+    {
+      "round": 3,
+      "size": "832x1216",
+      "seed": 44,
+      "weight_dtype": "default",
+      "unet": "zimage\\z_image_turbo_int8_convrot.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors",
+      "error": "RuntimeError",
+      "error_message": "HTTP 400 http://127.0.0.1:8188/prompt: {\"error\": {\"type\": \"prompt_outputs_failed_validation\", \"message\": \"Prompt outputs failed validation\", \"details\": \"\", \"extra_info\": {}}, \"node_errors\": {\"6\": {\"errors\": [{\"type\": \"required_input_missing\", \"message\": \"Required input is missing\", \"details\": \"negative\", \"extra_info\": {\"input_name\": \"negative\"}}, {\"type\": \"required_input_missing\", \"message\": \"Requ"
+    }
+  ]
+}

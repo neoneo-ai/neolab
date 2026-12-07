@@ -1,0 +1,223 @@
+{
+  "meta": {
+    "stamp": "20261203-192941",
+    "label": "b3_final_int8",
+    "argv": [],
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "family": "z_image",
+    "prompt": "a small red cube on a white table, studio light, sharp focus, product photo",
+    "models_requested": {
+      "denoiser": "zimage/z_image_turbo_int8_convrot.safetensors"
+    },
+    "blocked_legs": 0,
+    "sizes": [
+      "832x1216"
+    ],
+    "steps": 9,
+    "rounds": 3,
+    "engine_policy_note": "出厂政策（M21）：check_determinism=False（首步双前向自检出厂关）；te_residency=cpu（条件塔 CPU 常驻，复用前 pinned 升回卡上）；denoiser_residency=cpu（批次 3：解码前落 CPU 常驻 + pinned 宿主缓冲复用，每发不重读去噪器）；一发收尾 session.settle() 交还缓存池（一发内不清池）"
+  },
+  "legs": [
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 20.075,
+      "stage_seconds": {
+        "denoiser_load": 5.344,
+        "condition_load": 7.319,
+        "condition": 1.196,
+        "step0": 3.247,
+        "step5": 1.239,
+        "sampling": 0.74,
+        "decode_load": 0.327,
+        "decode": 0.276
+      },
+      "condition_seconds": 1.196,
+      "mean_step_seconds": 0.282,
+      "step_seconds": [
+        0.568,
+        0.244,
+        0.244,
+        0.257,
+        0.246,
+        0.245,
+        0.244,
+        0.245,
+        0.249
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "vram"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "vram",
+      "denoiser_pinned": false,
+      "denoiser_freed_bytes": 0,
+      "host_shadow_bytes": {
+        "te": 8044936704
+      },
+      "peak_bytes": 14477582336,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_b3_final_int8_20261203-192941_int8_cpu_denfamily_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22839,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 3.42,
+      "stage_seconds": {
+        "denoiser_load": 0.0,
+        "condition_load": 0.292,
+        "condition": 0.038,
+        "step0": 0.688,
+        "step5": 1.223,
+        "sampling": 0.747,
+        "decode_load": 0.0,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.038,
+      "mean_step_seconds": 0.246,
+      "step_seconds": [
+        0.246,
+        0.244,
+        0.244,
+        0.246,
+        0.244,
+        0.243,
+        0.243,
+        0.244,
+        0.258
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 1
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "vram"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "vram",
+      "denoiser_pinned": false,
+      "denoiser_freed_bytes": 0,
+      "host_shadow_bytes": {
+        "te": 8044936704
+      },
+      "peak_bytes": 14660641280,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_b3_final_int8_20261203-192941_int8_cpu_denfamily_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 16033,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 3.49,
+      "stage_seconds": {
+        "denoiser_load": 0.0,
+        "condition_load": 0.288,
+        "condition": 0.048,
+        "step0": 0.675,
+        "step5": 1.265,
+        "sampling": 0.744,
+        "decode_load": 0.0,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.047,
+      "mean_step_seconds": 0.25,
+      "step_seconds": [
+        0.243,
+        0.241,
+        0.267,
+        0.245,
+        0.246,
+        0.263,
+        0.244,
+        0.251,
+        0.247
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 2
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "vram"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "vram",
+      "denoiser_pinned": false,
+      "denoiser_freed_bytes": 0,
+      "host_shadow_bytes": {
+        "te": 8044936704
+      },
+      "peak_bytes": 14660641280,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_b3_final_int8_20261203-192941_int8_cpu_denfamily_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 16033,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    }
+  ]
+}

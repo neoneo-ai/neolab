@@ -1,0 +1,399 @@
+{
+  "meta": {
+    "stamp": "2026-12-04T14:27:37+08:00",
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "cudnn": 92000,
+    "comfy_kitchen": null,
+    "sdpa_set_priority": true,
+    "ref_priority": [
+      "FLASH_ATTENTION",
+      "CUDNN_ATTENTION",
+      "EFFICIENT_ATTENTION",
+      "MATH"
+    ],
+    "small_input_bypass_elements": 131072,
+    "quant": "int8",
+    "dit_path": "F:/models/diffusion_models/zimage/z_image_turbo_int8_convrot.safetensors",
+    "layers": 30,
+    "form": "int8_convrot",
+    "hot_path": {
+      "off_env": false,
+      "sdpa_priority": [
+        "FLASH_ATTENTION",
+        "CUDNN_ATTENTION",
+        "EFFICIENT_ATTENTION",
+        "MATH"
+      ],
+      "ck_rms_rope": true,
+      "rms_norm_native": true
+    },
+    "joint_tokens": 4864,
+    "x_tokens": 3952,
+    "cap_tokens": 5,
+    "probe_note": "参照口径 = 本机 ComfyUI 出厂态：SDPA 优先级 comfy/ops.py:66-105、融合 rms_rope comfy/ldm/lumina/model.py:159-169、前处理 norm comfy/ops.py:237-260；数字只代表本机"
+  },
+  "legs": [
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "auto",
+      "ms": 0.2986,
+      "baseline": true
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "flash",
+      "error": "RuntimeError: No available kernel. Aborting execution."
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "mem_eff",
+      "ms": 0.297,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "cudnn",
+      "ms": 0.2292,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.003906,
+        "meanabs": 6e-08,
+        "maxrel": 1.806338
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "math",
+      "ms": 1.7293,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.015625,
+        "meanabs": 0.00026795,
+        "maxrel": 754.348938
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 1,
+      "tokens": 4864,
+      "variant": "ref_priority",
+      "ms": 0.2282,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.003906,
+        "meanabs": 6e-08,
+        "maxrel": 1.806338
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "auto",
+      "ms": 0.5592,
+      "baseline": true
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "flash",
+      "error": "RuntimeError: No available kernel. Aborting execution."
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "mem_eff",
+      "ms": 0.5568,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "cudnn",
+      "ms": 0.4965,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.007812,
+        "meanabs": 6e-08,
+        "maxrel": 2.065693
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "math",
+      "ms": 3.7862,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.015625,
+        "meanabs": 0.00026795,
+        "maxrel": 1212.410645
+      }
+    },
+    {
+      "leg": "sdpa",
+      "batch": 2,
+      "tokens": 4864,
+      "variant": "ref_priority",
+      "ms": 0.4986,
+      "baseline": false,
+      "parity_vs_auto": {
+        "maxabs": 0.007812,
+        "meanabs": 6e-08,
+        "maxrel": 2.065693
+      }
+    },
+    {
+      "leg": "reference_sdpa",
+      "variant": "ref:comfy_ops_sdpa",
+      "ms": 1.6347,
+      "parity_vs_ref": null,
+      "bitwise_same_ref": null,
+      "ref_stamp": "2026-12-04T14:24:44+08:00",
+      "ref_torch": "2.10.0+cu130",
+      "ref_device": "NVIDIA GeForce RTX 5090 D v2",
+      "note": "参照侧产物 = 整合包 python 跑的 tools/reference/zimage_ref_attention.py（同种子同形状，跨解释器只比量级不比逐位）"
+    },
+    {
+      "leg": "reference_sdpa",
+      "variant": "ref:torch_plain_sdpa",
+      "ms": 4.0707,
+      "parity_vs_ref": {
+        "maxabs": 6.1e-05,
+        "meanabs": 6.2e-07,
+        "maxrel": 4.053116
+      },
+      "bitwise_same_ref": false,
+      "ref_stamp": "2026-12-04T14:24:44+08:00",
+      "ref_torch": "2.10.0+cu130",
+      "ref_device": "NVIDIA GeForce RTX 5090 D v2",
+      "note": "参照侧产物 = 整合包 python 跑的 tools/reference/zimage_ref_attention.py（同种子同形状，跨解释器只比量级不比逐位）"
+    },
+    {
+      "leg": "reference_sdpa",
+      "variant": "ref:engine_ref_priority_leg",
+      "ms": 1.6444,
+      "parity_vs_ref": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      },
+      "bitwise_same_ref": true,
+      "ref_stamp": "2026-12-04T14:24:44+08:00",
+      "ref_torch": "2.10.0+cu130",
+      "ref_device": "NVIDIA GeForce RTX 5090 D v2",
+      "note": "参照侧产物 = 整合包 python 跑的 tools/reference/zimage_ref_attention.py（同种子同形状，跨解释器只比量级不比逐位）"
+    },
+    {
+      "leg": "qk_rope",
+      "variant": "engine_fp32",
+      "ms": 1.1736,
+      "baseline": true
+    },
+    {
+      "leg": "qk_rope",
+      "variant": "ck_rms_rope",
+      "ms": 0.1574,
+      "baseline": false,
+      "parity_q": {
+        "maxabs": 0.015625,
+        "meanabs": 2e-08,
+        "maxrel": 39.215828
+      },
+      "parity_k": {
+        "maxabs": 0.015625,
+        "meanabs": 4e-08,
+        "maxrel": 0.089041
+      },
+      "out_dtype": "torch.bfloat16"
+    },
+    {
+      "leg": "qk_rope",
+      "variant": "native_bf16",
+      "ms": 0.6508,
+      "baseline": false,
+      "parity_q": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      },
+      "parity_k": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "pre_norm",
+      "variant": "engine_fp32_upcast",
+      "ms": 0.0317,
+      "baseline": true
+    },
+    {
+      "leg": "pre_norm",
+      "variant": "native_bf16",
+      "ms": 0.0296,
+      "baseline": false,
+      "parity": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "engine_current",
+      "ms_per_layer": 4.6893,
+      "ms_x34": 140.679,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.03449613,
+        "maxrel": 182617.1875
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "sdpa_priority",
+      "ms_per_layer": 2.8634,
+      "ms_x34": 85.902,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.00319924,
+        "maxrel": 187500.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "sdpa_priority_nocontig",
+      "ms_per_layer": 2.7709,
+      "ms_x34": 83.127,
+      "parity": {
+        "maxabs": 8.0,
+        "meanabs": 0.00319924,
+        "maxrel": 187500.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "ck_rope_sdpa_priority",
+      "ms_per_layer": 2.2936,
+      "ms_x34": 68.808,
+      "parity": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "attention_block",
+      "variant": "ck_rope_priority_nocontig",
+      "ms_per_layer": 2.1645,
+      "ms_x34": 64.935,
+      "parity": {
+        "maxabs": 0.0,
+        "meanabs": 0.0,
+        "maxrel": 0.0
+      }
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "shipped",
+      "ms_per_step": 148.2232,
+      "baseline": true,
+      "hot_path": {
+        "off_env": false,
+        "sdpa_priority": [
+          "FLASH_ATTENTION",
+          "CUDNN_ATTENTION",
+          "EFFICIENT_ATTENTION",
+          "MATH"
+        ],
+        "ck_rms_rope": true,
+        "rms_norm_native": true
+      }
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "hot_off",
+      "ms_per_step": 226.1807,
+      "baseline": false,
+      "parity": {
+        "maxabs": 1.470703,
+        "meanabs": 0.03079998,
+        "maxrel": 27937.820312
+      },
+      "denoised_top100_overlap": 93,
+      "note": "改前口径（直连 SDPA + 逐式 qk_norm + fp32 往返 RMSNorm）的整网单步"
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "sdpa_priority",
+      "ms_per_step": 147.6413,
+      "baseline": false,
+      "parity": {
+        "maxabs": 1.84375,
+        "meanabs": 0.02745425,
+        "maxrel": 1765.400024
+      },
+      "denoised_top100_overlap": 96
+    },
+    {
+      "leg": "dit_forward",
+      "variant": "ck_rope_sdpa_priority",
+      "ms_per_step": 153.3243,
+      "baseline": false,
+      "parity": {
+        "maxabs": 1.84375,
+        "meanabs": 0.02745425,
+        "maxrel": 1765.400024
+      },
+      "denoised_top100_overlap": 96
+    }
+  ],
+  "chain9": {
+    "hot_on": {
+      "wall_seconds": 1.342,
+      "mean_step_seconds": 0.1491,
+      "x0_absmean": 1.304688
+    },
+    "hot_off": {
+      "wall_seconds": 2.037,
+      "mean_step_seconds": 0.2264,
+      "x0_absmean": 1.304688
+    },
+    "hot_on_repeat_bitwise": true,
+    "hot_on_repeat_wall_seconds": 1.38,
+    "parity": {
+      "maxabs": 4.099609,
+      "meanabs": 0.09057577,
+      "maxrel": 117675.71875
+    },
+    "x0_top100_overlap": 60
+  }
+}

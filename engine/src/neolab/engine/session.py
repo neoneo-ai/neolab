@@ -1,0 +1,419 @@
+"""GPU 会话（M6-P1）：按 (家族, 模型路径集) 缓存已装载资产；显式卸载，动态显存调度。
+
+显存账口径（动态感知版，与 ComfyUI 装载/逐出策略的对标见 reports/engine-core/comfyui-loading-comparison.md）：
+家族声明的 `budget_peak_mib`/`budget_by_quant` 只是**预估提醒**（`budget_advisory`：预估 > 可用
+时落 `session.info`，**不是门槛**——静态阈值看不见其他进程占用、分辨率驱动的激活需求与碎片
+状态），执法交给运行时现实：`fragmentation_guard`（进程内缓存块超总可用 25% 就把段交还 OS，
+ComfyUI `soft_empty_cache` 同口径）+ `run_guarded`（CUDA OOM = `vram_oom` 结构化诊断 + 完整
+卸载，ComfyUI `unload_all_models` 同口径、不重试）+ 驻留自动降级（`keep_role`）。
+
+M21（性能对标）补两条口径，都是"装载/驻留政策"，不改任何数值路径：
+  · **逐阶段墙钟**：阶段快照带时间戳（`t`，相对会话起点），`stage_seconds()` 差分出每阶段秒数
+    —— 出图的秒数账从此不靠推断（`reports/spike/zimage_t2i/*.json` 里 10 s 的非计算成本要能逐段落到名字上）；
+  · **角色驻留**：条件塔编完按家族声明落地（`keep_role`）——留在卡上（`vram`）/ 落 CPU 常驻
+    （`cpu`，pinned 上传）/ 直接卸（`off` = 旧行为）。余量不足自动降级，装载次数记进
+    `load_counts`（"每发重读磁盘"这件事从此有证据，也有反证）。
+池政策：`release_role` 不再 `empty_cache()`（每发重建 CUDA 段 = 采样期 reserved 涨到 2x、
+free 归 0 的源头），改为**一发收尾**由 `settle()` 统一交还（`engine/image.py` 的 `finally`）。
+"""
+import gc
+import time
+
+import torch
+
+from neolab.engine.families.base import EngineError
+
+# 驻留档（家族声明 `FamilySpec.te_residency` 的词表，会话按余量自动降级）
+RESIDENCY_VRAM = "vram"
+RESIDENCY_CPU = "cpu"
+RESIDENCY_OFF = "off"
+RESIDENCY_MODES = (RESIDENCY_VRAM, RESIDENCY_CPU, RESIDENCY_OFF)
+# 留在卡上要给采样期留的余量（激活 + 峰值 + CUDA 段取整；实测 Windows 段取整 2~3.7x）
+RESIDENCY_MARGIN_MIB = 1024
+
+
+class EngineSession:
+    def __init__(self, device="cuda", dtype=torch.bfloat16, cache=True):
+        self.device, self.dtype, self.cache = device, dtype, cache
+        self.assets = None
+        self.key = None
+        self.info = {}
+        self.t0 = time.perf_counter()
+
+
+    def cuda(self):
+        return self.device.startswith("cuda") and torch.cuda.is_available()
+
+    def free_vram_mib(self):
+        if not self.cuda():
+            return 0
+        return torch.cuda.mem_get_info()[0] // 2**20
+
+    def cache_key(self, spec, paths, options=None):
+        """会话缓存键：装载产物由 (家族, device/dtype, 权重路径集, 请求档, LoRA) 共同决定。
+
+        少一项就会跨请求复用错权重：`quant`/`attn` 改变装载出来的模型，`dtype` 改变所有常驻
+        张量，LoRA 改变权重本身 —— 只按 (家族, 路径) 建键时，换了 quant/attn 的第二发请求
+        会直接复用上一发装载好的模型（P2 修的正是这条）。
+        """
+        opts = dict(options or {})
+        lora = tuple(sorted(
+            (str(s.get("path") if isinstance(s, dict) else s),
+             float(s.get("strength", 1.0)) if isinstance(s, dict) else 1.0)
+            for s in (opts.get("lora") or [])))
+        return (spec.id, str(self.device), str(self.dtype),
+                tuple(sorted((r, str(p)) for r, p in paths.items())),
+                str(opts.get("quant", "")), str(opts.get("attn", "")), lora)
+
+    def probe_vram(self):
+        """实时显存账（动态感知口径的唯一真源）：驱动空闲 + 进程内缓存块 + allocated/reserved。
+
+        缓存块 = reserved − allocated：本进程持有但没在用的 CUDA 段，进程内可复用 ——
+        `empty_cache()` 能把它们交还 OS，所以对"这发放不放得下"而言与驱动空闲同权重
+        （ComfyUI `get_free_memory` 同口径，`comfy/model_management.py`）。
+        """
+        if not self.cuda():
+            return {"cuda": False, "driver_free_mib": 0, "cache_blocks_mib": 0, "usable_mib": 0,
+                    "allocated_mib": 0, "reserved_mib": 0, "total_mib": 0}
+        driver_free, total = torch.cuda.mem_get_info(self.device)
+        allocated = torch.cuda.memory_allocated(self.device)
+        reserved = torch.cuda.memory_reserved(self.device)
+        mib = lambda v: int(v // 2**20)
+        cache = mib(reserved - allocated)
+        return {"cuda": True, "driver_free_mib": mib(driver_free), "total_mib": mib(total),
+                "allocated_mib": mib(allocated), "reserved_mib": mib(reserved),
+                "cache_blocks_mib": cache, "usable_mib": mib(driver_free) + cache}
+
+    def budget_advisory(self, spec, options=None):
+        """显存预算**预估提醒**（原 `check_budget` 门槛已降级：不是门槛，永不拒绝）。
+
+        预估口径按档取：`budget_by_quant[quant]`（该档开窗实测峰），缺档回退
+        `budget_peak_mib` 标量。可用口径 = 驱动空闲 + 进程内缓存块（缓存块本进程可复用，
+        ComfyUI `get_free_memory` 同账）。预估 > 可用时落 `info["budget_advisory"]`，
+        **每会话只落一次**：分阶段装载的中途时刻是"自家驻留峰值"，空闲天然低于预估，
+        逐次比会误报（旧门槛只在首装执法的同款理由）。probe 每次刷新进 `info["budget_probe"]`。
+
+        执法语义已移交运行期：显存不够不再是装载前拒绝，而是 CUDA OOM 由 `run_guarded`
+        落诊断 + 完整卸载（`vram_oom`）。提醒给 Studio/向导做"这族这档大概率跑不动"的
+        预判展示，不拦请求。
+        """
+        if not self.cuda():
+            return None
+        probe = self.probe_vram()
+        self.info["budget_probe"] = probe
+        tier = str((options or {}).get("quant") or "")
+        predicted = int((getattr(spec, "budget_by_quant", None) or {}).get(
+            tier, spec.budget_peak_mib))
+        result = {"tier": tier, "predicted_peak_mib": predicted,
+                  "usable_mib": probe["usable_mib"], "driver_free_mib": probe["driver_free_mib"],
+                  "over_mib": predicted - probe["usable_mib"]}
+        if not self.info.get("budget_advised"):
+            self.info["budget_advised"] = True
+            if result["over_mib"] > 0:
+                self.info["budget_advisory"] = result
+        return result
+
+    def fragmentation_guard(self, note="", threshold=0.25):
+        """阶段边界碎片守卫（ComfyUI `free_memory` → `soft_empty_cache` 同口径）。
+
+        进程内缓存块（reserved − allocated）超过 `threshold` × 总可用（驱动空闲 + 缓存块）
+        时 `empty_cache()` 把段交还 OS，之后按需重新 malloc。为什么需要：大模型卸载后池里
+        留的是按旧权重形状切的大段，下一个模型要的是一批形状完全不同的段，池直接满足不了
+        → `cudaFree`+`cudaMalloc` 慢路径且 reserved 顶过 allocated（不守卫的实测：TE 卸完
+        装 DiT，reserved 峰 16692 vs allocated 13146 MiB，16G 卡必 OOM）。阈值门控与
+        `trim_pool` 同理：清不是免费的（重建段有分配成本），碎片不到 25% 不清。返回是否真清了。
+        """
+        if not self.cuda():
+            return False
+        probe = self.probe_vram()
+        total_free = probe["driver_free_mib"] + probe["cache_blocks_mib"]
+        if total_free and probe["cache_blocks_mib"] > threshold * total_free:
+            gc.collect()
+            torch.cuda.empty_cache()
+            self.info["fragment_guards"] = int(self.info.get("fragment_guards", 0)) + 1
+            self.info.setdefault("fragment_guard_log", []).append({"note": note, **probe})
+            return True
+        return False
+
+    def run_guarded(self, fn, context, **extra):
+        """运行期显存兜底（ComfyUI `execution.py` 的 OOM 处理同口径：落账 + 完整卸载，**不重试**）。
+
+        预门槛降级为预估提醒后，执法全在这里：CUDA OOM = probe + 显存账尾部落 `details` →
+        完整 `unload()`（含清池，下一发拿干净卡）→ `vram_oom` 结构化失败。已结构化的
+        `EngineError` 原样穿透；非 OOM 的 `RuntimeError` 原样穿透（把别的 CUDA 错当 OOM
+        会吞掉真故障）。已知边缘：采样期 OOM 时 `StageRunner.sampling` 的 `finally` 卸 LoRA
+        可能在已卸资产上二次抛错 —— 无 LoRA 的常规路径不受影响。
+        """
+        try:
+            return fn()
+        except EngineError:
+            raise
+        except RuntimeError as exc:
+            oom = isinstance(exc, torch.cuda.OutOfMemoryError) \
+                or "out of memory" in str(exc).lower()
+            if not oom:
+                raise
+            details = {"context": context, "probe": self.probe_vram(),
+                       "oom_message": str(exc)[:500], **extra}
+            summary = self._memory_summary_tail()
+            if summary:
+                details["memory_summary_tail"] = summary
+            self.unload()
+            raise EngineError("vram_oom", f"显存耗尽（{context}）：{exc}", details=details) from exc
+
+    def _memory_summary_tail(self, lines=30):
+        """`torch.cuda.memory_summary` 尾部（OOM 诊断素材：逐段/逐块的分配分布）。
+
+        尽力而为：账本本身取不到时不挡 OOM 主错路（details 里仍有 probe + oom_message）。
+        """
+        try:
+            text = torch.cuda.memory_summary(self.device, abbreviated=True)
+        except Exception:
+            return ""
+        return "\n".join(text.splitlines()[-lines:])
+
+    def get_assets(self, spec, paths, options=None, roles=None, progress=None):
+        """按角色分阶段装载：条件用 TE，编码完卸 TE，再装 DiT（24G 卡的显存账）。"""
+        key = self.cache_key(spec, paths, options)
+        if self.key != key:
+            self.unload()
+            self.key = key
+            self.assets = {}
+            self.info = {"family": spec.id, "models": {r: str(p) for r, p in paths.items()},
+                         "resident_bytes": {}, "file_bytes": {}, "quantized": {}, "peak_bytes": 0,
+                         "load_counts": {}, "promote_counts": {}, "residency": {}}
+
+        want = tuple(roles) if roles else tuple(sorted(paths))
+        self.promote_roles(want)
+        missing = tuple(r for r in want if self.assets.get(r) is None)
+        if not missing:
+            return self.assets
+        self.budget_advisory(spec, options)
+        if self.cuda():
+            torch.cuda.reset_peak_memory_stats(self.device)
+        if progress is not None:
+            progress("load", 0, 0)
+        loaded = self.run_guarded(
+            lambda: spec.load_assets(paths, device=self.device, dtype=self.dtype,
+                                     options=options, roles=missing),
+            f"load:{'+'.join(missing)}", family=spec.id, roles=list(missing))
+        counts = self.info.setdefault("load_counts", {})
+        for r, v in loaded.items():
+            if r == "stats":
+                for role, st in v.items():
+                    self.info["resident_bytes"][role] = st.get("resident_bytes", 0)
+                    self.info["file_bytes"][role] = st.get("file_bytes", 0)
+                    self.info["quantized"][role] = st.get("quantized", 0)
+            else:
+                self.assets[r] = v
+                if r in want:      # 只数角色（`arch`/`tokenizer` 这类装载副产物不进装载账）
+                    counts[r] = counts.get(r, 0) + 1
+
+
+        if self.cuda():
+            self.info["peak_bytes"] = max(self.info.get("peak_bytes", 0),
+                                           int(torch.cuda.max_memory_allocated(self.device)))
+        return self.assets
+
+    def start_job(self):
+        """一发任务的起点：阶段时间轴归零（装载/驻留账**不**归零）。
+
+        阶段差分只在同一发内成立：常驻会话连发多 job 时阶段名会重复出现，跨发差分会把
+        前一发的耗时并进后一发（本机实测 warm 会话里 `dit_load` 累到 300 s 的假账）。
+        `load_counts` / `promote_counts` / `residency` 保持跨发累积 —— 跨发复用（装载次数不涨、
+        升回次数在涨）正是驻留政策兑现的证据，归零就把证据抹了。
+        """
+        self.t0 = time.perf_counter()
+        if self.info:
+            self.info["stages"] = []
+
+    def snapshot(self, stage):
+        """显存账 + 墙钟：逐阶段记录 allocated/reserved/free 与 `t`（相对会话起点，秒）。
+
+        `t` 是逐阶段秒数的唯一来源：阶段快照都打在阶段**收尾**处，相邻两个 `t` 的差
+        就是前一个阶段的墙钟（`stage_seconds()`）。出图的 13 s 里到底谁吃了 10 s，
+        从此落在阶段名上，不再靠 sidecar 之外的推断。
+        """
+        t = round(time.perf_counter() - self.t0, 3)
+        if not self.cuda():
+            rec = {"stage": stage, "allocated": 0, "reserved": 0, "free": 0, "t": t}
+            self.info.setdefault("stages", []).append(rec)
+            return rec
+
+        a, r = torch.cuda.memory_allocated(self.device), torch.cuda.memory_reserved(self.device)
+        free = torch.cuda.mem_get_info(self.device)[0]
+        rec = {"stage": stage, "allocated": int(a), "reserved": int(r), "free": int(free), "t": t}
+        self.info.setdefault("stages", []).append(rec)
+        return rec
+
+    def stage_seconds(self):
+        """逐阶段墙钟秒数（同名阶段累加，如出片的 `streams` / 采样期的 `stepN`）。
+
+        只吃阶段快照里的 `t`；没有 `t` 的记录（旧 sidecar 形状）跳过，不猜。
+        """
+        out, prev = {}, 0.0
+        for rec in self.info.get("stages", []):
+            if not isinstance(rec, dict) or rec.get("t") is None:
+                continue
+            t = float(rec["t"])
+            out[rec.get("stage", "?")] = round(out.get(rec.get("stage", "?"), 0.0) + max(0.0, t - prev), 3)
+            prev = t
+        return out
+
+    def release_role(self, role, note=""):
+        """显存政策：编码用完的角色（TE）/ 解码前的 DiT 当场卸，采样期只留 DiT 与 VAE。
+
+        这里**不** `empty_cache()`：CUDA 段留给同一会话的下一阶段与下一发复用
+        （每发重建段 = 采样期 `reserved` 2x、`free` 归 0 的源头，docs/z_image.md §5d）。
+        交还操作系统由一发收尾的 `settle()` 统一做一次。
+
+        角色的**宿主影子**（CPU 常驻的 pinned 缓冲）也在这里释放：落档转 "off" 之后那块页锁定
+        内存不再有任何用途，留着就是白占 RAM（`quant/mount.py:drop_host_shadow`）。
+        """
+        if not self.assets or self.assets.get(role) is None:
+            return 0
+        freed = int(self.info.get("resident_bytes", {}).get(role, 0))
+        from neolab.quant.mount import drop_host_shadow
+
+        dropped = drop_host_shadow(self.assets[role])
+        if dropped:
+            self.info["host_shadow_dropped_bytes"] = (
+                int(self.info.get("host_shadow_dropped_bytes", 0)) + int(dropped))
+        self.assets[role] = None
+        self.info.get("residency", {}).pop(role, None)
+        gc.collect()
+        self.info["released"] = self.info.get("released", []) + [role]
+        return freed
+
+    def keep_role(self, role, want=RESIDENCY_VRAM):
+        """条件角色的驻留落地：留卡上 / 落 CPU 常驻 / 直接卸。返回 `(落档, 释放字节, pinned)`。
+
+        自动降级（换时间都要付显存，付不起就退到下一档，绝不假装省了）：
+          `vram` 要留出采样期余量（激活 + 峰值 + 段取整），不够退 `cpu`；
+          `cpu` 要权重能落 CPU（量化件落不了就整发回滚），再退 `off` = 直接卸（旧行为）。
+
+        **门控只对"要搬张量"的情况生效**：角色本来就在卡上时，`vram` 档是零分配动作
+        （不装第二份），不该拿"空闲显存够不够再装一份"去判 —— 池里那些空闲段是我们自己的，
+        不是别人的，拿它当"付不起"会把 bf16 档误降级（M21 批次 3 实测：11.5 GB 的 DiT
+        本来就在卡上，却被判成"付不起"而每发白搬 1.22 s）。
+        """
+        if not self.assets or self.assets.get(role) is None:
+            return RESIDENCY_OFF, 0, False
+        from neolab.quant.mount import module_on_device
+
+        residency = self.info.setdefault("residency", {})
+        resident = int(self.info.get("resident_bytes", {}).get(role, 0))
+        mode = want if want in RESIDENCY_MODES else RESIDENCY_OFF
+        on_device = self.cuda() and module_on_device(self.assets[role], self.device)
+        if mode == RESIDENCY_VRAM and self.cuda() and not on_device:
+            # 单位必须对齐：`room` 是 MiB，`resident_bytes` 是字节。早先这里拿 MiB 跟字节比，
+            # 结果"永远付不起"——`vram` 档从来没生效过（批次 3 修，回归测试
+            # `test_vram_residency_keeps_the_role_when_there_is_room`）。
+            room_mib = self.free_vram_mib() - RESIDENCY_MARGIN_MIB
+            resident_mib = int(resident // 2**20)
+            if resident_mib > 0 and room_mib < resident_mib:
+                # 降级要留证据：余量账（可用 - 采样余量）与需求账（常驻字节）都落 info
+                self.info.setdefault("residency_room_mib", {})[role] = int(room_mib)
+                self.info.setdefault("residency_need_mib", {})[role] = resident_mib
+                mode = RESIDENCY_CPU
+            else:
+                # 余量够：把还在 CPU 的角色升回卡上（否则"落档说 vram、权重在 CPU"就是假账）
+                self.promote_roles((role,))
+                on_device = module_on_device(self.assets[role], self.device)
+                if not on_device:
+                    mode = RESIDENCY_CPU
+        if mode == RESIDENCY_CPU:
+            from neolab.quant.mount import host_shadow_bytes, module_to_cpu
+
+            moved, pinned = module_to_cpu(self.assets[role])
+            if moved:
+                residency[role] = RESIDENCY_CPU
+                self.info.setdefault("residency_pinned", {})[role] = bool(pinned)
+                # CPU 侧成本要能被读到：pinned 影子缓冲的字节（连发复用同一块，不是每发新分配）
+                self.info.setdefault("host_shadow_bytes", {})[role] = int(
+                    host_shadow_bytes(self.assets[role]))
+                gc.collect()
+
+                self.info["cpu_resident_bytes"] = int(self.info.get("cpu_resident_bytes", 0)) + resident
+                return RESIDENCY_CPU, resident, pinned
+            mode = RESIDENCY_OFF
+        if mode == RESIDENCY_VRAM:
+            residency[role] = RESIDENCY_VRAM
+            return RESIDENCY_VRAM, 0, False
+        return RESIDENCY_OFF, self.release_role(role), False
+
+    def promote_roles(self, roles):
+        """CPU 常驻的角色在复用前升回卡上（非阻塞上传）：比从磁盘重读同一副权重快一个量级。"""
+        residency = self.info.get("residency") or {}
+        for role in roles:
+            if residency.get(role) != RESIDENCY_CPU:
+                continue
+            model = self.assets.get(role) if self.assets else None
+            if model is None:
+                residency.pop(role, None)
+                continue
+            from neolab.quant.mount import module_to_device
+
+            pinned = bool(self.info.get("residency_pinned", {}).get(role, True))
+
+            try:
+                module_to_device(model, self.device, non_blocking=pinned)
+            except (RuntimeError, TypeError) as exc:
+                raise EngineError("residency_promote_failed",
+                                  f"{role} 的 CPU 常驻升回 {self.device} 失败：{exc}",
+                                  details={"role": role, "device": self.device}) from exc
+            if pinned and self.cuda():
+                # 计时口径：pinned 上传是非阻塞的，不 sync 的话这段耗时会算到后面第一个同步点
+                # （TE 编码 / 首步）头上，`dit_load` 就会报成 0.06 s 的假账。
+                # 同一 CUDA 流上串行，sync 不改变墙钟，只把账落回 promote 自己的阶段窗口。
+                torch.cuda.synchronize(self.device)
+            residency[role] = RESIDENCY_VRAM
+            counts = self.info.setdefault("promote_counts", {})
+            counts[role] = counts.get(role, 0) + 1
+
+    def settle(self):
+        """一发收尾：把缓存池交还操作系统（`release_role` 只清引用不清池，这里统一清一次）。
+
+        一发内不 `empty_cache()`（池子给下一阶段/下一发复用），一发间必清（不然 Studio 的
+        显存门禁看到的是引擎占着的空池，共享卡上下一发直接被门禁挡掉）。
+        """
+        gc.collect()
+        if self.cuda():
+            torch.cuda.empty_cache()
+
+    def trim_pool(self, note="", fraction=0.75):
+        """解码前交还缓存池（M21 批次 3 实测的必要例外，不是普适政策）。
+
+        为什么要在一发**中间**清一次：DiT 装完/采样完，池里留的是一堆**按权重形状切的
+        大段**；VAE 解码要的是一批形状完全不同的段。Windows 没有 `expandable_segments`，
+        池吃到卡上 3/4 以上时（bf16 档 19.8/24 GB）碎片已经无法直接满足解码的分配，
+        解码要么走 `cudaFree`+`cudaMalloc` 的慢路径、要么在分配器里反复重试 —— 真机实测
+        **解码的同步等待从 0.14 s 涨到 4.8-5.7 s**（探针 `reports/perf/_decode_probe.py`，
+        日志件已不在库：同一发在解码前 `empty_cache()` 后 `decode` 只要 0.139 s）。
+
+        门控（`fraction`）：池没吃到 3/4 就不清 —— int8 档（峰值 13.7/24 GB）清了只是白付
+        0.17 s 的重建段成本，实测不清也只要 0.03 s。清理只发生在"最后一个 GPU 阶段"的边界上，
+        后面没有别的阶段等着复用池。返回是否真清了。
+        """
+        if not self.cuda():
+            return False
+        total = int(torch.cuda.mem_get_info()[1] or 0)
+        if total and int(self.info.get("peak_bytes", 0)) < fraction * total:
+            return False
+        gc.collect()
+        torch.cuda.empty_cache()
+        self.info["pool_trims"] = int(self.info.get("pool_trims", 0)) + 1
+        return True
+
+    def unload(self):
+        self.assets = None
+        self.key = None
+        self.info = {}
+        gc.collect()
+        if self.cuda():
+            torch.cuda.empty_cache()
+
+    def status(self):
+        return {"device": self.device, "dtype": str(self.dtype),
+                "loaded": self.info or None, "vram_free_mib": self.free_vram_mib()}
+

@@ -1,0 +1,321 @@
+"""MiniMax H3 DiT 进程内装配（无 ComfyUI）。
+
+路径：本地 ComfyUI 检查（int8_convrot / plain）→ quant_bridge 反量化
+→ keymap_h3 映射 → 逐参数注入 diffusers MiniMaxH3Transformer3DModel。
+块级流式 hook 让 24GB 显存跑 31.7GB 模型：前向时逐块搬运，逐块归还。
+"""
+
+import torch
+
+from neolab.parts.h3.keymap import map_keys, qkv_split, swiglu_fused
+from neolab.quant.header import data_base
+from neolab.quant.sidecar import is_sidecar
+from neolab.quant.mount import (attach_qt, build_empty, module_and_name, move_qt_weights,
+                                qt_from, qt_nvfp4_from, qt_w4a4_from, qt_w4a8_from, set_param)
+from neolab.quant.dequant import iter_entries, iter_weights
+
+# 旧私有名别名（S4 删）：挂载原语已迁到 neolab.quant.mount，见 docs/architecture.md §2
+_set_param = set_param
+_attach_qt = attach_qt
+_qt_from = qt_from
+_module_and_name = module_and_name
+
+
+def _build_model(path, device, dtype):
+    """默认 diffusers config 构图（meta config 的别名有坑：text_dim/timestep_input_dim 是
+    TimestepEmbedding 内部维度，不能当 transformer 的 freq_dim/text_dim 用）。
+    权重注入按形状仲裁，config 不一致的派生值会在注入时报 shape 冲突。"""
+    from diffusers.models.transformers.transformer_minimax_h3 import MiniMaxH3Transformer3DModel
+
+    return build_empty(MiniMaxH3Transformer3DModel, device=device, dtype=dtype)
+
+
+def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int8=False,
+                     quant=None):
+    """装配并返回 (model, 注入统计)。
+
+    装载档（`quant`，家族 quant_formats 的口径）：
+      int8  = int8 码直挂 GEMM（plain 张量照常注入）；
+      int4  = convrot_w4a4 / asym_w4a8_int8 码直挂 int4 核；
+      nvfp4 = nvfp4 码直挂 fp4 核（Blackwell）；
+      bf16  = 全量反量化后前向（任何码制都跑得动，显存换正确性）。
+    `int8=True` 是旧口径别名（等价 quant="int8"），保留给已验脚本。
+    """
+    model = _build_model(path, device, dtype)
+    params = dict(model.named_parameters())
+    mode = str(quant or ("int8" if int8 else "bf16")).lower()
+
+    if mode in ("int8", "int4", "nvfp4"):
+        injected, pruned_seen = _inject_quant(
+            model, path, dtype, keep_int4=(mode == "int4"), keep_nvfp4=(mode == "nvfp4"))
+    else:
+        injected, pruned_seen = set(), []
+        for comfy_key, tensor in iter_weights(path, out_dtype=dtype):
+            mapped = map_keys([comfy_key])
+            targets = [t for _, t in mapped]
+            if targets == [None]:
+                pruned_seen.append(comfy_key)
+                continue
+            if comfy_key.endswith(".attn.qkv_proj.weight"):
+                assert len(targets) == 3, targets
+                for part, param_name in zip(qkv_split(tensor), targets):
+                    set_param(model, param_name, part)
+                    injected.add(param_name)
+            elif comfy_key.endswith(".mlp.fc1.weight"):
+                fused = swiglu_fused(tensor)
+                set_param(model, targets[0], fused)
+                injected.add(targets[0])
+            else:
+                assert len(targets) == 1, targets
+                set_param(model, targets[0], tensor)
+                injected.add(targets[0])
+
+    _pin_fp32(model, path)
+
+    if verify:
+        # 量化权重不是 Parameter，缺失检查只针对剩余 bf16 参数（norm/bias 等）
+        missing = sorted(set(params) - injected) if mode != "bf16" else []
+        return model, injected, missing, pruned_seen
+    return model, injected
+
+
+# 官方 `MiniMaxH3Transformer3DModel._keep_in_fp32_modules`：两个 patch 投影、时间嵌入与
+# 两个输出头在检查点里就是 fp32（int8 文件里它们确实是 F32，见 `video_patch_proj` /
+# `final_layer.video_out` / `time_embedder.proj_*`）。`iter_weights(out_dtype=bf16)` 会把
+# 它们降成 bf16，而参照 forward 用 `get_parameter_dtype(module)` 把激活对齐到模块参数
+# dtype —— 降精度会连带把 streams 拖进 bf16，参照的 streams 全程 fp32。
+FP32_PINNED = ("proj_in", "audio_proj_in", "time_embedder", "proj_out", "audio_proj_out")
+
+
+def _pin_fp32(model, path=None):
+    """把参照 pinned 的 fp32 模块升回 fp32（`rope.inv_freq` 一并保证）。
+
+    当提供 path 时，从检查点重新读取原始 fp32 张量并重建为 fp32 Parameter，避免
+    bf16 降精后再升回的尾数损失。不提供 path 时只做 bf16→fp32 的 dtype 升级。
+    """
+    import mmap
+
+    from neolab.parts.h3.keymap import map_keys
+    from neolab.quant.dequant import DTYPES
+    from neolab.quant.header import data_base, read_header
+
+    ckpt_fp32 = {}
+    if path is not None:
+        header = read_header(path)
+        # 收集检查点里 dtype=F32 的 pinned 模块键（量化附属键不是权重，跳过）
+        pinned_ckpt_keys = set()
+        for name in FP32_PINNED:
+            for k in header:
+                if k == "__metadata__" or is_sidecar(k):
+                    continue
+                targets = [t for _, t in map_keys([k])]
+                if targets != [None] and targets[0].split(".")[0] == name:
+                    if header[k]["dtype"] == "F32":
+                        pinned_ckpt_keys.add(k)
+
+        if pinned_ckpt_keys:
+            with open(path, "rb") as f:
+                mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+                off0 = data_base(path)
+                try:
+                    for k in pinned_ckpt_keys:
+                        info = header[k]
+                        s, e = info["data_offsets"]
+                        t = torch.frombuffer(bytearray(mm[off0 + s: off0 + e]), dtype=DTYPES[info["dtype"]])
+                        ckpt_fp32[k] = t.reshape(list(info["shape"])).clone()
+                finally:
+                    mm.close()
+
+    for name in FP32_PINNED:
+        mod = getattr(model, name, None)
+        if mod is None:
+            continue
+        for p_name, p in list(mod.named_parameters()):
+            target = f"{name}.{p_name}"
+            ckpt_key = None
+            for k, v in ckpt_fp32.items():
+                targets = [t for _, t in map_keys([k])]
+                if targets != [None] and targets[0] == target:
+                    ckpt_key = k
+                    break
+            if ckpt_key is not None:
+                # 用检查点原始 fp32 值重建为 fp32 Parameter，写回所属子模块
+                new_p = torch.nn.Parameter(
+                    ckpt_fp32[ckpt_key].to(device=p.device),
+                    requires_grad=p.requires_grad)
+                parts = p_name.split(".")
+                sub = mod
+                for part in parts[:-1]:
+                    sub = getattr(sub, part)
+                sub._parameters[parts[-1]] = new_p
+            elif p.dtype != torch.float32:
+                p.data = p.data.to(torch.float32)
+
+    rope = getattr(model, "rope", None)
+    inv = getattr(rope, "inv_freq", None) if rope is not None else None
+    if inv is not None and inv.dtype != torch.float32:
+        rope.inv_freq = inv.to(torch.float32)
+
+
+def _qt_maker(entry, dtype):
+    """一条量化条目 -> 「按行索引造 QuantizedTensor」的工厂。
+
+    行索引（LongTensor）统一表达三种取法：整条（arange(n)）、qkv 三分（连续段）、
+    SwiGLU 行交换（前后半对调）。scale 侧跟着同一套行索引走，逐组 scale 与逐行 scale
+    都是行维，w4a8 的 `correction` 是 `[groups, rows]`（列维 = 行维）。
+    """
+    kind = entry[0]
+    if kind == "int8":
+        _, _, qdata, scale, convrot, group = entry
+        return lambda idx: qt_from(qdata.index_select(0, idx), scale.index_select(0, idx),
+                                   dtype, convrot, group)
+    if kind == "w4a4":
+        _, _, qdata, scale, convrot_group = entry
+        return lambda idx: qt_w4a4_from(qdata.index_select(0, idx), scale.index_select(0, idx),
+                                        dtype, convrot_group)
+    if kind == "w4a8":
+        _, _, qdata, s_rel, s_ch, codebook, correction, group_size, convrot_group = entry
+        return lambda idx: qt_w4a8_from(
+            qdata.index_select(0, idx), s_rel.index_select(0, idx), s_ch.index_select(0, idx),
+            codebook, (correction.index_select(1, idx) if correction is not None else None),
+            dtype, group_size, convrot_group)
+    if kind == "nvfp4":
+        _, _, qdata, block, global_scale = entry
+        return lambda idx: qt_nvfp4_from(qdata.index_select(0, idx), block.index_select(0, idx),
+                                         global_scale, dtype)
+    return None
+
+
+def _inject_quant(model, path, dtype, keep_int4=False, keep_nvfp4=False):
+    """量化直挂：qdata/scale 留在量化域；plain 张量照常注入。
+    qkv 三分与 SwiGLU 行交换对每种码制一视同仁（同步作用 qdata 与全部 scale 侧）。"""
+    injected, pruned_seen = set(), []
+    for entry in iter_entries(path, dtype, keep_nvfp4=keep_nvfp4, keep_int4=keep_int4):
+        kind, key = entry[0], entry[1]
+        targets = [t for _, t in map_keys([key])]
+        if targets == [None]:
+            pruned_seen.append(key)
+            continue
+        if kind == "fp":
+            if len(targets) != 1:
+                # token_refiner 也有 fused qkv_proj -> 3 targets，按行拆分
+                if key.endswith(".attn.qkv_proj.weight"):
+                    assert len(targets) == 3, targets
+                    third = entry[2].shape[0] // 3
+                    for i, target in enumerate(targets):
+                        part = entry[2].narrow(0, i * third, third)
+                        set_param(model, target, part)
+                        injected.add(target)
+                    continue
+                raise KeyError(f"{kind} key {key} mapped to {len(targets)} targets")
+            set_param(model, targets[0], entry[2])
+            injected.add(targets[0])
+            continue
+        maker = _qt_maker(entry, dtype)
+        if maker is None:
+            raise KeyError(f"未认的量化条目 {kind}：{key}")
+        rows = int(entry[2].shape[0])
+        idx_all = torch.arange(rows)
+        if key.endswith(".attn.qkv_proj.weight"):
+            assert len(targets) == 3, targets
+            third = rows // 3
+            for i, target in enumerate(targets):
+                attach_qt(model, target,
+                          maker(torch.arange(i * third, (i + 1) * third)))
+                injected.add(target)
+        elif key.endswith(".mlp.fc1.weight"):
+            half = rows // 2
+            swapped = torch.cat([torch.arange(half, rows), torch.arange(0, half)])
+            attach_qt(model, targets[0], maker(swapped))
+            injected.add(targets[0])
+        else:
+            if len(targets) != 1:
+                raise KeyError(f"{kind} key {key} mapped to {len(targets)} targets")
+            attach_qt(model, targets[0], maker(idx_all))
+            injected.add(targets[0])
+    return injected, pruned_seen
+
+
+def _inject_int8(model, path, dtype):
+    """int8 直挂（旧名别名）：等价 `_inject_quant` 的 int8 档。"""
+    return _inject_quant(model, path, dtype)
+
+
+def move_qt_weights(module, device):
+    """把模块树里的 QuantizedTensor 权重搬到 device（module.to() 不会动它们）。"""
+    from comfy_kitchen.tensor.base import QuantizedTensor
+
+    target = torch.device(device)
+    for m in module.modules():
+        w = m.__dict__.get("weight")
+        if isinstance(w, QuantizedTensor) and w.device != target:
+            m.weight = w.to(device)
+
+
+def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
+    """int8 模式块级流式：QuantizedTensor 不是 Parameter，模块 .to() 搬不动，需显式搬运。"""
+    from comfy_kitchen.tensor.base import QuantizedTensor
+
+    blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
+    per_block = {}
+    for block in blocks:
+        per_block[id(block)] = [(m, m.__dict__["weight"]) for m in block.modules()
+                                if isinstance(m.__dict__.get("weight"), QuantizedTensor)]
+
+    def pre(mod, inputs):
+        mod.to(device)  # bf16 参数/buffer
+        for m, qt in per_block[id(mod)]:
+            m.weight = qt.to(device)
+
+    def post(mod, inputs, output):
+        mod.to(buffer_device)
+        for m, qt in per_block[id(mod)]:
+            m.weight = qt
+
+    handles = []
+    for block in blocks:
+        handles.append(block.register_forward_pre_hook(pre))
+        handles.append(block.register_forward_hook(post))
+    return handles
+
+
+def attach_block_streaming(model, buffer_device="cpu"):
+    """块级流式：每个 transformer block / refiner block 前向前上卡、算完回 CPU。
+
+    峰值显存 ≈ 单块权重 + 激活，与模型总大小解耦。torch 原生实现。
+    norm_out 的 AdaLayerNorm final_norm 是调用时惰性生成的子模块，
+    挂在 norm_out 设备所在处，因此 norm_out 也被流式搬运。
+    """
+    import os
+
+    debug = os.environ.get("NEO_DEBUG_VRAM") == "1"
+    blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
+
+    def live_mib():
+        return sum(p.numel() * p.element_size() for p in model.parameters()
+                   if p.device.type == "cuda") / 2**20
+
+    def make_hook(block):
+        def hook(mod, inputs):
+            mod.to("cuda")
+            return None
+        return hook
+
+    handles = []
+    for block in blocks:
+        handles.append(block.register_forward_pre_hook(make_hook(block)))
+
+    def _move_back_after(module, inputs, output):
+        module.to(buffer_device)
+
+    for i, block in enumerate(blocks):
+        if debug:
+            def dbg(mod, inputs, output, idx=i):
+                _move_back_after(mod, inputs, output)
+                print(f"[vram] after block {idx}: live {live_mib():.0f} MiB, "
+                      f"allocated {torch.cuda.memory_allocated()/2**20:.0f} MiB")
+                return None
+            handles.append(block.register_forward_hook(dbg))
+        else:
+            handles.append(block.register_forward_hook(_move_back_after))
+    return handles

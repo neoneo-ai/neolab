@@ -1,0 +1,45 @@
+__pycache__/
+.venv/
+# editable 安装产物（pip install -e . 生成，本机元数据，不入库）
+*.egg-info/
+.kilo
+kilo.json
+reports/*.json
+reports/*.pt
+# CLI 冒烟/两条腿对账证据件（每发一张图 + sidecar + timings 账）与临时账本 —— 本机证据，不入库
+# （只收临时命名，不用 reports/_* 宽匹配：那会把已入库的 images/_cmp_refA.py / images/_probe_*.py / images/_prompt_ref*.txt 证据脚本一起标掉）
+reports/cli_*/
+reports/*.jsonl
+reports/_full*
+reports/_t*.txt
+reports/_cli_*
+reports/_srv_*
+reports/_h.txt
+reports/_k.*
+logs/
+.pytest_cache/
+reports/*.png
+reports/comfy_out/
+reports/embeds/
+reports/samples/
+reports/*.log
+reports/*.mp4
+reports/*.wav
+reports/*.latents.pt
+reports/*_latents.pt
+_a4_keep
+tmp
+tmp/_*.py
+.clinerules
+reports/scratch/
+# M10 上游参照只读目录（本机临时，不入库）
+reports/spike/upstream/
+# M-Z2 出图判据脚本的图与逐发产物（体积大，验收以 txt/json 数字为准）
+reports/spike/zimage_t2i/
+# M21 性能对标的逐发产物（每发一张图 + 一份 sidecar：124 张图 ≈ 94 MB，不入库）
+# 验收以汇总报告 reports/perf/zimage_vs_comfyui.md 与两份汇总 json 为准
+reports/perf/m21_*.png
+reports/perf/m21_*.json
+reports/perf/_*.log
+reports/perf/_*.err
+

@@ -1,0 +1,52 @@
+...........FsF......                                                     [100%]
+================================== FAILURES ===================================
+_______________ test_moss_te_real_qwen35_positive_and_controls ________________
+
+        assert facts["layout"] == "classic"
+        assert facts["hidden"] == keymap.MOSS_TE_HIDDEN
+        assert not mte.te_signature(classic)
+    
+    
+    def test_moss_te_negative_wrong_width():
+        """同 v5 布局、hidden 2560（Qwen3.5-4B 形）必须判否：签名是布局 + 宽度两条。"""
+        narrow = _te_classic_fixture(hidden=2560)
+        v5_narrow = {"model.language_model." + k[len("model."):]: v for k, v in narrow.items()
+>                    if k.startswith("model.layers.")}
+E                    assert True is False
+
+tests\test_moss_header.py:237: AssertionError
+___________________ test_moss_te_real_file_matches_anatomy ____________________
+
+        assert rep["fused_segment_order"] == "unverified"
+        dit_header = {f"layers.{i}.{t}.weight": (1,) for i in (0, 1)
+                      for t in _LORA_TAILS if t not in ("proj.q", "proj.k", "proj.v")}
+        rep2 = mlora.read_moss_lora_header(ok, dit_header=dit_header)
+        assert rep2["dit_targets_present"] == len(specs) - 6   # 融合 qkv：拆开的 q/k/v 无裸键可落
+        rep3 = mlora.read_moss_lora_header(bad)
+        assert len(rep3["width_mismatch"]) == 1
+        assert rep3["width_mismatch"][0]["tail"] == "layers.0.proj.ffn_up_gate"
+        assert rep3["width_mismatch"][0]["expected"] == [keymap.MOSS_HIDDEN, keymap.MOSS_UP_GATE_WIDTH]
+    
+    
+>   def test_moss_lora_widths_single_source():
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   assert (True is False)
+
+tests\test_moss_header.py:442: AssertionError
+============================== warnings summary ===============================
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+    import pynvml  # type: ignore[import]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_moss_header.py::test_moss_te_real_qwen35_positive_and_controls
+FAILED tests/test_moss_header.py::test_moss_te_real_file_matches_anatomy - as...
+2 failed, 17 passed, 1 skipped, 31 deselected, 2 warnings in 238.38s (0:03:58)

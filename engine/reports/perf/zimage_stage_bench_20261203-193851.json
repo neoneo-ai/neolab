@@ -1,0 +1,145 @@
+{
+  "meta": {
+    "stamp": "20261203-193851",
+    "label": "b3_bf16_s1",
+    "argv": [],
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "family": "z_image",
+    "prompt": "a small red cube on a white table, studio light, sharp focus, product photo",
+    "models_requested": {
+      "denoiser": "zimage/z_image_turbo_bf16.safetensors"
+    },
+    "blocked_legs": 0,
+    "sizes": [
+      "832x1216"
+    ],
+    "steps": 1,
+    "rounds": 2,
+    "engine_policy_note": "出厂政策（M21）：check_determinism=False（首步双前向自检出厂关）；te_residency=cpu（条件塔 CPU 常驻，复用前 pinned 升回卡上）；denoiser_residency=cpu（批次 3：解码前落 CPU 常驻 + pinned 宿主缓冲复用，每发不重读去噪器）；一发收尾 session.settle() 交还缓存池（一发内不清池）"
+  },
+  "legs": [
+    {
+      "quant": "bf16",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 1,
+      "seed": 42,
+      "wall_seconds": 38.219,
+      "settle_seconds": 0.658,
+      "png_seconds": 0.099,
+      "stage_seconds": {
+        "denoiser_load": 10.33,
+        "condition_load": 9.044,
+        "condition": 1.456,
+        "step0": 3.746,
+        "sampling": 0.0,
+        "decode_load": 6.405,
+        "decode": 6.242
+      },
+      "condition_seconds": 1.457,
+      "mean_step_seconds": 1.018,
+      "step_seconds": [
+        1.018
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 12309817472,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 12309817472
+      },
+      "peak_bytes": 20559693824,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_b3_bf16_s1_20261203-193851_bf16_cpu_denfamily_1_z_image_832x1216_42.png",
+      "png_bytes": 823905,
+      "png_sha256": "8055a5a49e099d3dc4dc19ba178ec402539c6bfc55f3ca8ab6ffde28a36b70d1",
+      "vram_free_mib_before": 22839,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 12309817472,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "bf16",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 1,
+      "seed": 43,
+      "wall_seconds": 8.613,
+      "settle_seconds": 0.705,
+      "png_seconds": 0.088,
+      "stage_seconds": {
+        "denoiser_load": 0.456,
+        "condition_load": 0.313,
+        "condition": 0.141,
+        "step0": 1.06,
+        "sampling": 0.0,
+        "decode_load": 0.592,
+        "decode": 0.017
+      },
+      "condition_seconds": 0.14,
+      "mean_step_seconds": 0.593,
+      "step_seconds": [
+        0.593
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "denoiser": 1,
+        "te": 1
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 12309817472,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 12309817472
+      },
+      "peak_bytes": 20731537920,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_b3_bf16_s1_20261203-193851_bf16_cpu_denfamily_2_z_image_832x1216_43.png",
+      "png_bytes": 764577,
+      "png_sha256": "bd56735bf321c191da1d675ad3fc802e09f1447d0f78bbc580d44c118da5ba35",
+      "vram_free_mib_before": 22419,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 12309817472,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    }
+  ]
+}

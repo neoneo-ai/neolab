@@ -1,0 +1,7 @@
+48: ZIMAGE_LATENT_CHANNELS = 16
+66: ZIMAGE_SPATIAL_DOWN = 8               # Flux.1 AE 的空间下采样
+67: ZIMAGE_LATENT_ALIGN = 16              # AE /8 x patch 2
+68: ZIMAGE_SHIFT = 3.0                    # supported_models.py:1246-1249 ZImage.sampling_settings
+69: ZIMAGE_SIGMA_MAX = 1.0
+70: ZIMAGE_STEPS_DEFAULT = 9              # Turbo 出厂档（少步蒸馏）
+71: ZIMAGE_CFG_DEFAULT = 1.0

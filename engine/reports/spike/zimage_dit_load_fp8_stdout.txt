@@ -1,0 +1,9 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+== fp8: ZIT-NSW_Photorealistic_90_fp8.safetensors
+plan form=fp8 w=453 tmpl=453 quant=0 plain=453 zero=0 dropped=0 unmapped=0 shape_bad=0 prefixes=['model.diffusion_model.']
+arch dim=3840 heads=30/30 hd=128 ffn=10240 L=30 nr=2 cr=2 in=16 out=16 embed_in=64 cap=2560 pad=32
+load device=cuda t=12.1s filled=453 quantized=413 plain=40 zero=0 file=5.73GiB resident=5.73GiB
+forward sigma=1.0 832x1216 ctx=896 out=(1, 16, 104, 152) finite=True rms=1.2476 first=2.81s steady=0.54s peak=6.27GiB
+forward sigma=0.5 finite=True rms=1.0116
+forward sigma=0.0 finite=True rms=1.3118

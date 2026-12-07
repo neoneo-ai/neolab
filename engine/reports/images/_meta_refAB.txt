@@ -1,0 +1,20 @@
+== F:\comfy\Comfyui-WF-2026.8.8\ComfyUI\output\NeoAgent\2026-11-23_00004_.png  keys=['prompt']  size=864x1280
+  prompt: 8 nodes
+  [1] UNETLoader: unet_name=QwenImage2.1\qwen_image_2.1_int8_convrot.safetensors, weight_dtype=default
+  [2] CLIPLoader: clip_name=qwen3vl_8b_int8_convrot.safetensors, type=qwen_image
+  [3] VAELoader: vae_name=qwen_image_2.1_vae_bf16.safetensors
+  [4] TextEncodeQwenImage21: clip<-0, prompt=中国美女, negative_prompt=, vae<-0, resolution=0
+  [5] EmptyLatentImage: width=864, height=1280, batch_size=1
+  [6] KSampler: model<-0, seed=3661503154834421156, steps=25, cfg=1.0, sampler_name=euler, scheduler=simple, positive<-0, negative<-1, latent_image<-0, denoise=1.0
+  [7] VAEDecode: samples<-0, vae<-0
+  [8] SaveImage: images<-0, filename_prefix=NeoAgent/2026-11-23
+== F:\comfy\Comfyui-WF-2026.8.8\ComfyUI\output\NeoAgent\2026-11-23_00001_.png  keys=['prompt']  size=1024x576
+  prompt: 8 nodes
+  [1] UNETLoader: unet_name=QwenImage2.1\qwen_image_2.1_int8_convrot.safetensors, weight_dtype=default
+  [2] CLIPLoader: clip_name=qwen3vl_8b_int8_convrot.safetensors, type=qwen_image
+  [3] VAELoader: vae_name=qwen_image_2.1_vae_bf16.safetensors
+  [4] TextEncodeQwenImage21: clip<-0, prompt=古装美女, negative_prompt=, vae<-0, resolution=0
+  [5] EmptyLatentImage: width=1024, height=576, batch_size=1
+  [6] KSampler: model<-0, seed=226815474809770250, steps=25, cfg=1.0, sampler_name=euler, scheduler=simple, positive<-0, negative<-1, latent_image<-0, denoise=1.0
+  [7] VAEDecode: samples<-0, vae<-0
+  [8] SaveImage: images<-0, filename_prefix=NeoAgent/2026-11-23

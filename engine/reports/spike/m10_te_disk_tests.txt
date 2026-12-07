@@ -1,0 +1,43 @@
+F...                                                                     [100%]
+================================== FAILURES ===================================
+__________________ test_te_tokenizer_contract_on_local_files __________________
+
+    @pytest.mark.disk
+    def test_te_tokenizer_contract_on_local_files():
+        tok = q35.moss_tokenizer()
+        assert tok.pad_token == moss_te.MOSS_TE_TOKENIZER["pad_token"] == "<|endoftext|>"
+        assert tok.pad_token_id == moss_te.MOSS_TE_TOKENIZER["pad_id"] == 248044
+        im_start = tok.convert_tokens_to_ids(moss_te.MOSS_IM_START)
+        im_end = tok.convert_tokens_to_ids(moss_te.MOSS_IM_END)
+        think = tok.convert_tokens_to_ids(moss_te.MOSS_THINK_OPEN)
+        assert im_end == moss_te.MOSS_TE_TOKENIZER["eos_id"] == 248046
+        ids = q35.moss_encode_ids(tok, PROMPT)
+        assert ids[0] == im_start and ids[-2] == think and ids[-1] == 198   # 收尾 "<think>\n"
+        # add_special_tokens=False：模板自带的包裹符各出现一次，不被 tokenizer 再补一遍
+        assert ids.count(im_start) == 2 and ids.count(im_end) == 1
+        assert 846 in ids                                   # "user" 轮
+        empty = q35.moss_encode_ids(tok, "")
+        assert empty and len(empty) < len(ids)
+        assert empty == q35.moss_encode_ids(tok, "   ")    # 空串与全空白同回落
+        long = q35.moss_encode_ids(tok, "word " * 3000)
+>       assert len(long) == moss_te.MOSS_TE_TOKENIZER["hard_max_length"] == 4096
+E       assert 3011 == 4096
+E        +  where 3011 = len([248045, 846, 198, 1119, 3299, 3299, ...])
+
+tests\test_moss_te.py:70: AssertionError
+============================== warnings summary ===============================
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+    import pynvml  # type: ignore[import]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_moss_te.py::test_te_tokenizer_contract_on_local_files - ass...
+1 failed, 3 passed, 2 warnings in 71.53s (0:01:11)

@@ -1,0 +1,176 @@
+.F..F................................................................... [ 18%]
+........................................................................ [ 37%]
+........................................................................ [ 55%]
+.........................................................FF...F......... [ 74%]
+........................................................................ [ 93%]
+...........................                                              [100%]
+================================== FAILURES ===================================
+____________________________ test_import_direction ____________________________
+
+    def test_import_direction():
+        """R3���²㣨parts/quant/media/metrics ���ģ�飩���� import neolab.engine��"""
+        hits = scan_import_direction()
+        if hits != Counter(IMPORT_DIRECTION_BASELINE):
+>           _fail("R3 ��������", IMPORT_DIRECTION_BASELINE, dict(hits))
+
+tests\test_architecture.py:190: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+rule = 'R3 ��������', baseline = {}
+current = {'src/neolab/parts/moss/qwen35.py': 1}
+
+    def _fail(rule, baseline, current):
+        """��ʵ��ֵ��ɿ�ֱ��ճ���� BASELINE ���������������ƽ�ʱͬ����"""
+        print(f"\n[{rule}] ��ǰʵ�� = {current!r}")
+        print(f"[{rule}] ���ߵǼ� = {baseline!r}")
+>       raise AssertionError(f"{rule} Υ���������߲���������Υ�����޴��룻�޵�Υ����ͬ�����»��ߣ�")
+E       AssertionError: R3 �������� Υ���������߲���������Υ�����޴��룻�޵�Υ����ͬ�����»��ߣ�
+
+tests\test_architecture.py:96: AssertionError
+---------------------------- Captured stdout call -----------------------------
+
+[R3 ��������] ��ǰʵ�� = {'src/neolab/parts/moss/qwen35.py': 1}
+[R3 ��������] ���ߵǼ� = {}
+________________________ test_no_hardcoded_asset_paths ________________________
+
+    def test_no_hardcoded_asset_paths():
+        """R6�������/����㲻���Դ��̷��ʲ�·�� ���� �ʲ�·��Ψһ��Դ�� engine/registry.py��"""
+        hits = scan_abs_paths()
+        if hits != Counter(ABS_PATH_BASELINE):
+>           _fail("R6 �ʲ�·��Ψһ��Դ", ABS_PATH_BASELINE, dict(hits))
+
+tests\test_architecture.py:212: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+rule = 'R6 �ʲ�·��Ψһ��Դ'
+baseline = {'src/neolab/parts/h3/te.py': 4, 'src/neolab/parts/h3/sigmas.py': 3, 'src/neolab/parts/krea2/dit.py': 3, 'src/neolab/parts/h3/upscaler.py': 2, ...}
+current = {'src/neolab/parts/h3/sigmas.py': 3, 'src/neolab/parts/h3/tae.py': 1, 'src/neolab/parts/h3/te.py': 4, 'src/neolab/parts/h3/upscaler.py': 2, ...}
+
+    def _fail(rule, baseline, current):
+        """��ʵ��ֵ��ɿ�ֱ��ճ���� BASELINE ���������������ƽ�ʱͬ����"""
+        print(f"\n[{rule}] ��ǰʵ�� = {current!r}")
+        print(f"[{rule}] ���ߵǼ� = {baseline!r}")
+>       raise AssertionError(f"{rule} Υ���������߲���������Υ�����޴��룻�޵�Υ����ͬ�����»��ߣ�")
+E       AssertionError: R6 �ʲ�·��Ψһ��Դ Υ���������߲���������Υ�����޴��룻�޵�Υ����ͬ�����»��ߣ�
+
+tests\test_architecture.py:96: AssertionError
+---------------------------- Captured stdout call -----------------------------
+
+[R6 �ʲ�·��Ψһ��Դ] ��ǰʵ�� = {'src/neolab/parts/h3/sigmas.py': 3, 'src/neolab/parts/h3/tae.py': 1, 'src/neolab/parts/h3/te.py': 4, 'src/neolab/parts/h3/upscaler.py': 2, 'src/neolab/parts/krea2/dit.py': 3, 'src/neolab/parts/moss/qwen35.py': 3, 'src/neolab/parts/q21/dit.py': 2, 'src/neolab/parts/q21/vae.py': 2, 'src/neolab/parts/qwen3vl/te.py': 2, 'src/neolab/engine/families/minimaxh3.py': 1}
+[R6 �ʲ�·��Ψһ��Դ] ���ߵǼ� = {'src/neolab/parts/h3/te.py': 4, 'src/neolab/parts/h3/sigmas.py': 3, 'src/neolab/parts/krea2/dit.py': 3, 'src/neolab/parts/h3/upscaler.py': 2, 'src/neolab/parts/q21/dit.py': 2, 'src/neolab/parts/q21/vae.py': 2, 'src/neolab/parts/qwen3vl/te.py': 2, 'src/neolab/parts/h3/tae.py': 1, 'src/neolab/engine/families/minimaxh3.py': 1}
+__________ test_moss_hooks_are_explicit_not_ready[load_assets-args0] __________
+
+fn = <function load_assets at 0x000001A45772AB60>
+args = ([], 'cuda:0', torch.bfloat16)
+
+    @pytest.mark.parametrize("fn,args", [
+        (moss_family.load_assets, ([], "cuda:0", torch.bfloat16)),
+        (moss_family.condition, (None, None, "cuda:0", torch.bfloat16)),
+        (moss_family.apply_loras, (None, None, "cuda:0", torch.bfloat16)),
+        (moss_family.release_loras, (None, None, "cuda:0", torch.bfloat16)),
+    ])
+    def test_moss_hooks_are_explicit_not_ready(fn, args):
+        """�������� + LoRA ����������ʽ�� `component_not_ready`��������Ĭ������
+    
+        `prepare_latent` / `decode` �ѽ��ߣ�VAE ����·����������һ���
+        """
+        with pytest.raises(EngineError) as exc:
+            fn(*args)
+>       assert exc.value.code == "component_not_ready"
+E       AssertionError: assert 'model_required' == 'component_not_ready'
+E         
+E         - component_not_ready
+E         + model_required
+
+tests\test_moss_header.py:101: AssertionError
+___________ test_moss_hooks_are_explicit_not_ready[condition-args1] ___________
+
+fn = <function condition at 0x000001A45772AF20>
+args = (None, None, 'cuda:0', torch.bfloat16)
+
+    @pytest.mark.parametrize("fn,args", [
+        (moss_family.load_assets, ([], "cuda:0", torch.bfloat16)),
+        (moss_family.condition, (None, None, "cuda:0", torch.bfloat16)),
+        (moss_family.apply_loras, (None, None, "cuda:0", torch.bfloat16)),
+        (moss_family.release_loras, (None, None, "cuda:0", torch.bfloat16)),
+    ])
+    def test_moss_hooks_are_explicit_not_ready(fn, args):
+        """�������� + LoRA ����������ʽ�� `component_not_ready`��������Ĭ������
+    
+        `prepare_latent` / `decode` �ѽ��ߣ�VAE ����·����������һ���
+        """
+        with pytest.raises(EngineError) as exc:
+>           fn(*args)
+
+tests\test_moss_header.py:100: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+assets = None, req = None, device = 'cuda:0', dtype = torch.bfloat16
+force = False
+
+    def condition(assets, req, device, dtype, force=False):
+        """prompt -> DiT �������� `(B, S, 4096)`��Qwen3.5 �ı���ĩ�� hidden������ͷ��+ �����ȡ�
+    
+        �ھ���`parts/moss/te.py:MOSS_TE_COND` �������ο��� `moss_te_cond` ������һ������
+          �� �ٷ� chat template��`<|im_start|>user��assistant\n<think>`��+ `add_special_tokens=False`
+            + �� BOS + 4096 Ӳ�ضϣ�
+          �� ��/����**ͬһ����������**��pad ��������󳤶ȣ�������������� S ��Ȼ��ȣ�
+            CFG �� `cat([pos, neg])` ����λ����ģ��ο��� `moss_te_forward` �����������룩��
+          �� ���� prompt ʱ `mask.all()` ���� ���ڳ���һ�£���ע�� pad token��"prompt �� padding" �Ŀھ�����
+          �� ֻ�����һ�� hidden������ final RMSNorm����4096 ֱ�ӽ� DiT `text_embedder.proj`��
+            **�� concat 35 ����ͷ**��concat ���� 143360 ����DiT ����� 4096����
+        ���꼴ж�������� `te_unload_after_condition=True`��9 GB ����������ռ�������Դ档
+        """
+>       te = assets.get("te")
+             ^^^^^^^^^^
+E       AttributeError: 'NoneType' object has no attribute 'get'
+
+src\neolab\engine\families\moss.py:164: AttributeError
+__________________ test_moss_te_fixture_signature_and_facts ___________________
+
+    def test_moss_te_fixture_signature_and_facts():
+        """������ MOSS TE �� �ϳɼ���������������ռ���ͬ `keymap.MOSS_CFG_KEYS` �ĵ�λ����"""
+        facts = mte.te_facts(probe.MOSS_TE_FIXTURE)
+        assert mte.te_signature(probe.MOSS_TE_FIXTURE)
+        assert facts["layout"] == "v5"
+        assert facts["layers"] == [0, 7]
+        assert facts["n_layers"] == 8
+        assert facts["hidden"] == keymap.MOSS_TE_HIDDEN
+        assert facts["hidden_ok"] and facts["missing"] == []
+        assert facts["linear_attn_tails"] and facts["has_linear_attn"]
+        assert facts["has_visual_tower"] and facts["has_mtp"]
+        assert facts["vocab"] > 0
+>       assert facts["loadable"] is False
+E       assert True is False
+
+tests\test_moss_header.py:189: AssertionError
+============================== warnings summary ===============================
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+    import pynvml  # type: ignore[import]
+
+tests/test_engine_server_routes.py::test_routes
+tests/test_engine_server_routes.py::test_app_routes_are_the_contract
+  D:\Work\projects\neo-engine-lab\src\neolab\engine\server.py:32: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.
+  https://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config
+    app["api"] = api
+
+tests/test_model_krea2_units.py::test_nvfp4_direct_mount_matches_dequantized_reference
+  D:\Work\projects\neo-engine-lab\src\neolab\parts\krea2\dit.py:486: UserWarning: expandable_segments not supported on this platform (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\c10/cuda/CUDAAllocatorConfig.h:40.)
+    put_param(model, key, tensor.to(params[key].dtype).to(device), requires_grad=False)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_architecture.py::test_import_direction - AssertionError: R3...
+FAILED tests/test_architecture.py::test_no_hardcoded_asset_paths - AssertionE...
+FAILED tests/test_moss_header.py::test_moss_hooks_are_explicit_not_ready[load_assets-args0]
+FAILED tests/test_moss_header.py::test_moss_hooks_are_explicit_not_ready[condition-args1]
+FAILED tests/test_moss_header.py::test_moss_te_fixture_signature_and_facts - ...
+5 failed, 382 passed, 25 deselected, 5 warnings in 224.79s (0:03:44)

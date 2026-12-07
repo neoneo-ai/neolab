@@ -1,0 +1,26 @@
+[window] mode=unload (asked=unload) state=idle strata_free=0MiB expert_cache=9514MiB key=env
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[window] window open: torch_free=22839MiB nvidia_smi=22193MiB (min=18000MiB)
+[window] RUN python -m pytest tests -q -m gpu --tb=short
+.....                                                                    [100%]
+============================== warnings summary ===============================
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64
+  C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+    import pynvml  # type: ignore[import]
+
+tests/test_moss_dit_forward.py::test_forward_int8_parity_on_gpu
+  D:\Work\projects\neo-engine-lab\src\neolab\parts\moss\dit.py:689: UserWarning: expandable_segments not supported on this platform (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\c10/cuda/CUDAAllocatorConfig.h:40.)
+    out = out.to(device)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 passed, 576 deselected, 3 warnings in 82.06s (0:01:22)
+[window] restore (unload) ok=True in 64.05s free=22839MiB cache=9514MiB gate=ok
+[window] PASS rc=0 mode=unload -> reports/gpu_window_zimage_tierB.json

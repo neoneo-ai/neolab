@@ -1,0 +1,170 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 09:43:37.797000 16408 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+
+### 合成件自检守卫
+checks=18 ALL_OK
+
+### DiT · MOSS 正例
+Dirty-MossV2-CONVROT8.safetensors: prefixes=['model.diffusion_model.'] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 168, '.comfy_attention.config': 42, '.comfy_quant': 168} quant=int8_convrot family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': None, 'layers': (16, 64)}
+Moody-Moss-Mix-V6_00001__clean-fp8.safetensors: prefixes=['model.diffusion_model.'] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 185} quant=fp8_scaled family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': None, 'layers': (16, 64)}
+Moss-dirtyMoss_int8_convrot.safetensors: prefixes=['model.diffusion_model.'] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 168, '.comfy_attention.config': 42, '.comfy_quant': 168} quant=int8_convrot family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': None, 'layers': (16, 64)}
+moss_image_base_int8_convrot.safetensors: prefixes=[''] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 168, '.comfy_attention.config': 42, '.comfy_quant': 168} quant=int8_convrot family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': 16, 'layers': (16, 64)}
+moss_image_sft_int8_convrot.safetensors: prefixes=[''] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 168, '.comfy_attention.config': 42, '.comfy_quant': 168} quant=int8_convrot family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': 16, 'layers': (16, 64)}
+pornmasterMoss_v1.safetensors: prefixes=['', 'model.diffusion_model.'] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 168, '.comfy_quant': 168} quant=int8_convrot family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': None, 'layers': (16, 64)}
+snofsMossV1SFT_int8ConvRot.safetensors: prefixes=[''] n=42 measured=42 is_dit=True shape_ok=True bad=[] missing_required=[] unmapped=[] sidecars={'.weight_scale': 168, '.comfy_quant': 168} quant=int8_convrot family=moss
+    cfg={'hidden_size': 3072, 'num_heads': 24, 'head_dim': 128, 'ffn_dim': 8192, 'qkv_fused_width': 9216, 'up_gate_fused_width': 16384, 'out_proj_width': 3072, 'latent_channels': 32, 'patch_size': 2, 'embedder_in_channels': 128, 'unpatch_out_channels': 128, 'text_embedder_in_channels': 4096, 'modulation_tokens': 6, 'head_modulation_tokens': 2, 'time_embedding_in': 256, 'time_embedding_layers': 2, 'rope_elements': 16, 'layers': (16, 64)}
+
+### DiT · 控制族负例
+z_image_bf16: moss_is_dit=False family=unsupported(family_unsupported) quant=plain
+z_image_turbo_i8: moss_is_dit=False family=unsupported(family_unsupported) quant=int8_convrot
+krea2_turbo_fp8: moss_is_dit=False family=krea2 quant=fp8
+q21_int8: moss_is_dit=False family=qwen21 quant=int8_convrot
+h3_fl2va_i8: moss_is_dit=False family=minimax_h3 quant=int8_convrot
+flux2_klein_fp8: moss_is_dit=False family=unsupported(family_unsupported) quant=fp8_scaled
+q2511_fp8: moss_is_dit=False family=unsupported(family_unsupported) quant=fp8
+
+### DiT · 骨架/装载对账计划（header-only）
+Dirty-MossV2-CONVROT8.safetensors: form=int8_convrot prefixes=['model.diffusion_model.'] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=378 template_keys=378 quantized=168 plain=210 zero_fill=0 dropped=378 unmapped=[] shape_bad=[]
+    dropped 样本=['model.diffusion_model.layers.0.comfy_attention.config', 'model.diffusion_model.layers.0.proj.ffn_down.comfy_quant', 'model.diffusion_model.layers.0.proj.ffn_down.weight_scale'] prefixes_seen=['model.diffusion_model.']
+Moody-Moss-Mix-V6_00001__clean-fp8.safetensors: form=fp8_scaled prefixes=['model.diffusion_model.'] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=378 template_keys=378 quantized=185 plain=193 zero_fill=0 dropped=185 unmapped=[] shape_bad=[]
+    dropped 样本=['model.diffusion_model.final_linear_video.weight_scale', 'model.diffusion_model.layers.0.proj.ffn_down.weight_scale', 'model.diffusion_model.layers.0.proj.ffn_up_gate.weight_scale'] prefixes_seen=['model.diffusion_model.']
+Moss-dirtyMoss_int8_convrot.safetensors: form=int8_convrot prefixes=['model.diffusion_model.'] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=378 template_keys=378 quantized=168 plain=210 zero_fill=0 dropped=378 unmapped=[] shape_bad=[]
+    dropped 样本=['model.diffusion_model.layers.0.comfy_attention.config', 'model.diffusion_model.layers.0.proj.ffn_down.comfy_quant', 'model.diffusion_model.layers.0.proj.ffn_down.weight_scale'] prefixes_seen=['model.diffusion_model.']
+moss_image_base_int8_convrot.safetensors: form=int8_convrot prefixes=[''] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=379 template_keys=378 quantized=168 plain=210 zero_fill=0 dropped=379 unmapped=[] shape_bad=[]
+    dropped 样本=['layers.0.comfy_attention.config', 'layers.0.proj.ffn_down.comfy_quant', 'layers.0.proj.ffn_down.weight_scale'] prefixes_seen=['']
+moss_image_sft_int8_convrot.safetensors: form=int8_convrot prefixes=[''] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=379 template_keys=378 quantized=168 plain=210 zero_fill=0 dropped=379 unmapped=[] shape_bad=[]
+    dropped 样本=['layers.0.comfy_attention.config', 'layers.0.proj.ffn_down.comfy_quant', 'layers.0.proj.ffn_down.weight_scale'] prefixes_seen=['']
+pornmasterMoss_v1.safetensors: form=int8_convrot prefixes=['', 'model.diffusion_model.'] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=378 template_keys=378 quantized=168 plain=210 zero_fill=0 dropped=336 unmapped=[] shape_bad=[]
+    dropped 样本=['layers.0.proj.ffn_down.comfy_quant', 'layers.0.proj.ffn_up_gate.comfy_quant', 'layers.0.proj.o.comfy_quant'] prefixes_seen=['', 'model.diffusion_model.']
+snofsMossV1SFT_int8ConvRot.safetensors: form=int8_convrot prefixes=[''] layers=42 dim=3072 ffn=8192 heads=24x128 fused_qkv=True latent_in=128 text_dim=4096 weight_keys=379 template_keys=378 quantized=168 plain=210 zero_fill=0 dropped=337 unmapped=[] shape_bad=[]
+    dropped 样本=['layers.0.proj.ffn_down.comfy_quant', 'layers.0.proj.ffn_down.weight_scale', 'layers.0.proj.ffn_up_gate.comfy_quant'] prefixes_seen=['']
+z_image_bf16: rejected=family_unsupported
+z_image_turbo_i8: rejected=family_unsupported
+krea2_turbo_fp8: rejected=family_unsupported
+q21_int8: rejected=family_unsupported
+h3_fl2va_i8: rejected=family_unsupported
+flux2_klein_fp8: rejected=family_unsupported
+q2511_fp8: rejected=family_unsupported
+
+### DiT 前向 · 数学口径（参照公式逐段）
+    mod_order=['shift1', 'scale1', 'gate1', 'shift2', 'scale2', 'gate2']
+    head_mod_order=['shift', 'scale']
+    rope_axes=['r', 'f', 'h', 'w'] x 32
+    pe_pairs=64
+    pe_pairs_eq_head_dim_half=True
+    fused_segment_order_ref={'proj.qkv': ('proj.q', 'proj.k', 'proj.v'), 'proj.ffn_up_gate': ('proj.ffn_up', 'proj.ffn_gate')}
+    fused_segment_order_evidence=reference:ldm_moss_image_model.py:144/153-155
+    lora_fused_segment_order_local=unverified
+    situ_formula_matches_reference=True
+    timestep_embedding_matches_krea2=True
+    ids_image_f_eq_text_len=True
+    ids_ref_r_axis=True
+    not_ready_stage=lora_injection
+    blockers=['visual_tower_no_consumer', 'moss_lora_injection_missing', 'moss_forward_sampling_chain_parity']
+
+### 采样口径 · 官方模板 / 官方配置 / sigma 表
+    supported_models.py: class_hit=True multiplier=1.0 shift=5.0
+    workflow_file=image_moss_image_t2i.json
+      UNETLoader#29: ['MOSS\\moss_image_sft_int8_convrot.safetensors', 'default']
+      CLIPLoader#31: ['qwen3.5_9b_int8_convrot.safetensors', 'moss_image', 'default']
+      KSampler#32: [438829726369282, 'randomize', 25, 2.5, 'er_sde', 'simple', 1]
+      VAELoader#33: ['flux2-vae_small.safetensors']
+      ComfySwitchNode#35: [True]
+      EmptyFlux2LatentImage#36: [1024, 1024, 1]
+      SkipLayerGuidanceDiTSimple#39: ['', '22', 0, 0.5]
+      ComfySwitchNode#40: [False]
+    workflow_file=▶MOSS-Image-25步Spectrum加速+Krea2二采（W自用）+.json
+      KSampler#16: [666, 'randomize', 25, 2.5, 'er_sde', 'simple', 1]
+      VAELoader#27: ['flux2-vae_small.safetensors']
+      UNETLoader#28: ['MOSS\\Moss-dirtyMoss_int8_convrot.safetensors', 'default']
+      CLIPLoader#29: ['qwen3.5_9b_int8_convrot.safetensors', 'moss_image', 'default']
+      SpectrumMOSSImageAdaptive#30: [7, 1, 1, 2, 2, 0.5, 'main_device', 1, 0.75]
+      UNETLoader#269: ['Krea2\\Krea2-日常相机Softrealism_v10_int8-★★★★真实高清.safetensors', 'default']
+      CLIPLoader#270: ['qwen3vl_4b_fp8_scaled.safetensors', 'krea2', 'default']
+      VAELoader#271: ['qwen_image_vae.safetensors']
+      LatentUpscaleBy#275: ['bicubic', 1.2]
+      KSamplerAdvanced#276: ['enable', 1023341120218104, 'randomize', 8, 1, 'er_sde', 'beta', 4, 99, 'disable']
+    template UNETLoader moss_image_sft_int8_convrot.safetensors: 本机有件 layers=42 family=moss
+    template CLIPLoader qwen3.5_9b_int8_convrot.safetensors: 本机有件 layout=v5 n=32 hidden=4096 sig=True loadable=True
+    template VAELoader flux2-vae_small.safetensors: 本机有件 bn_mode=running_stats latent_ch=32 sig=True kind=image loadable=True
+    template VAELoader flux2-vae_small.safetensors: 本机有件 bn_mode=running_stats latent_ch=32 sig=True kind=image loadable=True
+    template UNETLoader Moss-dirtyMoss_int8_convrot.safetensors: 本机有件 layers=42 family=moss
+    template CLIPLoader qwen3.5_9b_int8_convrot.safetensors: 本机有件 layout=v5 n=32 hidden=4096 sig=True loadable=True
+    template UNETLoader Krea2-日常相机Softrealism_v10_int8-★★★★真实高清.safetensors: 本机有件 非 MOSS DiT（family_unsupported）
+    template CLIPLoader qwen3vl_4b_fp8_scaled.safetensors: 本机有件 layout=classic n=36 hidden=2560 sig=False loadable=True
+    template VAELoader qwen_image_vae.safetensors: 本机有件 bn_mode=None latent_ch=None sig=False kind=video loadable=True
+    family SAMPLING: shift=5.0 kernels=['euler', 'er_sde'] schedulers=['simple'] default_steps=25
+    kernels_subset_of_STEP_KERNELS=True er_sde_implemented=True
+    er_sde smoke: seed_repeat=True seed_matters=True finite=True
+    sigmas[25]: head=[1.0, 0.991736, 0.982906] tail=[0.30303, 0.172414, 0.0] monotone=True
+    模板默认开关：SLG off（ComfySwitchNode False -> on_false 直连模型）、prompt upsampler on（switch True，走同一发 TE）；负 prompt 在 -> cfg 2.5 是双路 CFG
+
+### DiT 前向 · 上游模型类 parity（`moss_ref_runner` 垫片）
+    upstream=ldm_moss_image_model.py in_training=True
+    math: timestep_bitwise=True rope_bitwise=True situ_bitwise=True
+    forward fused=True seed=0 hw=4x6 text=7: max_abs=0.000e+00 cos=1.000000000
+    forward fused=False seed=0 hw=4x6 text=7: max_abs=0.000e+00 cos=1.000000000
+    bitwise_all=True worst_max_abs=0.000e+00
+
+### TE · 签名正/负例
+MOSS_TE 合成键自检: sig=True layout=v5 n=8 hidden=4096 hidden_ok=True vocab=248320 missing=[] linear_attn=True tails=['linear_attn.conv1d', 'linear_attn.in_proj_qkv'] visual=True mtp=True loadable=True blockers=['visual_tower_no_consumer']
+MOSS_te: 本机无此件（text_encoders/MOSS-Image-Dev-2606-Base_te.safetensors）
+qwen3.5_9b_i8: sig=True family=moss layout=v5 n=32 range=[0, 31] hidden=4096 hidden_ok=True vocab=248320 missing=[] loadable=True
+    linear_attn=True tails=['linear_attn.A_log', 'linear_attn.conv1d', 'linear_attn.dt_bias', 'linear_attn.in_proj_a', 'linear_attn.in_proj_b', 'linear_attn.in_proj_qkv', 'linear_attn.in_proj_z', 'linear_attn.norm', 'linear_attn.out_proj'] visual=True mtp=True dtypes={'F32': 365, 'BF16': 410, 'I8': 317, 'U8': 317} sidecars={'weight_scale': 317, 'comfy_quant': 317} embed=model.language_model.embed_tokens.weight norm=model.language_model.norm.weight lm_head=lm_head.weight attn_tails=True mlp_tails=True meta=['format'] blockers=['visual_tower_no_consumer']
+qwen3.5_4b_fp8: sig=False family=unsupported(te_family_unsupported) layout=v5 n=32 range=[0, 31] hidden=2560 hidden_ok=False vocab=248320 missing=['lm_head'] loadable=True
+    linear_attn=True tails=['linear_attn.A_log', 'linear_attn.conv1d', 'linear_attn.dt_bias', 'linear_attn.in_proj_a', 'linear_attn.in_proj_b', 'linear_attn.in_proj_qkv', 'linear_attn.in_proj_z', 'linear_attn.norm', 'linear_attn.out_proj'] visual=True mtp=True dtypes={'F32': 48, 'BF16': 442, 'F8_E4M3': 248} sidecars={} embed=model.language_model.embed_tokens.weight norm=model.language_model.norm.weight lm_head= attn_tails=True mlp_tails=True meta=['conversion', 'converted_to', 'format', 'inverse_transforms', 'mtp_source'] blockers=['visual_tower_no_consumer']
+qwen3vl_8b_i8: sig=False family=qwen21 layout=classic n=36 range=[0, 35] hidden=4096 hidden_ok=True vocab=151936 missing=[] loadable=True
+    linear_attn=False tails=[] visual=True mtp=False dtypes={'F32': 254, 'BF16': 496, 'I8': 254, 'U8': 254} sidecars={'weight_scale': 254, 'comfy_quant': 254} embed=model.embed_tokens.weight norm=model.norm.weight lm_head=lm_head.weight attn_tails=True mlp_tails=True meta=['format'] blockers=['visual_tower_no_consumer']
+qwen_3_4b: sig=False family=unsupported(te_family_unsupported) layout=classic n=36 range=[0, 35] hidden=2560 hidden_ok=False vocab=151936 missing=['lm_head'] loadable=True
+    linear_attn=False tails=[] visual=False mtp=False dtypes={'BF16': 398} sidecars={} embed=model.embed_tokens.weight norm=model.norm.weight lm_head= attn_tails=True mlp_tails=True meta=[] blockers=['visual_tower_no_consumer']
+
+### VAE · 签名正/负例
+MOSS_AE 合成键自检: sig=True kind=image latent_ch=32 packed_ch=64 ok=True bn=True quant_conv=[64, 64, 1, 1] post_quant_conv=[32, 32, 1, 1] conv_dims=[4] 5d=False enc=[128, 3, 3, 3] dec=[3, 96, 3, 3] keys=16 missing=[] mismatch=[] loadable=True blockers=[]
+MOSS_ae: 本机无此件（vae/MOSS/MOSS-Image-Dev-2606-Base_ae.safetensors）
+flux2_vae: sig=True kind=image family=moss registry_kind=image keys=251 latent_ch=32 ok=True quant_conv=[64, 64, 1, 1] post_quant_conv=[32, 32, 1, 1] bn=True bn_mode=running_stats conv_dims=[4] 5d=False dec_in_proj=False missing=[] mismatch=[] dtypes={'I64': 1, 'F32': 250} loadable=True blockers=[]
+flux2_vae_small: sig=True kind=image family=moss registry_kind=image keys=251 latent_ch=32 ok=True quant_conv=[64, 64, 1, 1] post_quant_conv=[32, 32, 1, 1] bn=True bn_mode=running_stats conv_dims=[4] 5d=False dec_in_proj=False missing=[] mismatch=[] dtypes={'I64': 1, 'F32': 250} loadable=True blockers=[]
+ae_plain: sig=False kind= family=unsupported(vae_family_unsupported) registry_kind= keys=244 latent_ch=None ok=False quant_conv=None post_quant_conv=None bn=False bn_mode=None conv_dims=[4] 5d=False dec_in_proj=False missing=['quant_conv.weight', 'post_quant_conv.weight'] mismatch=[] dtypes={'F32': 244} loadable=True blockers=[]
+qwen_vae: sig=False kind=video family=krea2 registry_kind=image keys=194 latent_ch=None ok=False quant_conv=None post_quant_conv=None bn=False bn_mode=None conv_dims=[4, 5] 5d=True dec_in_proj=False missing=['quant_conv.weight', 'post_quant_conv.weight', 'encoder.conv_in.weight', 'decoder.conv_out.weight'] mismatch=[] dtypes={'BF16': 194} loadable=True blockers=[]
+q21_vae: sig=False kind=video family=qwen21 registry_kind=image keys=238 latent_ch=None ok=False quant_conv=None post_quant_conv=None bn=False bn_mode=None conv_dims=[4, 5] 5d=True dec_in_proj=False missing=['quant_conv.weight', 'post_quant_conv.weight', 'encoder.conv_in.weight', 'decoder.conv_out.weight'] mismatch=[] dtypes={'BF16': 238} loadable=True blockers=[]
+krea2_vae: sig=False kind=video family=krea2 registry_kind=image keys=194 latent_ch=None ok=False quant_conv=None post_quant_conv=None bn=False bn_mode=None conv_dims=[4, 5] 5d=True dec_in_proj=False missing=['quant_conv.weight', 'post_quant_conv.weight', 'encoder.conv_in.weight', 'decoder.conv_out.weight'] mismatch=[] dtypes={'F32': 194} loadable=True blockers=[]
+h3_video_vae: sig=False kind=video family=minimax_h3 registry_kind=video keys=562 latent_ch=24 ok=False quant_conv=[48, 48, 1, 1, 1] post_quant_conv=[24, 24, 1, 1, 1] bn=False bn_mode=None conv_dims=[5] 5d=True dec_in_proj=False missing=['decoder.conv_out.weight'] mismatch=[{'key': 'quant_conv.weight', 'shape': [48, 48, 1, 1, 1], 'expected': [64, 64, 1, 1]}, {'key': 'post_quant_conv.weight', 'shape': [24, 24, 1, 1, 1], 'expected': [32, 32, 1, 1]}] dtypes={'F16': 562} loadable=True blockers=[]
+h3_audio_vae: sig=False kind=audio family=minimax_h3 registry_kind=audio keys=917 latent_ch=None ok=False quant_conv=None post_quant_conv=None bn=False bn_mode=None conv_dims=[] 5d=False dec_in_proj=True missing=['quant_conv.weight', 'post_quant_conv.weight', 'encoder.conv_in.weight', 'decoder.conv_out.weight'] mismatch=[] dtypes={'F32': 917} loadable=True blockers=[]
+zimage_vae: sig=False kind= family=unsupported(vae_family_unsupported) registry_kind= keys=244 latent_ch=None ok=False quant_conv=None post_quant_conv=None bn=False bn_mode=None conv_dims=[4] 5d=False dec_in_proj=False missing=['quant_conv.weight', 'post_quant_conv.weight'] mismatch=[] dtypes={'F32': 244} loadable=True blockers=[]
+
+### Flux2 AE · builder 真件往返（diffusers 骨架 + 潜空间 BN）
+    flux2-vae_small.safetensors: keys=251 (model=248 + bn=3) bn_channels=128 latent=32 patch=2 load_s=0.61
+    roundtrip: img=(1, 3, 64, 64) -> z=(1, 128, 4, 4) -> out=(1, 3, 64, 64) latent_mean=-0.1604 latent_std=0.8769 latent_absmax=5.4763 mse=0.00226 enc_s=0.05 dec_s=0.04 det=True
+
+### LoRA · MOSS 正例
+Moss-RealismEnhancer-V1.safetensors: signature=True family=moss keys=493 pairs=246 mapped=246 ranks={'16': 246} targets={'proj.ffn_down': 41, 'proj.ffn_up_gate': 41, 'proj.k': 41, 'proj.o': 41, 'proj.q': 41, 'proj.v': 41} layers=41 layer_range=[0, 41] prefix='diffusion_model.' forms={'diffusers': 246} alpha=0 fused={'proj.qkv': 123} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=123 unmapped=[]
+moss_pussy_lora_v3.0_8steps.safetensors: signature=True family=moss keys=505 pairs=168 mapped=168 ranks={'288': 168} targets={'proj.ffn_down': 42, 'proj.ffn_up_gate': 42, 'proj.o': 42, 'proj.qkv': 42} layers=42 layer_range=[0, 41] prefix='diffusion_model.' forms={'diffusers': 168} alpha=168 fused={} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=168 unmapped=[]
+moss_pussy_lora_v3.0_face.safetensors: signature=True family=moss keys=337 pairs=168 mapped=168 ranks={'32': 168} targets={'proj.ffn_down': 42, 'proj.ffn_up_gate': 42, 'proj.o': 42, 'proj.qkv': 42} layers=42 layer_range=[0, 41] prefix='diffusion_model.' forms={'diffusers': 168} alpha=0 fused={} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=168 unmapped=[]
+MysticXXX-Moss-V1.safetensors: signature=True family=moss keys=493 pairs=246 mapped=246 ranks={'32': 246} targets={'proj.ffn_down': 41, 'proj.ffn_up_gate': 41, 'proj.k': 41, 'proj.o': 41, 'proj.q': 41, 'proj.v': 41} layers=41 layer_range=[0, 41] prefix='diffusion_model.' forms={'diffusers': 246} alpha=0 fused={'proj.qkv': 123} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=123 unmapped=[]
+PenisLoraMossNoTriggerwords.safetensors: signature=True family=moss keys=757 pairs=252 mapped=252 ranks={'18': 252} targets={'proj.ffn_down': 42, 'proj.ffn_up_gate': 42, 'proj.k': 42, 'proj.o': 42, 'proj.q': 42, 'proj.v': 42} layers=42 layer_range=[0, 41] prefix='' forms={'kohya': 252} alpha=252 fused={'proj.qkv': 126} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=126 unmapped=[]
+PornMaster_Moss_Detail_Slider_V1.safetensors: signature=True family=moss keys=421 pairs=210 mapped=210 ranks={'1': 210} targets={'proj.ffn_down': 35, 'proj.ffn_up_gate': 35, 'proj.k': 35, 'proj.o': 35, 'proj.q': 35, 'proj.v': 35} layers=35 layer_range=[0, 41] prefix='diffusion_model.' forms={'diffusers': 210} alpha=0 fused={'proj.qkv': 105} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=105 unmapped=[]
+PornMaster_Moss_Realism_slider_V1.safetensors: signature=True family=moss keys=229 pairs=114 mapped=114 ranks={'1': 114} targets={'proj.ffn_down': 19, 'proj.ffn_up_gate': 19, 'proj.k': 19, 'proj.o': 19, 'proj.q': 19, 'proj.v': 19} layers=19 layer_range=[23, 41] prefix='diffusion_model.' forms={'diffusers': 114} alpha=0 fused={'proj.qkv': 57} seg_order=unverified width_mismatch=[] sidecars=0 dit_targets_present=57 unmapped=[]
+
+### LoRA · 控制族负例
+zimage_lora: moss_lora_sig=False family=unsupported(lora_family_unsupported)
+krea2_lora: moss_lora_sig=False family=krea2
+q21_lora: moss_lora_sig=False family=qwen21
+h3_lora: moss_lora_sig=False family=minimax_h3
+f2k_lora: moss_lora_sig=False family=unsupported(lora_family_unsupported)
+q2511_lora: moss_lora_sig=False family=unsupported(lora_family_unsupported)
+
+### 注册表查表
+MOSS DiT: family=moss quant=int8_convrot status=preview cfg={'family': 'moss', 'status': 'preview', 'hidden_size': 3072, 'num_layers': 42, 'ffn_dim': 8192, 'latent_channels': 32, 'patch_size': 2, 'shift_source': 'comfy_supported_models', 'not_ready_stage': 'lora_injection'}
+Z-Image DiT: family=unsupported(family_unsupported) quant=plain status=stable cfg={'family': None, 'status': None, 'hidden_size': None, 'num_layers': None, 'ffn_dim': None, 'latent_channels': None, 'patch_size': None, 'shift_source': None, 'not_ready_stage': None}
+MOSS_te: 本机无此件 family=None
+qwen3.5_9b_i8: 本机有此件 family=moss
+MOSS_ae: 本机无此件 family=None
+flux2_vae_small: 本机有此件 family=moss
+moss family: id=moss status=preview ready=['detect', 'cfg_from_header', 'lora_detect', 'te_detect', 'vae_detect', 'vae_kind', 'lora_pairing', 'lora_width_enforce', 'dit_arch_from_header', 'dit_skeleton', 'dit_load', 'dit_keymap_plan', 'dit_forward_t2i', 'dit_forward_ref_model_parity', 'predict', 'load_assets:vae', 'load_assets:te', 'condition', 'qwen35_te_builder', 'qwen35_encode', 'prepare_latent', 'decode'] blocked=['apply_loras', 'release_loras'] TE_LOADABLE=True VAE_LOADABLE=True LORA_INJECT_READY=False blockers=['visual_tower_no_consumer', 'moss_lora_injection_missing', 'moss_forward_sampling_chain_parity']
+    note=识别/签名/cfg/解析期执法 + DiT 骨架装载（逐键对账、int8 直挂）+ T2I 主路前向（四轴 RoPE / 6 段 adaLN / situ / 联合序列，公式逐段对账 + 上游模型类逐位同）+Qwen3.5 条件塔装载（header 逐位对账 + 量化码直挂 + strict 逐键对账）+ 官方模板条件编码（末层 hidden 单抽头 (1,S,4096)，编完卸塔）+ CFG 负向腿双批前向 可用；参图条件面（ref_latents/ref_kv）、LoRA 注入、采样链/融合核 parity 显式 not_ready

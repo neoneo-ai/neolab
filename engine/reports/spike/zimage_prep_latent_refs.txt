@@ -1,0 +1,47 @@
+
+> src\neolab\engine\families\krea2.py:85:def prepare_latent(assets, req, cond, device, dtype):
+  src\neolab\engine\families\krea2.py:86:    lh, lw = KREA2.latent.grid(req.height, req.width)
+  src\neolab\engine\families\krea2.py:87:    g = torch.Generator(device="cpu").manual_seed(req.seed)
+  src\neolab\engine\families\krea2.py:88:    x = torch.randn(1, assets["cfg"]["channels"], lh, lw, generator=g)
+  src\neolab\engine\families\krea2.py:89:    return x.to(device=device, dtype=dtype)
+  src\neolab\engine\families\krea2.py:90:
+  src\neolab\engine\families\krea2.py:91:
+  src\neolab\engine\families\krea2.py:92:def predict(assets, x, sigma, cond, req, device, dtype):
+  src\neolab\engine\families\krea2.py:93:    """模型侧 time_factor=1000 会乘回，所以这里传 sigma 本体（与 b12 的 `step()` 逐字同）。"""
+  src\neolab\engine\families\krea2.py:94:    t = torch.full((1,), float(sigma), device=device, dtype=dtype)
+  src\neolab\engine\families\krea2.py:95:    return assets["dit"](x, t, cond["context"], ref_latents=cond["ref_latents"],
+  src\neolab\engine\families\krea2.py:96:                         ref_method=cond["ref_method"])
+  src\neolab\engine\families\krea2.py:97:
+  src\neolab\engine\families\krea2.py:98:
+  src\neolab\engine\families\krea2.py:99:def decode(assets, x, req, device, dtype):
+> src\neolab\engine\families\moss.py:217:def prepare_latent(assets, req, cond, device, dtype):
+  src\neolab\engine\families\moss.py:218:    """空潜变量：`(1, 32, H/8, W/8)`（**AE 格**）。
+  src\neolab\engine\families\moss.py:219:
+  src\neolab\engine\families\moss.py:220:    格序与采样循环一致：`predict` 内部 patchify（32ch H/8 -> 128ch H/16）喂 DiT，
+  src\neolab\engine\families\moss.py:221:    出口 unpatchify 回 AE 格；`decode` 再 patchify 一次交给 Flux2 AE。噪声按 `req.seed`
+  src\neolab\engine\families\moss.py:222:    在 CPU 生成再搬设备（跨设备逐位复现）。
+  src\neolab\engine\families\moss.py:223:    """
+  src\neolab\engine\families\moss.py:224:    lh, lw = MOSS.latent.grid(req.height, req.width)                 # H/8, W/8
+  src\neolab\engine\families\moss.py:225:    g = torch.Generator(device="cpu").manual_seed(req.seed)
+  src\neolab\engine\families\moss.py:226:    x = torch.randn(1, LATENT_CHANNELS, lh, lw, generator=g)
+  src\neolab\engine\families\moss.py:227:    return x.to(device=device, dtype=dtype)
+  src\neolab\engine\families\moss.py:228:
+  src\neolab\engine\families\moss.py:229:
+  src\neolab\engine\families\moss.py:230:def predict(assets, x, sigma, cond, req, device, dtype):
+  src\neolab\engine\families\moss.py:231:    """T2I 主路前向挂钩（第二刀·第二层）：patchify -> DiT -> unpatchify。
+> src\neolab\engine\families\qwen21.py:151:def prepare_latent(assets, req, cond, device, dtype):
+  src\neolab\engine\families\qwen21.py:152:    lh, lw = QWEN21.latent.grid(req.height, req.width)
+  src\neolab\engine\families\qwen21.py:153:    g = torch.Generator(device="cpu").manual_seed(req.seed)
+  src\neolab\engine\families\qwen21.py:154:    # txt2img 初始噪声不做 mean/std 归一（范本 prepare_latents），原样 pack
+  src\neolab\engine\families\qwen21.py:155:    noise = torch.randn(1, QWEN21.latent.latent_channels, 1, lh, lw, generator=g)
+  src\neolab\engine\families\qwen21.py:156:    return pack_latents(noise.to(device=device, dtype=dtype))
+  src\neolab\engine\families\qwen21.py:157:
+  src\neolab\engine\families\qwen21.py:158:
+  src\neolab\engine\families\qwen21.py:159:def predict(assets, x, sigma, cond, req, device, dtype):
+  src\neolab\engine\families\qwen21.py:160:    ts = (torch.tensor(float(sigma), dtype=torch.float32, device=device) * 1000).to(dtype) / 1000
+  src\neolab\engine\families\qwen21.py:161:    x_full = torch.cat([cond["ref_tokens"], x], dim=1) if cond["ref_tokens"] is not None else x
+  src\neolab\engine\families\qwen21.py:162:    with torch.no_grad():
+  src\neolab\engine\families\qwen21.py:163:        p = assets["dit"](hidden_states=x_full, timestep=ts.expand(1), **cond["kw"])[0][:, -x.shape[1]:]
+  src\neolab\engine\families\qwen21.py:164:        if cond["neg_kw"] is not None and req.cfg > 1.0:
+  src\neolab\engine\families\qwen21.py:165:            n = assets["dit"](hidden_states=x_full, timestep=ts.expand(1),
+

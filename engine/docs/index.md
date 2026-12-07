@@ -1,0 +1,69 @@
+# 文档索引（neo-engine-lab）
+
+文档按**功能模块**组织，不按里程碑编号（依据：`.clinerules/env.md`「现在开始不用里程碑编号……
+直接基于功能模块命名」）。本目录与 `README.md` 已不带里程碑编号；旧编号只剩在
+`reports/` 的证据正文与 `src/`、`tests/`、`scripts/` 的溯源注释里（那是历史账，不追改）。
+新旧对照表在 [`reports/index.md`](../reports/index.md) §3。
+
+---
+
+## 1. 文档分层
+
+| 层 | 文件 | 读它干什么 |
+|---|---|---|
+| 入口 | [`../README.md`](../README.md) | 项目是什么、模块地图、命令行入口、许可 |
+| 宪法 | [`architecture.md`](architecture.md) | **分层与依赖方向的唯一权威**；改代码前先读；`tests/test_architecture.py` 按它执法（R1–R5 + 棘轮基线） |
+| 契约 | [`engine_api.md`](engine_api.md) | HTTP 路由、CLI 参数面与退出码、家族识别（基模 / LoRA / TE / VAE）、显存窗口 |
+| 家族 | [`z_image.md`](z_image.md) | Z-Image 的识别面、DiT 几何、采样链、LoRA、性能账 |
+| 运行 | [`../RUNTIME.md`](../RUNTIME.md) | 解释器、三个环境变量、测试 lane 与资源门禁、启动期 import 预算 |
+| 证据 | [`../reports/index.md`](../reports/index.md) | 验收报告与判定表按模块归档；旧里程碑名对照；运行时落点清单 |
+| 技能 | [`../skills/neolab/SKILL.md`](../skills/neolab/SKILL.md) | agent 任务式 cookbook：出图/出片/查询/常驻服务/取件/预装载/显存窗口的可复制配方（Kilo 经根 `kilo.json` 的 `skills.paths` 自动加载；契约权威仍是 `engine_api.md`） |
+
+读顺序：README → architecture → engine_api → RUNTIME → reports/index。
+**架构问题看 `architecture.md`，接口问题看 `engine_api.md`，数值/性能账看 `reports/`。**
+
+---
+
+## 2. 功能模块 → 代码 → 文档 → 证据
+
+| 模块 | 代码 | 文档 | 证据 |
+|---|---|---|---|
+| 量化与挂载基座 | `src/neolab/quant/`（header · mount · sidecar · model_index · dequant · gguf · anatomy） | `architecture.md` §2 `quant/` | `reports/quant/` |
+| 引擎核心运行时 | `src/neolab/engine/`（api · schema · registry · manifest · sampler · image · video · image_prep · server · jobs · cli · session · pipeline · timing · catalog · acquire · wizard） | `architecture.md` §2 `engine/` + `engine_api.md` | `reports/engine-core/` |
+| 家族插件 | `src/neolab/engine/families/`（base · minimaxh3 · qwen21 · krea2 · moss · z_image） | `architecture.md` §4「加一个家族要动哪几个文件」+ `engine_api.md`「家族识别」 | 按家族分目录，见下 |
+| ├ H3 视频 | `engine/families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | — | `reports/h3/` |
+| ├ 图像（krea2 / q21 / flux2） | `engine/families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | — | `reports/images/` |
+| ├ MOSS-Image | `engine/families/moss.py` + `parts/moss/` | — | `reports/moss/` |
+| └ Z-Image | `engine/families/z_image.py` + `parts/z_image/` | `z_image.md` | `reports/spike/` + `reports/perf/` |
+| 模型零件（按资产分组） | `src/neolab/parts/`（qwen3vl · q21 · krea2 · h3 · moss · z_image · flux2） | `architecture.md` §2 `parts/`（**为什么按资产而不按家族分组**） | 随家族 |
+| 叶子工具 | `src/neolab/{errors.py,media/,metrics/}` | `architecture.md` §2 | `reports/media/` |
+| 驱动与工具 | `scripts/{harness,spike,perf}/` · `tools/` | `architecture.md` §2「不是库，不被 import」+ §7 三层门禁 | `reports/{perf,spike}/` |
+
+**`parts/` 按模型资产分组、不按引擎家族分组**（`architecture.md` §2）：Qwen3VL 的
+tokenizer / TE / 视觉塔 / VAE 被 h3 · q21 · krea2 交叉共用，按家族分会导致家族之间互相 import。
+
+---
+
+## 3. 家族状态
+
+| 家族 | 引擎声明 | 零件 | 状态 |
+|---|---|---|---|
+| `minimax_h3` | `engine/families/minimaxh3.py` | `parts/h3/` · `parts/qwen3vl/` | **完成**：t2va 双流（`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样 |
+| `krea2` | `engine/families/krea2.py` | `parts/krea2/` · `parts/qwen3vl/` | **完成**：T2I、参考编辑、LoRA（`capabilities.lora=True`） |
+| `qwen21` | `engine/families/qwen21.py` | `parts/q21/` · `parts/qwen3vl/` | **完成**：T2I、参考编辑 |
+| `moss` | `engine/families/moss.py` | `parts/moss/` | **进行中·preview**：识别面 + DiT 骨架/装载 + T2I 主路前向 + `predict` + Qwen3.5 条件塔 + LoRA 注入本机验真；卡在参图条件面 |
+| `z_image` | `engine/families/z_image.py` | `parts/z_image/` · `parts/flux2/` | **完成**：DiT-only 一刀已验真；TE(Qwen3-4B) 与 AE(Flux.1 16ch) 已接 |
+| `flux2` | 无家族声明 | `parts/flux2/ae.py` | **零件已备、家族未接**：只有 AE 件，被 `z_image` 借用 |
+
+---
+
+## 4. 验证门禁（三层）
+
+| 层 | 命令 | 吃显存 |
+|---|---|---|
+| Tier A | `python -m pytest tests -q --tb=short` | 否 |
+| Tier B | `python scripts/harness/import_smoke.py` | 否 |
+| Tier C | `scripts/harness/gpu_window.py` 包 `m6_engine_smoke.py` + `m6_bench.py` | 是（~20 GB，门禁放行才跑） |
+
+GPU 门禁 `python tools/gpu_gate.py`；lane 切分与资源门禁见 [`../RUNTIME.md`](../RUNTIME.md)。
+Tier C 基线 13.9 GB / 10.9 s，账在 `reports/engine-core/validation.md`。

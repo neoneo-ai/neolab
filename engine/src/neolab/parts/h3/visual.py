@@ -1,0 +1,312 @@
+"""H3 条件器的视觉塔：fl2va 锚点 / ref2va 参考的 vision block（M7）。
+
+口径来源 = `diffusers/modular_pipelines/minimax_h3/encoders.py`：
+  presentation = `"<Picture i>: "` 标签 + `<|vision_start|><|image_pad|>*n<|vision_end|>` + prompt；
+  vision block 在 MiniMax-H3 侧打 `video_tag`(0)（`text_token_tags`），在 Qwen 内部 mm_token_type 打
+  `1`(image)（驱动 mrope 布局，两者不是一回事）；
+  conditioning 出口与纯文本腿完全相同：第 50 层未归一化 hidden。
+
+权重键映射：`visual.*` -> `model.visual.*`，`model.*` -> `model.language_model.*`。
+`deepstack_visual_indexes` / `num_heads` 从键名反解不出（merger 列表只暴露条数、qkv 是 q|k|v 合并权重），
+取 Qwen3-VL-32B 官方 config。文件无 `model.norm.weight`（靠 hook 取层输出），无 lm_head。
+"""
+
+import torch
+
+from neolab.quant.mount import build_empty, set_param
+from neolab.parts.h3.te import TE_PATH, TEXT_CONFIG, te_meta
+from neolab.quant.header import read_header
+from neolab.quant.dequant import iter_weights
+
+# 官方 Qwen3-VL-32B vision_config 里反解不出的两项
+DEEPSTACK_INDEXES = (8, 16, 24)
+VISION_HEADS = 16
+# Qwen3VL image/video processor 的像素约定（IMAGENET_STANDARD）
+# Qwen3VL image processor 的归一化常量：官方 Qwen3-VL-32B preprocessor_config 是
+# image_mean = image_std = [0.5,0.5,0.5]（IMAGENET_STANDARD）。不是 CLIP 的 0.485/0.229
+# （那是 Qwen2VL 的常量）：用 CLIP 常量会让视觉塔输入尺度约 2.2 倍、中心偏移，锚点视觉特征失真。
+VISION_MEAN = (0.5, 0.5, 0.5)
+VISION_STD = (0.5, 0.5, 0.5)
+VISION_START, IMAGE_PAD, VISION_END = "<|vision_start|>", "<|image_pad|>", "<|vision_end|>"
+VIDEO_PAD = "<|video_pad|>"
+# tokenizer 里的特殊 token id（Qwen2 BPE，与官方 config 逐项一致）
+TOKEN_IDS = {"<|vision_start|>": 151652, "<|vision_end|>": 151653,
+            "<|image_pad|>": 151655, "<|video_pad|>": 151656}
+# 参考图短边：官方 checkpoint 用 2048（`reference_image_short_edge`）。24G 卡上 2048 的
+# VAE 单帧编码 + 4k vision tokens/图会把条件阶段顶到卡外，引擎的验收档先钉 512（32 对齐、
+# LANCZOS，与官方同一条 resize 链）。这是显式口径：M8 报告记录该偏离，可用参数覆盖。
+REF_IMAGE_SHORT_EDGE = 512
+
+
+def reference_pixels(path, short_edge=REF_IMAGE_SHORT_EDGE, multiple=32):
+    """参考图 -> 短边 `short_edge`、边长为 `multiple` 倍数 -> 原始像素 [1,3,1,H,W]（[0,1] fp32）。
+
+    官方 `MiniMaxH3Ref2VASetupStep` 的几何：宽高比 1:4..4:1，`scale = short_edge / min(w, h)`，
+    两轴各自 round 到 `multiple`，PIL `resize(..., LANCZOS)`（`VaeImageProcessor` 默认
+    `resample="lanczos"`）。参考图**不绑定目标画布**，视觉塔与 VAE 用同一份像素。
+    """
+    from pathlib import Path
+
+    import numpy as np
+    from PIL import Image
+
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"ref_image_not_found: 参考图不存在：{p}")
+    with Image.open(p) as im:
+        img = im.convert("RGB")
+    w, h = img.size
+    if w <= 0 or h <= 0:
+        raise ValueError(f"ref_image_invalid: 参考图尺寸非法：{w}x{h}（{p.name}）")
+    if w > 4 * h or h > 4 * w:
+        raise ValueError(f"ref_image_invalid: 参考图宽高比越出 1:4..4:1：{w}x{h}（{p.name}）")
+    scale = float(short_edge) / min(w, h)
+    th = max(multiple, int(round(h * scale / multiple)) * multiple)
+    tw = max(multiple, int(round(w * scale / multiple)) * multiple)
+    if (tw, th) != (w, h):
+        img = img.resize((tw, th), Image.LANCZOS)
+    arr = torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)
+    return arr.unsqueeze(0).unsqueeze(2)
+
+
+
+
+def vision_cfg_from_header(shapes):
+    """从 safetensors header 的 `visual.*` 形状反解 vision_config。
+
+    `patch_embed.proj.weight` 是 conv3d `[out, in, temporal, patch, patch]`；merger 的 fc1 入参维
+    = `hidden * spatial_merge_size**2`，开方得 merge。`num_heads` 只能取官方值（qkv 键是合并权重）。
+    """
+    v = {k: tuple(s) for k, s in shapes.items() if k.startswith("visual.")}
+    depth = max(int(k.split(".")[2]) for k in v if k.startswith("visual.blocks.")) + 1
+    hidden = v["visual.blocks.0.norm1.weight"][0]
+    return dict(
+        depth=depth,
+        hidden_size=hidden,
+        intermediate_size=v["visual.blocks.0.mlp.linear_fc1.weight"][0],
+        out_hidden_size=v["visual.merger.linear_fc2.weight"][0],
+        num_position_embeddings=v["visual.pos_embed.weight"][0],
+        patch_size=v["visual.patch_embed.proj.weight"][3],
+        temporal_patch_size=v["visual.patch_embed.proj.weight"][2],
+        in_channels=v["visual.patch_embed.proj.weight"][1],
+        spatial_merge_size=int(round((v["visual.merger.linear_fc1.weight"][1] / hidden) ** 0.5)),
+        deepstack_visual_indexes=list(DEEPSTACK_INDEXES),
+        num_heads=VISION_HEADS,
+    )
+
+
+def vision_cfg_from_path(path=TE_PATH):
+    """读 header 反解 vision_config（装载阶段存进 assets，condition 阶段 patchify 用）。"""
+    header = read_header(path)
+    return vision_cfg_from_header({k: v["shape"] for k, v in header.items()
+                                   if k != "__metadata__" and "shape" in v})
+
+
+def te_full_config(path=TE_PATH):
+    """全条件器 config：50 层 text（截断）+ 反解出的 vision + mrope section。"""
+    from transformers.models.qwen3_vl.configuration_qwen3_vl import (
+        Qwen3VLConfig, Qwen3VLTextConfig, Qwen3VLVisionConfig)
+
+    header = read_header(path)
+    shapes = {k: v["shape"] for k, v in header.items() if k != "__metadata__" and "shape" in v}
+    text_cfg = dict(TEXT_CONFIG,
+                    num_hidden_layers=int(te_meta(path)["num_hidden_layers"]),
+                    rope_scaling={"rope_type": "default", "mrope_interleaved": True,
+                                  "mrope_section": [24, 20, 20]})
+    cfg = Qwen3VLConfig(text_config=Qwen3VLTextConfig(**text_cfg),
+                        vision_config=Qwen3VLVisionConfig(**vision_cfg_from_header(shapes)))
+    cfg.image_token_id = TOKEN_IDS[IMAGE_PAD]
+    cfg.video_token_id = TOKEN_IDS["<|video_pad|>"]
+    cfg.vision_start_token_id = TOKEN_IDS[VISION_START]
+    cfg.vision_end_token_id = TOKEN_IDS[VISION_END]
+    return cfg
+
+
+def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16):
+    """装配 visual + 50 层 language_model（CPU 常驻 bf16）。lm_head 直接删：文件无该权重，
+    MiniMax-H3 只读 hidden_states[50]，永远不走 vocab 投影（省 1.5GB 常驻）。"""
+    from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLForConditionalGeneration
+
+    model = build_empty(lambda: Qwen3VLForConditionalGeneration(te_full_config(path)),
+                        device=device, dtype=dtype)
+    del model.lm_head
+    model_keys = set(model.state_dict())
+    seen = set()
+    for key, tensor in iter_weights(path, out_dtype=dtype):
+        if key.startswith("visual."):
+            target = "model." + key
+        elif key.startswith("model."):
+            target = "model.language_model." + key[len("model."):]
+        else:
+            continue  # lm_head / mtp.* 与 MiniMax-H3 的条件出口无关
+        if target not in model_keys:
+            raise KeyError(f"te key {key} -> {target} not in Qwen3VL full model")
+        set_param(model, target, tensor)
+        seen.add(target)
+    missing = sorted(model_keys - seen - {"model.language_model.norm.weight"})
+    if missing:
+        raise KeyError(f"TE(full): {len(missing)} params not filled, e.g. {missing[:4]}")
+    with torch.no_grad():
+        model.model.language_model.norm.weight.data.fill_(1.0)  # 占位；conditioning 取 norm 之前的层输出
+    model.eval()
+    return model
+
+
+def attach_te_streaming(model, device="cuda", buffer_device="cpu"):
+    """视觉塔整块 + 文本逐层上卡前向，算完回 CPU（与纯文本腿同一套 hook 口径）。"""
+
+    def pre(mod, inputs):
+        mod.to(device)
+
+    def post(mod, inputs, output):
+        mod.to(buffer_device)
+
+    handles = [model.model.visual.register_forward_pre_hook(pre),
+               model.model.visual.register_forward_hook(post)]
+    for layer in model.model.language_model.layers:
+        handles.append(layer.register_forward_pre_hook(pre))
+        handles.append(layer.register_forward_hook(post))
+    return handles
+
+
+def patchify_image(pixels, vision_cfg):
+    """原始像素 [0,1] [1,3,T,H,W] -> pixel_values + grid_thw。
+
+    归一化用官方 Qwen3VL image processor 的 `(p - 0.5)/0.5`（`IMAGENET_STANDARD`），不是 CLIP 的
+    0.485/0.229（那是 Qwen2VL 的常量）。先转成 Qwen 的 `[1,T,C,H,W]`，再按 `temporal_patch_size`
+    重复末帧补帧（Qwen3VL processor 的 patchify 同款）。展平顺序 =
+    `(t, h//m, w//m, m_h, m_w, c, tp, p, p)`，与官方 `patchify` 的
+    `patches.permute(0,2,5,3,6,1,4,7)` 逐位对齐。
+    2-D 行表 [total_patches, in*tp*p*p]：多图靠 cat 行表 + grid_thw 逐图切分，与 processor 出口同形。
+    image token 数 = `t*h*w / m**2`，与锚点条件行数（`rows_per_frame`）天然相等。
+    """
+    p, tp, m, c = (vision_cfg["patch_size"], vision_cfg["temporal_patch_size"],
+                   vision_cfg["spatial_merge_size"], vision_cfg["in_channels"])
+    px = pixels.permute(0, 2, 1, 3, 4)  # [1,T,C,H,W]
+    mean = torch.tensor(VISION_MEAN, dtype=px.dtype).view(1, 1, 3, 1, 1)
+    std = torch.tensor(VISION_STD, dtype=px.dtype).view(1, 1, 3, 1, 1)
+    px = (px - mean) / std
+    if pad := -px.shape[1] % tp:
+        px = torch.cat([px, px[:, -1:].expand(-1, pad, -1, -1, -1)], dim=1)
+    grid_t, grid_h, grid_w = px.shape[1] // tp, px.shape[3] // p, px.shape[4] // p
+    patches = px.view(1, grid_t, tp, c, grid_h // m, m, p, grid_w // m, m, p)
+    patches = patches.permute(0, 1, 4, 7, 5, 8, 3, 2, 6, 9)
+    flat = patches.reshape(grid_t * grid_h * grid_w, c * tp * p * p)
+    return flat, [grid_t, grid_h, grid_w]
+
+
+def build_presentation(tokenizer, prompt, grids, merge_size, text_tag=1, video_tag=0):
+    """fl2va presentation：`"<Picture i>: "` + vision block + prompt -> (token_ids, token_tags)。
+
+    官方逐条口径（`MiniMaxH3FL2VATextEncoderStep`）：无 chat 模板、无特殊 token；标签是文本 tag，
+    vision block（含 vision_start/end）整段打 video_tag。`grids` 是逐锚点的 `[t,h,w]`，packed 顺序。
+    """
+    ids, tags = [], []
+    for index, (gt, gh, gw) in enumerate(grids):
+        num_image_tokens = gt * gh * gw // merge_size**2
+        label_ids = tokenizer(f"<Picture {index + 1}>: ", add_special_tokens=False)["input_ids"]
+        vision_ids = ([tokenizer.convert_tokens_to_ids(VISION_START)]
+                      + [tokenizer.convert_tokens_to_ids(IMAGE_PAD)] * num_image_tokens
+                      + [tokenizer.convert_tokens_to_ids(VISION_END)])
+        ids += label_ids + vision_ids
+        tags += [text_tag] * len(label_ids) + [video_tag] * len(vision_ids)
+    prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+    ids += prompt_ids
+    tags += [text_tag] * len(prompt_ids)
+    return ids, tags
+
+
+def build_ref_presentation(tokenizer, prompt, segments, merge_size, text_tag=1, video_tag=0):
+    """ref2va presentation：按 packed 顺序逐参考加标签 + 视觉块，最后 prompt 原文。
+
+    `segments` 是有序参考段：
+      - `{"kind": "image", "tokens": n, "has_audio": False}`
+      - `{"kind": "video", "blocks": [(timestamp, n), ...], "has_audio": bool}`
+      - `{"kind": "audio", "has_audio": True}`（纯标签，波形不进条件器）
+    编号按模态各自计数；带音轨的参考先出 `"<Audio j>: "`，再出 `"<Video k>: "`（官方行序）。
+    视觉块 = `<|vision_start|>` + pad×n + `<|vision_end|>`，整段打 video_tag。
+    """
+    pad = {"image": IMAGE_PAD, "video": VIDEO_PAD, "audio": None}
+
+    def text(value):
+        ids = tokenizer(value, add_special_tokens=False)["input_ids"]
+        return ids, [text_tag] * len(ids)
+
+    def vision(kind, num_tokens):
+        pad_token = pad[kind]
+        ids = ([tokenizer.convert_tokens_to_ids(VISION_START)]
+               + [tokenizer.convert_tokens_to_ids(pad_token)] * num_tokens
+               + [tokenizer.convert_tokens_to_ids(VISION_END)])
+        return ids, [video_tag] * len(ids)
+
+    token_ids, token_tags = [], []
+
+    def emit(segment):
+        token_ids.extend(segment[0])
+        token_tags.extend(segment[1])
+
+    counts = {"image": 0, "video": 0, "audio": 0}
+    for segment in segments:
+        kind = segment["kind"]
+        if segment.get("has_audio"):
+            counts["audio"] += 1
+            emit(text(f"<Audio {counts['audio']}>: "))
+        if kind == "image":
+            counts["image"] += 1
+            emit(text(f"<Picture {counts['image']}>: "))
+            emit(vision("image", int(segment["tokens"])))
+        elif kind == "video":
+            counts["video"] += 1
+            emit(text(f"<Video {counts['video']}>: "))
+            for timestamp, num_tokens in segment["blocks"]:
+                emit(text(f"<{timestamp:.1f} seconds>"))
+                emit(vision("video", int(num_tokens)))
+        elif kind != "audio":
+            raise ValueError(f"reference kind must be image/video/audio, got {kind!r}")
+    emit(text(prompt))
+    return token_ids, token_tags
+
+
+@torch.no_grad()
+def encode_presentation(model, tokenizer, token_ids, pixel_values, grid_thw, layer, device, dtype,
+                        pixel_values_videos=None, video_grid_thw=None):
+    """presentation -> (1,N,5120) 第 layer 层未归一化 hidden。
+
+    `pixel_values` = [total_patches, in*tp*p*p]，`grid_thw` = [num_images, 3]（与 processor 出口同形）；
+    参考视频的块走 `pixel_values_videos` / `video_grid_thw`（Qwen3VL video processor 的同名出口）。
+    Qwen 内部的 `mm_token_type_ids`（0 text / 1 image / 2 video）在这里现算，只驱动 mrope 布局，
+    与 MiniMax-H3 的 `token_tags` 无关。
+    """
+    lm = model.model.language_model
+    ids_t = torch.tensor([token_ids], dtype=torch.long, device=device)
+    mm = torch.zeros_like(ids_t)
+    mm[ids_t == tokenizer.convert_tokens_to_ids(IMAGE_PAD)] = 1
+    mm[ids_t == tokenizer.convert_tokens_to_ids(VIDEO_PAD)] = 2
+    lm.embed_tokens.to(device)
+    lm.rotary_emb.to(device)
+    lm.norm.to(device)
+    captured = {}
+
+    def grab(mod, inputs, output):
+        captured["h"] = output
+
+    handle = lm.layers[layer - 1].register_forward_hook(grab)
+    vision_kwargs = {}
+    if pixel_values is not None:
+        vision_kwargs.update(pixel_values=pixel_values.to(device, dtype),
+                             image_grid_thw=grid_thw.to(device, dtype=torch.long))
+    if pixel_values_videos is not None:
+        vision_kwargs.update(pixel_values_videos=pixel_values_videos.to(device, dtype),
+                             video_grid_thw=video_grid_thw.to(device, dtype=torch.long))
+    try:
+        model.model(
+            input_ids=ids_t,
+            attention_mask=torch.ones_like(ids_t),
+            mm_token_type_ids=mm,
+            use_cache=False,
+            **vision_kwargs,
+        )
+    finally:
+        handle.remove()
+    lm.embed_tokens.to("cpu")
+    return captured["h"]

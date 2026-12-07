@@ -1,0 +1,256 @@
+[window] mode=unload (asked=unload) state=idle strata_free=6927MiB expert_cache=9514MiB key=env
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[window] window open: torch_free=22839MiB nvidia_smi=22351MiB (min=18000MiB)
+[window] RUN python scripts/spike/zimage_t2i.py --quant bf16 --dit zimage/z_image_turbo_bf16.safetensors
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1201 21:37:07.923000 18516 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+D:\Work\projects\neo-engine-lab\src\neolab\parts\z_image\dit.py:808: UserWarning: expandable_segments not supported on this platform (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\c10/cuda/CUDAAllocatorConfig.h:40.)
+  out = out.to(device)
+device=cuda vram_free_mib=22839 families=['krea2', 'minimax_h3', 'moss', 'qwen21', 'z_image']
+{
+  "family": "z_image",
+  "runs": [
+    {
+      "prompt": "a red fox sitting on a bench at dusk",
+      "seed": 11,
+      "quant": "bf16",
+      "size": [
+        832,
+        1216
+      ],
+      "steps": 9,
+      "seconds": 33.4,
+      "peak_mib": 2297.9,
+      "base_mib": 0.0,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\spike\\zimage_t2i\\zbase_z_image_832x1216_11.png",
+      "png_bytes": 1171529,
+      "pixels": {
+        "w": 832,
+        "h": 1216,
+        "mean": 0.32326,
+        "std": 0.13193,
+        "min": 0.0,
+        "max": 1.0,
+        "rgb_mean": [
+          85.3,
+          76.4,
+          85.6
+        ],
+        "quadrant_lum": [
+          0.2907,
+          0.2931,
+          0.3619,
+          0.3111
+        ],
+        "grad_x": 0.0085,
+        "grad_y": 0.0099,
+        "bytes": 1171529
+      },
+      "metrics_keys": [
+        "attn",
+        "cfg",
+        "condition_seconds",
+        "family",
+        "first_step_bitwise",
+        "grid",
+        "image",
+        "latent_shape",
+        "lora",
+        "mean_step_seconds",
+        "peak_bytes",
+        "png",
+        "png_bytes",
+        "quant"
+      ],
+      "session": {}
+    },
+    {
+      "prompt": "a red fox sitting on a bench at dusk",
+      "seed": 11,
+      "quant": "bf16",
+      "size": [
+        832,
+        1216
+      ],
+      "steps": 9,
+      "seconds": 18.86,
+      "peak_mib": 19768.8,
+      "base_mib": 195.4,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\spike\\zimage_t2i\\zsame_z_image_832x1216_11.png",
+      "png_bytes": 1171529,
+      "pixels": {
+        "w": 832,
+        "h": 1216,
+        "mean": 0.32326,
+        "std": 0.13193,
+        "min": 0.0,
+        "max": 1.0,
+        "rgb_mean": [
+          85.3,
+          76.4,
+          85.6
+        ],
+        "quadrant_lum": [
+          0.2907,
+          0.2931,
+          0.3619,
+          0.3111
+        ],
+        "grad_x": 0.0085,
+        "grad_y": 0.0099,
+        "bytes": 1171529
+      },
+      "metrics_keys": [
+        "attn",
+        "cfg",
+        "condition_seconds",
+        "family",
+        "first_step_bitwise",
+        "grid",
+        "image",
+        "latent_shape",
+        "lora",
+        "mean_step_seconds",
+        "peak_bytes",
+        "png",
+        "png_bytes",
+        "quant"
+      ],
+      "session": {}
+    },
+    {
+      "prompt": "a red fox sitting on a bench at dusk",
+      "seed": 12,
+      "quant": "bf16",
+      "size": [
+        832,
+        1216
+      ],
+      "steps": 9,
+      "seconds": 18.7,
+      "peak_mib": 19768.8,
+      "base_mib": 195.4,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\spike\\zimage_t2i\\zseed_z_image_832x1216_12.png",
+      "png_bytes": 1180371,
+      "pixels": {
+        "w": 832,
+        "h": 1216,
+        "mean": 0.31416,
+        "std": 0.14672,
+        "min": 0.0,
+        "max": 1.0,
+        "rgb_mean": [
+          79.9,
+          74.3,
+          86.1
+        ],
+        "quadrant_lum": [
+          0.2812,
+          0.3141,
+          0.3517,
+          0.2659
+        ],
+        "grad_x": 0.0088,
+        "grad_y": 0.0096,
+        "bytes": 1180371
+      },
+      "metrics_keys": [
+        "attn",
+        "cfg",
+        "condition_seconds",
+        "family",
+        "first_step_bitwise",
+        "grid",
+        "image",
+        "latent_shape",
+        "lora",
+        "mean_step_seconds",
+        "peak_bytes",
+        "png",
+        "png_bytes",
+        "quant"
+      ],
+      "session": {}
+    },
+    {
+      "prompt": "a blue whale swimming in deep water",
+      "seed": 11,
+      "quant": "bf16",
+      "size": [
+        832,
+        1216
+      ],
+      "steps": 9,
+      "seconds": 18.95,
+      "peak_mib": 19768.2,
+      "base_mib": 195.4,
+      "png": "D:\\Work\\projects\\neo-engine-lab\\reports\\spike\\zimage_t2i\\zprompt_z_image_832x1216_11.png",
+      "png_bytes": 1521555,
+      "pixels": {
+        "w": 832,
+        "h": 1216,
+        "mean": 0.44539,
+        "std": 0.24736,
+        "min": 0.0,
+        "max": 1.0,
+        "rgb_mean": [
+          67.4,
+          115.6,
+          157.7
+        ],
+        "quadrant_lum": [
+          0.5065,
+          0.5144,
+          0.3393,
+          0.3022
+        ],
+        "grad_x": 0.0168,
+        "grad_y": 0.04,
+        "bytes": 1521555
+      },
+      "metrics_keys": [
+        "attn",
+        "cfg",
+        "condition_seconds",
+        "family",
+        "first_step_bitwise",
+        "grid",
+        "image",
+        "latent_shape",
+        "lora",
+        "mean_step_seconds",
+        "peak_bytes",
+        "png",
+        "png_bytes",
+        "quant"
+      ],
+      "session": {}
+    }
+  ],
+  "png_bytes_bitwise_same_seed_prompt": true,
+  "mean_abs_delta_seed": 28.254,
+  "mean_abs_delta_prompt": 63.3148,
+  "whale_rgb_mean": [
+    67.4,
+    115.6,
+    157.7
+  ],
+  "whale_blue_dominant": true,
+  "peak_mib_by_run": [
+    2297.9,
+    19768.8,
+    19768.8,
+    19768.2
+  ],
+  "job_status": [
+    "succeeded",
+    "succeeded",
+    "succeeded",
+    "succeeded"
+  ],
+  "ALL_OK": true
+}
+[window] restore (unload) ok=True in 61.83s free=22839MiB cache=9514MiB gate=ok
+[window] PASS rc=0 mode=unload -> reports/gpu_window_zimage_t2i_bf16.json

@@ -1,0 +1,316 @@
+{
+  "meta": {
+    "stamp": "20261203-190404",
+    "label": "comfy_bf16",
+    "base": "http://127.0.0.1:8188",
+    "argv": [],
+    "blocked_legs": 0,
+    "workflow_note": "Z-Image 出厂形态：UNETLoader + CLIPLoader(lumina2) + ModelSamplingSD3(shift=3.0) + KSampler(euler/simple, CFG=1.0, 9 步) + VAEDecode + SaveImage（`docs/z_image.md` §5c）",
+    "baseline_state_note": "基线的出厂优化态（mmap / fast-disk / 编译 / VAE tile / attention 后端）以 comfy_system + flags_declared 为准；报告必须先写清它开了什么，再谈差距归属"
+  },
+  "legs": [
+    {
+      "prompt_id": "bfe32712-dd9c-4a0b-903f-5b423a490131",
+      "size": "832x1216",
+      "seed": 42,
+      "steps": 9,
+      "cfg": 1.0,
+      "unet": "zimage\\z_image_turbo_bf16.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors",
+      "weight_dtype": "default",
+      "wall_seconds": 7.058,
+      "status": "success",
+      "completed": true,
+      "execution_seconds": 6.928,
+      "queue_latency_seconds": 0.003,
+      "submit_to_success_seconds": 6.931,
+      "status_messages": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "system_stats": null,
+      "comfy_system": {
+        "os": "win32",
+        "ram_total": 100515143680,
+        "ram_free": 77306380288,
+        "comfyui_version": "0.44.0",
+        "required_frontend_version": "1.57.6",
+        "installed_templates_version": "0.11.101",
+        "required_templates_version": "0.11.101",
+        "comfy_package_versions": [
+          {
+            "name": "comfyui-frontend-package",
+            "installed": "1.57.6",
+            "required": "1.57.6"
+          },
+          {
+            "name": "comfyui-workflow-templates",
+            "installed": "0.11.101",
+            "required": "0.11.101"
+          },
+          {
+            "name": "comfyui-embedded-docs",
+            "installed": "0.5.16",
+            "required": "0.5.16"
+          },
+          {
+            "name": "comfy-aimdo",
+            "installed": "0.6.0",
+            "required": "0.6.0"
+          },
+          {
+            "name": "comfy-kitchen",
+            "installed": "0.2.40",
+            "required": "0.2.40"
+          }
+        ],
+        "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+        "pytorch_version": "2.10.0+cu130",
+        "embedded_python": false,
+        "deploy_environment": "local-git",
+        "argv": [
+          "F:\\comfy\\Comfyui-WF-2026.8.8\\ComfyUI\\main.py",
+          "--port",
+          "8188",
+          "--listen",
+          "0.0.0.0"
+        ]
+      },
+      "comfy_devices": [
+        {
+          "name": "cuda:0 NVIDIA GeForce RTX 5090 D v2 : cudaMallocAsync",
+          "type": "cuda",
+          "index": 0,
+          "vram_total": 25614352384,
+          "vram_free": 23758345308,
+          "torch_vram_total": 33554432,
+          "torch_vram_free": 15438940
+        }
+      ],
+      "comfy_devices_after": [
+        {
+          "name": "cuda:0 NVIDIA GeForce RTX 5090 D v2 : cudaMallocAsync",
+          "type": "cuda",
+          "index": 0,
+          "vram_total": 25614352384,
+          "vram_free": 7449225900,
+          "torch_vram_total": 33554432,
+          "torch_vram_free": 13773484
+        }
+      ],
+      "flags_declared": [],
+      "images": [
+        {
+          "file": "m21_comfy_bf16_20261203-190404_1_00001_.png",
+          "bytes": 1105979,
+          "sha256": "33eaf12e780d1ef7e427e4c996690cf8fd759963cf36d37b778ef866ad133585"
+        }
+      ],
+      "round": 1
+    },
+    {
+      "prompt_id": "72aa99c4-bed6-4826-8b90-cca2655fc3be",
+      "size": "832x1216",
+      "seed": 43,
+      "steps": 9,
+      "cfg": 1.0,
+      "unet": "zimage\\z_image_turbo_bf16.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors",
+      "weight_dtype": "default",
+      "wall_seconds": 3.032,
+      "status": "success",
+      "completed": true,
+      "execution_seconds": 2.774,
+      "queue_latency_seconds": 0.003,
+      "submit_to_success_seconds": 2.777,
+      "status_messages": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "system_stats": null,
+      "comfy_system": {
+        "os": "win32",
+        "ram_total": 100515143680,
+        "ram_free": 77240168448,
+        "comfyui_version": "0.44.0",
+        "required_frontend_version": "1.57.6",
+        "installed_templates_version": "0.11.101",
+        "required_templates_version": "0.11.101",
+        "comfy_package_versions": [
+          {
+            "name": "comfyui-frontend-package",
+            "installed": "1.57.6",
+            "required": "1.57.6"
+          },
+          {
+            "name": "comfyui-workflow-templates",
+            "installed": "0.11.101",
+            "required": "0.11.101"
+          },
+          {
+            "name": "comfyui-embedded-docs",
+            "installed": "0.5.16",
+            "required": "0.5.16"
+          },
+          {
+            "name": "comfy-aimdo",
+            "installed": "0.6.0",
+            "required": "0.6.0"
+          },
+          {
+            "name": "comfy-kitchen",
+            "installed": "0.2.40",
+            "required": "0.2.40"
+          }
+        ],
+        "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+        "pytorch_version": "2.10.0+cu130",
+        "embedded_python": false,
+        "deploy_environment": "local-git",
+        "argv": [
+          "F:\\comfy\\Comfyui-WF-2026.8.8\\ComfyUI\\main.py",
+          "--port",
+          "8188",
+          "--listen",
+          "0.0.0.0"
+        ]
+      },
+      "comfy_devices": [
+        {
+          "name": "cuda:0 NVIDIA GeForce RTX 5090 D v2 : cudaMallocAsync",
+          "type": "cuda",
+          "index": 0,
+          "vram_total": 25614352384,
+          "vram_free": 7449225900,
+          "torch_vram_total": 33554432,
+          "torch_vram_free": 13773484
+        }
+      ],
+      "comfy_devices_after": [
+        {
+          "name": "cuda:0 NVIDIA GeForce RTX 5090 D v2 : cudaMallocAsync",
+          "type": "cuda",
+          "index": 0,
+          "vram_total": 25614352384,
+          "vram_free": 7449225900,
+          "torch_vram_total": 33554432,
+          "torch_vram_free": 13773484
+        }
+      ],
+      "flags_declared": [],
+      "images": [
+        {
+          "file": "m21_comfy_bf16_20261203-190404_2_00001_.png",
+          "bytes": 1051005,
+          "sha256": "5ee625d44e6569b5d96707ed476ad2a41283f24109d06abcd5cc51385bcbe45a"
+        }
+      ],
+      "round": 2
+    },
+    {
+      "prompt_id": "2cb84411-ab8d-4019-8152-40185b86f452",
+      "size": "832x1216",
+      "seed": 44,
+      "steps": 9,
+      "cfg": 1.0,
+      "unet": "zimage\\z_image_turbo_bf16.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "vae": "ae.safetensors",
+      "weight_dtype": "default",
+      "wall_seconds": 3.05,
+      "status": "success",
+      "completed": true,
+      "execution_seconds": 2.733,
+      "queue_latency_seconds": 0.001,
+      "submit_to_success_seconds": 2.734,
+      "status_messages": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "system_stats": null,
+      "comfy_system": {
+        "os": "win32",
+        "ram_total": 100515143680,
+        "ram_free": 77242937344,
+        "comfyui_version": "0.44.0",
+        "required_frontend_version": "1.57.6",
+        "installed_templates_version": "0.11.101",
+        "required_templates_version": "0.11.101",
+        "comfy_package_versions": [
+          {
+            "name": "comfyui-frontend-package",
+            "installed": "1.57.6",
+            "required": "1.57.6"
+          },
+          {
+            "name": "comfyui-workflow-templates",
+            "installed": "0.11.101",
+            "required": "0.11.101"
+          },
+          {
+            "name": "comfyui-embedded-docs",
+            "installed": "0.5.16",
+            "required": "0.5.16"
+          },
+          {
+            "name": "comfy-aimdo",
+            "installed": "0.6.0",
+            "required": "0.6.0"
+          },
+          {
+            "name": "comfy-kitchen",
+            "installed": "0.2.40",
+            "required": "0.2.40"
+          }
+        ],
+        "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+        "pytorch_version": "2.10.0+cu130",
+        "embedded_python": false,
+        "deploy_environment": "local-git",
+        "argv": [
+          "F:\\comfy\\Comfyui-WF-2026.8.8\\ComfyUI\\main.py",
+          "--port",
+          "8188",
+          "--listen",
+          "0.0.0.0"
+        ]
+      },
+      "comfy_devices": [
+        {
+          "name": "cuda:0 NVIDIA GeForce RTX 5090 D v2 : cudaMallocAsync",
+          "type": "cuda",
+          "index": 0,
+          "vram_total": 25614352384,
+          "vram_free": 7449225900,
+          "torch_vram_total": 33554432,
+          "torch_vram_free": 13773484
+        }
+      ],
+      "comfy_devices_after": [
+        {
+          "name": "cuda:0 NVIDIA GeForce RTX 5090 D v2 : cudaMallocAsync",
+          "type": "cuda",
+          "index": 0,
+          "vram_total": 25614352384,
+          "vram_free": 7449225900,
+          "torch_vram_total": 33554432,
+          "torch_vram_free": 13773484
+        }
+      ],
+      "flags_declared": [],
+      "images": [
+        {
+          "file": "m21_comfy_bf16_20261203-190404_3_00001_.png",
+          "bytes": 717018,
+          "sha256": "bb63266e0823fb1124c49b0bf625fdbfb4c87554fc31a8ecbf61f40034ea0cd3"
+        }
+      ],
+      "round": 3
+    }
+  ]
+}

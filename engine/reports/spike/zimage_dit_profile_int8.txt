@@ -1,0 +1,19 @@
+== int8: z_image_turbo_int8_convrot.safetensors weight=QuantizedTensor
+tokens x=3968(pad+16) cap=896 joint=4864 pe=(1, 4864, 1, 64, 2, 2) dtype=torch.float32
+rope_table=0.5 ms per_call(x_ids (1, 3968, 3))
+t_embedder=0.16 ms
+cap_embedder=0.13 ms
+x_embedder=0.06 ms
+layer0=37.51 ms
+joint0=10.67 ms
+ctx_refiner0=1.46 ms
+noise_refiner0=7.64 ms
+qkv=0.87 ms
+qkv_out=(1, 4864, 11520) dtype=torch.bfloat16
+sdpa=4.40 ms
+sdpa_raw=4.22 ms
+attention=6.93 ms
+ffn=2.87 ms
+rmsnorm=0.38 ms
+adaln=0.02 ms
+full_forward=327.9 ms

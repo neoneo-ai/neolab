@@ -1,0 +1,628 @@
+{
+  "meta": {
+    "stamp": "20261203-192027",
+    "label": "batch3",
+    "argv": [],
+    "python": "3.13.15",
+    "torch": "2.13.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "family": "z_image",
+    "prompt": "a small red cube on a white table, studio light, sharp focus, product photo",
+    "models_requested": {
+      "denoiser": "zimage/z_image_turbo_int8_convrot.safetensors"
+    },
+    "blocked_legs": 0,
+    "sizes": [
+      "832x1216"
+    ],
+    "steps": 9,
+    "rounds": 3,
+    "engine_policy_note": "出厂政策（M21）：check_determinism=False（首步双前向自检出厂关）；te_residency=cpu（条件塔 CPU 常驻，复用前 pinned 升回卡上）；denoiser_residency=cpu（批次 3：解码前落 CPU 常驻 + pinned 宿主缓冲复用，每发不重读去噪器）；一发收尾 session.settle() 交还缓存池（一发内不清池）"
+  },
+  "legs": [
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "off",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 21.16,
+      "stage_seconds": {
+        "denoiser_load": 5.337,
+        "condition_load": 8.021,
+        "condition": 1.209,
+        "step0": 3.421,
+        "step5": 1.255,
+        "sampling": 0.759,
+        "decode_load": 0.461,
+        "decode": 0.272
+      },
+      "condition_seconds": 1.209,
+      "mean_step_seconds": 0.283,
+      "step_seconds": [
+        0.534,
+        0.247,
+        0.246,
+        0.247,
+        0.263,
+        0.249,
+        0.247,
+        0.262,
+        0.247
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "off",
+      "denoiser_pinned": false,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704
+      },
+      "peak_bytes": 14477582336,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_denoff_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22839,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "off",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 8.747,
+      "stage_seconds": {
+        "denoiser_load": 5.122,
+        "condition_load": 0.024,
+        "condition": 0.327,
+        "step0": 0.692,
+        "step5": 1.234,
+        "sampling": 0.75,
+        "decode_load": 0.135,
+        "decode": 0.01
+      },
+      "condition_seconds": 0.326,
+      "mean_step_seconds": 0.247,
+      "step_seconds": [
+        0.248,
+        0.245,
+        0.245,
+        0.246,
+        0.247,
+        0.248,
+        0.25,
+        0.25,
+        0.247
+      ],
+      "load_counts": {
+        "denoiser": 2,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 1
+      },
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "off",
+      "denoiser_pinned": false,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704
+      },
+      "peak_bytes": 14647730688,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_denoff_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22425,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "off",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 8.793,
+      "stage_seconds": {
+        "denoiser_load": 5.137,
+        "condition_load": 0.022,
+        "condition": 0.31,
+        "step0": 0.688,
+        "step5": 1.279,
+        "sampling": 0.743,
+        "decode_load": 0.144,
+        "decode": 0.01
+      },
+      "condition_seconds": 0.309,
+      "mean_step_seconds": 0.252,
+      "step_seconds": [
+        0.248,
+        0.248,
+        0.263,
+        0.249,
+        0.25,
+        0.266,
+        0.246,
+        0.247,
+        0.248
+      ],
+      "load_counts": {
+        "denoiser": 3,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "te": 2
+      },
+      "residency_applied": {
+        "te": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "off",
+      "denoiser_pinned": false,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704
+      },
+      "peak_bytes": 14647730688,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_denoff_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "cpu",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 17.851,
+      "stage_seconds": {
+        "denoiser_load": 5.282,
+        "condition_load": 6.727,
+        "condition": 0.15,
+        "step0": 1.69,
+        "step5": 1.26,
+        "sampling": 0.755,
+        "decode_load": 1.488,
+        "decode": 0.011
+      },
+      "condition_seconds": 0.149,
+      "mean_step_seconds": 0.251,
+      "step_seconds": [
+        0.25,
+        0.25,
+        0.248,
+        0.261,
+        0.251,
+        0.247,
+        0.247,
+        0.258,
+        0.247
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 277407872
+      },
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_dencpu_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "cpu",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 5.68,
+      "stage_seconds": {
+        "denoiser_load": 1.228,
+        "condition_load": 0.027,
+        "condition": 0.316,
+        "step0": 0.696,
+        "step5": 1.263,
+        "sampling": 0.756,
+        "decode_load": 0.942,
+        "decode": 0.01
+      },
+      "condition_seconds": 0.316,
+      "mean_step_seconds": 0.25,
+      "step_seconds": [
+        0.25,
+        0.248,
+        0.268,
+        0.25,
+        0.246,
+        0.247,
+        0.246,
+        0.247,
+        0.251
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "denoiser": 1,
+        "te": 1
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 277407872
+      },
+      "peak_bytes": 14665490944,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_dencpu_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22425,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "cpu",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 5.328,
+      "stage_seconds": {
+        "denoiser_load": 0.956,
+        "condition_load": 0.031,
+        "condition": 0.3,
+        "step0": 0.725,
+        "step5": 1.242,
+        "sampling": 0.741,
+        "decode_load": 0.862,
+        "decode": 0.015
+      },
+      "condition_seconds": 0.299,
+      "mean_step_seconds": 0.252,
+      "step_seconds": [
+        0.29,
+        0.245,
+        0.248,
+        0.25,
+        0.248,
+        0.248,
+        0.246,
+        0.246,
+        0.247
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "denoiser": 2,
+        "te": 2
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 277407872
+      },
+      "peak_bytes": 14665490944,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_dencpu_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "vram",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 42,
+      "wall_seconds": 18.686,
+      "stage_seconds": {
+        "denoiser_load": 5.294,
+        "condition_load": 7.345,
+        "condition": 0.241,
+        "step0": 2.083,
+        "step5": 1.279,
+        "sampling": 0.746,
+        "decode_load": 1.223,
+        "decode": 0.01
+      },
+      "condition_seconds": 0.24,
+      "mean_step_seconds": 0.252,
+      "step_seconds": [
+        0.248,
+        0.262,
+        0.251,
+        0.252,
+        0.264,
+        0.247,
+        0.247,
+        0.248,
+        0.25
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {},
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 277407872
+      },
+      "peak_bytes": 14477590528,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_denvram_1_z_image_832x1216_42.png",
+      "png_bytes": 813763,
+      "png_sha256": "c8aead6eaa6a74bbf105f0226fb633d828c2bdca459960ca5b2e13cfa01b5401",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 1
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "vram",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 43,
+      "wall_seconds": 5.332,
+      "stage_seconds": {
+        "denoiser_load": 0.924,
+        "condition_load": 0.027,
+        "condition": 0.302,
+        "step0": 0.702,
+        "step5": 1.253,
+        "sampling": 0.759,
+        "decode_load": 0.842,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.302,
+      "mean_step_seconds": 0.249,
+      "step_seconds": [
+        0.248,
+        0.25,
+        0.252,
+        0.25,
+        0.253,
+        0.246,
+        0.246,
+        0.249,
+        0.248
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "denoiser": 1,
+        "te": 1
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 277407872
+      },
+      "peak_bytes": 14665490944,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_denvram_2_z_image_832x1216_43.png",
+      "png_bytes": 776974,
+      "png_sha256": "90ce937c44b0b8e216e8abd33b76aae75fc416007a522110b207bb020d0a5d32",
+      "vram_free_mib_before": 22425,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 2
+    },
+    {
+      "quant": "int8",
+      "residency_wanted": "cpu",
+      "denoiser_residency_wanted": "vram",
+      "check_determinism": false,
+      "size": "832x1216",
+      "steps": 9,
+      "seed": 44,
+      "wall_seconds": 5.347,
+      "stage_seconds": {
+        "denoiser_load": 0.963,
+        "condition_load": 0.041,
+        "condition": 0.289,
+        "step0": 0.715,
+        "step5": 1.265,
+        "sampling": 0.742,
+        "decode_load": 0.866,
+        "decode": 0.009
+      },
+      "condition_seconds": 0.289,
+      "mean_step_seconds": 0.253,
+      "step_seconds": [
+        0.279,
+        0.267,
+        0.25,
+        0.247,
+        0.247,
+        0.251,
+        0.247,
+        0.246,
+        0.246
+      ],
+      "load_counts": {
+        "denoiser": 1,
+        "te": 1,
+        "vae": 1
+      },
+      "promote_counts": {
+        "denoiser": 2,
+        "te": 2
+      },
+      "residency_applied": {
+        "te": "cpu",
+        "denoiser": "cpu"
+      },
+      "te_residency": "cpu",
+      "te_pinned": true,
+      "te_freed_bytes": 8044936192,
+      "denoiser_residency": "cpu",
+      "denoiser_pinned": true,
+      "denoiser_freed_bytes": 6293612672,
+      "host_shadow_bytes": {
+        "te": 8044936704,
+        "denoiser": 277407872
+      },
+      "peak_bytes": 14665490944,
+      "first_step_bitwise": null,
+      "png": "reports\\perf\\m21_batch3_20261203-192027_int8_cpu_denvram_3_z_image_832x1216_44.png",
+      "png_bytes": 786100,
+      "png_sha256": "075b37821f8baeecf07c93c5c78c7ccff49d241660a63ec564cb1e489fa11140",
+      "vram_free_mib_before": 22423,
+      "vram_total_mib": 24427,
+      "session_resident_bytes": {
+        "denoiser": 6293612672,
+        "te": 8044936192,
+        "vae": 167639366
+      },
+      "round": 3
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+D:\Work\projects\neo-engine-lab\reports\spike\manifest_files.txt
+D:\Work\projects\neo-engine-lab\reports\spike\zimage_manifest_stdout.txt
+D:\Work\projects\neo-engine-lab\src\neolab\engine\__pycache__\manifest.cpython-313.pyc
+D:\Work\projects\neo-engine-lab\src\neolab\engine\manifest.py

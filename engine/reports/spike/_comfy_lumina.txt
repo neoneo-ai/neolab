@@ -1,0 +1,4 @@
+D:\Work\comfy-clean\ComfyUI\comfy\text_encoders\lumina2.py
+D:\Work\comfy-clean\ComfyUI\comfy_extras\nodes_lumina2.py
+D:\Work\comfy-workspace\ComfyUI\comfy\text_encoders\lumina2.py
+D:\Work\comfy-workspace\ComfyUI\comfy_extras\nodes_lumina2.py

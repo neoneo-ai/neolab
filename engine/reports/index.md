@@ -1,0 +1,124 @@
+# reports/ 目录索引
+
+证据档案按**功能模块**归档（不再按里程碑编号）。导航入口在 [`docs/index.md`](../docs/index.md)。
+
+---
+
+## 1. 目录树
+
+```
+reports/
+  index.md                  本文件
+  quant/                    量化与挂载基座（无模型知识）
+  h3/                       H3 视频家族
+  images/                   图像引擎与图像家族（krea2 / q21 / flux2）
+  moss/                     MOSS-Image 家族
+  engine-core/              engine/ 核心运行时（api/server/cli/registry/session/vram/启动预算）
+  media/                    media/ + metrics/ 叶子工具
+  perf/                     [保留] 跨家族性能对标
+  spike/                    [保留] 一次性探针归档
+  engine/                   [运行时落点，勿动] NEO_OUT_ROOT 默认产物根
+  embeds/                   [运行时落点，勿动] minimaxh3 的 prompt 嵌入缓存
+  samples/                  [运行时落点，勿动] harness 冒烟产物根
+  scratch/                  [gitignored] 一次性脚本
+  gpu_window*.json          [运行时落点，勿动] scripts/harness/gpu_window.py 的账本
+  cli_*/                    [gitignored] CLI 冒烟产物
+  <未入库逐发产物>            [勿动] *.pt / *.png / *.mp4 / *.log / *.json，见 §4
+```
+
+`engine-core/` 而不叫 `engine/`，是为了不与运行时产物根 `reports/engine/` 撞名。
+`z-image/` 未建目录：Z-Image 的证据当前全在 `spike/`（探针 txt/json）、`perf/`（性能对标）
+与顶层 `zimage_dit_parity.json`（未入库），活文档在 [`docs/z_image.md`](../docs/z_image.md)。
+
+---
+
+## 2. 模块 → 证据
+
+| 模块 | 代码 | 证据 |
+|---|---|---|
+| 量化基座 | `src/neolab/quant/` | `quant/anatomy.md` |
+| H3 视频家族 | `engine/families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `h3/{heartbeat,text-encoder,vram-quality,ecosystem,video-engine,ref2va,validation}.md` |
+| 图像引擎与家族 | `engine/{image,image_prep}.py` + `engine/families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity}.md` + `images/quant-tiers/` |
+| MOSS-Image 家族 | `engine/families/moss.py` + `parts/moss/` | `moss/acceptance.md`（家族验收明细）· `moss/lora.md` |
+| 引擎核心运行时 | `engine/{api,server,cli,registry,session,pipeline,sampler,manifest,jobs}.py` | `engine-core/{families-api,validation,startup-import-budget,comfyui-loading-comparison}.md` |
+| 叶子工具 | `src/neolab/{media,metrics}/` + `errors.py` | `media/review.md` |
+| 性能对标 | `scripts/perf/` + `tools/reference/` | `perf/`（保留原名） |
+| 一次性探针 | `scripts/spike/` | `spike/`（保留原名） |
+
+---
+
+## 3. 旧里程碑名 → 新路径
+
+| 旧 | 新 |
+|---|---|
+| `M1_findings.md` | `quant/anatomy.md` |
+| `M2_findings.md` | `h3/heartbeat.md` |
+| `M2b_findings.md` | `h3/text-encoder.md` |
+| `M3_findings.md` | `h3/vram-quality.md` |
+| `M4_findings.md` | `h3/ecosystem.md` |
+| `M5_plan.md` | `images/plan.md` |
+| `M5_keys.md` | `images/keymap.md` |
+| `M5_shapes.md` | `images/shapes.md` |
+| `M5_a2b.md` | `images/vae-te-parity.md` |
+| `M5_a3.md` | `images/t2i-parity.md` |
+| `M5_a4.md` | `images/ref-edit-parity.md` |
+| `M6.md` | `engine-core/families-api.md` |
+| `M6_engine_validation.md` | `engine-core/validation.md`（+ 同名 `.json`） |
+| `M7.md` | `h3/video-engine.md` |
+| `M7_engine_validation.md` | `h3/validation.md`（+ 同名 `.json`） |
+| `M8.md` | `h3/ref2va.md` |
+| `M10_lora.md` | `moss/lora.md` |
+| `REVIEW_media.md` | `media/review.md` |
+| `startup_import_budget.md` | `engine-core/startup-import-budget.md` |
+| `comfyui_loading_comparison.md` | `engine-core/comfyui-loading-comparison.md` |
+| `M5_b4_quant/` | `images/quant-tiers/` |
+
+字母后缀的编号（`M4a`、`M5a`/`M5b`、`M8a`/`M8b`/`M8c`、`M9b`/`M9c`、`M10b`/`M10c` 等）是
+里程碑**内部的分刀标记**，不是独立里程碑。本目录的报告正文保留它们（证据账，改了会对不上当时的
+run 键与探针脚本名）；`docs/` 与 `README.md` 已不再使用，代码侧只在溯源注释里残留。
+
+随报告一起搬进模块目录的入库产物件（**文件名不变**，run 键名被复跑命令引用）：
+`h3/` 收 16 件（`heartbeat*.mp4`、`m4_*.mp4`、`pika8.mp4`、`turbo4/8.mp4`、`base20.mp4`、
+`decode_final.mp4`、`engine_cat_final.mp4`、`ref_cat_euler8.mp4`、`probe_{tae,vae}_conv.jpg`）；
+`images/` 收 8 件对账脚本与提示词（`_cmp_refA.py`、`_comfy_e2e_refB.py`、`_probe_*.py`、
+`_prompt_ref{A,B}.txt`、`_meta_refAB.txt`）。
+
+---
+
+## 4. 运行时落点与未入库产物（**不要搬**）
+
+两类东西留在 `reports/` 顶层或原目录，是有意为之：
+
+1. **运行时落点**——代码写死的路径，搬了要改代码或破坏跨项目契约：
+   `engine/`（`engine/api.py` 的 `DEFAULT_OUT_ROOT`）、`engine_model_families.json`
+   （`engine/registry.py` 的 `FAMILY_CACHE`，**Neo-Studio 按 CWD 相对读它**）、
+   `embeds/`（`engine/families/minimaxh3.py` 的 `EMBEDS_CACHE`）、`samples/`（harness 冒烟根）、
+   `gpu_window*.json`（`scripts/harness/gpu_window.py`）。
+2. **未入库的逐发产物**——`*.pt` / `*.png` / `*.mp4` / `*.log` / `*.json`（约 200 件、~1.5 GB）。
+   `.gitignore` 的模式是**顶层限定**的（`reports/*.json` 而非 `reports/**/*.json`），
+   一旦搬进子目录就会全部失去忽略、变成未跟踪件。所以它们留在顶层，文档按原路径引用。
+
+> 副作用：`reports/` 顶层仍有一层逐发产物。要清的话得单独排一轮 sweep，并同步把 `.gitignore`
+> 改成递归模式。
+
+被测试真读盘的两份 sigma 基线 fixture 也在顶层、**不搬**：`M5_b12_int8.json` 与
+`M5_a3_e2e_int8.json`（`tests/test_engine_families.py` 直接 `read_text` 它们，且没有
+skip 守卫 —— 缺文件就是 ERROR，不是 skip）。
+
+---
+
+## 5. 已知死链（历史件，已不在库；不新建空文件去填）
+
+| 死链 | 出处 | 处理 |
+|---|---|---|
+| `reports/M3_parity.md` | `parts/h3/sigmas.py` | 已改指 `tests/test_m3_parity.py` + `h3/vram-quality.md` |
+| `reports/M5_dit_te.md` | `parts/qwen3vl/te.py` | 已改指 `images/vae-te-parity.md` |
+| `reports/spike/m10_moss_facts.md` | `parts/moss/keymap.py` | 已标注，改指 `spike/m10_facts_dump.txt` |
+| `reports/spike/m10_dit_header.json` | `parts/moss/te.py` | 已标注，改指 `spike/m10_facts_dump.txt` |
+| `reports/perf/_decode_probe.log` | `engine/session.py` | 已标注，改指 `_decode_probe.py` |
+| `reports/perf/_unload_ram.log` | `scripts/harness/gpu_window.py` | 未改（归档脚本），探针 `_unload_ram_probe.py` 在库 |
+| `reports/_q21_mem.py` | `engine-core/families-api.md` ×3 | 未改（历史探针，未入库） |
+| `reports/zimage_dit_profile_*.json` | `perf/zimage_vs_comfyui.md` | 未改（`perf/` 保留原名，本轮不动） |
+| `reports/M5_findings.md`、`reports/M4a_findings.md` | `images/plan.md`、`h3/ecosystem.md` | 计划件从未落地，已就地标注 |
+| `reports/spike/upstream/*`（`ldm_moss_image_model.py`、`supported_models.py`、`ops.py`） | `parts/moss/{dit,te}.py`、`engine/families/moss.py`、`scripts/spike/{moss_ref_runner,m10_probe_families}.py`、`tests/test_moss_{dit_forward,ref_runner_parity}.py` | **本机只读参照源件，不入库**（`.gitignore` 有 `reports/spike/upstream/`）；本机当前不在盘上，缺它时 parity 测试按设计 skip / 显式 not_ready |
+| `reports/perf/gpu_window.json` | `scripts/perf/_zimage_parity_ledger.py` | 已改指 `reports/gpu_window.json`（账本落在 `reports/` 顶层，不在 `perf/`） |

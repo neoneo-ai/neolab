@@ -1,0 +1,35 @@
+== 正集 F:\models\loras\zimage：139 发
+signature: {'True': 136, 'False': 3}  lora_family: {'z_image': 136, 'unsupported(lora_family_unsupported)': 3}
+forms={'comfy': 1588, 'diffusers': 28454, 'lokr': 960, 'kohya': 1570}  prefixes={'diffusion_model.': 124, '(裸键)': 15}  ranks={'1': 2280, '12': 240, '128': 1334, '16': 2578, '19': 240, '192': 30, '2': 240, '3': 240, '32': 13168, '4': 5002, '48': 1674, '64': 2302, '8': 922, '80': 238, '96': 268}
+alpha_keys 有 alpha 的发数=3678  unmapped 总条数=1816 width_mismatch 总条数=0  全 31 目标覆盖发数=0
+基模对账基准=z_image_turbo_bf16.safetensors
+异常发：
+  gfcg_7.safetensors                                     sig=False fam=unsupported(lora_family_unsupported) pairs=144 mapped=0 unmapped=144 width_bad=0 alpha=0
+  pussy1.0.safetensors                                   sig=False fam=unsupported(lora_family_unsupported) pairs=264 mapped=0 unmapped=264 width_bad=0 alpha=0
+  90s_anime_melancholy_Anima-step00003300.safetensors    sig=False fam=unsupported(lora_family_unsupported) pairs=448 mapped=0 unmapped=448 width_bad=0 alpha=0
+
+== 负集（非 Z-Image 家族的 LoRA，签名必须 False）
+  MOSS           Moss-RealismEnhancer-V1.safetensors        sig=False fam=moss
+  MOSS           moss_pussy_lora_v3.0_8steps.safetensors    sig=False fam=moss
+  MOSS           moss_pussy_lora_v3.0_face.safetensors      sig=False fam=moss
+  krea2          allin-guimisheying-krea2-turbo_c1-st6000   sig=False fam=krea2
+  krea2          krea2_bella.safetensors                    sig=False fam=krea2
+  krea2          krea2_danxdan.safetensors                  sig=False fam=krea2
+  MMH3           Dance Beat-Sync Slider.safetensors         sig=False fam=minimax_h3
+  MMH3           DANCE-minimax-h3.safetensors               sig=False fam=minimax_h3
+  MMH3           H3_Combat_V2.safetensors                   sig=False fam=minimax_h3
+  QwenImage2.1   NSFW Qwen Lora.safetensors                 sig=False fam=qwen21
+  QwenImage2.1   p_qwen_image_2.1_8step_v0.1.safetensors    sig=False fam=qwen21
+  QwenImage2.1   pussyV2.safetensors                        sig=False fam=qwen21
+  F2K            flux-2-klein-9B-360-erp-outpaint-lora_V1   sig=False fam=unsupported(lora_family_unsupported)
+  F2K            bfs_head_v1_flux-klein_9b_step3750_rank6   sig=False fam=unsupported(lora_family_unsupported)
+  F2K            f2k_9B_lcs_consist_preview.safetensors     sig=False fam=unsupported(lora_family_unsupported)
+  SD             ningyaoE5AE81E5A79AE59BBDE9A38EE9.Na3m.s   sig=False fam=unsupported(lora_family_unsupported)
+  SDXL           eve-v1-sdxl.safetensors                    sig=False fam=unsupported(lora_family_unsupported)
+  SDXL           add-detail-xl.safetensors                  sig=False fam=unsupported(lora_family_unsupported)
+  SDXL           IL-添加细节AddMicroDetails_Illustrious_v3.sa   sig=False fam=unsupported(lora_family_unsupported)
+  Pony           eve.safetensors                            sig=False fam=unsupported(lora_family_unsupported)
+  Pony           sbeve-pdxl-nvwls-v1.safetensors            sig=False fam=unsupported(lora_family_unsupported)
+  Pony           leash pull sex_pony.safetensors            sig=False fam=unsupported(lora_family_unsupported)
+
+== 注入面状态：LORA_INJECT_READY=False fused_segment_order=verified:comfy_lora_map_row_slice_qkv

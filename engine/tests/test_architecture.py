@@ -1,0 +1,219 @@
+"""架构守卫（棘轮）：执法 docs/architecture.md §1 的 R1/R3/R4/R5。
+
+机制：每条守卫带一份 BASELINE（已登记的历史违规计数），断言「当前计数 == BASELINE」。
+  - 新增违规 -> 红；
+  - 修掉一处 -> 也红（要求同步删 BASELINE 条目）。
+所以守卫从立宪第一天就有效，迁移只能前进不能后退。S4 收尾时 BASELINE 全部清零。
+
+R2（engine 不得 import Comfy）由 tests/test_no_comfy_import.py 执法，不在本文件重复。
+"""
+import pathlib
+import re
+from collections import Counter
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SRC = ROOT / "src" / "neolab"
+ENGINE = SRC / "engine"
+
+# 家族名 token：连字符/下划线变体一并覆盖（普查时引擎核心正是靠 `Qwen-Image` 这种写法漏掉的）。
+# 不含 `tae` / `visual`：TAE 是技术名（Tiny AutoEncoder），在引擎里以**契约字段 `req.tae`、
+# 能力位 `capabilities.tae_preview`、角色键 `"tae"`** 的身份出现，是通用词汇不是家族名。
+FAMILY_TOKEN = re.compile(
+    r"krea|qwen|q21|minimax|\bh3\b|moss|fl2va|ref2va|convrot|fp8_scaled|taeh3",
+    re.IGNORECASE)
+ENGINE_IMPORT = re.compile(r"^\s*(?:from|import)\s+neolab\.engine")
+PRIVATE_IMPORT = re.compile(r"from\s+(neolab[\w\.]*)\s+import\s+(?P<names>\([^)]*\)|[^\n#]+)")
+
+# 守卫 3 白名单：这些测试的目的就是测家族内部实现，允许跨模块取私有名
+PRIVATE_WHITELIST = {
+    ("tests/test_engine_video.py", "_ref_layout"),
+    ("tests/test_engine_video.py", "_ref_audio_rows"),
+}
+
+# ---- 基线（立宪时点实测，S1-S4 逐步清零）----
+# R1：引擎核心写家族名。词表覆盖训练变体名与量化档名（fl2va/ref2va = H3 DiT 训练变体，
+# convrot/fp8_scaled = 量化档名，taeh3 = 预览解码器名）——核心一旦按这些名字判分支，
+# 就是家族知识漏进核心（家族自己认自己的权重，核心只记家族自报的变体）。
+# P1-b/P1-c 已清零：video.py 的文件名变体嗅探改读家族自报的 assets["variant"]，
+# schema.py 的能力位措辞去掉变体名，核心侧变体名/量化档名归零。
+FAMILY_NAME_BASELINE = {}
+# R3：下层 import 引擎 —— S1 已清零（EngineError 迁到 neolab/errors.py 后 lora_q21.py 解环）
+IMPORT_DIRECTION_BASELINE = {}
+# R4：跨模块私有名 —— S4 已清零。挂载类在 S2 公开化（neolab/quant/mount.py），
+# LoRA 内部件在 S4 公开化（parts/h3/lora.py 的 is_block_diag/split_qkv_lora/collect_entries，
+# parts/q21/lora.py 的 pairs/attach_bypass，parts/krea2/dit.py 的 qt_fp8_from）。
+PRIVATE_IMPORT_BASELINE = {}
+
+# R5：根层平铺模块数 —— S4 已清零（21 个 shim 全部删除，业务模块全在包里）。
+ROOT_FLAT_BASELINE = 0
+# 永久叶子：宪法 §2 画在根层、S4 之后仍留在根层的模块，不计入平铺债
+ROOT_FLAT_EXEMPT = {"errors.py"}
+
+# R6：零件层/家族层自带资产绝对路径 —— 资产路径唯一真源是 engine/registry.py
+# （MODEL_ROOT + 角色 default + 请求 models 覆盖）。零件自带盘符路径 = 换机即坏，
+# 且绕过 registry 的角色解析，Studio 侧看不见它用了哪个文件。
+# 基线 = P0 立规时点实测（P4 逐文件迁进 registry 角色，每清一处往下调，清零后为空）。
+ABS_PATH = re.compile(r'''["'][A-Za-z]:\\''')
+ABS_PATH_BASELINE = {
+    "src/neolab/parts/h3/te.py": 4,
+    "src/neolab/parts/h3/sigmas.py": 3,
+    "src/neolab/parts/krea2/dit.py": 3,
+    "src/neolab/parts/h3/upscaler.py": 2,
+    "src/neolab/parts/q21/dit.py": 2,
+    "src/neolab/parts/q21/vae.py": 2,
+    "src/neolab/parts/qwen3vl/te.py": 2,
+    "src/neolab/parts/h3/tae.py": 1,
+    "src/neolab/engine/families/minimaxh3.py": 1,
+}
+# 豁免：engine/registry.py 是唯一真源本体（默认值就是它该干的）；
+# quant/model_index.py 的盘符是默认参数，调用方（registry）传 root 覆盖。
+ABS_PATH_EXEMPT = {"src/neolab/engine/registry.py", "src/neolab/quant/model_index.py"}
+
+# R7：零件跨资产 import —— parts/<资产A> 不得 import parts/<资产B>。
+# 零件之间共享的东西住在基座（quant/ media/ metrics/），不住在邻居零件里；
+# 跨资产 import 会让"换掉 B 零件"连带炸掉 A，也让 A 的依赖表说谎。
+# 基线 = P0 立规时点实测（P6 把共享件迁进基座后清零）。
+CROSS_IMPORT = re.compile(r"from\s+neolab\.parts\.([A-Za-z0-9_]+)"
+                          r"|from\s+\.\.([A-Za-z0-9_]+)")
+CROSS_IMPORT_BASELINE: dict[tuple[str, str], int] = {
+    ("src/neolab/parts/krea2/dit.py", "q21"): 1,     # 借 q21 的 is_sidecar
+    ("src/neolab/parts/qwen3vl/te.py", "q21"): 1,    # 借 q21 的 is_sidecar
+}
+
+
+def _lines(path):
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def _rel(path):
+    return path.relative_to(ROOT).as_posix()
+
+
+def _fail(rule, baseline, current):
+    """把实测值打成可直接粘贴回 BASELINE 的字面量，方便推进时同步。"""
+    print(f"\n[{rule}] 当前实测 = {current!r}")
+    print(f"[{rule}] 基线登记 = {baseline!r}")
+    raise AssertionError(f"{rule} 违规计数与基线不符（新增违规则修代码；修掉违规则同步更新基线）")
+
+
+def scan_family_names():
+    """R1 实测：engine 核心（除 families/）里的家族名出现次数。"""
+    hits = Counter()
+    for path in ENGINE.rglob("*.py"):
+        rel = _rel(path)
+        if rel.startswith("src/neolab/engine/families/"):
+            continue
+        for line in _lines(path):
+            match = FAMILY_TOKEN.search(line)
+            if match:
+                hits[(rel, match.group(0).lower())] += 1
+    return hits
+
+
+def scan_import_direction():
+    """R3 实测：下层模块 import neolab.engine 的次数。"""
+    hits = Counter()
+    for path in SRC.rglob("*.py"):
+        rel = _rel(path)
+        if rel.startswith("src/neolab/engine/"):
+            continue
+        for line in _lines(path):
+            if ENGINE_IMPORT.match(line):
+                hits[rel] += 1
+    return hits
+
+
+def scan_private_imports():
+    """R4 实测：跨模块 import 下划线私有名的次数（白名单除外）。"""
+    hits = Counter()
+    for path in list(SRC.rglob("*.py")) + list((ROOT / "tests").rglob("*.py")):
+        rel = _rel(path)
+        text = path.read_text(encoding="utf-8")
+        for match in PRIVATE_IMPORT.finditer(text):
+            names = match.group("names").strip().strip("()")
+            for raw in names.split(","):
+                name = raw.strip().split(" as ")[0].strip()
+                if name.startswith("_") and name != "__all__":
+                    if (rel, name) in PRIVATE_WHITELIST:
+                        continue
+                    hits[(rel, name)] += 1
+    return hits
+
+
+def scan_root_flat():
+    """R5 实测：src/neolab 根层平铺的业务模块数（永久叶子除外）。"""
+    return len([p for p in SRC.glob("*.py")
+                if p.name != "__init__.py" and p.name not in ROOT_FLAT_EXEMPT])
+
+
+def scan_abs_paths():
+    """R6 实测：parts/ 与 engine/families/ 里带盘符的资产路径字面量（按文件计数）。"""
+    hits = Counter()
+    targets = list((SRC / "parts").rglob("*.py")) + list((ENGINE / "families").rglob("*.py"))
+    for path in targets:
+        rel = _rel(path)
+        if rel in ABS_PATH_EXEMPT:
+            continue
+        for line in _lines(path):
+            if ABS_PATH.search(line):
+                hits[rel] += 1
+    return hits
+
+
+def scan_cross_asset_imports():
+    """R7 实测：parts/<资产A> import parts/<资产B> 的次数（A != B）。"""
+    hits = Counter()
+    for asset_dir in sorted(p for p in (SRC / "parts").iterdir() if p.is_dir()):
+        for path in asset_dir.rglob("*.py"):
+            rel = _rel(path)
+            for line in _lines(path):
+                match = CROSS_IMPORT.search(line)
+                if not match:
+                    continue
+                target = match.group(1) or match.group(2)
+                if target and target != asset_dir.name:
+                    hits[(rel, target)] += 1
+    return hits
+
+
+def test_family_names_stay_in_families():
+    """R1：engine 核心（除 families/）不得出现家族名 —— 引擎不认具体家族。"""
+    hits = scan_family_names()
+    if hits != Counter(FAMILY_NAME_BASELINE):
+        _fail("R1 家族名隔离", FAMILY_NAME_BASELINE, dict(hits))
+
+
+def test_import_direction():
+    """R3：下层（parts/quant/media/metrics 与根模块）不得 import neolab.engine。"""
+    hits = scan_import_direction()
+    if hits != Counter(IMPORT_DIRECTION_BASELINE):
+        _fail("R3 依赖方向", IMPORT_DIRECTION_BASELINE, dict(hits))
+
+
+def test_no_private_imports_across_modules():
+    """R4：跨模块不得 import 下划线私有名（公开 API 不该是私有的）。"""
+    hits = scan_private_imports()
+    if hits != Counter(PRIVATE_IMPORT_BASELINE):
+        _fail("R4 私有名跨模块", PRIVATE_IMPORT_BASELINE, dict(hits))
+
+
+def test_root_layer_has_no_flat_modules():
+    """R5：src/neolab 根层不得平铺业务模块（永久叶子除外，见 ROOT_FLAT_EXEMPT）。"""
+    flat = sorted(p.name for p in SRC.glob("*.py")
+                  if p.name != "__init__.py" and p.name not in ROOT_FLAT_EXEMPT)
+    assert len(flat) == ROOT_FLAT_BASELINE, (
+        f"根层平铺 {len(flat)} 个模块，基线 {ROOT_FLAT_BASELINE}：{flat}")
+
+
+def test_no_hardcoded_asset_paths():
+    """R6：零件层/家族层不得自带盘符资产路径 —— 资产路径唯一真源是 engine/registry.py。"""
+    hits = scan_abs_paths()
+    if hits != Counter(ABS_PATH_BASELINE):
+        _fail("R6 资产路径唯一真源", ABS_PATH_BASELINE, dict(hits))
+
+
+def test_parts_do_not_import_each_other():
+    """R7：零件不得跨资产 import —— 零件间共享的东西住基座（quant/media/metrics）。"""
+    hits = scan_cross_asset_imports()
+    if hits != Counter(CROSS_IMPORT_BASELINE):
+        _fail("R7 零件跨资产 import", CROSS_IMPORT_BASELINE, dict(hits))

@@ -1,0 +1,1773 @@
+===== BEYOND REALITY SUPER Z IMAGE 3.0 淡妆浓抹 FP8.metadata.json =====
+{
+  "file_name": "BEYOND REALITY SUPER Z IMAGE 3.0 淡妆浓抹 FP8",
+  "model_name": "BEYOND REALITY SUPER Z IMAGE 3.0 淡妆浓抹 FP8",
+  "file_path": "F:/models/diffusion_models/zimage/BEYOND REALITY SUPER Z IMAGE 3.0 淡妆浓抹 FP8.safetensors",
+  "size": 6154970832,
+  "modified": 1777779273.682082,
+  "sha256": "fb42570af2358bba6e811546af943f1b219c2999fd3f3c47ab22e6625105d9ec",
+  "base_model": "Unknown",
+  "preview_url": "",
+  "preview_nsfw_level": 0,
+  "notes": "",
+  "from_civitai": false,
+  "civitai": {},
+  "tags": [],
+  "modelDescription": "",
+  "civitai_deleted": true,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": null,
+  "last_checked_at": 1777779378.261651,
+  "hash_status": "completed",
+  "sub_type": "checkpoint",
+  "usage_tips": "{}",
+  "autov3": null,
+  "quantization": "FP8"
+}
+===== moodyRealMix_zitV5DPO_q8_0.metadata.json =====
+{
+  "file_name": "moodyRealMix_zitV5DPO_q8_0",
+  "model_name": "moodyRealMix_zitV5DPO_q8_0",
+  "file_path": "F:/models/diffusion_models/zimage/moodyRealMix_zitV5DPO_q8_0.gguf",
+  "size": 7222616000,
+  "modified": 1777371489.742141,
+  "sha256": "dd3926e569ab89c27a8122238f5e6008a1235dbf21ee245b5c162f5e28f10d27",
+  "base_model": "Unknown",
+  "preview_url": "",
+  "preview_nsfw_level": 0,
+  "notes": "",
+  "from_civitai": false,
+  "civitai": {},
+  "tags": [],
+  "modelDescription": "",
+  "civitai_deleted": true,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": null,
+  "last_checked_at": 1777440616.000969,
+  "hash_status": "completed",
+  "sub_type": "checkpoint",
+  "usage_tips": "{}",
+  "autov3": null,
+  "quantization": "Q8_0"
+}
+===== z_image_bf16.metadata.json =====
+{
+  "file_name": "z_image_bf16",
+  "model_name": "Z Image Base",
+  "file_path": "F:/models/diffusion_models/zimage/z_image_bf16.safetensors",
+  "size": 12309866400,
+  "modified": 1777779273.690975,
+  "sha256": "996a67d3ff666946b1c25cbc16d1b1918b6cc0ac166309e23fe3b3d830263dee",
+  "base_model": "ZImageBase",
+  "preview_url": "F:/models/diffusion_models/zimage/z_image_bf16.jpeg",
+  "preview_nsfw_level": 1,
+  "notes": "",
+  "from_civitai": true,
+  "civitai": {
+    "id": 2635223,
+    "modelId": 2342797,
+    "name": "Base",
+    "nsfwLevel": 1,
+    "createdAt": "2026-01-27T17:03:56.290Z",
+    "updatedAt": "2026-01-27T21:06:59.526Z",
+    "status": "Published",
+    "publishedAt": "2026-01-27T19:01:33.766Z",
+    "trainedWords": [],
+    "trainingStatus": null,
+    "trainingDetails": null,
+    "baseModel": "ZImageBase",
+    "baseModelType": "Standard",
+    "earlyAccessEndsAt": null,
+    "earlyAccessConfig": null,
+    "description": "<p>Comfy Repack <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Comfy-Org/z_image\">https://huggingface.co/Comfy-Org/z_image</a></p>",
+    "uploadType": "Created",
+    "usageControl": "Download",
+    "air": "urn:air:zimagebase:checkpoint:civitai:2342797@2635223",
+    "stats": {
+      "downloadCount": 13834,
+      "thumbsUpCount": 1018
+    },
+    "model": {
+      "name": "Z Image Base",
+      "type": "Checkpoint",
+      "nsfw": false,
+      "poi": false,
+      "description": "<p>Z-Image is a powerful and highly efficient image generation model with <strong>6B</strong> parameters. It is currently has three variants:</p><p></p><ul><li><p>🚀 <strong>Z-Image-Turbo </strong>– A distilled version of Z-Image that matches or exceeds leading competitors with only <strong>8 NFEs</strong> (Number of Function Evaluations). It offers <strong>⚡️sub-second inference latency⚡️</strong> on enterprise-grade H800 GPUs and fits comfortably within <strong>16G VRAM consumer devices</strong>. It excels in photorealistic image generation, bilingual text rendering (English &amp; Chinese), and robust instruction adherence.</p></li><li><p>🧱 <span style=\"color:rgb(250, 176, 5)\"><strong>Z-Image-Base (this model)</strong> – The non-distilled foundation model. By releasing this checkpoint, we aim to unlock the full potential for community-driven fine-tuning and custom development.</span></p></li><li><p>✍️ <strong>Z-Image-Edit</strong> – A variant fine-tuned on Z-Image specifically for image editing tasks. It supports creative image-to-image generation with impressive instruction-following capabilities, allowing for precise edits based on natural language prompts.</p></li></ul><p></p><p>Original ComfyUI Models: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Comfy-Org/z_image\">https://huggingface.co/Comfy-Org/z_image</a></p><p>Original HF Repo: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Tongyi-MAI/Z-Image\">https://huggingface.co/Tongyi-MAI/Z-Image</a></p>",
+      "tags": [
+        "base model"
+      ],
+      "allowNoCredit": true,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit",
+        "Rent",
+        "Sell"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": true
+    },
+    "files": [
+      {
+        "id": 2523459,
+        "sizeKB": 12021353.90625,
+        "name": "zImageBase_base.safetensors",
+        "type": "Model",
+        "pickleScanResult": "Success",
+        "pickleScanMessage": "No Pickle imports",
+        "virusScanResult": "Success",
+        "virusScanMessage": null,
+        "scannedAt": "2026-01-27T19:05:07.280Z",
+        "metadata": {
+          "format": "SafeTensor",
+          "size": "full",
+          "fp": "bf16"
+        },
+        "hashes": {
+          "AutoV1": "C564EF12",
+          "AutoV2": "996A67D3FF",
+          "SHA256": "996A67D3FF666946B1C25CBC16D1B1918B6CC0AC166309E23FE3B3D830263DEE",
+          "CRC32": "DD72CA0F",
+          "BLAKE3": "01BA03A762C95021CED9229CBC0F4E65FB19F59BEFA0C21E5518C5CFA559851C",
+          "AutoV3": "0A5EE4917EF9"
+        },
+        "primary": true,
+        "downloadUrl": "https://civitai.red/api/download/models/2635223"
+      }
+    ],
+    "images": [
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6621176c-be67-455f-b84d-b0474f0efaae/original=true/119036219.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "UMKd6y~qI9%2o$-nE3-pI;9F4:xaaIE2%0%1",
+        "type": "image",
+        "metadata": {
+          "hash": "UMKd6y~qI9%2o$-nE3-pI;9F4:xaaIE2%0%1",
+          "size": 1481325,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Fully clothed content"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 113754815751125,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 30,
+          "width": 832,
+          "height": 1216,
+          "prompt": "Extreme close-up of a woman’s parted lips, black lipstick, heavy goth eye makeup, fingers tuching her lips lightly, blurred firelight in the background, cinematic lens flare",
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 4.8,
+          "scheduler": "bong_tangent",
+          "negativePrompt": "blurry ugly bad"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/796c9f30-310e-4062-a9ed-88bc8ba67e6f/original=true/119037658.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "U8A^j^?vxuMc-=8^Mx%#_NMxIUWW?^tRV@Md",
+        "type": "image",
+        "metadata": {
+          "hash": "U8A^j^?vxuMc-=8^Mx%#_NMxIUWW?^tRV@Md",
+          "size": 174314,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "steps": 30,
+          "prompt": "concept art hidden face, mysterious, hooded, full body, dark enigmatic warrior, standing, storm of falling shards, glowing ethereal giant heavy thick sword in hand, warrior, intricate armor, tattered cloak that billows in the wind, atmosphere is charged with an otherworldly energy, fantasy realism, dramatic lighting, detailed textures to bring the scene to life, digital artwork, illustrative, painterly, matte painting, highly detailed",
+          "sampler": "Euler a",
+          "cfgScale": 4
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/f1ba1835-e546-4891-a620-0cfef404017b/original=true/119036230.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "U4B3+v0001~oOGE24oRj4-_1IUs+03f6%MNK",
+        "type": "image",
+        "metadata": {
+          "hash": "U4B3+v0001~oOGE24oRj4-_1IUs+03f6%MNK",
+          "size": 1825981,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 623417499632866,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 30,
+          "width": 832,
+          "height": 1216,
+          "prompt": "giant rock golem with moss growing on his rocky shoulders, rough rocks, rough stone, unpolished, dirty, ancient, standing, photoreal style, dark shadowy forest background",
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 5,
+          "scheduler": "bong_tangent",
+          "negativePrompt": "blurry ugly bad"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4d6ec913-219f-4179-94d2-e42a7c55efe2/original=true/119036231.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "UhHej%kDbIWB~qt7ofWBx_ofofay%hWEofj[",
+        "type": "image",
+        "metadata": {
+          "hash": "UhHej%kDbIWB~qt7ofWBx_ofofay%hWEofj[",
+          "size": 1721712,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 853799434084765,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 30,
+          "width": 832,
+          "height": 1216,
+          "prompt": "Cinematic meadow scene filled with colorful wildflowers in full bloom, soft grasses moving in a light breeze, trees lining the horizon in the distance, warm late-afternoon sunlight, shallow depth of field with a single wildflower in sharp focus in the foreground, creamy bokeh background, natural color grading, peaceful and timeless atmosphere, ultra-detailed realism",
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 5,
+          "scheduler": "bong_tangent",
+          "negativePrompt": "blurry ugly bad"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/db353674-53b7-4df8-a5e8-113a68686284/original=true/119036261.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "U5C~;s_N8^yE02-:.Snh8^D%nhIU4nRkRP%L",
+        "type": "image",
+        "metadata": {
+          "hash": "U5C~;s_N8^yE02-:.Snh8^D%nhIU4nRkRP%L",
+          "size": 1422678,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 704975117799320,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 30,
+          "width": 832,
+          "height": 1216,
+          "prompt": "A woman in a dress made entirely of shattered mirror shards, light scattering across the walls around her, standing in an empty ballroom, hyperreal with surreal elements",
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 5,
+          "scheduler": "bong_tangent",
+          "negativePrompt": "blurry ugly bad"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      }
+    ],
+    "downloadUrl": "https://civitai.red/api/download/models/2635223",
+    "creator": {
+      "username": "CivitaiOfficial",
+      "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/da8ddaf2-77c7-49f6-add3-d67649cc155a/width=96/CivitaiOfficial.jpeg"
+    }
+  },
+  "tags": [
+    "base model"
+  ],
+  "modelDescription": "<p>Z-Image is a powerful and highly efficient image generation model with <strong>6B</strong> parameters. It is currently has three variants:</p><p></p><ul><li><p>🚀 <strong>Z-Image-Turbo </strong>– A distilled version of Z-Image that matches or exceeds leading competitors with only <strong>8 NFEs</strong> (Number of Function Evaluations). It offers <strong>⚡️sub-second inference latency⚡️</strong> on enterprise-grade H800 GPUs and fits comfortably within <strong>16G VRAM consumer devices</strong>. It excels in photorealistic image generation, bilingual text rendering (English &amp; Chinese), and robust instruction adherence.</p></li><li><p>🧱 <span style=\"color:rgb(250, 176, 5)\"><strong>Z-Image-Base (this model)</strong> – The non-distilled foundation model. By releasing this checkpoint, we aim to unlock the full potential for community-driven fine-tuning and custom development.</span></p></li><li><p>✍️ <strong>Z-Image-Edit</strong> – A variant fine-tuned on Z-Image specifically for image editing tasks. It supports creative image-to-image generation with impressive instruction-following capabilities, allowing for precise edits based on natural language prompts.</p></li></ul><p></p><p>Original ComfyUI Models: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Comfy-Org/z_image\">https://huggingface.co/Comfy-Org/z_image</a></p><p>Original HF Repo: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Tongyi-MAI/Z-Image\">https://huggingface.co/Tongyi-MAI/Z-Image</a></p>",
+  "civitai_deleted": false,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": "civitai_api",
+  "last_checked_at": 1777779429.96928,
+  "hash_status": "completed",
+  "sub_type": "checkpoint",
+  "usage_tips": "{}",
+  "autov3": "0a5ee4917ef9",
+  "quantization": null
+}
+===== z_image_turbo_bf16.metadata.json =====
+{
+  "file_name": "z_image_turbo_bf16",
+  "model_name": "Z Image Turbo",
+  "file_path": "F:/models/diffusion_models/zimage/z_image_turbo_bf16.safetensors",
+  "size": 12309866400,
+  "modified": 1777338719.887747,
+  "sha256": "2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6",
+  "base_model": "ZImageTurbo",
+  "preview_url": "F:/models/diffusion_models/zimage/z_image_turbo_bf16.jpeg",
+  "preview_nsfw_level": 1,
+  "notes": "",
+  "from_civitai": true,
+  "civitai": {
+    "id": 2442439,
+    "modelId": 2168935,
+    "name": "Turbo",
+    "nsfwLevel": 3,
+    "createdAt": "2025-11-26T21:05:55.537Z",
+    "updatedAt": "2025-11-27T01:49:44.237Z",
+    "status": "Published",
+    "publishedAt": "2025-11-26T21:14:41.185Z",
+    "trainedWords": [],
+    "trainingStatus": null,
+    "trainingDetails": null,
+    "baseModel": "ZImageTurbo",
+    "baseModelType": "Standard",
+    "earlyAccessEndsAt": null,
+    "earlyAccessConfig": null,
+    "description": null,
+    "uploadType": "Created",
+    "usageControl": "Download",
+    "air": "urn:air:zimageturbo:checkpoint:civitai:2168935@2442439",
+    "stats": {
+      "downloadCount": 66966,
+      "thumbsUpCount": 6909
+    },
+    "model": {
+      "name": "Z Image Turbo",
+      "type": "Checkpoint",
+      "nsfw": false,
+      "poi": false,
+      "description": "<p><span style=\"color:rgb(250, 176, 5)\">Z-Image-Turbo is live for Generation! We're monitoring performance, and we'll be tweaking functionality behind the scenes over the next few days!</span></p><p></p><p>Z-Image is a powerful and highly efficient image generation model with <strong>6B</strong> parameters. It is currently has three variants:</p><p></p><ul><li><p>🚀 <span style=\"color:rgb(250, 176, 5)\"><strong>Z-Image-Turbo (this model)</strong> – A distilled version of Z-Image that matches or exceeds leading competitors with only <strong>8 NFEs</strong> (Number of Function Evaluations). It offers <strong>⚡️sub-second inference latency⚡️</strong> on enterprise-grade H800 GPUs and fits comfortably within <strong>16G VRAM consumer devices</strong>. It excels in photorealistic image generation, bilingual text rendering (English &amp; Chinese), and robust instruction adherence.</span></p></li><li><p>🧱 <strong>Z-Image-Base</strong> – The non-distilled foundation model. By releasing this checkpoint, we aim to unlock the full potential for community-driven fine-tuning and custom development.</p></li><li><p>✍️ <strong>Z-Image-Edit</strong> – A variant fine-tuned on Z-Image specifically for image editing tasks. It supports creative image-to-image generation with impressive instruction-following capabilities, allowing for precise edits based on natural language prompts.</p></li></ul><p></p><p>Original ComfyUI Models: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Comfy-Org/z_image_turbo/tree/main/split_files\">https://huggingface.co/Comfy-Org/z_image_turbo/tree/main/split_files</a></p><p>Original HF Repo: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Tongyi-MAI/Z-Image-Turbo\">https://huggingface.co/Tongyi-MAI/Z-Image-Turbo</a></p>",
+      "tags": [
+        "base model"
+      ],
+      "allowNoCredit": true,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit",
+        "Rent",
+        "Sell"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": true
+    },
+    "files": [
+      {
+        "id": 2333412,
+        "sizeKB": 12021353.90625,
+        "name": "zImageTurbo_turbo.safetensors",
+        "type": "Model",
+        "pickleScanResult": "Success",
+        "pickleScanMessage": "No Pickle imports",
+        "virusScanResult": "Success",
+        "virusScanMessage": null,
+        "scannedAt": "2025-11-26T21:20:02.271Z",
+        "metadata": {
+          "format": "SafeTensor",
+          "size": "full",
+          "fp": "bf16"
+        },
+        "hashes": {
+          "AutoV1": "04A63CF9",
+          "AutoV2": "2407613050",
+          "SHA256": "2407613050B809FFDFF18A4AC99AF83EA6B95443ECEBDF80E064A79C825574A6",
+          "CRC32": "7F997822",
+          "BLAKE3": "7D3A32A8606C3C562227E8DFCA24E9B142CE68C5825FBFBAF27067D6FF59AF78",
+          "AutoV3": "F0660776D3EC"
+        },
+        "primary": true,
+        "downloadUrl": "https://civitai.red/api/download/models/2442439"
+      }
+    ],
+    "images": [
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/41150b54-1830-470c-a98e-f46a2e908122/original=true/111679195.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "UFFXn]~B0eNFNeR-s:IoNHELIpjbRi%0xZ-p",
+        "type": "image",
+        "metadata": {
+          "hash": "UFFXn]~B0eNFNeR-s:IoNHELIpjbRi%0xZ-p",
+          "size": 1048983,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 453349536654733,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "Extreme close-up of a woman’s parted lips, black lipstick, heavy goth eye makeup, fingers tuching her lips lightly, blurred firelight in the background, cinematic lens flare",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/969d9f66-ad40-489d-aae5-a19324be9e13/original=true/111679194.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "UKBWi4bHT0of_Nofo#ofx]oLj[WVtRfQjaWC",
+        "type": "image",
+        "metadata": {
+          "hash": "UKBWi4bHT0of_Nofo#ofx]oLj[WVtRfQjaWC",
+          "size": 1319296,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 103488896765140,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "Horror-themed (extreme close shot of eyes :1.3) of nordic woman, (war face paint:1.2), mohawk blonde haircut wit thin braids, runes  tattoos, sweat, (detailed dirty skin:1.3) shiny, (epic battleground backgroun :1.2), analog, haze, (lens blur :1.3), hard light,  sharp focus on eyes, low saturation, by ilya kuvshinov and flora bosil, eerie, unsettling, dark, spooky, suspenseful, grim, highly detailed",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3ab86051-9dd2-4279-be8b-7faa43e4b704/original=true/111679197.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "U9Ci?i^%005B~ptRkDjc9[x]x]gPXnx]NHNf",
+        "type": "image",
+        "metadata": {
+          "hash": "U9Ci?i^%005B~ptRkDjc9[x]x]gPXnx]NHNf",
+          "size": 1539081,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1186271920288,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "A rain-soaked Tokyo alley at night, neon signs in Japanese reflecting off puddles, steam rising from manholes, stray cat peering around a corner, photorealism with bokeh effects",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7e56d153-3720-45cc-88f9-c94387acbce4/original=true/111679199.jpeg",
+        "nsfwLevel": 2,
+        "width": 832,
+        "height": 1216,
+        "hash": "U9EorQ00-qpF8~x^bXIAO=#.X4bX~q9EV{tR",
+        "type": "image",
+        "metadata": {
+          "hash": "U9EorQ00-qpF8~x^bXIAO=#.X4bX~q9EV{tR",
+          "size": 1665032,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Swimwear or undergarments"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 502765345051498,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "Highly realistic portrait of a Xenomorph wearing a clown hat picking flowers in a garden, while a happy little scottish terrier watches on, a man can be seen in the background playing the bugle, wearing only his underpants. A blonde woman reclines on the grass, holding a handwritten sign with text \"WTF IS HAPPENING\"",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/2f7f62c3-eda5-44b0-a86b-9def825da0d2/original=true/111679198.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "U77xE-?wofDi%hozMxRiV@WBV@x]MxRP%Nx]",
+        "type": "image",
+        "metadata": {
+          "hash": "U77xE-?wofDi%hozMxRiV@WBV@x]MxRP%Nx]",
+          "size": 1273346,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1033618284767353,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "concept art hidden face, mysterious, hooded, full body, dark enigmatic warrior, standing, storm of falling shards, glowing ethereal giant heavy thick sword in hand, warrior, intricate armor, tattered cloak that billows in the wind, atmosphere is charged with an otherworldly energy, fantasy realism, dramatic lighting, detailed textures to bring the scene to life, digital artwork, illustrative, painterly, matte painting, highly detailed",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b2129b73-fe4c-475d-8633-f1986ebd48f2/original=true/111679196.jpeg",
+        "nsfwLevel": 1,
+        "width": 832,
+        "height": 1216,
+        "hash": "U18E0f?u00~q?uxt009G009FRPs;M#IV_3WZ",
+        "type": "image",
+        "metadata": {
+          "hash": "U18E0f?u00~q?uxt009G009FRPs;M#IV_3WZ",
+          "size": 1707514,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 606323040932997,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "giant rock golem with moss growing on his rocky shoulders, rough rocks, rough stone, unpolished, dirty, ancient, standing, photoreal style, dark shadowy forest background",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e22ada98-76c0-4b66-9910-d9ce72269f3c/original=true/111679200.jpeg",
+        "nsfwLevel": 2,
+        "width": 832,
+        "height": 1216,
+        "hash": "UmJ*I*t7%MRQ~qofkDWBtlt6kCoebwWBoLfP",
+        "type": "image",
+        "metadata": {
+          "hash": "UmJ*I*t7%MRQ~qofkDWBtlt6kCoebwWBoLfP",
+          "size": 1368594,
+          "width": 832,
+          "height": 1216,
+          "nsfwLevelReason": null
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 22833327333824,
+          "vaes": [
+            "z-image-turbo.safetensors"
+          ],
+          "steps": 9,
+          "width": 832,
+          "height": 1216,
+          "prompt": "Shot with RED Komodo 6K, 85mm prime lens, shallow DOF. A woman straddles a motorbike in the New Mexico desert, hat tipped low, hair sun-bleached and wind-tossed. Wearing a tight white tank top, cleavage, denim cutoff shorts frayed to threads. She sips from a sun-warmed beer bottle, eyes the camera through heat haze. Sand clings to her legs. Sunlight glares, high-contrast shadows. The frame is gritty, sun-flared, like a scene from a lost 1970s road movie.",
+          "denoise": 1,
+          "sampler": "Euler",
+          "cfgScale": 1,
+          "scheduler": "simple",
+          "negativePrompt": "blurry ugly bad asian, asian, japanese"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/40aec290-c387-45b4-8ed7-62c3c7d5ac3b/original=true/111671817.jpeg",
+        "nsfwLevel": 1,
+        "width": 2580,
+        "height": 1354,
+        "hash": "UTGbr2D%_4xT_2N4%ft7r;NLoIV@NMs6RobX",
+        "type": "image",
+        "metadata": {
+          "hash": "UTGbr2D%_4xT_2N4%ft7r;NLoIV@NMs6RobX",
+          "size": 7599237,
+          "width": 2580,
+          "height": 1354
+        },
+        "minor": false,
+        "poi": false,
+        "meta": null,
+        "availability": "Public",
+        "hasMeta": false,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      }
+    ],
+    "downloadUrl": "https://civitai.red/api/download/models/2442439",
+    "creator": {
+      "username": "theally",
+      "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1e7869de-716f-4da9-80c4-91c770223210/width=96/theally.jpeg"
+    }
+  },
+  "tags": [
+    "base model"
+  ],
+  "modelDescription": "<p><span style=\"color:rgb(250, 176, 5)\">Z-Image-Turbo is live for Generation! We're monitoring performance, and we'll be tweaking functionality behind the scenes over the next few days!</span></p><p></p><p>Z-Image is a powerful and highly efficient image generation model with <strong>6B</strong> parameters. It is currently has three variants:</p><p></p><ul><li><p>🚀 <span style=\"color:rgb(250, 176, 5)\"><strong>Z-Image-Turbo (this model)</strong> – A distilled version of Z-Image that matches or exceeds leading competitors with only <strong>8 NFEs</strong> (Number of Function Evaluations). It offers <strong>⚡️sub-second inference latency⚡️</strong> on enterprise-grade H800 GPUs and fits comfortably within <strong>16G VRAM consumer devices</strong>. It excels in photorealistic image generation, bilingual text rendering (English &amp; Chinese), and robust instruction adherence.</span></p></li><li><p>🧱 <strong>Z-Image-Base</strong> – The non-distilled foundation model. By releasing this checkpoint, we aim to unlock the full potential for community-driven fine-tuning and custom development.</p></li><li><p>✍️ <strong>Z-Image-Edit</strong> – A variant fine-tuned on Z-Image specifically for image editing tasks. It supports creative image-to-image generation with impressive instruction-following capabilities, allowing for precise edits based on natural language prompts.</p></li></ul><p></p><p>Original ComfyUI Models: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Comfy-Org/z_image_turbo/tree/main/split_files\">https://huggingface.co/Comfy-Org/z_image_turbo/tree/main/split_files</a></p><p>Original HF Repo: <a target=\"_blank\" rel=\"ugc\" href=\"https://huggingface.co/Tongyi-MAI/Z-Image-Turbo\">https://huggingface.co/Tongyi-MAI/Z-Image-Turbo</a></p>",
+  "civitai_deleted": false,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": "civitai_api",
+  "last_checked_at": 1777345461.782322,
+  "hash_status": "completed",
+  "sub_type": "checkpoint",
+  "usage_tips": "{}",
+  "autov3": "f0660776d3ec",
+  "quantization": null
+}
+===== z_image_turbo_int8_convrot.metadata.json =====
+{
+  "file_name": "z_image_turbo_int8_convrot",
+  "model_name": "z_image_turbo_int8_convrot",
+  "file_path": "F:/models/diffusion_models/zimage/z_image_turbo_int8_convrot.safetensors",
+  "size": 6299127240,
+  "modified": 1786532892.775705,
+  "sha256": "",
+  "base_model": "Unknown",
+  "preview_url": "",
+  "preview_nsfw_level": 0,
+  "notes": "",
+  "from_civitai": false,
+  "civitai": {},
+  "tags": [],
+  "modelDescription": "",
+  "civitai_deleted": false,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": null,
+  "last_checked_at": 0,
+  "hash_status": "pending",
+  "autov3": null,
+  "trainedWords": [],
+  "sub_type": "checkpoint",
+  "quantization": null
+}
+===== z_image_turbo_Remix_realityV2.metadata.json =====
+{
+  "file_name": "z_image_turbo_Remix_realityV2",
+  "model_name": "ZIT - Remix",
+  "file_path": "F:/models/diffusion_models/zimage/z_image_turbo_Remix_realityV2.safetensors",
+  "size": 12309904384,
+  "modified": 1782660799.074231,
+  "sha256": "886c11635a916591e4d4fe5c658a8449e2e91236fa3e7095a34559b8a592f196",
+  "base_model": "ZImageTurbo",
+  "preview_url": "F:/models/diffusion_models/zimage/z_image_turbo_Remix_realityV2.mp4",
+  "preview_nsfw_level": 4,
+  "notes": "",
+  "from_civitai": true,
+  "civitai": {
+    "id": 2642834,
+    "modelId": 2304785,
+    "name": "Reality v2",
+    "nsfwLevel": 7,
+    "createdAt": "2026-01-30T05:45:32.365Z",
+    "updatedAt": "2026-01-30T08:54:30.752Z",
+    "status": "Published",
+    "publishedAt": "2026-01-30T08:54:30.741Z",
+    "trainedWords": [],
+    "trainingStatus": null,
+    "trainingDetails": null,
+    "baseModel": "ZImageTurbo",
+    "baseModelType": "Standard",
+    "earlyAccessEndsAt": null,
+    "earlyAccessConfig": null,
+    "description": null,
+    "uploadType": "Created",
+    "usageControl": "Download",
+    "licensingFee": null,
+    "air": "urn:air:zimageturbo:checkpoint:civitai:2304785@2642834",
+    "stats": {
+      "downloadCount": 2704,
+      "thumbsUpCount": 216
+    },
+    "model": {
+      "name": "ZIT - Remix",
+      "type": "Checkpoint",
+      "nsfw": false,
+      "poi": false,
+      "description": "<div data-youtube-video><iframe width=\"640\" height=\"480\" allowfullscreen=\"true\" autoplay=\"false\" disablekbcontrols=\"false\" enableiframeapi=\"false\" endtime=\"0\" ivloadpolicy=\"0\" loop=\"false\" modestbranding=\"false\" origin playlist src=\"https://www.youtube.com/embed/s0a1TAXk4jk?rel=1\" start=\"0\"></iframe></div><p></p><p><span style=\"color:rgb(250, 82, 82)\"><strong><em>Workflow: Z Image Base &amp; Turbo Dual Sampling Workflow Experience link: </em></strong></span></p><p><a target=\"_blank\" rel=\"ugc\" href=\"https://www.runninghub.ai/post/2017204008707952642/?inviteCode=rh-v1325\"><strong>https://www.runninghub.ai/post/2017204008707952642/?inviteCode=rh-v1325</strong></a></p><p></p><h3 id=\"remix-reality-and-remix-fantasy-are-two-fused-models-built-upon-the-original-z-image-turbo-offering-creators-two-distinct-yet-complementary-visual-pathways.\"><span style=\"background-color:unset;color:rgb(121, 80, 242);font-family:unset;font-size:unset;line-height:unset\"><strong>Remix Reality and Remix Fantasy are two fused models built upon the original Z Image Turbo, offering creators two distinct yet complementary visual pathways.</strong></span></h3><p></p><p><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\">- </span><span style=\"background-color:unset;color:rgb(230, 73, 128);font-family:unset;font-size:unset;line-height:unset\"><strong>Remix Reality</strong></span><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\"> emphasizes photorealism—enhancing skin texture, lighting coherence, and material physics while preserving high-resolution detail. It’s well-suited for portrait references, product visualization, and film/TV concept art where realism is key.</span></p><p></p><p><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\">- </span><span style=\"background-color:unset;color:rgb(250, 82, 82);font-family:unset;font-size:unset;line-height:unset\"><strong>Remix Fantasy</strong></span><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\"> targets a 2.5D illustration aesthetic. By refining color balance, edge definition, and anatomical proportions—while maintaining plausible 3D structure—it aligns closely with anime, game character design, and stylized IP creation, making it ideal for illustrators and game artists. Both models originate from the same base checkpoint with no additional training; their stylistic differences arise solely from fusion methodology.</span></p><p></p><p><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\">You can choose based on project needs and further refine outputs through prompts and post-processing.</span></p>",
+      "tags": [
+        "base model"
+      ],
+      "allowNoCredit": true,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit",
+        "Rent",
+        "Sell"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": true
+    },
+    "files": [
+      {
+        "id": 2531060,
+        "sizeKB": 12021391,
+        "name": "zitRemix_realityV2.safetensors",
+        "type": "Model",
+        "pickleScanResult": "Success",
+        "pickleScanMessage": "No Pickle imports",
+        "virusScanResult": "Success",
+        "virusScanMessage": null,
+        "scannedAt": "2026-01-30T08:54:14.244Z",
+        "metadata": {
+          "format": "SafeTensor",
+          "size": "full",
+          "fp": "fp16"
+        },
+        "hashes": {
+          "AutoV1": "3C38F1A5",
+          "AutoV2": "886C11635A",
+          "SHA256": "886C11635A916591E4D4FE5C658A8449E2E91236FA3E7095A34559B8A592F196",
+          "CRC32": "8AEE2B08",
+          "BLAKE3": "085B682E6D40B42B3431C65A0C94B6F92A94711982CB4E0091F6821F216321EB",
+          "AutoV3": "4975D1E06E35"
+        },
+        "primary": true,
+        "downloadUrl": "https://civitai.red/api/download/models/2642834"
+      }
+    ],
+    "images": [
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/a7033ca8-45ed-44c3-bfe3-c941b318d54a/original=true/119305697.mp4",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UCH^-wD%KZRj.kIU-XM|~CWEXAn$Ivn,avxu",
+        "type": "video",
+        "metadata": {
+          "hash": "U00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ",
+          "size": 4559309,
+          "audio": false,
+          "width": 960,
+          "height": 1280,
+          "duration": 10.125
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1,
+          "steps": 8,
+          "prompt": "轻微的动态，live2d，慢动作，图上的文字保留，固定不变",
+          "sampler": "Euler",
+          "cfgScale": 1
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/4d79e4c0-7253-4435-abb6-244334dc9b4b/original=true/119305707.mp4",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UCK08S=}ISR,1Xt8EhI.|Ot7s;%2?vNG-pt8",
+        "type": "video",
+        "metadata": {
+          "hash": "U00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ",
+          "size": 5654788,
+          "audio": false,
+          "width": 960,
+          "height": 1280,
+          "duration": 10.125
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1,
+          "steps": 8,
+          "prompt": "轻微的动态，live2d，慢动作，图上的文字保留，固定不变",
+          "sampler": "Euler",
+          "cfgScale": 1
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6c5ed80a-ad4f-41de-a88e-28fc9aad381c/original=true/119291411.jpeg",
+        "nsfwLevel": 4,
+        "width": 1728,
+        "height": 2304,
+        "hash": "UII|;B56xutS.iVr%fs:^lxas:ozbvbdRQoh",
+        "type": "image",
+        "metadata": {
+          "hash": "UII|;B56xutS.iVr%fs:^lxas:ozbvbdRQoh",
+          "size": 4396610,
+          "width": 1728,
+          "height": 2304
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1,
+          "steps": 8,
+          "prompt": "轻微的动态，live2d，慢动作，图上的文字保留，固定不变",
+          "sampler": "Euler",
+          "cfgScale": 1
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c556e280-c7c8-4ab0-8ad8-d7a75b5678d6/original=true/119291415.jpeg",
+        "nsfwLevel": 1,
+        "width": 1728,
+        "height": 2304,
+        "hash": "UDLysTt,0x$*0wxbEK$*}[xbxvsp%hRix[S1",
+        "type": "image",
+        "metadata": {
+          "hash": "UDLysTt,0x$*0wxbEK$*}[xbxvsp%hRix[S1",
+          "size": 4142367,
+          "width": 1728,
+          "height": 2304,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": null,
+        "availability": "Public",
+        "hasMeta": false,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/58ddda53-0546-4624-800c-90046f385d8d/original=true/119291457.jpeg",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UAFYG?5:00~BpH%3%2IV00$QV?r]Myw^Mwo~",
+        "type": "image",
+        "metadata": {
+          "hash": "UAFYG?5:00~BpH%3%2IV00$QV?r]Myw^Mwo~",
+          "size": 1593643,
+          "width": 960,
+          "height": 1280
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 658950785126687,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 10,
+          "width": 960,
+          "height": 1280,
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 1,
+          "scheduler": "simple"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3a5a935a-ebe7-4319-9d27-09217e1b60fb/original=true/119291427.jpeg",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UAK0]F014m$%00~W.8Rj00Dh%M%M-Sx^DiD%",
+        "type": "image",
+        "metadata": {
+          "hash": "UAK0]F014m$%00~W.8Rj00Dh%M%M-Sx^DiD%",
+          "size": 1524390,
+          "width": 960,
+          "height": 1280
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 418381757727187,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 0,
+          "width": 960,
+          "height": 1280,
+          "prompt": "在明亮且均匀的自然日光透过酒店的窗户，暖暖地倾洒在柔软宽大的床上。一位面容绝美的东方女子，有着 K - pop 偶像般精致的脸蛋，肌肤白皙细腻如瓷，脸上绒毛与毛孔清晰可见，尽显超写实的细腻美感。她柔顺的黑长直秀发肆意铺散在枕头上，几缕发丝调皮地垂落在脸颊边,她闭着眼睛，露出娇羞表情。\n上半身特写构图，女子俯卧在洁白的大床上，身上盖着一条轻薄的白色真丝毯子，毯子完美贴合她的身形，将她上半身遮住，却又隐隐勾勒出身体的曼妙轮廓，露出大腿和臀部。她表情迷离而娇羞，神色暧昧动人，仿佛沉浸在某种甜蜜的思绪中。\n阳光温柔地洒在真丝毯子上，清晰地还原出毯子细腻光滑的质感，泛出柔和的光泽，与女子白皙透红的肌肤相互辉映。床边地上，随意丢着她的连衣裙、高跟鞋，还有一只小巧精致的手提包。床上丢着一个用过的避孕套。床头柜上，摆放着手机、半盒拆开的巧克力，旁边还有一杯喝了一半的果汁，这些生活杂物为整个场景增添了浓郁的生活气息，将女子介于清纯与性感之间的独特魅力烘托得恰到好处。",
+          "sampler": "Euler",
+          "cfgScale": 3,
+          "scheduler": "simple",
+          "negativePrompt": "泛黄，发绿，模糊，低分辨率，低质量图像，扭曲的肢体，诡异的外观，丑陋，AI感，噪点，网格感，JPEG压缩条纹，异常的肢体，水印，乱码，意义不明的字符，泛蓝,"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/926fbeb3-f70b-49a7-9e82-807076365b48/original=true/119291461.jpeg",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UHK^ET00_N?H?vH?t3%M?vxbD*%2.9r?nSX5",
+        "type": "image",
+        "metadata": {
+          "hash": "UHK^ET00_N?H?vH?t3%M?vxbD*%2.9r?nSX5",
+          "size": 1622110,
+          "width": 960,
+          "height": 1280
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 96115841460288,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 10,
+          "width": 960,
+          "height": 1280,
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 1,
+          "scheduler": "simple"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/47708304-bc74-410b-95fa-7bf4544588f2/original=true/119291465.jpeg",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UNLzQ]9c%f~W~n$y-:xtE1xuohbIR-NHt7aJ",
+        "type": "image",
+        "metadata": {
+          "hash": "UNLzQ]9c%f~W~n$y-:xtE1xuohbIR-NHt7aJ",
+          "size": 1794539,
+          "width": 960,
+          "height": 1280
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 611815403062205,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 10,
+          "width": 960,
+          "height": 1280,
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 1,
+          "scheduler": "simple"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5ef9742e-4ec1-413c-98fc-8f92f82216f0/original=true/119291484.jpeg",
+        "nsfwLevel": 4,
+        "width": 960,
+        "height": 1280,
+        "hash": "UXMZ]%%L%#XUB@M{tRtRF~aeM|xvx^WYjZNH",
+        "type": "image",
+        "metadata": {
+          "hash": "UXMZ]%%L%#XUB@M{tRtRF~aeM|xvx^WYjZNH",
+          "size": 1702397,
+          "width": 960,
+          "height": 1280
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 58814400336373,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 10,
+          "width": 960,
+          "height": 1280,
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 1,
+          "scheduler": "simple"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/37babcdb-6fcc-4cd1-b8c5-36c6f7725b63/original=true/119291487.jpeg",
+        "nsfwLevel": 1,
+        "width": 960,
+        "height": 1280,
+        "hash": "UbJ*F+_Nxv%1E1-p?bbb.8-=jsRjsoIURjRj",
+        "type": "image",
+        "metadata": {
+          "hash": "UbJ*F+_Nxv%1E1-p?bbb.8-=jsRjsoIURjRj",
+          "size": 1533307,
+          "width": 960,
+          "height": 1280,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 773589685993926,
+          "vaes": [
+            "ae.safetensors"
+          ],
+          "steps": 10,
+          "width": 960,
+          "height": 1280,
+          "denoise": 1,
+          "sampler": "res_multistep",
+          "cfgScale": 1,
+          "scheduler": "simple"
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": false,
+        "onSite": false,
+        "remixOfId": null
+      }
+    ],
+    "downloadUrl": "https://civitai.red/api/download/models/2642834",
+    "creator": {
+      "username": "FX_FeiHou",
+      "image": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/584d0e1c-6923-471f-ba30-a72cc3d27dfc/width=96/FX_FeiHou.jpeg"
+    }
+  },
+  "tags": [
+    "base model"
+  ],
+  "modelDescription": "<div data-youtube-video><iframe width=\"640\" height=\"480\" allowfullscreen=\"true\" autoplay=\"false\" disablekbcontrols=\"false\" enableiframeapi=\"false\" endtime=\"0\" ivloadpolicy=\"0\" loop=\"false\" modestbranding=\"false\" origin playlist src=\"https://www.youtube.com/embed/s0a1TAXk4jk?rel=1\" start=\"0\"></iframe></div><p></p><p><span style=\"color:rgb(250, 82, 82)\"><strong><em>Workflow: Z Image Base &amp; Turbo Dual Sampling Workflow Experience link: </em></strong></span></p><p><a target=\"_blank\" rel=\"ugc\" href=\"https://www.runninghub.ai/post/2017204008707952642/?inviteCode=rh-v1325\"><strong>https://www.runninghub.ai/post/2017204008707952642/?inviteCode=rh-v1325</strong></a></p><p></p><h3 id=\"remix-reality-and-remix-fantasy-are-two-fused-models-built-upon-the-original-z-image-turbo-offering-creators-two-distinct-yet-complementary-visual-pathways.\"><span style=\"background-color:unset;color:rgb(121, 80, 242);font-family:unset;font-size:unset;line-height:unset\"><strong>Remix Reality and Remix Fantasy are two fused models built upon the original Z Image Turbo, offering creators two distinct yet complementary visual pathways.</strong></span></h3><p></p><p><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\">- </span><span style=\"background-color:unset;color:rgb(230, 73, 128);font-family:unset;font-size:unset;line-height:unset\"><strong>Remix Reality</strong></span><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\"> emphasizes photorealism—enhancing skin texture, lighting coherence, and material physics while preserving high-resolution detail. It’s well-suited for portrait references, product visualization, and film/TV concept art where realism is key.</span></p><p></p><p><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\">- </span><span style=\"background-color:unset;color:rgb(250, 82, 82);font-family:unset;font-size:unset;line-height:unset\"><strong>Remix Fantasy</strong></span><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\"> targets a 2.5D illustration aesthetic. By refining color balance, edge definition, and anatomical proportions—while maintaining plausible 3D structure—it aligns closely with anime, game character design, and stylized IP creation, making it ideal for illustrators and game artists. Both models originate from the same base checkpoint with no additional training; their stylistic differences arise solely from fusion methodology.</span></p><p></p><p><span style=\"background-color:unset;color:unset;font-family:unset;font-size:unset;line-height:unset\">You can choose based on project needs and further refine outputs through prompts and post-processing.</span></p>",
+  "civitai_deleted": false,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": "civitai_api",
+  "last_checked_at": 1782874233.908225,
+  "hash_status": "completed",
+  "usage_tips": "{}",
+  "sub_type": "checkpoint",
+  "autov3": "4975d1e06e35",
+  "quantization": null
+}
+===== ZIT-多元亚洲版intorealismZITAsian_v10_bf16.metadata.json =====
+{
+  "file_name": "ZIT-多元亚洲版intorealismZITAsian_v10_bf16",
+  "model_name": "ZIT-多元亚洲版intorealismZITAsian_v10_bf16",
+  "file_path": "F:/models/diffusion_models/zimage/ZIT-多元亚洲版intorealismZITAsian_v10_bf16.safetensors",
+  "size": 11581349712,
+  "modified": 1779873583.588635,
+  "sha256": "a2756c954f32427451a8ca07b671d7f7df178c5e18737b16af9821d08b39aeed",
+  "base_model": "Unknown",
+  "preview_url": "F:/models/diffusion_models/zimage/ZIT-多元亚洲版intorealismZITAsian_v10_bf16.png",
+  "preview_nsfw_level": 0,
+  "notes": "",
+  "from_civitai": false,
+  "civitai": {},
+  "tags": [],
+  "modelDescription": "",
+  "civitai_deleted": true,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": null,
+  "last_checked_at": 1779874146.682084,
+  "hash_status": "pending",
+  "usage_tips": "{}",
+  "sub_type": "diffusion_model",
+  "autov3": null,
+  "quantization": null
+}
+===== ZIT-完美perfeczion_20_fp8.metadata.json =====
+{
+  "file_name": "ZIT-完美perfeczion_20_fp8",
+  "model_name": "PerfecZion",
+  "file_path": "F:/models/diffusion_models/zimage/ZIT-完美perfeczion_20_fp8.safetensors",
+  "size": 6155009744,
+  "modified": 1781829798.374159,
+  "sha256": "b7c13a3288367e37afa8c966dd296afc55d87e20cd089d5e5739350c2b0af98b",
+  "base_model": "ZImageTurbo",
+  "preview_url": "F:/models/diffusion_models/zimage/ZIT-完美perfeczion_20_fp8.jpeg",
+  "preview_nsfw_level": 2,
+  "notes": "",
+  "from_civitai": true,
+  "civitai": {
+    "id": 2986864,
+    "modelId": 2524003,
+    "name": "2.0 (BF16+FP8)",
+    "nsfwLevel": 31,
+    "createdAt": "2026-05-29T09:15:42.053Z",
+    "updatedAt": "2026-06-15T21:38:56.792Z",
+    "status": "Published",
+    "publishedAt": "2026-06-13T09:37:12.356Z",
+    "trainedWords": [],
+    "trainingStatus": null,
+    "trainingDetails": null,
+    "baseModel": "ZImageTurbo",
+    "baseModelType": "Standard",
+    "earlyAccessEndsAt": null,
+    "earlyAccessConfig": null,
+    "description": null,
+    "uploadType": "Created",
+    "usageControl": "Download",
+    "licensingFee": 0,
+    "air": "urn:air:zimageturbo:checkpoint:civitai:2524003@2986864",
+    "stats": {
+      "downloadCount": 886,
+      "thumbsUpCount": 71
+    },
+    "model": {
+      "name": "PerfecZion",
+      "type": "Checkpoint",
+      "nsfw": false,
+      "poi": false,
+      "description": "<h2 id=\"perfection-with-a-capital-z!\"><span style=\"color:rgb(64, 192, 87)\">Perfection with a capital </span><span style=\"color:rgb(21, 170, 191)\">Z!</span></h2><p>This finetuned checkpoint for Z-Image Turbo takes the aesthetics to the next level, while introducing strong NSFW capabilities into this fantastic model.</p><p></p><h3 id=\"recommended-settings\">Recommended Settings</h3><ul><li><p>Steps: 12</p></li><li><p>CFG: 1.0</p></li><li><p>Sampler: dpmpp_3m_sde</p></li><li><p>Scheduler: Simple</p></li></ul><h3 id=\"fp8-download\">FP8 Download</h3><p>For some reason, when you upload multiple formats (BF16 + FP8) on one model, which they now support, they hide the FP8 under the BF16 model group in the side menu...</p><p><img src=\"https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9cc7e493-abe7-4852-b947-8c55793f4ca6/original=true/9cc7e493-abe7-4852-b947-8c55793f4ca6.jpeg\" /></p>",
+      "tags": [
+        "base model",
+        "nsfw",
+        "sfw",
+        "turbo",
+        "z-image"
+      ],
+      "allowNoCredit": true,
+      "allowCommercialUse": [
+        "Image",
+        "RentCivit",
+        "Rent",
+        "Sell"
+      ],
+      "allowDerivatives": true,
+      "allowDifferentLicense": true
+    },
+    "files": [
+      {
+        "id": 2866394,
+        "sizeKB": 6010751.703125,
+        "name": "perfeczion_20BF16FP8.safetensors",
+        "type": "Model",
+        "pickleScanResult": "Success",
+        "pickleScanMessage": null,
+        "virusScanResult": "Success",
+        "virusScanMessage": null,
+        "scannedAt": "2026-05-29T09:28:04.201Z",
+        "metadata": {
+          "format": "SafeTensor",
+          "size": "full",
+          "fp": "fp8"
+        },
+        "hashes": {
+          "AutoV1": "C3931D64",
+          "AutoV2": "B7C13A3288",
+          "SHA256": "B7C13A3288367E37AFA8C966DD296AFC55D87E20CD089D5E5739350C2B0AF98B",
+          "CRC32": "CEEBD467",
+          "BLAKE3": "15EF476AD03B646CCA2A4DD0B2D2FBF6EB97D09725A12B46DE3E213393AA9D82",
+          "AutoV3": "A81A943B5909"
+        },
+        "primary": true,
+        "downloadUrl": "https://civitai.red/api/download/models/2986864"
+      },
+      {
+        "id": 2866412,
+        "sizeKB": 12021403.6953125,
+        "name": "perfeczion_20BF16FP8.safetensors",
+        "type": "Model",
+        "pickleScanResult": "Success",
+        "pickleScanMessage": null,
+        "virusScanResult": "Success",
+        "virusScanMessage": null,
+        "scannedAt": "2026-05-29T09:37:19.786Z",
+        "metadata": {
+          "format": "SafeTensor",
+          "size": "full",
+          "fp": "bf16"
+        },
+        "hashes": {
+          "AutoV1": "B69A562F",
+          "AutoV2": "E22CA45110",
+          "SHA256": "E22CA45110FFF96B243412BCABB85C9C770186E826F0B5A46AC64D2FCB388041",
+          "CRC32": "F8E8DF01",
+          "BLAKE3": "E65189BB6F81F1B95000A4BF0EA2B2CF6B9A597E7D3488D7B005213D02661BB7",
+          "AutoV3": "9FAB9E2DE9F3"
+        },
+        "primary": false,
+        "downloadUrl": "https://civitai.red/api/download/models/2986864?type=Model&format=SafeTensor&size=full&fp=bf16"
+      }
+    ],
+    "images": [
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/105e72aa-14ef-4ee1-889c-3ad9c0fa28a0/original=true/132194969.jpeg",
+        "nsfwLevel": 2,
+        "width": 1088,
+        "height": 1632,
+        "hash": "U8By{o9u0N}=ai%hNeD%00n2={FMV=ROi^%M",
+        "type": "image",
+        "metadata": {
+          "hash": "U8By{o9u0N}=ai%hNeD%00n2={FMV=ROi^%M",
+          "size": 2494705,
+          "width": 1088,
+          "height": 1632,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1099756725952463,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A fantasy photo of a 20y-o Montserratian adult woman with Light Red Ringlet Ponytail hair. She is sexy. She is wearing glasses. Extreme punk, posing for the viewer, eye contact, (hardcore punk girl:1.4). piercing, tattoo\nIn a ancient ruined city on an icy tundra with mysterious, arcane symbols location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A fantasy photo of a 20y-o Montserratian adult woman with Light Red Ringlet Ponytail hair. She is sexy. She is wearing glasses. Extreme punk, posing for the viewer, eye contact, (hardcore punk girl:1.4). piercing, tattoo\nIn a ancient ruined city on an icy tundra with mysterious, arcane symbols location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1fea4757-8a36-4242-8b2d-68372d3a47c6/original=true/132194978.jpeg",
+        "nsfwLevel": 16,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UBDb+;-U0gIUg+R-$$V?0LS%=DxC%1tTVWad",
+        "type": "image",
+        "metadata": {
+          "hash": "UBDb+;-U0gIUg+R-$$V?0LS%=DxC%1tTVWad",
+          "size": 2265352,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 16074003027441,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A grainy photo of  asian adult woman with auburn Milkmaid Braid hair. She is sexy. She is wearing glasses. sexy, perfect eyes, perfect face, happy, looking at viewer, makeup, cum on face, cum covered, cum in mouth, ejaculate white milky thick semen on their faces blank stare, female orgasm expression, no_pants, biting lip, bouncing breasts\nIn a in a snowy village square, where lanterns light cobblestone paths location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A grainy photo of  asian adult woman with auburn Milkmaid Braid hair. She is sexy. She is wearing glasses. sexy, perfect eyes, perfect face, happy, looking at viewer, makeup, cum on face, cum covered, cum in mouth, ejaculate white milky thick semen on their faces blank stare, female orgasm expression, no_pants, biting lip, bouncing breasts\nIn a in a snowy village square, where lanterns light cobblestone paths location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/76bec8fa-819f-43e5-bfa7-ad176c3743cf/original=true/132194984.jpeg",
+        "nsfwLevel": 16,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UFK0y,570z$zGvt5R+nO%Nwv-9EM~XIUROS$",
+        "type": "image",
+        "metadata": {
+          "hash": "UFK0y,570z$zGvt5R+nO%Nwv-9EM~XIUROS$",
+          "size": 2234763,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 81543139030802,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "You are a photographer who prefers serene and tranquil images. Your photographs exhibit attractive and spicy content, where everyone is sexy and provocative, with high contrast and clean, minimalist compositions that emphasize empty space to highlight negative space. YOUR You are a fashion photographer who creates photos for luxury productions. Your photograph showcases attractive and spicy content, where everyone is sexy and provocative, with a high-key composition shot flooded with soft lighting. Delivering a crisp, polished look. Colors are saturated yet controlled while the photo has immaculate details thanks to high-resolution capture and minimal post-processing to maintain the airy, glamorous aesthetic  A realistic photo of a 40y-o asian adult woman with dark red Majestic Half-Up Bun hair. She is almost naked.  sexy, slut, breast lift, , touching her, sensual, closed eyes, seductive, finger on pussy, open mouth, tongue, orgasm face, penis pov, male ejaculation onto the woman, thick white creamy cum everywhere\nIn a in a cherry blossom alcove, beneath blooming cherry blossoms, offering shelter for whispered secrets location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "You are a photographer who prefers serene and tranquil images. Your photographs exhibit attractive and spicy content, where everyone is sexy and provocative, with high contrast and clean, minimalist compositions that emphasize empty space to highlight negative space. YOUR You are a fashion photographer who creates photos for luxury productions. Your photograph showcases attractive and spicy content, where everyone is sexy and provocative, with a high-key composition shot flooded with soft lighting. Delivering a crisp, polished look. Colors are saturated yet controlled while the photo has immaculate details thanks to high-resolution capture and minimal post-processing to maintain the airy, glamorous aesthetic  A realistic photo of a 40y-o asian adult woman with dark red Majestic Half-Up Bun hair. She is almost naked.  sexy, slut, breast lift, , touching her, sensual, closed eyes, seductive, finger on pussy, open mouth, tongue, orgasm face, penis pov, male ejaculation onto the woman, thick white creamy cum everywhere\nIn a in a cherry blossom alcove, beneath blooming cherry blossoms, offering shelter for whispered secrets location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/aa36e387-a295-4d1e-a759-357be0aade04/original=true/132194983.jpeg",
+        "nsfwLevel": 2,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UcE:3wRPo}S4_Nj[xakCtRt7WBofW=oejuoL",
+        "type": "image",
+        "metadata": {
+          "hash": "UcE:3wRPo}S4_Nj[xakCtRt7WBofW=oejuoL",
+          "size": 2494386,
+          "width": 1088,
+          "height": 1632,
+          "nsfwLevelReason": "Knights Vote"
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 522284084289977,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A fantasy photo of a 25y-o Uzbek adult woman with Turquoise Double Ponytail hair. She is sexy.  posing naturally, raw charm, candid.\nIn a in a rooftop greenhouse café, surrounded by plants and a view of skyscrapers location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A fantasy photo of a 25y-o Uzbek adult woman with Turquoise Double Ponytail hair. She is sexy.  posing naturally, raw charm, candid.\nIn a in a rooftop greenhouse café, surrounded by plants and a view of skyscrapers location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/de29d7cd-d849-4d1f-9643-df8bde0356e5/original=true/132194986.jpeg",
+        "nsfwLevel": 4,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UKFODY%N1O-o~Vx]o#oz9~%L-UIpEl%L$%Rk",
+        "type": "image",
+        "metadata": {
+          "hash": "UKFODY%N1O-o~Vx]o#oz9~%L-UIpEl%L$%Rk",
+          "size": 2561369,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 542434207935708,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A realistic photo of a 20y-o asian adult woman with honey blonde Windswept Layers hair. She is sexy. She is wearing glasses. (festive rio carnival dancer), happy, smile, sexy, tan skin, wearing a yellow (orange:0.8) carnival dress, feathered wings, high-heeled dance shoes, colorful eyeliner, bejeweled necklace, glittering belt, , sunlight, posing, nipples\nIn a dusty wooden shelves filled with scrolls and potions inside a wizard's tower location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A realistic photo of a 20y-o asian adult woman with honey blonde Windswept Layers hair. She is sexy. She is wearing glasses. (festive rio carnival dancer), happy, smile, sexy, tan skin, wearing a yellow (orange:0.8) carnival dress, feathered wings, high-heeled dance shoes, colorful eyeliner, bejeweled necklace, glittering belt, , sunlight, posing, nipples\nIn a dusty wooden shelves filled with scrolls and potions inside a wizard's tower location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cc6139b8-656b-4721-bd17-b8d3d7493fce/original=true/132194987.jpeg",
+        "nsfwLevel": 16,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UCJREr-EMvEJTH00TeQ-LN8_^ktmjD9F-;bE",
+        "type": "image",
+        "metadata": {
+          "hash": "UCJREr-EMvEJTH00TeQ-LN8_^ktmjD9F-;bE",
+          "size": 2494937,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 129612665443619,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "You are a photographer who loves ethereal, and romantic images. Your photograph is bathed in soft light, creating an airy aesthetic. Colors are pastel and delicate, with a focus on depth. The image features attractive and spicy content, where everyone is sexy and provocative, with a shallow depth of field, blurring the background and drawing attention to the subject. Post-processing emphasizes flow and reduces shadows, resulting in a clean, luminous look  A modern photo of a 45y-o latina adult woman with dark blonde Backcombed Waves hair. She is wearing breasts out and slashed leggings.  sexy, nanny and child costume: a sexy take on the caretaker dynamic, where the nanny wears a revealing outfit paired with playful accessories to emphasize the power exchange and added complexity of the role., cum explosion, perfect hands, adult, huge breasts, sagging breasts\nIn a in a grassy savannah with acacia trees location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "You are a photographer who loves ethereal, and romantic images. Your photograph is bathed in soft light, creating an airy aesthetic. Colors are pastel and delicate, with a focus on depth. The image features attractive and spicy content, where everyone is sexy and provocative, with a shallow depth of field, blurring the background and drawing attention to the subject. Post-processing emphasizes flow and reduces shadows, resulting in a clean, luminous look  A modern photo of a 45y-o latina adult woman with dark blonde Backcombed Waves hair. She is wearing breasts out and slashed leggings.  sexy, nanny and child costume: a sexy take on the caretaker dynamic, where the nanny wears a revealing outfit paired with playful accessories to emphasize the power exchange and added complexity of the role., cum explosion, perfect hands, adult, huge breasts, sagging breasts\nIn a in a grassy savannah with acacia trees location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/3b36c0ff-2477-4a2a-98cc-4696cbee8866/original=true/132194988.jpeg",
+        "nsfwLevel": 16,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UMHBSj_3-oiv_N-;o}IocFx]OYRkniNGi^s:",
+        "type": "image",
+        "metadata": {
+          "hash": "UMHBSj_3-oiv_N-;o}IocFx]OYRkniNGi^s:",
+          "size": 2176707,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 747457492696158,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A candid photo of  african adult woman with titian dutch braid hair. She is almost naked. She is wearing glasses. sexy, pussy juice puddle, barely-there bodysuit: a skin-tight bodysuit with ample cutouts that leave little to the imagination, emphasizing all curves, perfect for intimate play., holding her legs apart, woman on top, spreading legs\nIn a inside a lit convenience store with aisles location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A candid photo of  african adult woman with titian dutch braid hair. She is almost naked. She is wearing glasses. sexy, pussy juice puddle, barely-there bodysuit: a skin-tight bodysuit with ample cutouts that leave little to the imagination, emphasizing all curves, perfect for intimate play., holding her legs apart, woman on top, spreading legs\nIn a inside a lit convenience store with aisles location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/44c2aac5-379b-42a1-a8a3-2dce50feaab5/original=true/132194989.jpeg",
+        "nsfwLevel": 8,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UGEeGt?w0#R516V[-Boz4-M_-TkpSws-I.WB",
+        "type": "image",
+        "metadata": {
+          "hash": "UGEeGt?w0#R516V[-Boz4-M_-TkpSws-I.WB",
+          "size": 2284680,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 636903022016954,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A fantasy photo of a 35y-o Monegasque adult woman with blonde Layered Shag hair. She is naked. She is wearing glasses. A (solo:1.4) woman sitting, with her own arms around her stomach. Grabbing her stomach. Finger touching herself. Fingering her midriff.\nIn a neon light illuminating a booth in a futuristic diner on a space station location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A fantasy photo of a 35y-o Monegasque adult woman with blonde Layered Shag hair. She is naked. She is wearing glasses. A (solo:1.4) woman sitting, with her own arms around her stomach. Grabbing her stomach. Finger touching herself. Fingering her midriff.\nIn a neon light illuminating a booth in a futuristic diner on a space station location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9aecc8e7-115d-42c3-bcde-53da596450f9/original=true/132194990.jpeg",
+        "nsfwLevel": 16,
+        "width": 1088,
+        "height": 1632,
+        "hash": "UUGRk}JnSixu.TofV@s:tmr=ROM{.8M{NFWU",
+        "type": "image",
+        "metadata": {
+          "hash": "UUGRk}JnSixu.TofV@s:tmr=ROM{.8M{NFWU",
+          "size": 2017509,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 221703895870982,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "This is a photograph taken with an iPhone camera. Amateur photograph. Candid photograph. Casual photograph. Unfiltered photograph. Unposed photograph. Real life photograph. 2010s. Natural light. Subtle shadows. Taken for Facebook. Taken for Flickr. Taken for Instagram. Taken for OnlyFans. Taken for Reddit. Taken for Snapchat  A modern photo of a 18y-o Vanuatuan adult woman with green Natural Glam Waves hair. She is almost naked.  ((Closeup:1.3) of a female wet hand covered in cum:1.3). Thick wet cum on the hand. Cum on fingers. Colorful nail art. Nailpolish. (Handjob:0.6). Extreme (Bokeh:1.2) DOF background. Blurry female face in the background. Ejaculation.\nIn a in a snowy mountain hideaway, a distant cabin offering seclusion and warmth location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "This is a photograph taken with an iPhone camera. Amateur photograph. Candid photograph. Casual photograph. Unfiltered photograph. Unposed photograph. Real life photograph. 2010s. Natural light. Subtle shadows. Taken for Facebook. Taken for Flickr. Taken for Instagram. Taken for OnlyFans. Taken for Reddit. Taken for Snapchat  A modern photo of a 18y-o Vanuatuan adult woman with green Natural Glam Waves hair. She is almost naked.  ((Closeup:1.3) of a female wet hand covered in cum:1.3). Thick wet cum on the hand. Cum on fingers. Colorful nail art. Nailpolish. (Handjob:0.6). Extreme (Bokeh:1.2) DOF background. Blurry female face in the background. Ejaculation.\nIn a in a snowy mountain hideaway, a distant cabin offering seclusion and warmth location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      },
+      {
+        "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/dcad81a9-d60a-4336-a4c7-1d5bd7a9ff45/original=true/132194991.jpeg",
+        "nsfwLevel": 8,
+        "width": 1088,
+        "height": 1632,
+        "hash": "U6E{62~W00nl0fE.4;#+00RN-q^j?G?b=_Eg",
+        "type": "image",
+        "metadata": {
+          "hash": "U6E{62~W00nl0fE.4;#+00RN-q^j?G?b=_Eg",
+          "size": 2703632,
+          "width": 1088,
+          "height": 1632
+        },
+        "minor": false,
+        "poi": false,
+        "meta": {
+          "seed": 1061530287148168,
+          "Model": "PerfecZion_1.2_BF16_diffusion",
+          "steps": 12,
+          "width": 512,
+          "hashes": {
+            "model": ""
+          },
+          "height": 512,
+          "prompt": "A amateur photo of a 18y-o asian adult woman with dark blonde Side-Swept Waves hair. She is naked.  solo woman, ruffled clothes, detailed, transparent, translucent clothes, wearing Vintage-inspired cargo shorts with a graphic shirt   and open-toe crotchless pantyhose. emo goth, detailed frills, lace, goth theme, clevage, ass in the air, squatting, pussy peek, pussy peek, panties aside, vagina, anus, side view, closeup, face, smiling, blushing, embarassed\nIn a wild hillside with rocky boulders location with detailed background environment.",
+          "Version": "ComfyUI",
+          "sampler": "DPM++ SDE",
+          "cfgScale": 1,
+          "resources": [],
+          "Models used": "PerfecZion_1.2_BF16_diffusion",
+          "negativePrompt": "A amateur photo of a 18y-o asian adult woman with dark blonde Side-Swept Waves hair. She is naked.  solo woman, ruffled clothes, detailed, transparent, translucent clothes, wearing Vintage-inspired cargo shorts with a graphic shirt   and open-toe crotchless pantyhose. emo goth, detailed frills, lace, goth theme, clevage, ass in the air, squatting, pussy peek, pussy peek, panties aside, vagina, anus, side view, closeup, face, smiling, blushing, embarassed\nIn a wild hillside with rocky boulders location with detailed background environment."
+        },
+        "availability": "Public",
+        "hasMeta": true,
+        "hasPositivePrompt": true,
+        "onSite": false,
+        "remixOfId": null
+      }
+    ],
+    "downloadUrl": "https://civitai.red/api/download/models/2986864",
+    "creator": {
+      "username": "6tZ",
+      "image": null
+    }
+  },
+  "tags": [
+    "base model",
+    "nsfw",
+    "sfw",
+    "turbo",
+    "z-image"
+  ],
+  "modelDescription": "<h2 id=\"perfection-with-a-capital-z!\"><span style=\"color:rgb(64, 192, 87)\">Perfection with a capital </span><span style=\"color:rgb(21, 170, 191)\">Z!</span></h2><p>This finetuned checkpoint for Z-Image Turbo takes the aesthetics to the next level, while introducing strong NSFW capabilities into this fantastic model.</p><p></p><h3 id=\"recommended-settings\">Recommended Settings</h3><ul><li><p>Steps: 12</p></li><li><p>CFG: 1.0</p></li><li><p>Sampler: dpmpp_3m_sde</p></li><li><p>Scheduler: Simple</p></li></ul><h3 id=\"fp8-download\">FP8 Download</h3><p>For some reason, when you upload multiple formats (BF16 + FP8) on one model, which they now support, they hide the FP8 under the BF16 model group in the side menu...</p><p><img src=\"https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9cc7e493-abe7-4852-b947-8c55793f4ca6/original=true/9cc7e493-abe7-4852-b947-8c55793f4ca6.jpeg\" /></p>",
+  "civitai_deleted": false,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": "civitai_api",
+  "last_checked_at": 1782616482.636696,
+  "hash_status": "completed",
+  "usage_tips": "{}",
+  "sub_type": "checkpoint",
+  "autov3": "a81a943b5909",
+  "quantization": "FP8"
+}
+===== ZIT-影级写实fasciumzImageTurbo_lastMERGE_fp16.metadata.json =====
+{
+  "file_name": "ZIT-影级写实fasciumzImageTurbo_lastMERGE_fp16",
+  "model_name": "ZIT-影级写实fasciumzImageTurbo_lastMERGE_fp16",
+  "file_path": "F:/models/diffusion_models/zimage/ZIT-影级写实fasciumzImageTurbo_lastMERGE_fp16.safetensors",
+  "size": 12309900360,
+  "modified": 1779873591.027267,
+  "sha256": "6b6672a663b7f048e5f303dc0b6b6deb533447d662e178840208bcd7256b2bde",
+  "base_model": "Unknown",
+  "preview_url": "F:/models/diffusion_models/zimage/ZIT-影级写实fasciumzImageTurbo_lastMERGE_fp16.png",
+  "preview_nsfw_level": 0,
+  "notes": "",
+  "from_civitai": false,
+  "civitai": {},
+  "tags": [],
+  "modelDescription": "",
+  "civitai_deleted": true,
+  "favorite": false,
+  "exclude": false,
+  "db_checked": false,
+  "skip_metadata_refresh": false,
+  "metadata_source": null,
+  "last_checked_at": 1779874146.683076,
+  "hash_status": "pending",
+  "usage_tips": "{}",
+  "sub_type": "diffusion_model",
+  "autov3": null,
+  "quantization": null
+}

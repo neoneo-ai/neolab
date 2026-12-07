@@ -1,0 +1,19 @@
+== bf16: z_image_turbo_bf16.safetensors weight=Parameter
+tokens x=3968(pad+16) cap=896 joint=4864 pe=(1, 4864, 1, 64, 2, 2) dtype=torch.float32
+rope_table=0.5 ms per_call(x_ids (1, 3968, 3))
+t_embedder=0.16 ms
+cap_embedder=0.17 ms
+x_embedder=0.07 ms
+layer0=13.06 ms
+joint0=17.97 ms
+ctx_refiner0=2.06 ms
+noise_refiner0=12.36 ms
+qkv=1.86 ms
+qkv_out=(1, 4864, 11520) dtype=torch.bfloat16
+sdpa=4.38 ms
+sdpa_raw=4.20 ms
+attention=8.28 ms
+ffn=5.28 ms
+rmsnorm=0.40 ms
+adaln=0.02 ms
+full_forward=472.4 ms

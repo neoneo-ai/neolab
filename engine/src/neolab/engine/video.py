@@ -1,0 +1,233 @@
+"""出片核心（M7）：条件 -> 多流 -> 采样 -> 解码 -> mp4。家族中立，只调 spec 的多流钩子。
+
+与 `image.py` 同构（同一套显存账/阶段快照/取消/进度），差别只有三处：
+  1 采样走 `sample_streams`（N 条流 + N 张 sigma 表，条件行对核心透明）；
+  2 解码钩子返回 {frames, waveform, fps, sample_rate}，核心负责容器封装（pyav x264+aac）；
+  3 出片判据（G5）在核心做三条硬校验：帧必须有限（`video_nonfinite`）、必须非平坦
+    （`video_flat`）、必须非静止（`video_static`，逐帧全等 = 模型没动）。
+      语义判据（换 prompt 画面变 / 锚点生效 / 逐位可复现）由 `scripts/m7_video_smoke.py` 判定，
+      核心只把 `first_step_bitwise`、轨迹与逐流统计记录下来。
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from neolab.engine.families.base import EngineError
+from neolab.engine.pipeline import StageRunner, require_media_hooks, step_trace
+from neolab.engine.sampler import sample_streams, time_shift_sigma
+from neolab.engine.schema import validate_video
+
+
+def video_stats(frames, waveform):
+    """frames (3,T,H,W) 值域 [0,1] + waveform (2,n) -> 逐通道统计 + 平坦/静止/静音判定。"""
+    f = frames.detach().float()
+    ch = f.shape[0]
+    ch_stats = [{"mean": round(float(f[c].mean()), 6), "std": round(float(f[c].std()), 6),
+                 "min": round(float(f[c].min()), 6), "max": round(float(f[c].max()), 6)}
+                for c in range(ch)]
+    # 逐帧最大差 = 运动量（同尺寸帧两两比较代价高，取相邻帧差的最大值）
+    motion = 0.0
+    if f.shape[1] > 1:
+        motion = float((f[:, 1:] - f[:, :-1]).abs().max())
+    w = waveform.detach().float() if waveform is not None else torch.zeros(1)
+    return {"shape": list(f.shape), "nan": int(torch.isnan(f).sum()),
+            "inf": int(torch.isinf(f).sum()),
+            "rms": round(float(f.square().mean().sqrt()), 6),
+            "channel_stats": ch_stats,
+            "flat": bool(max(s["std"] for s in ch_stats) < 1e-3),
+            "static": bool(f.shape[1] > 1 and motion == 0.0),
+            "motion": round(motion, 6),
+            "audio_shape": list(w.shape),
+            "audio_rms": round(float(w.square().mean().sqrt()), 6),
+            "audio_peak": round(float(w.abs().max()), 6) if w.numel() else 0.0,
+            "audio_silent": bool(float(w.square().mean().sqrt()) < 1e-6)}
+
+
+def write_mp4(path, frames_chw, waveform, fps, sample_rate):
+    """frames_chw: (3,T,H,W) 值域 [0,1]；waveform: (2,n)。pyav 内置 x264+aac（与已验口径同源）。"""
+    import av
+
+    frames = (frames_chw.permute(1, 2, 3, 0).cpu().numpy() * 255).astype("uint8")
+    h, w = frames.shape[1], frames.shape[2]
+    n_samples = waveform.shape[-1]
+    stereo = waveform.permute(1, 0).cpu().numpy()          # (samples, 2)
+    samples = np.zeros((n_samples, 2), dtype=np.int16)
+    samples[:, 0] = np.clip(stereo[:, 0], -1, 1) * 32767
+    samples[:, 1] = np.clip(stereo[:, 1], -1, 1) * 32767
+
+    with av.open(str(path), "w") as container:
+        vstream = container.add_stream("libx264", rate=int(fps))
+        vstream.width, vstream.height, vstream.pix_fmt = w, h, "yuv420p"
+        astream = container.add_stream("aac", rate=int(sample_rate))
+        astream.layout = "stereo"
+        for frame_arr in frames:
+            frame = av.VideoFrame.from_ndarray(frame_arr, format="rgb24")
+            for packet in vstream.encode(frame):
+                container.mux(packet)
+        for packet in vstream.encode():
+            container.mux(packet)
+        # aac 固定 1024 样本/帧，尾部补零
+        for start in range(0, n_samples, 1024):
+            chunk = samples[start:start + 1024]
+            if len(chunk) < 1024:
+                chunk = np.pad(chunk, ((0, 1024 - len(chunk)), (0, 0)))
+            frame = av.AudioFrame.from_ndarray(chunk.reshape(1, -1), format="s16", layout="stereo")
+            frame.sample_rate = int(sample_rate)
+            for packet in astream.encode(frame):
+                container.mux(packet)
+        for packet in astream.encode():
+            container.mux(packet)
+
+
+def mean_abs_frame_diff(a, b):
+    """同 seed 换 prompt / 换锚点的画面差（0-255 尺度的逐像素平均绝对差）。"""
+    x = a.permute(1, 2, 3, 0).cpu().numpy() * 255
+    y = b.permute(1, 2, 3, 0).cpu().numpy() * 255
+    return float(abs(x.astype("int32") - y.astype("int32")).mean())
+
+
+
+def generate_video(req, spec, session, paths, out_dir="reports/engine", write_video=True,
+                   progress=None, cancel=None, options=None):
+    """一次出片的入口：只管**池政策**（与出图同一条），数值路径全在 `_generate_video`。
+
+    阶段墙钟按发归零（`start_job`），收尾 `settle()` 交还缓存池 —— 与出图同一口径。
+    """
+    session.start_job()
+    try:
+        return _generate_video(req, spec, session, paths, out_dir=out_dir,
+                               write_video=write_video, progress=progress, cancel=cancel,
+                               options=options)
+    finally:
+        session.settle()
+
+
+def _generate_video(req, spec, session, paths, out_dir, write_video, progress, cancel, options):
+    """一次出片。返回 {frames, waveform, streams, metrics, paths}；`progress(stage, step, total)`。
+
+    阶段机在 `engine/pipeline.py`（出片与出图共用同一份：装载顺序、快照名、LoRA 生命周期、
+    TE/DiT 卸载政策）；这里只留出片侧的角色选择、多流算子与出片判据。
+    """
+
+    v = validate_video(req, spec)
+    require_media_hooks(spec, "prepare_streams", "predict_streams", "decode_video")
+    options = dict(options or {})
+    options.setdefault("quant", req.quant)
+    options.setdefault("lora", req.lora)
+    runner = StageRunner(req, spec, session, paths, options=options, progress=progress)
+    # 装载顺序按家族声明切（同 image 核心）：meta 骨架家族走"条件先装 TE→编码→卸→再装 DiT"，
+    # 默认保留"DiT 先装"（吸收整块骨架 2x 装载瞬态，见 pipeline 模块 docstring）。
+    if getattr(spec, "condition_before_dit", False):
+        cond = runner.condition(runner.condition_roles())
+        runner.load_dit()
+    else:
+        runner.load_dit()
+        cond = runner.condition(runner.condition_roles())
+
+    def run(assets):
+        prep = spec.prepare_streams(assets, req, cond, runner.device, runner.dtype)
+        session.snapshot("streams")
+        sigmas_v = spec.sampling.sigmas(req.steps, v["tokens"], v["shift"])
+        sigmas_a = [time_shift_sigma(s, v["shift"], v["shift_audio"]) for s in sigmas_v]
+        res = sample_streams(
+            lambda i, sig, xs: spec.predict_streams(assets, xs, i, sig, cond, req,
+                                                    runner.device, runner.dtype),
+            prep["streams"], [sigmas_v, sigmas_a], req.sampler, progress=progress,
+            check_determinism=req.check_determinism, device=runner.device, cancel=cancel,
+            trace=step_trace(session))
+        res["sigmas_video"], res["sigmas_audio"], res["meta"] = sigmas_v, sigmas_a, prep["meta"]
+        return res
+
+    res = runner.sampling(run)
+
+    def dec(assets):
+        try:
+            return spec.decode_video(assets, res["x"], req, runner.device, runner.dtype,
+                                     meta=res["meta"])
+        except EngineError:
+            raise
+        except Exception as exc:
+            raise EngineError("decode_failed",
+                              f"视频/音频解码失败：{type(exc).__name__}: {exc}") from exc
+
+    dec = runner.decode(runner.decode_roles(), dec)
+    st = video_stats(dec["frames"], dec["waveform"])
+    if st["nan"] or st["inf"]:
+        raise EngineError("video_nonfinite", f"出片帧含 nan/inf：nan={st['nan']} inf={st['inf']}")
+    if st["flat"]:
+        worst = max(s["std"] for s in st["channel_stats"])
+        raise EngineError("video_flat", f"出片平坦（最大通道 std={worst} < 1e-3）")
+    if st["static"]:
+        raise EngineError("video_static", "出片逐帧全等（运动量 = 0，模型没有推进画面）")
+    if req.audio and st["audio_silent"]:
+        raise EngineError("audio_silent", "音轨逐样本全零（流式解码没有出声）")
+    frames, waveform = dec["frames"], (dec["waveform"] if req.audio
+                                       else torch.zeros_like(dec["waveform"]))
+    fps, sample_rate = int(dec["fps"]), int(dec["sample_rate"])
+
+
+    out_root = Path(out_dir)
+    mp4 = None
+    if write_video:
+        out_root.mkdir(parents=True, exist_ok=True)
+        mp4 = out_root / (f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}x{req.frames}"
+                          f"_{req.seed}.mp4")
+        write_mp4(mp4, frames, waveform, fps, sample_rate)
+    latents_pt = None
+    if options.get("save_latents"):
+        out_root.mkdir(parents=True, exist_ok=True)
+        latents_pt = out_root / f"{req.out_prefix}_{spec.id}_latents.pt"
+        torch.save({"video_rows": res["x"][0].detach().cpu(),
+                    "audio_rows": res["x"][1].detach().cpu(),
+                    "sigmas_video": res["sigmas_video"], "sigmas_audio": res["sigmas_audio"],
+                    "meta": res["meta"]}, latents_pt)
+    # 训练变体 = 家族自报的契约键 assets["variant"]（家族认自己的权重名）。
+    # 核心不嗅探文件名：训练变体名是家族知识，核心里出现变体名就是家族知识漏进核心。
+    variant = str((runner.assets or {}).get("variant") or "unknown")
+    metrics = {
+        "family": spec.id, "media": spec.media, "grid": list(v["grid"]), "tokens": v["tokens"],
+        "shift": v["shift"], "shift_audio": v["shift_audio"],
+        "sigmas_video": [round(float(s), 6) for s in res["sigmas_video"]],
+        "sigmas_audio": [round(float(s), 6) for s in res["sigmas_audio"]],
+        "steps": req.steps, "cfg": req.cfg, "sampler": req.sampler, "scheduler": req.scheduler,
+        "seed": req.seed, "frames": req.frames, "fps": v["fps"],
+        "decoded_frames": v["decoded_frames"],
+        "frames_rule": spec.video_sampling.get("frames_rule"),
+        "anchors": list(v["anchors"]), "keyframe_noise": v["keyframe_noise"],
+        "quant": req.quant, "tae": bool(req.tae), "upscale": float(req.upscale),
+        "audio": bool(req.audio), "variant": variant,
+        "lora": runner.lora_stats,
+        "streams_shape": [list(x.shape) for x in res["x"]],
+        "trajectory": res["trajectory"], "step_seconds": res["step_seconds"],
+        "mean_step_seconds": res["mean_step_seconds"],
+        "first_step_bitwise": res["first_step_bitwise"],
+        "peak_bytes": session.info["peak_bytes"], "condition_seconds": round(runner.cond_sec, 3),
+        "stage_seconds": session.stage_seconds(),
+        # 逐段计时账：出片与出图同一份 span 名（阶段机在 pipeline.py 里打）
+        "spans": [dict(item) for item in runner.timing.spans],
+        "load_counts": dict(session.info.get("load_counts", {})),
+        "promote_counts": dict(session.info.get("promote_counts", {})),
+        "residency": dict(session.info.get("residency", {})),
+        "te_freed_bytes": runner.te_freed, "te_residency": runner.te_residency,
+        "dit_freed_bytes": runner.dit_freed, "dit_residency": runner.dit_residency,
+        "dit_pinned": runner.dit_pinned,
+        "embeds_source": cond.get("embeds_source"),
+
+        "video": st, "decode_meta": dec.get("meta", {}),
+        "mp4": str(mp4) if mp4 else None, "mp4_bytes": mp4.stat().st_size if mp4 else 0,
+        "latents_pt": str(latents_pt) if latents_pt else None,
+        "session": session.info,
+    }
+    return {"frames": frames, "waveform": waveform, "streams": res["x"], "metrics": metrics,
+            "paths": {r: str(p) for r, p in paths.items()}}
+
+
+def write_video_sidecar(metrics, req, path):
+    """sidecar JSON（产物 + 逐段指标），出片判据的现场记录。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"request": req.to_dict(), "metrics": metrics}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return str(path)

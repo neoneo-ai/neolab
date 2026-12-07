@@ -1,0 +1,12 @@
+C:\Users\tony\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:64: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+W1130 17:17:50.202000 10384 site-packages\torch\utils\flop_counter.py:29] triton not found; flop counting will not work for triton kernels
+Traceback (most recent call last):
+  File "D:\Work\projects\neo-engine-lab\scripts\tmp_m10_collision.py", line 21, in <module>
+    s = header_shapes(path)
+  File "D:\Work\projects\neo-engine-lab\src\neolab\engine\registry.py", line 59, in header_shapes
+    header = read_header(Path(path))
+  File "D:\Work\projects\neo-engine-lab\src\neolab\quant\header.py", line 22, in read_header
+    with open(path, "rb") as fh:
+         ~~~~^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'F:\\models\\vae\\MOSS\\MOSS-Image-Dev-2606-Base_ae.safetensors'
