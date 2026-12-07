@@ -1,0 +1,450 @@
+/** 生视频页：整页舞台 + 钉在页底的聊天框输入卡（版式照原桌面端出视频页）。
+ *  一句话 + 首帧（可选尾帧 / 参考素材）直接出一段视频；帧数只列 17n+5 网格上的合法值。 */
+import {
+  artifactMediaId, artifactUrl, EngineError, engine, openJobEvents, studio, uploadReference,
+  type Manifest, type StudioTaskRow,
+} from "../engine";
+import {
+  applyGenPreset, applyStoredValues, chipGroup, chipSelect, errText, genPage, genParamChips, mediaSlot, resultCard, variantOf,
+  type GenParamChips, type GenParamHost, type SlotItem,
+} from "../composer";
+import { clear, el, toast } from "../ui";
+import { openPresetPicker, randomPromptText } from "../lib/preset-picker";
+import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
+import { takeVideoReverseHandoff } from "../lib/reverse-view";
+import { setCanvasHandoff } from "../lib/canvas-handoff";
+import { presetSeedFits, readPreset } from "../lib/home-preset";
+import { flushGenMemory, readGenMemory, rememberGenMemory } from "../lib/gen-memory";
+import { seedSummary } from "../lib/gen-params";
+import { queueTrack } from "../lib/queue-panel";
+import { deleteOutputFile, openOutputDir } from "../lib/result-actions";
+import {
+  RESULT_BATCH_LIMIT, dropFromBatches, flattenBatches, mediaNamesOf, pushBatch,
+  restoreBatches, runOutcome, type ResultBatch,
+} from "../lib/job-stream";
+import type { HandoffItem } from "../lib/canvas-handoff";
+import type { PageContext } from "../lib/registry";
+import { t, tf } from "../lib/i18n";
+
+/** 尺寸档、秒数档与家族帧网格的换算全在 lib/gen-params.ts：出片页、生图页与画布上的生成节点
+ *  吃同一份档位，改一处三处一起跟上（帧数是算出来的，谁都不该在这一行算 17n+5）。 */
+
+function codeOf(exc: unknown): string {
+  return exc instanceof EngineError ? exc.code : "unknown";
+}
+
+export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise<void> {
+  clear(host);
+  host.classList.add("ns-gen-page");
+  const page = genPage({
+    title: t("创建视频"),
+    sub: t("选一张图，写一句话，然后生成"),
+    placeholder: t("描述这段视频要拍成什么样…（Ctrl+Enter 直接生成）"),
+    runLabel: t("生成视频"),
+  });
+  host.appendChild(page.root);
+
+  // 提示词库那一发：点「拿去生视频」带过来的正文先落进框里（词库不依赖引擎，引擎没起来也照填）。
+  const handed = takePromptHandoff("video");
+  if (handed) {
+    page.prompt.value = handed.text;
+    page.prompt.focus();
+    toast(tf("已填入提示词库的「{0}」", promptDisplayName(handed.name) || t("未命名")));
+  }
+  // 视频反推页那一发：「填到生视频页」递过来的正文（与词库同一套交接位，后写的赢）
+  const reversed = takeVideoReverseHandoff();
+  if (reversed) {
+    page.prompt.value = reversed.text;
+    page.prompt.focus();
+    toast(tf("已填入视频反推的「{0}」", reversed.name || t("未命名")));
+  }
+
+  let manifest: Manifest;
+  try {
+    manifest = await engine.manifest();
+  } catch (exc) {
+    page.run.disabled = true;
+    page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));
+    return;
+  }
+
+  const fams = Object.keys(manifest.families).filter((id) => manifest.media[id] === "video");
+  if (!fams.length) {
+    page.run.disabled = true;
+    page.showErr("capability_unsupported", t("manifest 里没有视频家族"));
+    return;
+  }
+
+  const limits = manifest.ref_limits;
+  const pick = (kind: "image" | "video" | "audio") => async (file: File): Promise<SlotItem> => {
+    const saved = await uploadReference(file);
+    return { path: saved.path, name: saved.name, kind, url: URL.createObjectURL(file) };
+  };
+
+  const firstSlot = mediaSlot({ label: t("首帧"), max: 1, accept: "image/*", kind: "image", library: true, onPick: pick("image") });
+  const lastSlot = mediaSlot({ label: t("尾帧"), max: 1, accept: "image/*", kind: "image", library: true, onPick: pick("image") });
+  const refImages = mediaSlot({
+    label: t("参考图"), multiple: true, max: limits.ref_images ?? 9, accept: "image/*", library: true, onPick: pick("image"),
+  });
+  const refVideos = mediaSlot({
+    label: t("参考视频"), multiple: true, max: limits.ref_videos ?? 3, accept: "video/*", library: true, onPick: pick("video"),
+  });
+  const refAudios = mediaSlot({
+    label: t("参考音频"), multiple: true, max: limits.ref_audios ?? 3, accept: "audio/*", library: true, onPick: pick("audio"),
+  });
+  page.deck.append(firstSlot.el, lastSlot.el, refImages.el, refVideos.el, refAudios.el);
+  // 参考音频单独一发没有视觉锚：契约要求它伴随图 / 视频（引擎按布局显式拒），方块 title 先说清
+  refAudios.el.title = t("参考音频必须伴随图 / 视频（单独一发没有视觉条件行）");
+
+  /* 参数四枚（模型家族 / 尺寸 / 时长 / 参数）与参数面板是生图页与画布生成节点同一件
+     （composer.genParamChips）：CFG 区间、采样核 / 调度器档、DiT 档、锚点噪声 / TAE / 放大 / 音轨
+     与帧网格上的时长档全在那一件里按家族铺。这一页只管生成模式档与素材落点（模式决定要哪些素材）。
+     首页那张参数预设卡点进来的这一发（`#/video?preset=<卡 id>`）：预设本体在版式里（首页卡的配置，
+     不是一枚应用），这里现读一份。家族 / 权重 / LoRA / 尺寸 / 时长由共用胶囊按 seed 铺，
+     DiT 档与预填提示词在 chips 建完之后补（家族对不上就不铺，宁落出厂档）。 */
+  const preset = await readPreset(studio, String(ctx?.query?.preset ?? ""), "video");
+  const presetSeed = preset && presetSeedFits(preset.seed, fams) ? preset.seed : undefined;
+  /* 没有预设深链才接「这一页最近用过的那一发」（lib/gen-memory）：出片一段要十几分钟，
+     家族 / 变体 / 时长 / 锚点噪声这些格重开页面落回出厂档 = 每次重挑。预设深链是显式意图，优先。 */
+  const memorySeed = presetSeed ? null : readGenMemory("video", fams);
+  let built: GenParamChips | null = null;
+  const chips = genParamChips({
+    kind: "video",
+    families: fams,
+    manifest,
+    seed: presetSeed ?? memorySeed ?? undefined,
+    title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
+    // 面板里任何一格动了就进档（攒一档再落盘）
+    onChanged: () => { if (built) rememberGenMemory("video", built.values()); },
+    /* 共用件在家族落定那一下会回灌一次（构造末尾就铺家族出厂档）。那一会儿这一发的工厂还没建完
+       —— chips / modeChip 都还没落位，直接铺就是摸未初始化的位。挪到微任务里，工厂建完再铺。 */
+    onFamily: (host) => { queueMicrotask(() => applyMode(host)); },
+    onLoaded: () => { queueMicrotask(() => applyMode(chips)); },
+  });
+  built = chips;
+  const model = chips.model;
+  const { width, height, steps, seed } = chips.controls;
+  const rows = chips.rows;
+
+  const modeChip = chipSelect({
+    label: t("模式"),
+    options: [{ value: "t2va", label: t("文生视频") }],
+    value: "t2va",
+    title: t("模式决定要哪些素材、铺哪些参数、吃哪个变体的 DiT 权重"),
+    onChange: () => applyMode(),
+  });
+
+  /* 尺寸 chip 与时长 chip 都在共用胶囊那一件里（壳上只铺像素 / 秒数，比例与帧数进悬浮）：
+     出片那一档才有时长位，生图页拿到的是 null —— append 前把空位挑掉。 */
+  page.chips.append(
+    chips.chips.model, modeChip.el, chips.chips.size,
+    ...[chips.chips.duration, chips.chips.param].filter((c): c is HTMLElement => c !== null),
+  );
+
+  if (preset && !presetSeed) {
+    toast(t("这张卡钉的家族在本机出不了片：参数照出厂档"));
+  } else if (preset) {
+    applyGenPreset({
+      chips, seed: presetSeed, prompt: preset.prompt,
+      promptField: page.prompt, label: preset.title, kindLabel: t("出片"),
+    });
+  } else if (memorySeed) {
+    /* 家族出厂档在共用件里铺完面板（fps / shift / 锚点噪声 / DiT 档全按家族重铺），
+       存过的那几格要在它之后钉回去才钉得住（composer.applyStoredValues）。模式档不吃这一份：
+       模式由家族的 capability 推，落在第一项就够（DiT 变体跟着模式走，见 applyMode）。 */
+    applyStoredValues({ chips, seed: memorySeed });
+    toast(tf("已接上次的出片参数 · {0}", seedSummary(memorySeed) || chips.family()));
+  }
+
+  /** 模式 = 素材落点 + 参数面 + DiT 变体一起换（内核按资产推模式，UI 先把它不吃的控件收掉）。
+   *  锚点与全参考是两条独立机制：首尾帧要 fl2va / hybrid 权重，全参考要 ref2va / hybrid 权重。
+   *  音轨不在这里给开关：H3 是双流家族，静音是内核显式拒的（capability_unsupported）。
+   *  换家族那一下也要重铺（共用胶囊在家族落定时把这一发交回来），那时工厂还没建完 —— 现值从 host 读。 */
+  function applyMode(host: GenParamHost = chips): void {
+    const caps = manifest.families[model.family()].capabilities || {};
+    const opts: { value: string; label: string; title: string }[] = [];
+    if (caps.t2va) opts.push({ value: "t2va", label: t("文生视频"), title: t("纯文本出视频：不填素材，吃家族出厂权重") });
+    if (caps.keyframe_anchors) opts.push({ value: "fl2va", label: t("首尾帧"), title: t("首帧 / 尾帧锚点：要 fl2va 或 hybrid 变体的 DiT 权重") });
+    if (caps.references) opts.push({ value: "ref2va", label: t("全参考"), title: t("图 / 视频 / 音频参考：要 ref2va 或 hybrid 变体的 DiT 权重") });
+
+    const keep = modeChip.select.value;
+    modeChip.select.replaceChildren(...opts.map((o) => el("option", { text: o.label, attrs: { value: o.value } })));
+    const mode = opts.some((o) => o.value === keep) ? keep : (opts[0]?.value ?? "");
+    modeChip.select.value = mode;
+    modeChip.select.title = opts.find((o) => o.value === mode)?.title ?? "";
+
+    const need = mode === "fl2va" ? ["fl2va", "hybrid"] : mode === "ref2va" ? ["ref2va", "hybrid"] : null;
+    const before = model.dit();
+    model.setRoleFilter("dit", need ? ((r) => need.includes(variantOf(r.name))) : null);
+    const after = model.dit();
+    const variant = variantOf(after);
+    if (after !== before) {
+      page.setStatus(tf("{0} 吃 {1} 变体，DiT 已切到 {2}", mode, variant, after));
+    } else if (need && variant !== "unknown" && !need.includes(variant)) {
+      page.setStatus(tf("DiT 是 {0} 变体，{1} 吃 {2}：在「模型家族」里换一发", variant, mode, need.join(" / ")));
+    }
+
+    const anchors = mode === "fl2va";
+    const refs = mode === "ref2va";
+    firstSlot.el.hidden = !anchors;
+    lastSlot.el.hidden = !anchors;
+    refImages.el.hidden = !(refs && caps.ref_images !== false);
+    refVideos.el.hidden = !(refs && caps.ref_videos !== false);
+    refAudios.el.hidden = !(refs && caps.ref_audios !== false);
+    rows.keyframeNoise.hidden = !anchors;
+    rows.audio.hidden = !caps.audio;
+    host.controls.audio.value = caps.audio ? "true" : "false";   // 双流家族恒出音轨；不出音轨的家族默认静音
+    rows.tae.hidden = !caps.tae_preview;
+    rows.upscale.hidden = !caps.latent_upscale;
+    rows.negative.hidden = !caps.negative_cfg;
+  }
+
+  let jobId: string | null = null;
+  let stop: (() => void) | null = null;
+  /** 结果区现在的档（新在前）+ 名字 → 卡节点：滚动档收卡、删掉这段收卡都认这一张表 */
+  let batches: ResultBatch[] = [];
+  const nodes = new Map<string, HTMLElement>();
+  /** 本次会话跑过一发了就没再恢复历史：恢复铺的卡不能压在正在跑的这一发底下 */
+  let liveStarted = false;
+
+  /* 结果板 → 画布（出片那一发照出图页同一口径）：成片落视频输入节点，抽出来的帧落图片节点。
+   *  交的是媒体坐标（`output/<日期>/<文件>`），不是 artifactUrl 那条直链。
+   *  交的是「结果区最上沿那一发」（最新一发）。 */
+  const sendToCanvas = (items: HandoffItem[]): void => {
+    if (!setCanvasHandoff(items).length) { toast(t("没有可摆放的图")); return; }
+    location.hash = "/canvas";
+  };
+  const handoffKindOf = (name: string): "image" | "video" =>
+    (/\.(mp4|mov|webm|mkv|avi)$/i.test(name) ? "video" : "image");
+  const placeBtn = el("button", {
+    class: "ns-chip ns-chip-btn",
+    attrs: { type: "button", title: t("把这一发生成的成片一次铺进画布（主图排最前）"), disabled: "true" },
+  }, [el("span", { class: "ns-chip-label", text: t("摆到画布") })]) as HTMLButtonElement;
+  placeBtn.addEventListener("click", () => {
+    const names = batches[0]?.names ?? [];
+    sendToCanvas(names.map((name, i) => ({ path: artifactMediaId(name), kind: handoffKindOf(name), hero: i === 0 })));
+  });
+  page.resultsBar.append(placeBtn);
+
+  const syncPlace = (): void => { placeBtn.disabled = !(batches[0]?.names.length); };
+
+  /** 一段成片卡（出片也会交回抽出来的帧图，卡种按名字认）：三枚动作 + 档的收口在这一处 */
+  const clipNode = (name: string, meta: string): HTMLElement => {
+    const node = resultCard({
+      kind: handoffKindOf(name) === "video" ? "video" : "image",
+      name, url: artifactUrl(name), meta,
+      onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: handoffKindOf(name), hero: true }]),
+      onOpenDir: () => void openOutputDir(),
+      // 删掉这一段：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
+      onDelete: () => void deleteOutputFile(name).then((ok) => {
+        if (!ok) return;
+        nodes.get(name)?.remove();
+        nodes.delete(name);
+        batches = dropFromBatches(batches, name);
+        syncPlace();
+      }),
+    });
+    nodes.set(name, node);
+    return node;
+  };
+
+  /** 铺一发进结果区：先进档（过档交回被摘掉的最旧那一发），再补卡、收卡 */
+  const showBatch = (names: string[], meta: string): void => {
+    const res = pushBatch(batches, { meta, names });
+    batches = res.batches;
+    for (const name of res.dropped) {
+      nodes.get(name)?.remove();
+      nodes.delete(name);
+    }
+    for (const name of names) {
+      if (nodes.has(name)) continue;
+      page.addResult(clipNode(name, meta));
+    }
+    syncPlace();
+  };
+
+  /* 打开这一页先把上次的成片铺进结果区（`/studio/tasks` 的落点行，最近 RESULT_BATCH_LIMIT 发）：
+     出片是分钟级到十几分钟的事，回来看见空舞台 + 一句「选一张图，写一句话」等于没说。
+     读不到就安静空着——服务不在 / 历史为空都不编话。 */
+  async function restoreResults(): Promise<void> {
+    let rows: StudioTaskRow[] = [];
+    try {
+      rows = (await studio.tasks(24)).rows ?? [];
+    } catch {
+      return;
+    }
+    if (liveStarted) return;
+    const restored = restoreBatches(rows, "video", RESULT_BATCH_LIMIT);
+    if (!restored.length) return;
+    batches = restored;
+    // 卡永远插在最上沿：从最旧那一发铺起，最新那一发才停在结果条底下
+    for (const batch of [...restored].reverse()) {
+      for (const name of batch.names) {
+        if (nodes.has(name)) continue;
+        page.addResult(clipNode(name, batch.meta));
+      }
+    }
+    syncPlace();
+    if (!liveStarted) {
+      page.setStatus(tf("结果区载入最近 {0} 发 · {1} 段", batches.length, flattenBatches(batches).length));
+    }
+  }
+
+  /* 提示词一体胶囊（照生图页同一副壳）：文字入口挑一条、骰子抽一条、存为一枚图标小钮。
+     「增强 / 反推」不在这一行：写细归提示词库那几页，视频反推有自己的一页（逐帧上屏那一条）。
+     三条全是本地动作，不吃 LLM 闸门；两条填词都落进这一页现成的提示词框。 */
+  const promptGroup = chipGroup({
+    label: t("提示词"),
+    title: t("从视频提示词列表里挑一条填进提示词"),
+    onLabel: () => void openPresetPicker({
+      kind: "video",
+      anchor: promptGroup,
+      onPick: (text) => { page.prompt.value = text; page.prompt.focus(); },
+    }),
+    parts: [
+      {
+        icon: "dice",
+        title: t("随机填入一条视频提示词"),
+        run: async () => {
+          const text = await randomPromptText("video");
+          if (!text.trim()) { toast(t("提示词库为空，抽不到视频提示词")); return; }
+          page.prompt.value = text;
+          page.prompt.focus();
+        },
+      },
+      {
+        icon: "save",
+        title: t("把提示词框里这一段存进自定义池（名字取前 24 字）"),
+        run: async () => {
+          const text = page.prompt.value.trim();
+          if (!text) { toast(t("提示词是空的：没什么可存")); return; }
+          const res = await studio.promptsSave("", text, "video");
+          toast(res.renamed
+            ? tf("已存为「{0}」（同名追加了序号）", res.name)
+            : tf("已存为「{0}」", res.name));
+        },
+      },
+    ],
+  });
+  page.chips.append(promptGroup);
+  const metaText = (): string => `${chips.family()} · ${modeChip.select.value} · ${width.value}×${height.value}`
+    + tf(" × {0} 秒（{1} 帧）· {2} 步 · 种子 {3}", String(chips.seconds()), String(chips.frames()), steps.value,
+      Number(seed.value) > 0 ? String(seed.value) : t("随机（不固定）"));
+
+  /** 一发作业：状态行 + 进度条在输入卡里，成片进结果区最上沿；终态之后取消钮收起、生成钮放开。
+   *  收口口径与出图页同一处（`lib/job-stream.runOutcome`）：壳的 `progress` 与 `final` 都会报终态，
+   *  认的是带产物的那一份——出片一段 mp4 要十几分钟，闭流闭早了就是「已完成 · 0 段」+ 空舞台。 */
+  function track(id: string, meta: string): void {
+    jobId = id;
+    liveStarted = true;
+    queueTrack(id, "video");   // 顶栏「队列」的落点：面板里点「到该页」回到这一页
+    page.beginRun(t("排队中…"));
+    stop = openJobEvents(id, (kind, snap) => {
+      const status = String(snap.status ?? "");
+      const step = Number(snap.step ?? 0);
+      const total = Number(snap.steps ?? 0);
+      if (status === "queued") page.setStatus(t("排队中…"));
+      if (status === "running") {
+        page.setStatus(`${String(snap.stage ?? t("采样"))} · ${step}/${total}`);
+        page.setProgress(total ? step / total : null);
+      }
+      const outcome = runOutcome(kind, status, mediaNamesOf(snap.artifacts));
+      if (outcome !== "close") return;
+      if (stop) stop();
+      stop = null;
+      page.endRun();
+      if (status === "succeeded" || kind === "timeout") {
+        void finishRun(id, meta, status, snap);
+        return;
+      }
+      page.setStatus(status === "failed" ? t("失败") : t("已取消"));
+      if (status === "failed") {
+        page.showErr(String(snap.code ?? "unknown"), String(snap.error ?? ""));
+      }
+    }, (msg) => {
+      page.setStatus(msg);
+      page.endRun();
+    });
+  }
+
+  /** 收口这一发的产物出处：事件带的优先，空了补一发 `engine.job` 全快照（老壳 / 丢事件不空手）。
+   *  成功却一段都没有要明说——那是引擎侧的异常，不能空着舞台不吭声。 */
+  async function finishRun(
+    id: string, meta: string, status: string, snap: Record<string, unknown>,
+  ): Promise<void> {
+    let names = mediaNamesOf(snap.artifacts);
+    if (!names.length) {
+      try {
+        const job = await engine.job(id) as unknown as { artifacts?: unknown };
+        names = mediaNamesOf(job.artifacts);
+      } catch {
+        names = [];
+      }
+    }
+    if (!names.length) {
+      page.setStatus(status === "succeeded"
+        ? tf("已完成 · {0} 段", 0)
+        : t("进度流断了：这一发没交回产物"));
+      return;
+    }
+    page.setStatus(tf("已完成 · {0} 段", names.length));
+    showBatch(names, meta);
+  }
+
+  async function submit(): Promise<void> {
+    const mode = modeChip.select.value;
+    const first = firstSlot.el.hidden ? "" : (firstSlot.items[0]?.path ?? "");
+    const last = lastSlot.el.hidden ? "" : (lastSlot.items[0]?.path ?? "");
+    const imgs = refImages.el.hidden ? [] : refImages.items.map((it) => it.path);
+    const vids = refVideos.el.hidden ? [] : refVideos.items.map((it) => it.path);
+    const auds = refAudios.el.hidden ? [] : refAudios.items.map((it) => it.path);
+    // 模式必填的素材先在前端拦住：内核按资产推模式，缺锚点会推成 t2va、纯音频参考是显式拒的
+    if (mode === "fl2va" && !first && !last) {
+      page.setStatus(t("首尾帧模式至少要填首帧或尾帧"));
+      return;
+    }
+    if (mode === "ref2va" && !imgs.length && !vids.length && !auds.length) {
+      page.setStatus(t("全参考模式至少要有一发图 / 视频参考"));
+      return;
+    }
+    if (auds.length && !imgs.length && !vids.length) {
+      page.setStatus(t("参考音频必须与图 / 视频同发（内核拒纯音频参考）"));
+      return;
+    }
+    // 参数那几键由共用胶囊出（composer.genParamChips）：帧数取时长 chip 的现值，隐藏的落点不进请求
+    const payload: Record<string, unknown> = {
+      prompt: page.prompt.value,
+      ...chips.payload(),
+      first_frame: first,
+      last_frame: last,
+      ref_images: imgs,
+      ref_videos: vids,
+      ref_audios: auds,
+    };
+    const meta = metaText();
+    // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
+    flushGenMemory("video", chips.values());
+    try {
+      const job = await engine.submitVideo(payload, "video");
+      track(job.id, meta);
+    } catch (exc) {
+      // 引擎错误码原样上屏，不翻译成「生成失败」。
+      page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));
+    }
+  }
+
+  page.run.addEventListener("click", () => void submit());
+  page.cancel.addEventListener("click", () => {
+    if (!jobId) return;
+    engine.cancel(jobId).catch((exc) => { page.setStatus(errText(exc)); });
+  });
+  page.prompt.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (!page.run.disabled) void submit();
+    }
+  });
+
+  void restoreResults();
+  page.prompt.focus();
+}

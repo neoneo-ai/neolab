@@ -1,0 +1,29 @@
+# 应用自身命令的 ACL（app manifest）。
+#
+# 为什么必须有这份文件：打包形态下页面由引擎 sidecar 从 http://127.0.0.1:<port>/ 提供，
+# tauri 判定它是 remote 来源（is_local_url 只认 tauri:// 、devUrl/frontendDist、自注册协议），
+# 而 remote 来源对**所有**命令强制 ACL。没有 app manifest 时 resolve_access 恒为 None，
+# 前端点 × 就收到「Command quit not allowed by ACL」。dev 跑 devUrl（local）会跳过检查，
+# 所以这条只在便携版/安装包上暴露。
+#
+# ⚠ 维护约定：新增 #[tauri::command] 后必须同时加进下面的 commands.allow。
+# 一旦存在 app manifest，tauri build/dev 会把 capability 没授予的应用命令在编译期直接摘掉
+# （tauri-macros/src/command/handler.rs 按 gen 的 allowed_commands 过滤 generate_handler!），
+# 表现为「命令凭空消失」，比运行期拒绝更难查。
+[[permission]]
+identifier = "allow-shell"
+description = "Enables the Neo Studio desktop shell commands: window chrome, quit, engine status, directory picker and ping."
+commands.allow = [
+  "quit",
+  "studio_status",
+  "open_dir",
+  "open_url",
+  "ping",
+  "win_state",
+  "win_minimize",
+  "win_maximize",
+  "win_fullscreen",
+  "win_start_drag",
+  "set_frameless",
+  "set_theme"
+]

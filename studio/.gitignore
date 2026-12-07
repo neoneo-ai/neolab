@@ -1,0 +1,44 @@
+__pycache__/
+.venv/
+.pytest_cache/
+tmp/
+logs/
+node_modules/
+web/dist/
+# 前端判据的临时编译产物（web/tests/js 跑 node 前用 tsc 现编一份，见 package.json 的 test:js）
+web/.tmp-m7/
+# i18n 清单抽取的产物（scripts/i18n_scan.py 生成，判据现扫源码，不依赖这份）
+web/.i18n-strings.json
+# 冒烟/引擎临时日志（脚本把 stdout/stderr 重定向到仓库根的临时文件，跑完即删）
+/*.log
+/dist/
+desktop/src-tauri/target/
+
+# 数据目录（安装目录形态：dev 形态安装目录 = 仓库根 → 数据落仓库 data/）。
+# 输入 / 输出 / 日志 / 配置 / 握手全在这一个目录里，不进仓库。
+/data/
+/input/
+/output/
+run/
+data/
+app/reports/
+# 凭证层（`secrets` 的 DPAPI blob + 各配置的明文遗留副本）：值本身已包装，文件本身也不许进仓库。
+# 数据根可被 NEO_STUDIO_DATA / 锚点指针钉到任意位置（含仓库里任何一层），`data/` 那一条只管默认
+# 那一形 —— 这里按「目录名 + 文件名」两头兜住，钉哪都挡。
+configs/
+**/model_hub.json
+**/llm_config.json
+**/*.local.json
+.env
+.env.*
+.kilo
+
+reports/*.mp4
+reports/*.png
+reports/*.jpg
+reports/*.pt
+reports/*.log
+# reports/ 只留人读的里程碑笔记（M0-M3.md / M4-M5.md）。引擎侧的机器 dump（模型家族扫描那份）
+# 没有任何代码读它，跑一次就重生一份 —— 不进仓库，免得把「看这一版做到哪」的笔记淹在产物里。
+reports/*.json
+.clinerules

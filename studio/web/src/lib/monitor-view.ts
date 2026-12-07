@@ -1,0 +1,546 @@
+/**
+ * monitor-view.ts — 监控页的纯逻辑：把四条数据面（`/studio/telemetry`、
+ * `/engine/health`、`/engine/jobs`、`/studio/tasks`）说成页面上那几张卡与两张表。
+ * DOM 只在 `views/monitor.ts`，这一层不碰 window、不碰 fetch。
+ *
+ * 信息架构照 Strata 的 Monitor（`app/host/src/screens/Monitor.tsx`）：读数卡 = 一个主值
+ * + 一条副读数 + 一条 spark；多卡聚合口径照 `app/host/src/lib/monitor-hardware.ts`
+ * —— 显存 / 功耗求和、利用率取均值、温度 / 时钟取最大，**有一张卡报不出就不给汇总**
+ * （半份总量比没有总量更误导）。
+ *
+ * 铁律照旧：读不到就是 null，页面那一格跟着收起 —— 不编数、不拿 0 冒充读数。
+ */
+import { t, tf } from "./i18n";
+import { fmtMib, formatElapsed, jobElapsedMs, jobFamilyLabel, jobKindLabel, jobStatusLabel, memLevelClass } from "./tasks-view";
+import type { Caps, JobSnapshot, StudioGpuReading, StudioTelemetry } from "../engine";
+
+/** 采样节拍与窗口：3s × 60 点 = 3 分钟（Strata `monitor.mjs` 的 `HISTORY = 60` 同口径）。 */
+export const MONITOR_POLL_MS = 3000;
+export const MONITOR_SAMPLES = 60;
+
+/** 温度两档：80 °C 起 warn、90 °C 起 crit（Strata `monitor.mjs:116` 的 tempLimit 90）。 */
+export const GPU_TEMP_WARN_C = 80;
+export const GPU_TEMP_CRIT_C = 90;
+
+/** 逐卡读数与遥测的形状归契约层（`engine.ts` 的 `StudioGpuReading` / `StudioTelemetry`）：
+ *  这一层只起别名 —— 形状写两份，迟早有一份先漂。 */
+export type GpuReading = StudioGpuReading;
+export type Telemetry = StudioTelemetry;
+
+/** 一次采样的那一列（spark 的历史就是这一份的环形数组）。 */
+export interface MonitorSample {
+  t: number;
+  vram_used_mb: number | null;
+  gpu_util_pct: number | null;
+  gpu_temp_c: number | null;
+  gpu_power_w: number | null;
+  gpu_clock_mhz: number | null;
+  cpu_util_pct: number | null;
+  ram_used_mb: number | null;
+}
+
+export type SampleKey = Exclude<keyof MonitorSample, "t">;
+export type GpuNumberKey =
+  | "mem_used_mb" | "mem_total_mb" | "util_pct" | "mem_util_pct" | "temp_c"
+  | "power_w" | "power_limit_w" | "fan_pct" | "clock_mhz"
+  | "pcie_gen" | "pcie_gen_max" | "pcie_width" | "pcie_width_max";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 数字归一：null / undefined / 空串 / 非数一律 null（0 是有效读数，不能跟「没读到」混）。 */
+export function numberOf(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * 多卡聚合：**每张卡都要报得出**才给汇总（Strata `gpuMetric` 同一条）。
+ * `sum` 给显存 / 功耗，`mean` 给利用率，`max` 给温度 / 时钟。
+ */
+export function aggregate(gpus: GpuReading[], key: GpuNumberKey, mode: "sum" | "mean" | "max"): number | null {
+  if (!gpus.length) return null;
+  const values = gpus.map((gpu) => numberOf(gpu[key]));
+  if (values.some((value) => value === null)) return null;
+  const list = values as number[];
+  if (mode === "max") return Math.max(...list);
+  const total = list.reduce((sum, value) => sum + value, 0);
+  return mode === "mean" ? total / list.length : total;
+}
+
+/** 这一拍的采样：卡表读不出时落服务端那份显存汇总（同一条口径的两个来源）。 */
+export function sampleOf(telemetry: Telemetry | null, nowMs = Date.now()): MonitorSample {
+  const gpus = telemetry?.gpus ?? [];
+  return {
+    t: nowMs,
+    vram_used_mb: aggregate(gpus, "mem_used_mb", "sum") ?? numberOf(telemetry?.vram_used_mb),
+    gpu_util_pct: aggregate(gpus, "util_pct", "mean"),
+    gpu_temp_c: aggregate(gpus, "temp_c", "max"),
+    gpu_power_w: aggregate(gpus, "power_w", "sum"),
+    gpu_clock_mhz: aggregate(gpus, "clock_mhz", "max"),
+    cpu_util_pct: numberOf(telemetry?.cpu_util_pct),
+    ram_used_mb: numberOf(telemetry?.ram_used_mb),
+  };
+}
+
+/** 环形历史：新的在末尾，最多 `limit` 点（纯函数，调用方自己留着返回值）。 */
+export function pushSample(history: MonitorSample[], sample: MonitorSample, limit = MONITOR_SAMPLES): MonitorSample[] {
+  const size = Math.max(1, Math.round(limit));
+  return [...history, sample].slice(-size);
+}
+
+/** 一条历史里某一列的值（spark 吃这一份；缺口留 null）。 */
+export function seriesOf(history: MonitorSample[], key: SampleKey): (number | null)[] {
+  return history.map((sample) => sample[key]);
+}
+
+export interface SparkGeometry {
+  top: number;
+  /** 折线 + 面积两条路径：缺口（null）处断开，段内至少两点才画。 */
+  segments: { line: string; area: string }[];
+}
+
+/**
+ * spark 的几何：100×32 视图，`y = 30 − v/top × 26`，面积收到 y=32 ——
+ * 与 Strata `lib/monitor-chart.ts` 的 `referencePaths` 同一副尺子（换的是 SVG 不吃 React）。
+ */
+export function sparkPaths(values: (number | null | undefined)[], maximum?: number): SparkGeometry {
+  const finite = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const top = Math.max(maximum ?? 0, ...finite, 1e-9);
+  const points = values.map((value, index) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return null;
+    const x = values.length > 1 ? (index / (values.length - 1)) * 100 : 0;
+    const clamped = Math.max(0, Math.min(value, top));
+    return [x, 30 - (clamped / top) * 26] as const;
+  });
+  const segments: { line: string; area: string }[] = [];
+  let run: (readonly [number, number])[] = [];
+  const flush = (): void => {
+    if (run.length > 1) {
+      const line = run.map(([x, y], index) => `${index ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`).join("");
+      const last = run[run.length - 1];
+      const first = run[0];
+      segments.push({ line, area: `${line}L${last[0].toFixed(2)},32L${first[0].toFixed(2)},32Z` });
+    }
+    run = [];
+  };
+  for (const point of points) {
+    if (point === null) flush();
+    else run.push(point);
+  }
+  flush();
+  return { top, segments };
+}
+
+/** 占比的颜色档：口径只有一份（`tasks-view.ts` 的 60% / 85%），这里不写第二个阈值。 */
+export function ratioLevel(used: number | null, total: number | null): "" | "warn" | "crit" {
+  if (used === null || total === null || total <= 0) return "";
+  return memLevelClass(used, total);
+}
+
+/** 温度的颜色档：80 °C / 90 °C 两档，读不到不变色。 */
+/** `health.session.loaded` → 驻留账（角色 / 落档 / 显存字节 + 装载与升级次数）。 */
+export interface ResidentRole {
+  role: string;
+  gb: number | null;
+  residency: string;
+  loads: number;
+  promotes: number;
+}
+
+export interface ResidentReport {
+  roles: ResidentRole[];
+  peak_gb: number | null;
+  host_shadow_gb: number | null;
+  released: string[];
+}
+
+export function residentRows(session: unknown): ResidentReport {
+  const loaded = isRecord(session) && isRecord(session.loaded) ? session.loaded : null;
+  const bytes = isRecord(loaded?.resident_bytes) ? loaded.resident_bytes : {};
+  const residency = isRecord(loaded?.residency) ? loaded.residency : {};
+  const loads = isRecord(loaded?.load_counts) ? loaded.load_counts : {};
+  const promotes = isRecord(loaded?.promote_counts) ? loaded.promote_counts : {};
+  const released = Array.isArray(loaded?.released) ? loaded.released.map(String) : [];
+  const roles: ResidentRole[] = [];
+  for (const [role, raw] of Object.entries(bytes)) {
+    const value = numberOf(raw);
+    // 落档只记政策角色（te / dit 走过 keep_role）。其余角色：已卸的标 off，
+    // 还在 assets 里的是「随会话常驻」—— 这两件事不能都显示成 `—`。
+    const reported = String(residency[role] ?? "");
+    roles.push({
+      role,
+      gb: value === null ? null : value / 1024 ** 3,
+      residency: reported || (released.includes(role) ? "off" : "session"),
+      loads: numberOf(loads[role]) ?? 0,
+      promotes: numberOf(promotes[role]) ?? 0,
+    });
+  }
+  // 大的在前：一眼看见占显存的那一副；同尺寸按角色名定序 —— 每次重画顺序都不跳。
+  roles.sort((a, b) => (b.gb ?? 0) - (a.gb ?? 0) || a.role.localeCompare(b.role));
+  const shadow = isRecord(loaded?.host_shadow_bytes) ? loaded.host_shadow_bytes : {};
+  const shadowBytes = Object.values(shadow)
+    .reduce<number>((sum, raw) => sum + (numberOf(raw) ?? 0), 0);
+  const peak = numberOf(loaded?.peak_bytes);
+  return {
+    roles,
+    peak_gb: peak === null ? null : peak / 1024 ** 3,
+    host_shadow_gb: shadowBytes > 0 ? shadowBytes / 1024 ** 3 : null,
+    released,
+  };
+}
+
+/** 分阶段墙钟（`metrics.stage_seconds`，M21）：按引擎写入的顺序摆（load → condition → …）。 */
+export interface StageBar {
+  stage: string;
+  seconds: number;
+  share: number;
+}
+
+export function stageBars(metrics: unknown): StageBar[] {
+  const stages = isRecord(metrics) && isRecord(metrics.stage_seconds) ? metrics.stage_seconds : {};
+  const rows = Object.entries(stages)
+    .map(([stage, raw]) => ({ stage, seconds: numberOf(raw) }))
+    .filter((row): row is { stage: string; seconds: number } => row.seconds !== null && row.seconds > 0);
+  const total = rows.reduce((sum, row) => sum + row.seconds, 0);
+  return rows.map((row) => ({ ...row, share: total > 0 ? row.seconds / total : 0 }));
+}
+
+/**
+ * 逐段计时（`metrics.spans`）：阶段机在阶段边界打的 span，比 `stage_seconds` 多出
+ * 「卸条件塔 / 卸 DiT / 清缓存池」这几段以前藏在"墙钟 − 阶段和"残差里的时间。
+ * 顺序就是流水线顺序（引擎按发生顺序追加），这里不重排。
+ */
+export interface TimingRow {
+  name: string;
+  seconds: number;
+  share: number;
+}
+
+export function timingSpans(metrics: unknown): TimingRow[] {
+  const raw = isRecord(metrics) && Array.isArray(metrics.spans) ? metrics.spans : [];
+  const rows = raw
+    .filter((item): item is Record<string, unknown> => isRecord(item))
+    .map((item) => ({ name: String(item.name ?? ""), seconds: numberOf(item.seconds) }))
+    .filter((row): row is { name: string; seconds: number } =>
+      row.name !== "" && row.seconds !== null && row.seconds > 0);
+  const total = rows.reduce((sum, row) => sum + row.seconds, 0);
+  return rows.map((row) => ({ ...row, share: total > 0 ? row.seconds / total : 0 }));
+}
+
+/** 驻留档的显示名（`session.residency` 的三个值）：引擎说 `vram` / `cpu` / `off`，
+ *  页面上要说清「住哪」—— 卡上 = GPU 显存，主机 = 系统内存（pinned 影子）。 */
+export function residencyText(value: string | undefined): string {
+  const id = String(value ?? "");
+  if (id === "vram") return t("GPU 显存");
+  if (id === "cpu") return t("主机内存");
+  if (id === "off") return t("已卸");
+  if (id === "session") return t("随会话常驻");
+  return id || "—";
+}
+
+/** 计时账落点（`metrics.timing_log`）：引擎把这一发追加进 `timings.jsonl` 的那份路径。 */
+export function timingLogPath(metrics: unknown): string {
+  if (!isRecord(metrics)) return "";
+  return String(metrics.timing_log ?? "");
+}
+
+/** 一发作业的步速：**只认采样段**（`metrics.mean_step_seconds`，或运行中 SSE 采到的采样窗口）。
+
+ * 为什么不拿「起跑到现在」折算：那一段含装载与条件编码（实测冷跑 30 s 级），把它除进步数
+ * 得到的是假速度。运行中拿不到采样刻度时给 null（那一格先空着），不用墙钟冒充。
+ */
+export interface JobSpeed {
+  sec_per_step: number | null;
+  steps_per_sec: number | null;
+  steps: number;
+  step: number;
+  source: "metrics" | "sampling" | "none";
+}
+
+/** 运行中作业的采样窗口（监控页从 SSE 的 `stage="denoise"` 首末两拍算出来）。 */
+export interface TimingWindow {
+  seconds: number;
+  steps: number;
+}
+
+export function jobSpeed(job: JobSnapshot | null, window?: TimingWindow | null): JobSpeed {
+  const step = Number(job?.step) || 0;
+  const steps = Number(job?.steps) || 0;
+  if (!job) return { sec_per_step: null, steps_per_sec: null, steps, step, source: "none" };
+  const metrics = isRecord(job.metrics) ? job.metrics : {};
+  const mean = numberOf(metrics.mean_step_seconds);
+  if (mean !== null && mean > 0) {
+    return { sec_per_step: mean, steps_per_sec: 1 / mean, steps, step, source: "metrics" };
+  }
+  if (job.status === "running" && window && window.steps >= 1 && window.seconds > 0) {
+    const seconds = window.seconds / window.steps;
+    return { sec_per_step: seconds, steps_per_sec: 1 / seconds, steps, step, source: "sampling" };
+  }
+  return { sec_per_step: null, steps_per_sec: null, steps, step, source: "none" };
+}
+
+/** 四段的阶段名：解码件的装载算「解码」那一段，`装载` 只留 DiT 与条件件。 */
+// 旧 sidecar 兼容：denoiser_load（改名前的阶段名）也计进「装载」段，老行不空。
+export const LOAD_STAGES = ["dit_load", "denoiser_load", "condition_load"] as const;
+export const DECODE_STAGES = ["decode_load", "decode"] as const;
+
+/** 四段墙钟（秒）：装载 / 条件编码 / 采样 / 解码 —— 速度只按采样算，其余三段照样要看得见。 */
+export interface PhaseSeconds {
+  load: number | null;
+  condition: number | null;
+  sampling: number | null;
+  decode: number | null;
+}
+
+function spanTotal(spans: unknown, pick: (name: string) => boolean): number | null {
+  let total = 0;
+  let seen = false;
+  for (const item of Array.isArray(spans) ? spans : []) {
+    if (!isRecord(item)) continue;
+    if (!pick(String(item.name ?? ""))) continue;
+    const value = numberOf(item.seconds);
+    if (value !== null) {
+      total += value;
+      seen = true;
+    }
+  }
+  return seen ? total : null;
+}
+
+function stageTotal(stages: Record<string, unknown>, pick: (key: string) => boolean): number | null {
+  let total = 0;
+  let seen = false;
+  for (const [key, raw] of Object.entries(stages)) {
+    if (!pick(key)) continue;
+    const value = numberOf(raw);
+    if (value !== null) {
+      total += value;
+      seen = true;
+    }
+  }
+  return seen ? total : null;
+}
+
+/**
+ * 四段墙钟：账本回填的 `metrics.phases` 优先；没有就现场算 ——
+ * `spans` 优先（阶段机在边界上打的，采样段是整段 `sampling`），老 sidecar 退回 `stage_seconds`
+ * （采样 = `sampling` + 逐 `stepN` 刻度之和；引擎的 `step0` 里含首步预热，别漏）。
+ */
+export function phaseSeconds(metrics: unknown): PhaseSeconds {
+  const bag = isRecord(metrics) ? metrics : {};
+  const reported = isRecord(bag.phases) ? bag.phases : null;
+  if (reported) {
+    const out: PhaseSeconds = {
+      load: numberOf(reported.load), condition: numberOf(reported.condition),
+      sampling: numberOf(reported.sampling), decode: numberOf(reported.decode),
+    };
+    if (out.load !== null || out.condition !== null || out.sampling !== null || out.decode !== null) {
+      return out;
+    }
+  }
+  const stages = isRecord(bag.stage_seconds) ? bag.stage_seconds : {};
+  const spans = bag.spans;
+  let condition = spanTotal(spans, (name) => name === "condition");
+  if (condition === null) condition = stageTotal(stages, (key) => key === "condition");
+  let sampling = spanTotal(spans, (name) => name === "sampling");
+  if (sampling === null) sampling = stageTotal(stages, (key) => key === "sampling" || key.startsWith("step"));
+  let decode = spanTotal(spans, (name) => name === "decode" || name === "load.decode_load");
+  if (decode === null) decode = stageTotal(stages, (key) => (DECODE_STAGES as readonly string[]).includes(key));
+  let load = spanTotal(spans, (name) => name.startsWith("load.") && name !== "load.decode_load");
+  if (load === null) load = stageTotal(stages, (key) => (LOAD_STAGES as readonly string[]).includes(key));
+  return { load, condition, sampling, decode };
+}
+
+/** 最近一发里逐步的墙钟（`metrics.step_seconds`）：spark 那一条逐 step 曲线。 */
+export function stepSeries(job: JobSnapshot | null): number[] {
+  const metrics = isRecord(job?.metrics) ? job.metrics : {};
+  const raw = metrics.step_seconds;
+  if (!Array.isArray(raw)) return [];
+  return raw.map((value) => numberOf(value))
+    .filter((value): value is number => value !== null && value > 0);
+}
+
+/** 温度的颜色档：80 °C / 90 °C 两档，读不到不变色。 */
+export function tempLevel(celsius: number | null): "" | "warn" | "crit" {
+  if (celsius === null) return "";
+  if (celsius >= GPU_TEMP_CRIT_C) return "crit";
+  if (celsius >= GPU_TEMP_WARN_C) return "warn";
+  return "";
+}
+
+/** 近期作业表的一行：状态与家族的文字吃 `tasks-view.ts` 那一份（不写第二张标签表）。 */
+export interface JobRow {
+  id: string;
+  at_sec: number;
+  status: string;
+  status_label: string;
+  family: string;
+  kind: string;
+  step: number;
+  steps: number;
+  sec_per_step: number | null;
+  /** 四段墙钟（装载 / 条件编码 / 采样 / 解码）：装载这几段可能比采样还大，必须看得见。 */
+  phases: PhaseSeconds;
+  peak_gb: number | null;
+  elapsed_ms: number;
+  code: string;
+  error: string;
+}
+
+export function jobRows(jobs: JobSnapshot[], caps: Caps | null, limit = 12,
+                        windows?: Map<string, TimingWindow>): JobRow[] {
+  return [...jobs]
+    .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
+    .slice(0, Math.max(1, Math.round(limit)))
+    .map((job) => {
+      const metrics = isRecord(job.metrics) ? job.metrics : {};
+      const speed = jobSpeed(job, windows?.get(job.id));
+      const peak = numberOf(metrics.peak_bytes);
+      return {
+        id: job.id,
+        at_sec: Number(job.created) || 0,
+        status: job.status,
+        status_label: jobStatusLabel(job.status),
+        family: jobFamilyLabel(job.family, caps),
+        kind: jobKindLabel(job.kind),
+        step: Number(job.step) || 0,
+        steps: Number(job.steps) || 0,
+        sec_per_step: speed.sec_per_step,
+        phases: phaseSeconds(job.metrics),
+        peak_gb: peak === null ? null : peak / 1024 ** 3,
+        elapsed_ms: jobElapsedMs(job),
+        code: String(job.code ?? ""),
+        error: String(job.error ?? ""),
+      };
+    });
+}
+
+/** 耗时说人话：直接吃 `tasks-view.formatElapsed`（与队列面板同一套口径）。 */
+export function elapsedLabel(ms: number): string {
+  return formatElapsed(ms);
+}
+
+/** 引擎状态徽标：在线 / 装配中 / 已停止 / 认不出的码原样上屏。 */
+export interface EnginePhase {
+  tone: "ok" | "warn" | "bad";
+  label: string;
+  detail: string;
+}
+
+export function enginePhase(
+  error: { code?: string; message?: string } | null,
+  health: { cuda?: boolean; device?: string } | null,
+): EnginePhase {
+  if (!error) {
+    return {
+      tone: "ok",
+      label: t("引擎在线"),
+      detail: health?.cuda ? String(health.device ?? "") : t("CUDA 不可用"),
+    };
+  }
+  const code = String(error.code ?? "");
+  const message = String(error.message ?? "");
+  if (code === "engine_starting") return { tone: "warn", label: t("装配中"), detail: message };
+  if (code === "service_unreachable") {
+    return { tone: "bad", label: t("引擎已停止"), detail: t("服务不可达：起服务之后这里才有读数") };
+  }
+  return { tone: "warn", label: code || t("异常"), detail: message };
+}
+
+/** 遥测来源的明账：`nvml` / `nvidia-smi` / `unavailable`（其余码原样交回）。 */
+export function sourceLabel(source: string | undefined): string {
+  const id = String(source ?? "");
+  if (id === "nvml") return t("NVML（驱动）");
+  if (id === "nvidia-smi") return t("nvidia-smi（子进程）");
+  if (id === "unavailable") return t("读不到");
+  return id || t("读不到");
+}
+
+export interface SnapshotInput {
+  at: Date;
+  phase: EnginePhase;
+  telemetry: Telemetry | null;
+  /** `/engine/health` 的 `session`（驻留账那一块）。 */
+  session: unknown;
+  lastJob: JobSnapshot | null;
+}
+
+/** 诊断摘要（「复制摘要」那颗钮的正文）：几行能读完，口径与页面同一份。 */
+export function snapshotText(input: SnapshotInput): string {
+  const gpus = input.telemetry?.gpus ?? [];
+  const lines: string[] = [
+    tf("Neo-Studio 监控快照 · {0}", input.at.toLocaleString()),
+    tf("引擎：{0} · {1}", input.phase.label, input.phase.detail || "—"),
+  ];
+  const vramUsed = aggregate(gpus, "mem_used_mb", "sum") ?? numberOf(input.telemetry?.vram_used_mb);
+  const vramTotal = aggregate(gpus, "mem_total_mb", "sum") ?? numberOf(input.telemetry?.vram_total_mb);
+  lines.push(vramUsed === null || vramTotal === null
+    ? t("显存：读不到")
+    : tf("显存：{0} / {1}（{2}）", fmtMib(vramUsed), fmtMib(vramTotal), sourceLabel(input.telemetry?.source)));
+  const ramUsed = numberOf(input.telemetry?.ram_used_mb);
+  const ramTotal = numberOf(input.telemetry?.ram_total_mb);
+  if (ramUsed !== null && ramTotal !== null) {
+    lines.push(tf("内存：{0} / {1}", fmtMib(ramUsed), fmtMib(ramTotal)));
+  }
+  const parts: string[] = [];
+  const util = aggregate(gpus, "util_pct", "mean");
+  const temp = aggregate(gpus, "temp_c", "max");
+  const power = aggregate(gpus, "power_w", "sum");
+  const fan = aggregate(gpus, "fan_pct", "max");
+  const clock = aggregate(gpus, "clock_mhz", "max");
+  if (util !== null) parts.push(tf("利用率 {0}%", util.toFixed(0)));
+  if (temp !== null) parts.push(tf("温度 {0} °C", temp.toFixed(0)));
+  if (power !== null) parts.push(tf("功耗 {0} W", power.toFixed(1)));
+  if (fan !== null) parts.push(tf("风扇 {0}%", fan.toFixed(0)));
+  if (clock !== null) parts.push(tf("时钟 {0} MHz", clock.toFixed(0)));
+  if (parts.length) lines.push(tf("GPU：{0}", parts.join(" · ")));
+  const cpu = numberOf(input.telemetry?.cpu_util_pct);
+  const cores = numberOf(input.telemetry?.cpu_cores);
+  if (cpu !== null) {
+    lines.push(cores === null ? tf("CPU：{0}%", cpu.toFixed(1))
+      : tf("CPU：{0}%（{1} 逻辑核）", cpu.toFixed(1), Math.round(cores)));
+  }
+  const gen = aggregate(gpus, "pcie_gen", "max");
+  const width = aggregate(gpus, "pcie_width", "max");
+  const genMax = aggregate(gpus, "pcie_gen_max", "max");
+  const widthMax = aggregate(gpus, "pcie_width_max", "max");
+  if (gen !== null && width !== null) {
+    const current = tf("Gen{0}×{1}", gen, width);
+    lines.push(genMax === null || widthMax === null
+      ? tf("PCIe：{0}", current)
+      : tf("PCIe：{0}（上限 {1}）", current, tf("Gen{0}×{1}", genMax, widthMax)));
+  }
+  const report = residentRows(input.session);
+  if (report.roles.length) {
+    const text = report.roles
+      .map((role) => `${role.role} → ${residencyText(role.residency)} ${role.gb === null ? "—" : `${role.gb.toFixed(1)}G`}`)
+      .join(" · ");
+    lines.push(tf("驻留：{0}", text));
+  }
+  const bars = stageBars(input.lastJob?.metrics);
+  if (bars.length) {
+    lines.push(tf("分阶段：{0}", bars.map((bar) => `${bar.stage} ${bar.seconds.toFixed(2)}s`).join(" · ")));
+  }
+  const spans = timingSpans(input.lastJob?.metrics);
+  if (spans.length) {
+    lines.push(tf("逐段：{0}", spans.map((row) => `${row.name} ${row.seconds.toFixed(2)}s`).join(" · ")));
+  }
+  const logPath = timingLogPath(input.lastJob?.metrics);
+  if (logPath) lines.push(tf("计时账：{0}", logPath));
+  const speed = jobSpeed(input.lastJob);
+  if (input.lastJob && speed.sec_per_step !== null) {
+    const steps = speed.steps > 0 ? `${speed.step}/${speed.steps}` : "—";
+    lines.push(tf("最近一发：{0} · {1} 步 · {2} s/步",
+      jobStatusLabel(input.lastJob.status), steps, speed.sec_per_step.toFixed(2)));
+  }
+  return lines.join("\n");
+}
+
+
+

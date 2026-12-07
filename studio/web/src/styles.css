@@ -1,0 +1,5896 @@
+/* 调色单逐 token 取自原桌面端 studio/web/studio/style.css 的 --ns-* 族：深色是基准值，
+   浅色档由设置页写 html[data-neo-theme="light"] 逐 token 覆盖。组件里不写死色值，只吃这组变量。
+   窗口底色与 --ns-bg 同源，桌面壳建窗时读同一份，避免浅色开机闪白。 */
+:root {
+  color-scheme: dark;
+
+  --ns-bg: #17171b;                 /* 页面底 */
+  --ns-code: #111214;               /* 日志与代码块底 */
+  --ns-panel: #202024;              /* 面板 / 顶栏 / 区头 */
+  --ns-panel-2: #16161a;            /* 面板底（深一档） */
+  --ns-sunken: #232328;             /* 下沉块 / 只读控件底 */
+  --ns-raised: #26262c;             /* 悬起块 / 菜单底 */
+  --ns-field: #2a2a2e;              /* 输入控件底 */
+  --ns-field-hover: #333338;        /* 控件悬起 */
+  --ns-hover: #3a3a44;              /* 列表 / 工具条 hover */
+  --ns-fill-1: rgba(255, 255, 255, 0.06);
+  --ns-fill-2: rgba(255, 255, 255, 0.08);
+  --ns-fill-4: rgba(255, 255, 255, 0.12);
+  --ns-fill-1a: rgba(255, 255, 255, 0.07);   /* 浅填充：chip 底 */
+  --ns-fill-6: rgba(255, 255, 255, 0.18);    /* 浅填充：输入卡描边 */
+  --ns-fill-7: rgba(255, 255, 255, 0.25);    /* 浅填充：填满方块描边 */
+  --ns-fill-8: rgba(255, 255, 255, 0.30);    /* 浅填充：虚线方块描边 */
+  --ns-inset-surface: rgba(0, 0, 0, 0.35);   /* 输入卡 / 预览框底 */
+  --ns-fill-blue-55: rgba(76, 154, 255, 0.55); /* 输入卡焦点框 */
+  --ns-fill-orange-12: rgba(255, 106, 0, 0.12); /* chip 悬起底 */
+  --ns-fill-cyan-08: rgba(79, 195, 247, 0.08);  /* 素材方块悬起底 */
+  --ns-border: #333333;             /* 主描边 */
+  --ns-border-3: #2c2c33;           /* 分隔线 */
+  --ns-border-soft: #3f3f4a;        /* 弱描边 / 虚线 */
+  --ns-field-bd: #444444;           /* 控件描边 */
+  --ns-field-bd-hover: #555555;     /* 控件描边 · 悬起 */
+  --ns-line-strong: #55555f;        /* 滚动条 / 强线 */
+  --ns-fg-strong: #ffffff;          /* 标题 / 最亮正文 */
+  --ns-fg: #dddddd;                 /* 正文 */
+  --ns-fg-3: #cfcfd8;               /* 正文（灰） */
+  --ns-fg-6: #b8b8c2;               /* 图标钮 / tab 文字 */
+  --ns-dim: #9a9aa8;                /* 次级文字 */
+  --ns-faint: #8f8f9a;              /* 提示文字 */
+  --ns-muted: var(--ns-dim);        /* 说明文字（别名：浅色档跟着 --ns-dim 走） */
+  --ns-accent: #7aa2ff;             /* 浅蓝：描边 / 链接 / 焦点 */
+  --ns-primary: #2f6fed;            /* 主蓝：主行动 */
+  --ns-primary-hover: #3f7ffe;      /* 主蓝 · 悬起 */
+  --ns-primary-fg: #cfe0ff;         /* 主蓝上的字 */
+  --ns-primary-soft: rgba(47, 111, 237, 0.16);
+  --ns-link-blue: #4c9aff;          /* 链接蓝 */
+  --ns-cyan: #4fc3f7;               /* 青蓝强调 */
+  --ns-ok: #7bc47f;                 /* 成功 */
+  --ns-warn: #e0b070;               /* 警告 */
+  --ns-warn-bd: #7a5c2a;
+  --ns-warn-bg: #2b2417;
+  --ns-err: #ff8a8a;                /* 错误文字 */
+  --ns-err-solid: #da3633;          /* 错误实心 */
+  --ns-err-deep: #5a1a1a;           /* 错误底 */
+  --ns-err-bd: #9a3a3a;             /* 错误描边 */
+  --ns-orange: #ff6a00;             /* 强调橙：接线点出线档 / 停用标记（选中态与连线不吃它，红色只留给异常） */
+  --ns-tip-bg: #1b1b1f;             /* 悬停说明底 */
+  --ns-modal-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  --ns-pop-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+
+  /* 本仓库早期页面吃的三个短名，指向同一族，不留第二套色 */
+  --ns-text: var(--ns-fg);
+  --ns-line: var(--ns-border);
+  --ns-bad: var(--ns-err);
+}
+
+html[data-neo-theme="light"] {
+  color-scheme: light;
+
+  --ns-bg: #ffffff;
+  --ns-code: #f6f6f6;
+  --ns-panel: #f8f8f8;
+  --ns-panel-2: #fafafa;
+  --ns-sunken: #f2f2f2;
+  --ns-raised: #efefef;
+  --ns-field: #ffffff;
+  --ns-field-hover: #f0f0f0;
+  --ns-hover: #e8e8e8;
+  --ns-fill-1: rgba(0, 0, 0, 0.04);
+  --ns-fill-2: rgba(0, 0, 0, 0.05);
+  --ns-fill-4: rgba(0, 0, 0, 0.08);
+  --ns-fill-1a: rgba(0, 0, 0, 0.04);
+  --ns-fill-6: rgba(0, 0, 0, 0.12);
+  --ns-fill-7: rgba(0, 0, 0, 0.16);
+  --ns-fill-8: rgba(0, 0, 0, 0.20);
+  --ns-inset-surface: rgba(0, 0, 0, 0.035);
+  --ns-fill-blue-55: rgba(0, 95, 184, 0.24);
+  --ns-fill-orange-12: rgba(188, 76, 0, 0.10);
+  --ns-fill-cyan-08: rgba(5, 114, 199, 0.10);
+  --ns-border: #c8c8c8;
+  --ns-border-3: #dadada;
+  --ns-border-soft: #e5e5e5;
+  --ns-field-bd: #c8c8c8;
+  --ns-field-bd-hover: #8b8b8b;
+  --ns-line-strong: #b0b0b0;
+  --ns-fg-strong: #0a0a0a;
+  --ns-fg: #171717;
+  --ns-fg-3: #3f3f3f;
+  --ns-fg-6: #4a4a4a;
+  --ns-dim: #616161;
+  --ns-faint: #808080;
+  --ns-accent: #005fb8;
+  --ns-primary: #005fb8;
+  --ns-primary-hover: #0258a8;
+  --ns-primary-fg: #ffffff;
+  --ns-primary-soft: rgba(0, 95, 184, 0.1);
+  --ns-link-blue: #0a6ed8;
+  --ns-cyan: #0572c7;
+  --ns-ok: #107c10;
+  --ns-warn: #8a5a00;
+  --ns-warn-bd: #e3b341;
+  --ns-warn-bg: #fff5e6;
+  --ns-err: #cf222e;
+  --ns-err-solid: #d1242f;
+  --ns-err-deep: #fbe3e4;
+  --ns-err-bd: #ecd0d0;
+  --ns-orange: #bc4c00;
+  --ns-tip-bg: #f8f8f8;
+  --ns-modal-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  --ns-pop-shadow: 0 18px 50px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--ns-bg);
+  color: var(--ns-fg);
+  font: 14px/1.55 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+/* 滚动条与参考端同一取向：平时不占位，悬上去才现一条细的 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
+  scrollbar-color: var(--ns-field-bd-hover) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 4px;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--ns-field-bd-hover);
+}
+
+a {
+  color: var(--ns-link-blue);
+}
+
+::selection {
+  background: var(--ns-primary-soft);
+}
+
+/* ---------- 顶栏 ---------- */
+#topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 10px;
+  background: var(--ns-panel);
+  border-bottom: 1px solid var(--ns-border-3);
+  user-select: none;
+  /* 顶栏「队列」的弹出面板钉在它下方（.ns-queue 走 absolute）：顶栏就是那一片的定位根 */
+  position: relative;
+}
+
+.brand {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0 6px;
+  color: var(--ns-fg-strong);
+}
+
+#nav {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+#nav::-webkit-scrollbar {
+  display: none;
+}
+
+/* tab 档：与参考端 .ns-settings-tab 同一条 —— 平铺、无框、悬起才落底、选中吃主蓝浅底 */
+.nav-btn {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--ns-fg-6);
+  padding: 7px 10px;
+  /* 长手写法：`font: 13px/1.3 inherit` 是无效简写（inherit 不能当简写的一个分量），
+     浏览器整条丢掉 → 这行字一直吃 body 14px。拆成三条才真生效 */
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nav-btn:hover {
+  background: var(--ns-raised);
+  color: var(--ns-fg-strong);
+}
+
+.nav-btn.active {
+  background: var(--ns-primary-soft);
+  color: var(--ns-fg-strong);
+  box-shadow: inset 0 -2px 0 var(--ns-primary);
+}
+
+/* 页签分组之间的一条细线（参考端 .ns-settings-sep 同一条语言：线里不写字、不画框）：
+   高度收在页签文字那一档，两侧留一点空隙，窄窗口下页签条横向滚时这条线跟着一起滚。 */
+.nav-sep {
+  flex: none;
+  width: 1px;
+  align-self: center;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--ns-border-3);
+}
+
+.state {
+  font-size: 12px;
+  color: var(--ns-dim);
+  white-space: nowrap;
+}
+
+.state[data-tone="ok"] {
+  color: var(--ns-ok);
+}
+
+.state[data-tone="warn"] {
+  color: var(--ns-warn);
+}
+
+.state[data-tone="bad"] {
+  color: var(--ns-err);
+}
+
+/* 顶栏「设置」图标位（参考端 .ns-head-btn 同一条）：与窗口控件同一档方钮，**不吃页签宽度** ——
+   页签条那一格是文字，这一格是字形（main.ts 注入 gear 15px）。落在设置页时点亮 .ns-head-btn-on，
+   与 .nav-btn.active 同一套语言：主蓝浅底 + 主蓝描边。 */
+.ns-head-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  margin-left: 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ns-fg-6);
+  text-decoration: none;
+}
+
+.ns-head-btn:hover {
+  background: var(--ns-raised);
+  color: var(--ns-fg-strong);
+}
+
+.ns-head-btn-on {
+  background: var(--ns-primary-soft);
+  border-color: var(--ns-primary);
+  color: var(--ns-primary-fg);
+}
+
+#win-controls {
+  display: flex;
+  gap: 2px;
+}
+
+.win-btn {
+  width: 34px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ns-fg-6);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.win-btn:hover {
+  background: var(--ns-hover);
+  color: var(--ns-fg-strong);
+}
+
+.win-close:hover {
+  background: var(--ns-err-solid);
+  color: #fff;
+}
+
+/* 全屏亮着：顶栏那枚 ⛶ 是唯一还认全屏状态的入口（系统标题栏在全屏下不露出来）。 */
+.win-btn.is-on {
+  color: var(--ns-accent);
+}
+
+/* 自绘标题栏的落点：浏览器直连没有壳（shell-none），装回系统标题栏（shell-native）——
+   两种情况下这四个钮都没有去处，整条收起，不留点了没反应的东西。 */
+body.shell-none #win-controls,
+body.shell-native #win-controls {
+  display: none;
+}
+
+/* ---------- 页面与面板 ---------- */
+#app {
+  padding: 16px;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.panel {
+  background: var(--ns-panel);
+  border: 1px solid var(--ns-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ns-border-3);
+}
+
+.panel-title {
+  font-weight: 600;
+  color: var(--ns-fg-strong);
+}
+
+.panel-sub {
+  font-size: 12px;
+  color: var(--ns-dim);
+}
+
+.panel-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+  flex: 1;
+}
+
+.field-label {
+  font-size: 12px;
+  color: var(--ns-dim);
+}
+
+.field-hint {
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+
+.input {
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 6px;
+  color: var(--ns-fg);
+  padding: 7px 9px;
+  font: inherit;
+  min-width: 0;
+}
+
+.input:hover {
+  border-color: var(--ns-field-bd-hover);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--ns-accent);
+}
+
+.input::placeholder {
+  color: var(--ns-faint);
+}
+
+.input[readonly] {
+  background: var(--ns-sunken);
+  color: var(--ns-fg-3);
+}
+
+.textarea {
+  min-height: 68px;
+  resize: vertical;
+}
+
+/* 按钮基件 = 参考端 .ns-btn 逐条同值 */
+.btn {
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 4px;
+  color: var(--ns-fg);
+  font-size: 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--ns-field-hover);
+  border-color: var(--ns-field-bd-hover);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--ns-primary);
+  border-color: var(--ns-primary);
+  color: var(--ns-primary-fg);
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  background: var(--ns-primary-hover);
+  border-color: var(--ns-primary-hover);
+}
+
+.btn-danger {
+  color: var(--ns-err);
+}
+
+.btn-danger:hover {
+  background: var(--ns-err-deep);
+  border-color: var(--ns-err-bd);
+  color: var(--ns-err);
+}
+
+.muted {
+  color: var(--ns-dim);
+  font-size: 12px;
+}
+
+.mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+/* ---------- 状态与错误 ---------- */
+.badge {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ns-fill-2);
+  color: var(--ns-fg-3);
+}
+
+.badge-succeeded {
+  color: var(--ns-ok);
+}
+
+.badge-running,
+.badge-queued {
+  color: var(--ns-link-blue);
+}
+
+.badge-failed,
+.badge-cancelled {
+  color: var(--ns-err);
+}
+
+.jobline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 引擎错误码原样上屏：码与文案同框，不翻译成「生成失败」。 */
+.errbox {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  border: 1px solid var(--ns-err-bd);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--ns-err-deep);
+}
+
+.errbox-code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ns-err);
+  white-space: nowrap;
+}
+
+.errbox-msg {
+  font-size: 12px;
+  color: var(--ns-fg);
+}
+
+.chips,
+.reflist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ns-field-bd);
+  background: transparent;
+  color: var(--ns-dim);
+}
+
+/* 选中档全站一份（参考端 .ns-pl-chip.is-on 那条）：描边 + 同色浅染 + 加粗，不铺实心橙 */
+.chip-on {
+  background: color-mix(in srgb, var(--ns-orange) 16%, transparent);
+  border-color: var(--ns-orange);
+  color: var(--ns-fg);
+  font-weight: 600;
+}
+
+.chip-off {
+  color: var(--ns-dim);
+  opacity: 0.6;
+}
+
+.fam {
+  border-top: 1px solid var(--ns-border-3);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fam-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.tag {
+  font-size: 11px;
+  color: var(--ns-cyan);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.kv dt {
+  color: var(--ns-dim);
+}
+
+.kv dd {
+  margin: 0;
+  word-break: break-all;
+  color: var(--ns-fg-3);
+}
+
+.grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.grid th,
+.grid td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ns-border-3);
+}
+
+.grid th {
+  color: var(--ns-dim);
+  font-weight: 500;
+}
+
+.grid td {
+  color: var(--ns-fg-3);
+}
+
+.gallery,
+.jobs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.artifact {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--ns-border);
+  background: var(--ns-sunken);
+}
+
+/* ---------- 提示条 ---------- */
+#toasts {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 40;
+  max-width: 40vw;
+}
+
+.toast {
+  background: var(--ns-raised);
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--ns-fg);
+  box-shadow: var(--ns-modal-shadow);
+}
+
+/* ---------- 手机连接：二维码 + 配对链接 + 倒计时 ----------
+   类名与文案与原桌面端 pair-access.js / .ns-pair-* 同名同形，两端并排看是同一张面板。
+   二维码底写死白、模块写死黑：参考端二维码底吃 --ns-fg-strong，浅色档那是 #0a0a0a，
+   黑底黑码扫不出来 —— 这块不跟主题走。 */
+.ns-pair-hint {
+  font-size: 12px;
+  color: var(--ns-dim);
+  line-height: 1.7;
+  margin-bottom: 10px;
+}
+
+.ns-pair-qr {
+  display: flex;
+  justify-content: center;
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 8px;
+  width: fit-content;
+  line-height: 0;
+}
+
+.ns-pair-qr svg {
+  width: 190px;
+  height: 190px;
+  display: block;
+}
+
+.ns-pair-qr:empty {
+  display: none;
+}
+
+.ns-pair-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.ns-pair-url {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  padding: 7px 9px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 6px;
+  background: var(--ns-panel-2);
+  color: var(--ns-fg-3);
+}
+
+.ns-pair-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ns-dim);
+  line-height: 1.7;
+}
+
+.ns-pair-refresh {
+  margin-top: 10px;
+  align-self: flex-start;
+}
+
+/* native hidden 要真收起来：上面几条给了 display，author 规则压过 UA 的 [hidden] */
+.ns-pair-qr[hidden],
+.ns-pair-row[hidden],
+.ns-pair-refresh[hidden] {
+  display: none;
+}
+
+/* 旧类名保留为别名：二维码块与右侧说明列在窄屏里同一条落下来 */
+.qr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: #ffffff;
+  border-radius: 10px;
+  line-height: 0;
+  width: fit-content;
+}
+
+.qr svg {
+  display: block;
+}
+
+.qr-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-width: 220px;
+}
+
+/* ---------- 窄屏两档：只在窄屏 / 触摸档生效，桌面窗口一条都不吃 ---------- */
+@media (max-width: 720px) {
+  #app {
+    padding: 10px;
+  }
+
+  .row,
+  .field,
+  .qr-side {
+    flex: 1 1 100%;
+  }
+
+  .ns-pair-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .nav-btn,
+  .ns-head-btn,
+  .btn,
+  .win-btn {
+    min-height: 44px;
+  }
+
+  .input {
+    font-size: 16px;
+  }
+
+  #win-controls {
+    display: none;
+  }
+
+  #app {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---------- 生成页：整页舞台 + 钉在页底的聊天框输入卡 ----------
+   版式逐条照原桌面端出视频页 / 绘画页那副聊天框（.ns-video-stage / .ns-video-dock /
+   .neo-gallery-gm-composer）：舞台吃满整页并从里滚，输入卡居中贴页底（980px 上限、
+   8px 10px 内衬、不给投影），状态行空着整条收起，起手提示盖在舞台正中、出第一发之后淡出。 */
+#app:has(.ns-gen-page) {
+  padding: 0;
+  max-width: none;
+}
+
+.ns-gen-page {
+  display: block;
+  height: calc(100vh - 44px);
+  overflow: hidden;
+}
+
+.ns-gen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 舞台：成片卡片从这滚，底部内边距躲开浮动输入卡 */
+.ns-gen-stage {
+  height: 100%;
+  overflow-y: auto;
+  padding: 26px 28px 250px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  align-content: start;
+}
+
+/* 结果条：出了图 / 出了片才出现在结果最上沿的一条（批量「摆到画布」钉在这里）。
+   结果的动作不塞在输入框的 chip 行里 —— 那一行是写提示词与选模型的；还没出片就没什么可摆。
+   粘在舞台顶沿，卡片从条底下滚过去时垫一层页面底色，不出现半张卡压在字底下的脏相 */
+.ns-gen-results-bar {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0 2px;
+  background: linear-gradient(to bottom, var(--ns-bg) 72%, transparent);
+}
+
+.ns-gen-results-bar[hidden] {
+  display: none;
+}
+
+.ns-gen-clip {
+  min-width: 0;
+  background: var(--ns-panel);
+  border: 1px solid var(--ns-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* 竖屏成片满宽铺满会长成两屏高：限高让画面居中、两侧留黑，卡片与横屏同高 */
+.ns-gen-artifact,
+.ns-gen-player {
+  display: block;
+  width: 100%;
+  max-height: min(62vh, 620px);
+  object-fit: contain;
+  background: #000;
+}
+
+/* 画面可点（出图页结果区吃灯箱那一发）：光标先说出来——点上去是看大图，不是拖进度条 */
+.ns-gen-artifact-open {
+  cursor: zoom-in;
+}
+
+.ns-gen-clip-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--ns-dim);
+}
+
+.ns-gen-clip-name,
+.ns-gen-clip-tags {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-gen-open {
+  margin-left: auto;
+  flex: none;
+  color: var(--ns-accent);
+  font-size: 12px;
+}
+
+/* 摆到画布：结果卡上的那一枚（一次几十张的批量在页脚那颗 chip 上）。
+   打开那枚带 margin-left:auto 把两条动作推到右端，这一枚跟在它后面，不再各推一次 */
+.ns-gen-place {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ns-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ns-gen-place:hover { border-color: var(--ns-accent); }
+
+/* 目录 / 删掉：结果卡右侧那两枚图标小钮（`.ns-gen-open` 带 margin-left:auto 把动作推到右端，
+   这两枚跟着排，不再各推一次）。删除是危险动作：常态压成暗字，hover 才吃红 */
+.ns-gen-open-dir,
+.ns-gen-del {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ns-muted);
+  cursor: pointer;
+}
+
+.ns-gen-open-dir:hover { color: var(--ns-accent); border-color: var(--ns-line); }
+
+.ns-gen-del:hover { color: var(--ns-err); border-color: var(--ns-err); }
+
+/* hero：舞台空着时盖在正中；出片后淡出（pointer-events 全程关着，卡片照常可点） */
+.ns-gen-hero {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px 220px;
+  transition: opacity .7s ease;
+}
+
+.ns-gen-hero-off {
+  opacity: 0;
+}
+
+.ns-gen-hero-card {
+  position: relative;
+  max-width: 820px;
+  text-align: center;
+  padding: 46px 54px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-gen-hero-title {
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--ns-faint);
+}
+
+.ns-gen-hero-sub {
+  font-size: 12px;
+  color: var(--ns-faint);
+}
+
+/* 四角定位标记：hero 版面四根细线角标 */
+.ns-gen-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ns-border);
+}
+
+.ns-gen-corner.c-tl { top: 0; left: 0; border-right: none; border-bottom: none; }
+.ns-gen-corner.c-tr { top: 0; right: 0; border-left: none; border-bottom: none; }
+.ns-gen-corner.c-bl { bottom: 0; left: 0; border-right: none; border-top: none; }
+.ns-gen-corner.c-br { bottom: 0; right: 0; border-left: none; border-top: none; }
+
+/* 输入卡：一张卡贴页底居中，宽度与参考端绘画页输入卡同一档（980px）；
+   壳底吃 --ns-inset-surface，焦点框换成蓝——「在写哪一块」由卡壳回答，提示词自己不再套一层框 */
+.ns-gen-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: min(980px, calc(100% - 32px));
+}
+
+.ns-gen-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--ns-inset-surface);
+  border: 1px solid var(--ns-fill-6);
+  border-radius: 10px;
+}
+
+.ns-gen-card:focus-within {
+  border-color: var(--ns-fill-blue-55);
+}
+
+.ns-gen-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ns-gen-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ns-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.ns-gen-progress {
+  flex: none;
+  width: 220px;
+  height: 6px;
+  background: var(--ns-border);
+  border-radius: 3px;
+  overflow: hidden;
+  display: none;
+}
+
+.ns-gen-progress > div {
+  height: 100%;
+  width: 0;
+  background: var(--ns-accent);
+  transition: width .4s;
+}
+
+/* 状态行空闲时一个字都没有：连行带间距整条撤走。走 :has 而不是在 JS 里翻 display——
+   校验消息（「首帧至少选一张」）写的也是这一行，JS 翻过的隐藏不会跟着写回 */
+.ns-gen-card:has(.ns-gen-status:empty) .ns-gen-head {
+  display: none;
+}
+
+.ns-gen-err {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 第一行：素材方块 + 提示词。行顶对齐：方块 56px，提示词的高度由自己那条规则给，不吃方块 */
+.ns-gen-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.ns-gen-deck {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ns-gen-input {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+/* 机位档收起提示词行（参考端 image-edit-panel.js:1040）：author 的 display 压过 UA 的 [hidden]，要真收起来 */
+.ns-gen-input[hidden] { display: none; }
+
+/* 提示词框与参考端同一档：两行 64px 起、上限 26vh、字号 12px / 1.5；
+   加高走 resize 拖框底边——输入卡钉在页底，长的只有上沿，字数计数钉在右下角不跟着跑 */
+.ns-gen-prompt {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 64px;
+  max-height: 26vh;
+  resize: vertical;
+  padding: 2px 48px 22px 2px;
+  /* 控件档 12px：拆成长手写。`font: 12px/1.5 inherit` 那种简写带 inherit 是无效的（inherit 不能当
+   *  简写的分量），整条被丢，提示词框一直吃 UA 的 13.33px —— 与 chip 行差半号 */
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ns-fg);
+  background: transparent;
+  border: none;
+}
+
+.ns-gen-prompt:focus {
+  outline: none;
+}
+
+.ns-gen-prompt::placeholder {
+  color: var(--ns-faint);
+}
+
+.ns-gen-count {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  font-size: 11px;
+  color: var(--ns-dim);
+  pointer-events: none;
+}
+
+/* 第二行：芯片行 + 余隙 + 取消 / 生成。短窗口换行的 chip 会落到底行下方、跟着输入卡一起
+   被折叠线切掉，所以底行永不换行——窄屏让 chip 行自己横滚 */
+.ns-gen-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ns-gen-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  row-gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  /* 窗口窄到一颗也塞不进时换行，不要横向溢出（overflow-x: auto 在窄窗口把最后一颗裁一半，
+     又没有滚动条可指，出片页的「提示词」那副就是被这样切掉的） */
+  flex-wrap: wrap;
+}
+
+.ns-gen-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-gen-gap {
+  flex: 1 1 auto;
+}
+
+.ns-gen-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.ns-gen-run,
+.ns-gen-cancel {
+  flex: none;
+  height: 28px;
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 4px;
+  background: var(--ns-field);
+  color: var(--ns-fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ns-gen-run {
+  padding: 0 20px;
+  /* 主行动走半透明蓝（参考端生成坞那一档）：实心高饱和蓝在满幅灰底上是一块蓝板，把整行观感压住 */
+  background: var(--ns-primary-soft);
+  border-color: var(--ns-primary);
+  color: var(--ns-primary-fg);
+  font-weight: 600;
+}
+
+.ns-gen-run:hover:not([disabled]) {
+  background: var(--ns-fill-orange-12);
+  border-color: var(--ns-primary-hover);
+  color: var(--ns-fg-strong);
+}
+
+.ns-gen-run:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.ns-gen-cancel {
+  padding: 0 16px;
+  border-color: var(--ns-err-bd);
+  background: var(--ns-err-deep);
+  color: var(--ns-err);
+}
+
+.ns-gen-cancel:hover {
+  background: var(--ns-err-bd);
+  color: var(--ns-fg-strong);
+}
+
+/* native hidden 要真收起来：author 的 display 压过 UA 的 [hidden] */
+.ns-gen-cancel[hidden] {
+  display: none;
+}
+
+/* chip：胶囊壳 + 从上方浮出的选项（输入卡钉在页底，菜单只能朝上开）。
+   壳里的原生 select 是状态容器，外观交给胶囊壳，选项走系统下拉。
+   这一行的字全钉 **13px 且标签与值同色（--ns-fg）**。原本铺的是「标签 11px 灰 + 值 12px 亮 + 尖角 9px」，
+   而原生 select / 生成钮自己又是一档 —— 灰字在同字号下读起来比亮字小一号（暗底上亮字发胀），
+   一排胶囊就看得出大小不齐。探针实测（Edge headless 量 select 字宽 vs canvas 真字宽）：
+   12px→13px 两处的字宽差都是 8.3px，控件没有被浏览器抬字号，字号漂全是 CSS 一档一类自己写出来的。
+   所以壳 / 标签 / 值 / select / 生成钮同字号、标签与值同颜色 */
+.ns-chip,
+.ns-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 158px;
+  height: 26px;
+  padding: 0 7px;
+  /* 壳里的字拆成长手写：`font: 12px/1 inherit` 是无效简写（inherit 不能当简写的分量），整条被丢，
+   *  壳与里面的原生 select 一直吃 body 14px，而标签认自己的 12px ——「尺寸」比旁边「1024×1024」
+   *  小两号就是这条（探针实测：改前壳 14px / 标签 13px / select 14px） */
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ns-fg);
+  background: var(--ns-fill-1a);
+  border: 1px solid var(--ns-fill-6);
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.ns-chip:hover,
+.ns-chip-btn:hover,
+.ns-chip-open {
+  color: var(--ns-fg-strong);
+  border-color: var(--ns-orange);
+  background: var(--ns-fill-orange-12);
+}
+
+/* 一体胶囊：一副壳里一颗文字入口 + 若干枚图标小钮（「提示词 / 抽一条 / 存为提示词」原本三颗并排，
+   三个入口在 chip 行里抢位置；现在是一件事的一体件）。底色与描边只有壳一副，件靠一条分隔线分开；
+   件与 composer 控件档同平（12px），图标 13px，图标件平时弱一点、悬浮才亮 */
+/* 一体胶囊：壳铺一副胶囊，壳里的件只吃内距与分隔线。
+   三条硬规矩（探针实测出来的坑）：
+   1) 不吃通用 `.ns-chip` 的 max-width 250px —— 那条会把壳顶成一条，chip 行里独占半行；
+   2) 壳不写 overflow: hidden —— 一旦允许收缩，flex 会把壳挤扁、件被裁掉（探针实测壳 48px 而件要 120px）；
+   3) 入口那件定宽 92px：`<select>` 照最宽那一项定宽，池里 60 字的提示词会把整颗顶开，长名字交给省略号。 */
+.ns-chip-group {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0;
+  height: 26px;
+  padding: 0;
+  max-width: none;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  /* 壳一副自己铺齐（不吃 .ns-chip 的继承，省得日后基档一改这颗就散）；
+     overflow 只为把悬浮那层底色裁进胶囊圆角，宽度由 flex: none 钉住，不会被挤扁 */
+  border: 1px solid var(--ns-fill-6);
+  border-radius: 999px;
+  background: var(--ns-fill-1a);
+  overflow: hidden;
+}
+
+.ns-chip-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 7px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ns-fg);
+  background: transparent;
+  /* 件是 <button>：appearance 关掉 UA 那套外观、border 先把四边清干净，再只留一条分隔线。
+     只写 border-left 时 UA 的上/右/下边框留着（比壳的 6% 白显眼），壳里就成了一格一格的方框 */
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-left: 1px solid var(--ns-fill-6);
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+
+.ns-chip-part:first-child { border-left: none; }
+
+.ns-chip-part-label > .ns-chip-label {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-chip-part > select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 92px;
+  max-width: 92px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ns-chip-part-icon {
+  padding: 0 5px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ns-dim);
+  background: transparent;
+}
+
+.ns-chip-part:hover { color: var(--ns-fg-strong); background: var(--ns-fill-orange-12); }
+
+.ns-chip-part:disabled { opacity: .5; cursor: not-allowed; }
+
+/* 单独摆在 chip 行里的图标小钮（出片页那枚保存）：没有壳要自己补一副胶囊 */
+.ns-gen-chips > .ns-chip-part-icon {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--ns-fill-6);
+  border-radius: 999px;
+  background: var(--ns-fill-1a);
+}
+
+/* chip 行三档：控件档 12px（壳 / 标签 / 值 / 原生 select / 弹窗里的控件全同一字号、标签与值同色），
+   箭头档 11px（尖角比正文小一号），徽标档 10px（计数角标）。
+   之前标签 11px 灰、值 12px 亮、尖角 9px 三档并排 —— 灰字读起来比亮字小一号，毛刺全在这排胶囊上 */
+.ns-chip-label {
+  flex: none;
+  font-size: 12px;
+  color: var(--ns-fg);
+}
+
+.ns-chip-caret {
+  flex: none;
+  font-size: 11px;
+  color: var(--ns-dim);
+}
+
+.ns-chip-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 0;
+  max-width: 152px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.ns-chip-select:focus {
+  outline: none;
+}
+
+.ns-chip-select option {
+  background: var(--ns-raised);
+  color: var(--ns-fg);
+}
+
+.ns-chip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* chip 壳上的值收起就是不占位（关键值清成空串时的空壳不该留一段空隙） */
+.ns-chip-value[hidden] {
+  display: none;
+}
+
+/* 自定参数面板：挂在 body 上的 fixed 浮层（chip 行是滚动容器，行内浮层会被裁掉）。
+   输入卡钉在页底，面板从 chip 上方开，宽度钉在胶囊这一列，超高走面板内滚动 */
+.ns-param-panel {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  max-height: min(78vh, 480px);
+  overflow: auto;
+  background: var(--ns-raised);
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 10px;
+  box-shadow: var(--ns-pop-shadow);
+  font-size: 12px;
+}
+
+.ns-param-panel[hidden] {
+  display: none;
+}
+
+/* 弹窗里的原生控件吃容器字号：通用 `.input` 写的是 `font: inherit`，弹窗自己不写字号时它跟着 body 14px，
+   于是「生成家族」顶上那枚家族选择 14px、下面角色行 12px 并排（探针实测就是这个差） */
+.ns-param-panel .input,
+.ns-param-panel .textarea,
+.ns-param-panel select,
+.ns-param-panel textarea,
+.ns-param-panel button {
+  font: inherit;
+  color: inherit;
+}
+
+.ns-param-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+}
+
+.ns-param-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ns-param-row[hidden] {
+  display: none;
+}
+
+.ns-param-row > .ns-param-label {
+  flex: none;
+  width: 84px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ns-fg);
+}
+
+.ns-param-row > .input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.ns-param-row > .textarea {
+  height: auto;
+  min-height: 44px;
+  line-height: 1.5;
+}
+
+.ns-param-pair {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ns-param-pair > .ns-param-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.ns-param-hint {
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+
+/* 家族弹窗里这几件此前一条规则都没有：跟着 body 走 14px，比面板标题 / 角色标签大一号。
+   全钉控件档 12px（探针实测：没写字号时这三件全是 14px，面板里就看得出大小不齐） */
+.ns-param-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 240px;
+  height: 26px;
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: inherit;
+}
+
+.ns-param-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ns-param-samples {
+  font-size: 11px;
+  opacity: .5;
+}
+
+.ns-model-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--ns-faint);
+  cursor: pointer;
+}
+
+.ns-param-foot {
+  padding-top: 6px;
+  border-top: 1px solid var(--ns-border-3);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ns-faint);
+}
+/* 模型家族弹窗（内核自定义）：家族 + 各角色权重 + LoRA。版式照参考端 rs-gen-model-section */
+.ns-chip-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--ns-fg);
+}
+
+.ns-chip-badge {
+  flex: none;
+  padding: 1px 5px;
+  font-size: 10px;
+  color: var(--ns-orange);
+  background: var(--ns-fill-orange-12);
+  border-radius: 999px;
+}
+
+.ns-model-panel {
+  width: min(430px, calc(100vw - 16px));
+}
+
+.ns-model-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+/* 家族弹窗内三档：控件档 12px 且标签与值同色（标题 / 角色标签 / 勾选行 / 加 LoRA / 原生控件全一样），
+   说明档 11px（hint / 面板尾注 / LoRA 过滤说明）。之前 11 与 12 混铺、标签走灰、控件走亮，
+   顶上那枚家族选择还偷偷吃 body 14px */
+.ns-panel-title {
+  font-size: 12px;
+  color: var(--ns-fg);
+}
+
+.ns-model-rows,
+.ns-lora-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-model-row,
+.ns-lora-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ns-model-row > .ns-model-label {
+  flex: none;
+  width: 84px;
+  font-size: 12px;
+  color: var(--ns-fg);
+  white-space: nowrap;
+}
+
+.ns-model-row > select,
+.ns-lora-row > select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 3px 6px;
+  font-size: 12px;
+  /* UA 给 select 的是纯白，标签是 --ns-fg —— 同字号下一亮一亮灰也读成大小不齐 */
+  color: inherit;
+  /* 「自动」那栏带出厂文件名：收起时要干净截断，不能把名字撑成一条横线 */
+  text-overflow: ellipsis;
+}
+
+.ns-model-hint {
+  flex: none;
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+
+/* 没话说的格子别在行尾占一道 gap（空壳的 hint 收起） */
+.ns-model-hint:empty {
+  display: none;
+}
+
+/* 内核自定义里的角色分三档（视频家族六行下拉铺成一堵墙：DiT / 文本编码器 / 视频 VAE /
+   音频 VAE / TAE / 放大器）：核心行照旧；VAE 一族两格并一行 —— 极少换，不各占整行；
+   可选扩展（RoleSpec.required=false：TAE / 放大器）默认收起，一行入口点开才摆 */
+.ns-model-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ns-model-row-aux > .ns-model-label {
+  width: 64px;
+}
+
+.ns-model-aux-title {
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+
+.ns-model-adv-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ns-dim);
+}
+
+.ns-model-adv-toggle:hover {
+  color: var(--ns-fg-strong);
+}
+
+.ns-model-adv {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ns-model-adv[hidden] {
+  display: none;
+}
+
+.ns-lora-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-lora-block[hidden] {
+  display: none;
+}
+
+.ns-lora-strength {
+  flex: none;
+  width: 62px;
+  height: 26px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.ns-lora-del {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--ns-dim);
+  background: transparent;
+  border: 1px solid var(--ns-fill-6);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ns-lora-del:hover {
+  color: var(--ns-fg-strong);
+  border-color: var(--ns-orange);
+}
+
+.ns-lora-add {
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ns-fg);
+  background: var(--ns-fill-1a);
+  border: 1px solid var(--ns-fill-6);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.ns-lora-add:hover {
+  color: var(--ns-fg-strong);
+  border-color: var(--ns-orange);
+  background: var(--ns-fill-orange-12);
+}
+
+/* 「显示全部模型」日常用不到：一行小勾就够，不给它胶囊按钮的份量（字跟着控件档 12px） */
+.ns-model-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--ns-faint);
+  cursor: pointer;
+}
+
+.ns-model-scope-row:hover {
+  color: var(--ns-dim);
+}
+
+.ns-model-scope {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--ns-orange);
+  cursor: pointer;
+}
+
+.ns-panel-hint {
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ns-faint);
+}
+
+/* LoRA 档的过滤说明：只列本家族那几发（引擎 header 键签名），空候选要说清为什么空 */
+.ns-lora-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ns-faint);
+}
+
+
+/* 素材方块：一枚虚线方块 = 一个素材落点（首帧 / 尾帧 / 参考素材共用，参考端 media-slot 同一副）。
+   空格 56px，填满转实心并长到 118px——缩略图才有地方摊开 */
+.ns-slot {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ns-slot[hidden] {
+  display: none;
+}
+
+.ns-slot-file {
+  display: none;
+}
+
+.ns-slot-single {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border: 1.5px dashed var(--ns-fill-8);
+  border-radius: 8px;
+  cursor: pointer;
+  flex: none;
+}
+
+.ns-slot-single:hover {
+  border-color: var(--ns-cyan);
+  background: var(--ns-fill-cyan-08);
+}
+
+.ns-slot-single.has-img {
+  border-style: solid;
+  border-color: var(--ns-fill-7);
+}
+
+.ns-slot-single:has(.ns-slot-thumbs:not(:empty)) {
+  width: 118px;
+  height: 118px;
+}
+
+/* 缩略层盖在方块上：层本身不吃点击（点了还是换图），只有 ✕ 吃 */
+.ns-slot-thumbs {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: none;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  overflow: hidden;
+  border-radius: 7px;
+  pointer-events: none;
+}
+
+.ns-slot-thumbs:not(:empty) {
+  display: grid;
+}
+
+.ns-slot-thumb {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.ns-slot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ns-slot-add {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ns-slot-plus {
+  font-size: 18px;
+  opacity: .7;
+}
+
+.ns-slot-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--ns-dim);
+  pointer-events: none;
+}
+
+/* 参考素材那一排：一枚方块一张，横排自动增加，收满就没有 ＋ 那一格。
+   行宽钉在 10 枚以内（10×56px + 9×6px），收得多的那一排行内横向滚，多出来的宽度全给提示词框 */
+.ns-slot-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 614px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ns-slot-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ns-slot-tile {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border: 1.5px dashed var(--ns-fill-8);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ns-slot-tile:hover {
+  border-color: var(--ns-cyan);
+  background: var(--ns-fill-cyan-08);
+}
+
+.ns-slot-tile.has-img {
+  border-style: solid;
+  border-color: var(--ns-fill-7);
+  cursor: default;
+}
+
+.ns-slot-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5px;
+}
+
+/* 视频与音频那两类的方块面：<video> 铺满当封面，不给 controls——这枚方块是「换素材」的入口不是播放器 */
+.ns-slot-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5px;
+  background: #000;
+  pointer-events: none;
+}
+
+.ns-slot-audio {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  font-size: 18px;
+  color: var(--ns-dim);
+  background: var(--ns-fill-1);
+}
+
+/* ✕ 挪进方块内：方块被缩略层吃满，贴在方块外沿的那枚会被裁掉 */
+.ns-slot-x {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ns-border);
+  border: none;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ns-fg-strong);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ns-slot-thumb .ns-slot-x {
+  pointer-events: auto;
+}
+
+/* 900px 这一档在 Windows 200% 缩放的桌面窗口里就会命中（1776 物理像素 = 888 CSS px）：
+   只收输入卡底边与舞台留白，第一行的让位全交给方块自己缩 */
+@media (max-width: 900px) {
+  .ns-gen-dock {
+    bottom: 10px;
+  }
+
+  .ns-gen-stage {
+    padding-bottom: 320px;
+  }
+}
+
+/* 手机：输入卡贴满整幅并让开底部手势条；舞台底部留白跟输入卡同档；
+   hero 卡的 46×54 内衬在手机上连四角括号都顶出幅外 */
+@media (max-width: 720px) {
+  .ns-gen-page {
+    height: calc(100dvh - 44px);
+  }
+
+  /* 素材库页同一发：手机上是动态视口，视口高度跟着浏览器工具条收放 */
+  .ns-g.ns-g-page {
+    height: calc(100dvh - 44px);
+  }
+
+  .ns-gen-dock {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: calc(100% - 12px);
+  }
+
+  .ns-gen-stage {
+    padding: 12px 10px 340px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .ns-gen-hero {
+    padding: 0 12px 320px;
+  }
+
+  .ns-gen-hero .ns-gen-hero-card {
+    padding: 24px 18px;
+  }
+
+  .ns-gen-progress {
+    width: 120px;
+  }
+
+  .ns-gen-prompt {
+    min-height: 56px;
+  }
+
+  /* 方块在第一行左边自己收：填满的 118px 那一档在手机上缩回 72px，提示词永远剩得下写字的宽度 */
+  .ns-slot-single:has(.ns-slot-thumbs:not(:empty)) {
+    width: 72px;
+    height: 72px;
+  }
+
+  .ns-gen-deck {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .ns-slot-row {
+    max-width: 100%;
+  }
+
+  .ns-param-panel {
+    width: calc(100vw - 16px);
+  }
+}
+
+
+
+
+
+/* ---------- 输入目录：素材方块上的本机入口 + 挑素材浮层 ----------
+   方块整块默认开素材库（`＋` 就是那颗入口），右下角这颗小片是另一条路：原生选文件框。
+   标签在方块顶上，不跟它抢位置。 */
+.ns-slot-local {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  z-index: 2;
+  padding: 1px 5px;
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--ns-dim);
+  background: var(--ns-fill-4);
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.ns-slot-local:hover {
+  color: var(--ns-fg-strong);
+  background: var(--ns-fill-7);
+}
+
+/* M9b 起「挑素材」统一走素材库面板（views/assets.ts）：旧的 .ns-picker-* 一族随
+   composer 里的 pickFromInputDir 一起删掉——同一件事不在两处各摆一副界面。 */
+
+
+/* ==========================================================================
+ * M7 前端基座：弹窗外壳 / 提示词浮层 / 灯箱 / 菜单 / 轻量弹窗 / 素材方块补角
+ * 色值一律吃 :root 的 --ns-* token，深浅两档自动跟上（组件里不写死色）。
+ * 类名与源端 studio/web 保持一致：M8–M12 继续搬页面时不改名。
+ * ========================================================================== */
+
+.ns-hidden { display: none !important; }
+
+/* ---------- 图标钮 / 复选 ---------- */
+.ns-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; flex: none;
+  border: 1px solid var(--ns-border-soft); border-radius: 6px;
+  background: var(--ns-fill-1); color: var(--ns-fg-6); cursor: pointer;
+}
+.ns-icon-btn:hover { background: var(--ns-hover); color: var(--ns-fg-strong); }
+
+.ns-check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; color: var(--ns-fg); }
+.ns-checkbox { width: 15px; height: 15px; accent-color: var(--ns-primary); cursor: pointer; }
+
+/* ---------- 素材方块补角：视频那一枚的播放角标（缩略图上视频和静图长得一样） ---------- */
+.ns-slot-kind {
+  position: absolute; right: 4px; bottom: 4px; display: inline-flex;
+  padding: 2px; border-radius: 4px; pointer-events: none;
+  background: rgba(0, 0, 0, 0.55); color: #fff;
+}
+
+/* ---------- 参考素材落点（源端 neo-gallery-edit-refdrop 一族） ---------- */
+.neo-gallery-edit-refdrop {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 56px; min-height: 56px; border: 1px dashed var(--ns-border-soft);
+  border-radius: 8px; background: var(--ns-inset-surface); overflow: hidden;
+}
+.neo-gallery-edit-refdrop.has-img { border-style: solid; border-color: var(--ns-border); }
+.neo-gallery-edit-refdrop-cap {
+  position: absolute; right: 3px; bottom: 2px; font-size: 10px; color: var(--ns-faint);
+  pointer-events: none;
+}
+.neo-gallery-edit-refchip-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.neo-gallery-edit-refchip-x {
+  position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 5px; background: rgba(0, 0, 0, 0.62); color: #fff;
+  font-size: 11px; line-height: 1; cursor: pointer;
+}
+.neo-gallery-edit-refchip-x:hover { background: var(--ns-err-solid); }
+
+/* ---------- 弹窗外壳（lib-modal.ts） ---------- */
+.ns-libmodal {
+  position: fixed; inset: 0; z-index: 9700; display: flex;
+  align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.ns-libmodal-box {
+  position: relative; display: flex; flex-direction: column;
+  width: min(1180px, 92vw); height: min(86vh, 900px);
+  border: 1px solid var(--ns-border); border-radius: 12px;
+  background: var(--ns-panel); box-shadow: var(--ns-modal-shadow); overflow: hidden;
+}
+.ns-libmodal-maximized .ns-libmodal-box { width: 100vw; height: 100vh; border-radius: 0; }
+.ns-libmodal-floated .ns-libmodal-box { position: fixed; }
+.ns-libmodal-titlebar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none;
+  border-bottom: 1px solid var(--ns-border-3); background: var(--ns-panel-2);
+  cursor: default; user-select: none;
+}
+.ns-libmodal-title { font-weight: 600; color: var(--ns-fg-strong); }
+.ns-libmodal-titlebar-slot { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ns-libmodal-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; flex: none; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ns-fg-6); cursor: pointer;
+}
+.ns-libmodal-btn:hover { background: var(--ns-hover); color: var(--ns-fg-strong); }
+.ns-libmodal-close:hover { background: var(--ns-err-solid); color: #fff; }
+.ns-libmodal-content { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
+.ns-libmodal-pickbar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; flex: none;
+  border-top: 1px solid var(--ns-border-3); background: var(--ns-panel-2);
+}
+.ns-libmodal-pick-count { flex: 1; color: var(--ns-dim); font-size: 12px; }
+.ns-libmodal-pick-use { background: var(--ns-primary); color: var(--ns-primary-fg); border: 0; }
+.ns-libmodal-pick-use:hover { background: var(--ns-primary-hover); }
+.ns-libmodal-resize {
+  position: absolute; right: 0; top: 40px; bottom: 0; width: 8px;
+  cursor: ew-resize; touch-action: none;
+}
+.ns-libmodal-resize:hover { background: var(--ns-fill-4); }
+
+/* ---------- 提示词浮层（preset-picker.ts） ---------- */
+.ns-preset-list-overlay {
+  position: fixed; flex-direction: column; width: min(420px, 92vw);
+  max-height: 60vh; border: 1px solid var(--ns-border); border-radius: 10px;
+  background: var(--ns-raised); box-shadow: var(--ns-pop-shadow); overflow: hidden;
+}
+.ns-preset-header { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--ns-border-3); }
+.ns-preset-search-input { flex: 1; min-width: 0; }
+.ns-preset-picker-scope { font-size: 11px; color: var(--ns-faint); flex: none; }
+.ns-preset-close {
+  width: 24px; height: 24px; padding: 0; flex: none; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ns-fg-6); font-size: 16px; cursor: pointer;
+}
+.ns-preset-close:hover { background: var(--ns-hover); color: var(--ns-fg-strong); }
+.ns-preset-list-body { flex: 1; min-height: 0; overflow: auto; padding: 6px; }
+.ns-preset-picker-empty { padding: 14px 10px; color: var(--ns-faint); font-size: 12px; text-align: center; }
+.ns-preset-item {
+  display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px;
+  cursor: pointer; color: var(--ns-fg);
+}
+.ns-preset-item:hover { background: var(--ns-hover); }
+.ns-preset-cover { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: 5px; border: 1px solid var(--ns-border); }
+.ns-preset-content { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-source-badge {
+  flex: none; padding: 1px 6px; border-radius: 999px; font-size: 10px;
+  background: var(--ns-fill-1a); color: var(--ns-dim);
+}
+
+
+/* ---------- 灯箱（lightbox.ts） ---------- */
+.neo-lightbox {
+  position: fixed; inset: 0; z-index: 9900; display: flex;
+  align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.82);
+}
+.neo-lightbox-compact { background: rgba(0, 0, 0, 0.55); }
+.neo-lightbox-box {
+  position: relative; display: flex; gap: 10px;
+  width: min(1240px, 94vw); height: min(92vh, 940px); padding: 10px;
+  border: 1px solid var(--ns-border); border-radius: 12px;
+  background: var(--ns-panel); box-shadow: var(--ns-modal-shadow);
+}
+.neo-lightbox-compact .neo-lightbox-box { width: min(760px, 80vw); height: min(640px, 74vh); }
+.neo-lightbox-box.fullscreen-mode { width: 100vw; height: 100vh; border-radius: 0; }
+.neo-lightbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.neo-lightbox-stage {
+  position: relative; flex: 1; min-height: 0; display: flex;
+  align-items: center; justify-content: center; overflow: hidden;
+  border-radius: 8px; background: var(--ns-code);
+  cursor: zoom-out;   /* 这一片是空白：点下去收窗（见 lightbox.ts 的 _isBlank） */
+}
+.neo-lightbox-media { max-width: 100%; max-height: 100%; user-select: none; cursor: default; }
+.neo-lightbox-image { object-fit: contain; }
+.neo-lightbox-video { max-width: 100%; max-height: 100%; background: #000; }
+.neo-lightbox-audio { width: min(520px, 90%); }
+.neo-lightbox-spinner {
+  position: absolute; width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid var(--ns-fill-4); border-top-color: var(--ns-accent);
+  animation: ns-spin 0.9s linear infinite;
+}
+@keyframes ns-spin { to { transform: rotate(360deg); } }
+.neo-lightbox-close, .neo-lightbox-nav {
+  position: absolute; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 18px; line-height: 1; cursor: pointer;
+}
+.neo-lightbox-close { top: 8px; right: 8px; z-index: 2; }
+.neo-lightbox-close:hover { background: var(--ns-err-solid); }
+.neo-lightbox-full { top: 8px; right: 44px; z-index: 2; }
+.neo-lightbox-nav:hover { background: var(--ns-hover); }
+.neo-lightbox-prev { left: 10px; top: 50%; transform: translateY(-50%); }
+.neo-lightbox-next { right: 10px; top: 50%; transform: translateY(-50%); }
+.neo-lightbox-nav:disabled { opacity: 0.25; cursor: default; }
+.neo-lightbox-hidden { display: none; }
+.neo-lightbox-meta { display: flex; align-items: center; gap: 10px; flex: none; min-height: 26px; }
+.neo-lightbox-counter { font-size: 12px; color: var(--ns-dim); flex: none; }
+.neo-lightbox-caption {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: var(--ns-fg-3);
+}
+.neo-lightbox-dims { font-size: 11px; color: var(--ns-faint); flex: none; }
+.neo-lightbox-toolbar { display: flex; gap: 6px; flex: none; }
+.neo-lightbox-action {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px;
+  border: 1px solid var(--ns-border-soft); border-radius: 7px;
+  background: var(--ns-fill-1); color: var(--ns-fg); font-size: 12px; cursor: pointer;
+}
+.neo-lightbox-action:hover { background: var(--ns-hover); color: var(--ns-fg-strong); }
+.neo-lightbox-panel {
+  width: 280px; flex: none; overflow: auto; padding: 10px;
+  border-left: 1px solid var(--ns-border-3); background: var(--ns-panel-2);
+}
+.neo-lightbox-box:not(.neo-lightbox-with-panel) .neo-lightbox-panel { display: none; }
+.neo-lightbox-single .neo-lightbox-prev, .neo-lightbox-single .neo-lightbox-next { display: none; }
+
+/* 侧栏内容（源端 lightbox.css 的 panel 那一族）：内容由调用方按项填充，
+   全屏时收掉侧栏让媒体占满 */
+.neo-lightbox-box.neo-lightbox-with-panel { flex-direction: row; max-width: min(1400px, 95vw); }
+.neo-lightbox-box.neo-lightbox-with-panel .neo-lightbox-panel {
+  display: flex; flex-direction: column; width: 400px; min-width: 400px;
+  padding: 16px; overflow-y: auto;
+}
+.neo-lightbox-box.fullscreen-mode .neo-lightbox-panel { display: none; }
+.neo-lightbox-panel-header {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
+}
+.neo-lightbox-panel-title { font-size: 12px; font-weight: 600; color: var(--ns-orange); }
+.neo-lightbox-panel-inner { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.neo-lightbox-panel-body {
+  flex: 1 1 auto; overflow-y: auto; font-size: 12px; line-height: 1.7; color: var(--ns-fg-3);
+  padding: 12px 16px; background-color: var(--ns-fill-1); border-radius: 8px;
+  border: 1px solid var(--ns-border-soft);
+}
+/* 分节：标签独占一行，正文在标签下方，节与节之间一条分隔线。
+   标签与正文同行时正文会挂在标签尾部缩进处，长提示词读起来是一整块没有边界的墙。 */
+.neo-lightbox-panel-plain {
+  padding-bottom: 10px; margin-bottom: 10px;
+  border-bottom: 1px solid var(--ns-fill-2);
+}
+.neo-lightbox-panel-plain:last-child { padding-bottom: 0; margin-bottom: 0; border-bottom: none; }
+.neo-lightbox-panel-line { margin-bottom: 3px; white-space: pre-wrap; }
+.neo-lightbox-panel-line:last-child { margin-bottom: 0; }
+/* 负面词这类几十项的逗号清单：每项一个 chip，比一整段逗号墙好扫 */
+.neo-lightbox-panel-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.neo-lightbox-panel-tag {
+  padding: 2px 7px; border-radius: 9px; font-size: 11px; line-height: 1.5;
+  color: var(--ns-orange); background: var(--ns-fill-orange-12);
+  border: 1px solid var(--ns-border-soft);
+}
+.neo-lightbox-box.fullscreen-mode .neo-lightbox-meta { position: absolute; bottom: 10px; left: 20px; right: 20px; }
+
+/* 看片形态（`bare`：出图页结果区点开那一条）：灯箱那圈卡框整圈摘掉 —— 1px 边框、卡底、卡影、
+   内层媒体区那一片灰底与圆角全去，图直接落在深色遮罩上。
+   尺寸放开一档（96vw / 94vh）：框没了，画面才有地方长；关闭 / 翻页钮与底栏细注照常浮在图上。
+   `:not(.fullscreen-mode)` 是让 F 全屏那一条（100vw × 100vh）压得住这一发的尺寸。 */
+.neo-lightbox-bare .neo-lightbox-box:not(.fullscreen-mode) {
+  width: min(1400px, 96vw); height: min(94vh, 1080px);
+}
+.neo-lightbox-bare .neo-lightbox-box {
+  gap: 6px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.neo-lightbox-bare .neo-lightbox-stage { background: transparent; border-radius: 0; }
+
+
+/* ---------- ⋯ 菜单（ui.ts menu） ---------- */
+.ns-menu {
+  position: fixed; min-width: 168px; padding: 5px;
+  border: 1px solid var(--ns-border); border-radius: 9px;
+  background: var(--ns-raised); box-shadow: var(--ns-pop-shadow);
+}
+.ns-menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--ns-fg);
+  font-size: 13px; text-align: left; cursor: pointer;
+}
+.ns-menu-item:hover { background: var(--ns-hover); color: var(--ns-fg-strong); }
+.ns-menu-icon { display: inline-flex; flex: none; color: var(--ns-fg-6); }
+.ns-menu-danger { color: var(--ns-err); }
+.ns-menu-danger:hover { background: var(--ns-err-deep); color: var(--ns-err); }
+
+/* ---------- 轻量弹窗（ui.ts modal） ---------- */
+.ns-modal {
+  position: fixed; inset: 0; z-index: 9800; display: flex;
+  align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55);
+}
+.ns-modal-box {
+  display: flex; flex-direction: column; width: min(560px, 92vw); max-height: 86vh;
+  border: 1px solid var(--ns-border); border-radius: 11px;
+  background: var(--ns-panel); box-shadow: var(--ns-modal-shadow); overflow: hidden;
+}
+.ns-modal-head {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px; flex: none;
+  border-bottom: 1px solid var(--ns-border-3); background: var(--ns-panel-2);
+}
+.ns-modal-title { flex: 1; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-modal-body { flex: 1; min-height: 0; overflow: auto; padding: 11px; }
+
+
+/* ==================== M8 · 首页：意图卡片 ====================
+ * 逐条对照源端 studio/style.css 的 1985-2260 那一族。三处换名：源端 --ns-on-accent → 本端
+ * --ns-primary-fg；源端 --ns-scrim-2/5（遮罩阴影）→ 本端 --ns-modal-shadow / --ns-pop-shadow；
+ * 源端 --ns-bg-3 → 本端 --ns-panel-2。源端的 .ns-btn 在本端就是 .btn，这里给一个同值别名，
+ * 首页与弹窗里的控件沿用参考端类名，移植时不用逐处改名。 */
+
+.ns-btn {
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 4px;
+  color: var(--ns-fg);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.ns-btn:hover { background: var(--ns-field-hover); border-color: var(--ns-field-bd-hover); }
+.ns-btn:disabled { opacity: .5; cursor: default; }
+
+.ns-home { padding: 30px 28px 56px; position: relative; scrollbar-gutter: stable; }
+/* 内容列宽随窗口放缩：窄窗口保住 1020px 老档，大窗口一路放宽到 1560px，
+   不再把整页钉死在 1020px 居中、两边各空出一屏 */
+.ns-home-hero, .ns-home-inner { max-width: clamp(1020px, calc(64vw + 248px), 1560px); margin-inline: auto; }
+.ns-home-hero { text-align: center; padding: 16px 0 8px; }
+.ns-home-hero h1 { margin: 0 0 8px; font-size: 27px; font-weight: 700; color: var(--ns-fg-strong); }
+.ns-home-accent { color: var(--ns-accent); }
+.ns-home-hero p { margin: 0 0 18px; color: var(--ns-dim); }
+.ns-home-cta {
+  border: 1px solid var(--ns-primary); border-radius: 8px;
+  background: var(--ns-primary); color: var(--ns-primary-fg);
+  font-size: 14px; padding: 8px 22px; cursor: pointer;
+}
+.ns-home-cta:hover { background: var(--ns-primary-hover); }
+.ns-home-section {
+  margin: 24px 0 10px; font-size: 12px; font-weight: 600;
+  letter-spacing: .08em; color: var(--ns-dim);
+  display: flex; align-items: center; gap: 8px;
+}
+.ns-home-section.is-off { opacity: .6; }
+.ns-home-off-tag {
+  font-size: 11px; color: var(--ns-dim); letter-spacing: 0;
+  border: 1px dashed var(--ns-border); border-radius: 5px; padding: 1px 6px;
+}
+/* 轨道下限压到 0：副标题是 nowrap+ellipsis 的，1fr 默认下限 auto 会把整句宽度顶成轨道最小宽，
+   英文长句时整行撑出横向滚动条。--ns-home-cols 由首页版式给出（0 / 没给 = 3 列默认档）；
+   窄档在下面的媒体查询里收到 2 / 1 列，用户钉的列数只管宽窗口，手机上永远是一列 */
+.ns-home-grid { display: grid; grid-template-columns: repeat(var(--ns-home-cols, 3), minmax(0, 1fr)); gap: 16px; }
+/* 一行不折（参考端 .ns-home-card 没有 flex-wrap）：副标题是 nowrap+ellipsis，宽度不够就截字，
+   图标 / 文字 / 箭头永远在同一行、箭头贴右缘居中。留 wrap 的话副标题一长就换行 —— 图标孤零零一行、
+   文字第二行、箭头被 margin-left:auto 顶在第一行右端，四张卡里最长那句（设置）就是截图里那副散架样。
+   position: relative 是编辑态那枚删除钮（.ns-home-card-tools 绝对定位）的落点，与折行无关。 */
+.ns-home-card {
+  position: relative; min-width: 0;
+  display: flex; align-items: center; gap: 14px; text-align: left;
+  background: var(--ns-panel); border: 1px solid var(--ns-border);
+  border-radius: 10px; padding: 16px 18px; color: var(--ns-fg); cursor: pointer;
+  font: inherit;
+}
+.ns-home-card:hover { border-color: var(--ns-accent); background: var(--ns-raised); }
+.ns-home-card-icon {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 8px;
+  background: var(--ns-primary-soft); color: var(--ns-accent);
+}
+.ns-home-card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ns-home-card-title { font-size: 15px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-home-card-sub {
+  font-size: 12px; color: var(--ns-dim);
+  /* 钉住的那一发要说得出模型文件名（`RedCraft2-…-Int8-Convrot · int8 · 8 步 · 1024×1024`）：
+     一行 220px 装不下，副标题收成两行，多出来的那一截走悬浮那一句（presetCardDetail） */
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: break-word;
+}
+/* 参数预设卡的那一行副标题就是钉的那一发参数（家族 / DiT 模型文件名 / DiT 档 / 步数 / 时长 / 尺寸 / LoRA 颗数，
+   口径在 lib/home-layout.ts 的 presetCardSub）：主标题说钉的那一家，卡面两行字就把这一发说完，
+   不再多一行标签——同一件事在卡面上说两遍就是显两个数。
+   完整版（DiT 文件名带扩展名 + LoRA 文件名）在卡上的 title 里。 */
+.ns-home-card > svg:last-child { flex: none; margin-left: auto; color: var(--ns-dim); }
+.ns-home-card.is-custom { border-color: var(--ns-accent); }
+/* 全部卡片收起来的首页：只剩一句话，指向右上角那枚入口，不把用户留在一片空白里 */
+.ns-home-empty { margin: 8px 0; color: var(--ns-dim); }
+
+/* 悬浮快速入口：鼠标落在顶栏「首页」那一格上（当前不在首页时）浮出的直达面板。
+   根钉在 body 上，left 按那一格的矩形写、top 按顶栏整条的底沿写（落在那一行之下，夹进窗口 8px 边距内）。
+   宽度 = 列数 × 单列宽：列数固定两块（一块板块一列），不随窗口高度起落——随高度起落就是在宽窗口里
+   拉出一条一路伸出屏外的长条；矮窗口里面板整块夹进窗口高度内（max-height + overflow: hidden），
+   装不下的那一段裁在面板里，一列都不许滚。
+   pointer-events 只给条目：浮窗展开时压在谁那一页上，谁那一页的悬停与点击照旧落在那页上。
+   z-index 9650：轻量弹窗（9800）与素材弹窗（9700）盖在它上面——这一列是悬浮态的临时控件 */
+.ns-home-quick { position: fixed; z-index: 9650; pointer-events: none; }
+.ns-home-quick-panel {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(var(--ns-home-quick-cols, 1), minmax(0, 1fr));
+  gap: 0 6px;
+  width: min(calc(100vw - 16px), calc(var(--ns-home-quick-cols, 1) * var(--ns-home-quick-colw, 312px)));
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 5px 6px 8px;
+  background: var(--ns-panel);
+  border: 1px solid var(--ns-border); border-radius: 12px;
+  box-shadow: var(--ns-modal-shadow);
+  overflow: hidden;
+  animation: ns-home-quick-in .16s ease-out;
+}
+@keyframes ns-home-quick-in {
+  from { opacity: 0; transform: translateY(-6px); }   /* 从那一格往下长出来：落点就在页签正下方 */
+  to { opacity: 1; transform: none; }
+}
+.ns-home-quick-col { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ns-home-quick-label {
+  padding: 8px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  color: var(--ns-accent);
+}
+.ns-home-quick-item {
+  box-sizing: border-box; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
+  min-height: 38px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--ns-fg); font: inherit; cursor: pointer;
+  pointer-events: auto;   /* 这一列里只有条目吃事件：落在面板空白处的事件穿到下面那一页 */
+}
+.ns-home-quick-item:hover { background: var(--ns-raised); border-color: var(--ns-accent); }
+.ns-home-quick-icon {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 7px;
+  background: var(--ns-primary-soft); color: var(--ns-accent);
+}
+.ns-home-quick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ns-home-quick-name { font-size: 13px; font-weight: 600; color: var(--ns-fg-strong); }
+/* 两行字整行读完：窄列里换行，不截断（截断就是把一条入口读成半句话） */
+.ns-home-quick-sub { font-size: 11px; color: var(--ns-dim); overflow-wrap: break-word; }
+
+/* 编辑首页的入口：浏览态站在首页自己的右上角——.ns-home 就是滚动容器，绝对定位落在滚动内容里，
+   入口跟着页面一起滚，滚出首屏就不见，不常驻在窗口上压住卡片 */
+.ns-home-edit-entry {
+  position: absolute; top: 12px; right: 16px;
+  display: inline-flex; align-items: center; gap: 6px; opacity: .82;
+}
+.ns-home-edit-entry:hover { opacity: 1; }
+/* 编辑态的首页：这一页自己就是编辑器。卡面只点不动（跳走之后页面上这份草稿就没了），
+   卡上长出的控件与顶端细栏是这一层唯一可点的部分 */
+.ns-home-editing .ns-home-card { cursor: default; }
+.ns-home-editing .ns-home-card-text, .ns-home-editing .ns-home-card-icon { pointer-events: none; }
+.ns-home-editing .ns-home-card > svg:last-child { display: none; }
+.ns-home-editing .ns-home-edit-entry { opacity: 1; border-color: var(--ns-primary); }
+/* 顶端细栏：整块收成一个小组贴在首页右上角（fit-content + 左外边距 auto），随首页一起钉在顶缘；
+   栏里只有自己的控件，窄窗口时栏自己换行，不把整页顶走 */
+.ns-home-edit-bar {
+  position: sticky; top: 0; z-index: 6;
+  width: fit-content; max-width: 100%; margin: 0 0 14px auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  background: var(--ns-bg); border: 1px solid var(--ns-border); border-radius: 10px;
+  padding: 8px 10px; box-shadow: var(--ns-pop-shadow);
+}
+/* 「完成」就是栏里这一行末尾的那一枚：跟栏一起钉住，栏收成小组后它自然贴着右端 */
+.ns-home-edit-bar .ns-home-edit-entry { position: static; }
+.ns-home-edit-tag { font-size: 12px; color: var(--ns-dim); letter-spacing: .04em; }
+.ns-home-edit-col, .ns-home-edit-hero, .ns-home-edit-cta, .ns-home-edit-chip {
+  min-width: 30px; padding: 5px 9px; font-size: 12px;
+}
+.ns-home-edit-col.is-on { border-color: var(--ns-primary); color: var(--ns-accent); }
+.ns-home-edit-status { color: var(--ns-dim); font-size: 12px; }
+/* 卡片上长出的控件：钉在卡右上角（编辑态 chevron 让位给它们） */
+.ns-home-card-tools { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; gap: 4px; }
+.ns-home-card-tools .ns-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 24px; padding: 0 6px; font-size: 12px;
+}
+/* 落位手势（lib/drag-reorder.ts）：指针上那张卡是拖拽时克隆出来的影子卡（.ns-home-card.is-dragging），
+   原位的卡带着 .sortable-chosen 留在格子里；拖拽期间不挪 DOM，落点只画一根插入标线。
+   系统偏好减少动画时把行内 transform 过渡顶掉。 */
+.ns-home-card.is-dragging { opacity: .4; transform: rotate(-1.5deg) scale(.97); cursor: grabbing; }
+.ns-home-card.sortable-chosen { opacity: .45; border-style: dashed; }
+.ns-reorder-lock { user-select: none; cursor: grabbing; }
+.ns-reorder-marker {
+  position: fixed; width: 3px; margin-left: -1px; z-index: 9901; pointer-events: none;
+  border-left: 3px dashed var(--ns-accent); background: var(--ns-primary-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ns-home-quick-panel { animation: none; }
+}
+/* 标题区收起：编辑态也要看得见才点得回来，整块标暗 */
+.ns-home-hero.is-off { opacity: .5; }
+/* 网格末尾的添加卡片占位卡：点开的是这一板块的添加卡片这一面 */
+.ns-home-add-tile {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 74px; border: 1px dashed var(--ns-border); border-radius: 10px;
+  background: transparent; color: var(--ns-dim); font: inherit; font-size: 13px; cursor: pointer;
+}
+.ns-home-add-tile:hover { border-color: var(--ns-accent); color: var(--ns-accent); }
+
+/* 添加卡片这一面：借素材库弹窗那套遮罩与盒子（.ns-libmodal*），上半是这一板块的预设卡，下半是自建卡
+   那张预览卡加两行跳转配置，脚一行放状态与两颗按钮。间距分三档：两块之间 14px，块内 8px，字段行内 6px */
+.ns-home-card-dialog { z-index: 9850; }
+.ns-home-card-dialog .ns-libmodal-box { width: min(620px, 92vw); height: auto; max-height: 88vh; }
+.ns-home-card-dialog-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 12px 10px; }
+.ns-home-preset-box, .ns-home-card-dialog-fields { display: flex; flex-direction: column; gap: 8px; }
+.ns-home-preset-head, .ns-home-form-head { font-size: 12px; color: var(--ns-dim); letter-spacing: .04em; }
+.ns-home-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ns-home-preset-empty { font-size: 12px; color: var(--ns-dim); }
+/* 预设卡与首页上的卡同一副形状，右下角那一枚是 ＋ 不是 chevron：点这里是要把它加进首页，不是跳去那一页。
+   卡面按内容收成宽：铺满整格时 ＋ 与副标题之间拖出一大片空白 */
+.ns-home-preset-card {
+  width: fit-content; min-width: 200px; max-width: 100%;
+  display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 12px; text-align: left;
+  background: var(--ns-field); border: 1px solid var(--ns-field-bd); border-radius: 8px;
+  color: var(--ns-fg); font: inherit; cursor: pointer;
+}
+.ns-home-preset-card:hover { border-color: var(--ns-accent); }
+.ns-home-preset-card .ns-home-card-title { font-size: 14px; }
+.ns-home-preset-card .ns-home-card-sub { font-size: 12px; }
+.ns-home-card-dialog-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--ns-border); }
+.ns-home-card-dialog-status { flex: 1 1 auto; min-width: 0; color: var(--ns-dim); font-size: 12px; }
+.ns-home-f-field { display: flex; align-items: center; gap: 6px; }
+/* 编辑模式卡那一发：跳转目标与钉的 DiT 两行叠在一起（这一发要占两格，别的目标只占一行） */
+.ns-home-edit-target { display: flex; flex-direction: column; gap: 8px; }
+.ns-home-f-label { flex: none; min-width: 56px; font-size: 12px; color: var(--ns-dim); }
+/* 跳转目标收成最长的一项那么宽：铺满整行时这一行只有「跳转目标」四个字，拖出一条长条。
+   地址框留长——粘贴一条长 URL 要放得下 */
+.ns-home-f-input {
+  min-width: 0; flex: 1 1 auto; background: var(--ns-field); border: 1px solid var(--ns-field-bd);
+  border-radius: 6px; color: var(--ns-fg); padding: 4px 7px; font: inherit; font-size: 12px;
+}
+.ns-home-f-input:focus { border-color: var(--ns-accent); }
+/* 自建卡就铺成首页上那张卡的样子：标题与副标题点字直接改（与标题区同一套描边），
+   图标这一枚点一下才展开候选——25 枚图标常驻在这一面里会把整面压成一堆格子。
+   卡面按内容收成宽：弹窗有 620px 宽，铺满的话一张小卡拖着两行空白最碍眼 */
+.ns-home-form-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ns-home-form-card { min-width: 220px; max-width: 100%; width: fit-content; cursor: default; }
+.ns-home-form-icon {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border: 1px dashed transparent; border-radius: 8px;
+  background: var(--ns-primary-soft); color: var(--ns-accent); font: inherit; cursor: pointer;
+}
+.ns-home-form-icon:hover { border-color: var(--ns-accent); }
+.ns-home-form-card [contenteditable], .ns-home-hero [contenteditable] {
+  cursor: text; border-radius: 4px; outline: 1px dashed transparent;
+}
+.ns-home-form-card [contenteditable]:hover, .ns-home-form-card [contenteditable]:focus,
+.ns-home-hero [contenteditable]:hover, .ns-home-hero [contenteditable]:focus {
+  outline-color: var(--ns-accent); background: var(--ns-raised);
+}
+.ns-home-form-card .ns-home-card-title:empty::before,
+.ns-home-form-card .ns-home-card-sub:empty::before { content: attr(data-placeholder); opacity: .45; }
+/* 图标候选铺在卡下面这一块自己的面板里：宽度跟弹窗对齐，格子才按这一发宽度换行，
+   不收在面板里的话 25 枚格子会撑出一条不换行的长队 */
+.ns-home-form-icons {
+  display: none; width: 100%; padding: 8px; flex-wrap: wrap; gap: 4px;
+  border: 1px solid var(--ns-border); border-radius: 11px; background: var(--ns-panel-2);
+}
+.ns-home-form-preview.is-open .ns-home-form-icons { display: flex; }
+
+/* 参数预设那一发（自建卡表单里 target = "preset"）：落点页一排 radio + 出图 / 出片页那副共用胶囊
+   （composer.genParamChips 原样搬进来，家族出厂档、LoRA 候选与角色行全按家族铺）+ 一行参数摘要
+   + 预填提示词。胶囊的浮层挂在 body 上走 fixed（composer.chipPanel），基线 z-index 只压得住页面内容：
+   这一面浮在页面之上（9850），家族与 LoRA 那一面（.ns-model-panel）和参数面板（.ns-param-panel）
+   不抬上来就是被遮罩挡住、点了没反应。抬到 9870：灯箱（9900）与落位标线（9991/9901）仍在它们上面。 */
+.ns-home-preset-field { display: flex; flex-direction: column; gap: 8px; }
+.ns-home-preset-params { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ns-home-preset-note, .ns-home-preset-summary { font-size: 12px; color: var(--ns-dim); }
+.ns-home-preset-summary { color: var(--ns-fg-strong); }
+.ns-home-preset-prompt { flex: 1 1 260px; min-width: 0; resize: vertical; }
+/* 预填提示词是可选的一格，默认收起（这一张卡的本意是钉参数）：一行标题点开，框本体一直挂着，
+   收起时 currentPreset() 照样读得到现值。写过字就在标题上点一下色，不让人猜存没存。 */
+.ns-home-preset-prompt-head {
+  display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 12px; color: var(--ns-dim); cursor: pointer;
+}
+.ns-home-preset-prompt-head:hover { color: var(--ns-fg-strong); }
+.ns-home-preset-prompt-field.is-filled .ns-home-preset-prompt-label { color: var(--ns-accent); }
+.ns-home-preset-prompt-head svg { transition: transform .15s ease; }
+.ns-home-preset-prompt-field.is-open .ns-home-preset-prompt-head svg { transform: rotate(90deg); }
+.ns-home-preset-prompt-body { display: flex; }
+.ns-home-preset-prompt-body[hidden] { display: none; }
+.ns-model-panel, .ns-param-panel { z-index: 9870; }
+
+/* 跳转类型那一行横跨弹窗两列：几颗 radio 铺开才点得准；label 与圆点同高一行居中 */
+.ns-home-f-radios-field { grid-column: 1 / -1; }
+.ns-home-f-radios { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ns-home-f-radio {
+  flex: none; display: flex; align-items: center; gap: 7px;
+  padding: 4px 11px 4px 9px; border: 1px solid var(--ns-field-bd); border-radius: 999px;
+  background: var(--ns-field); color: var(--ns-dim); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ns-home-f-radio:hover { color: var(--ns-fg); border-color: var(--ns-accent); }
+.ns-home-f-radio.is-on { color: var(--ns-accent); border-color: var(--ns-accent); background: var(--ns-raised); }
+.ns-home-f-radio-dot { flex: none; width: 10px; height: 10px; border: 1px solid currentColor; border-radius: 50%; }
+.ns-home-f-radio.is-on .ns-home-f-radio-dot { background: currentColor; }
+/* 图标候选那一块板：一格 34px、排满就换行，展开在预览卡下方才点得准 */
+.ns-home-icon-swatch {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border: 1px solid var(--ns-field-bd); border-radius: 6px;
+  background: var(--ns-field); color: var(--ns-dim); cursor: pointer;
+}
+.ns-home-icon-swatch:hover { color: var(--ns-fg); border-color: var(--ns-accent); }
+.ns-home-icon-swatch.is-on { color: var(--ns-accent); border-color: var(--ns-accent); background: var(--ns-raised); }
+
+/* 窄档：两列 / 三列在手机上都把标题挤成一截，一律单列；两侧 28px 与页底 56px 的留白在手机上吃掉
+   整屏的滚动距离，收一档。720 排在 900 之后：两条同样特异，后落的赢 */
+@media (max-width: 900px) {
+  .ns-home-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .ns-home { padding: 16px 10px 32px; }
+  .ns-home-hero, .ns-home-inner { max-width: none; margin-left: 0; margin-right: 0; }
+  .ns-home-grid { grid-template-columns: minmax(0, 1fr); }
+  .ns-home-quick-panel { --ns-home-quick-colw: 240px; }   /* 手机档顶栏是一条可横滚的页签：这一列不许比屏宽 */
+  .ns-home-edit-entry { top: 8px; right: 8px; }
+  .ns-home-edit-bar { padding: 6px; gap: 4px; }
+  .ns-home-card-tools .ns-icon-btn { min-width: 30px; height: 30px; }
+  .ns-home-preset-grid { grid-template-columns: minmax(0, 1fr); }
+  .ns-home-f-label { min-width: 46px; }
+}
+/* 大窗档（≥1400px）：板块标题从网格上方移到左栏，与首行卡片中线并排——标题钉在居中列的左缘时，
+   宽窗口里它游离到画面最左，和卡片群隔出半屏空地。左栏定宽，网格吃剩下的列宽；首节的 96px 上边距
+   把标题落到首行卡片的横中线（hero 块高 185px + 卡片半高 37px - hero 底距 12px - 节间距 14px），
+   hero 同步放大字号、多给顶部留白。排在 900 / 720 两条之前：窄档的后落规则压过这一档的并排版式 */
+@media (min-width: 1400px) {
+  .ns-home-inner { display: flex; flex-direction: column; gap: 34px; }
+  .ns-home-section { display: flex; align-items: center; gap: 28px; margin: 0; font-size: 13px; }
+  .ns-home-section .ns-home-grid { flex: 1 1 auto; min-width: 0; }
+  .ns-home-section::before { content: ""; flex: none; width: 20px; border-top: 1px solid var(--ns-border-soft); }
+  .ns-home-section:nth-of-type(1) { margin-top: 96px; }
+  .ns-home-hero { padding: 44px 0 12px; }
+  .ns-home-hero h1 { font-size: 34px; }
+  .ns-home-hero p { font-size: 15px; }
+  .ns-home-cta { font-size: 15px; padding: 9px 26px; }
+  .ns-home-card { padding: 18px 22px; gap: 16px; }
+  .ns-home-card-title { font-size: 17px; }
+  .ns-home-card-sub { font-size: 13px; }
+}
+
+
+
+
+
+/* ============ M9a 编辑页：预览区 / 遮罩层 / 模式面板 / 机位球 ============
+   只吃 --ns-* token，不写死色值。预览区铺在舞台与输入卡之间（views/edit.ts 把它 insertBefore 输入卡），
+   遮罩画布铺在原图之上、内部分辨率 = 原图自然尺寸（导出不吃显示缩放）。 */
+.ns-edit-preview {
+  width: min(980px, 100%);
+  margin: 0 auto 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-edit-stagebox {
+  position: relative;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ns-inset-surface);
+  border: 1px solid var(--ns-border-3);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.ns-edit-source {
+  max-width: 100%;
+  max-height: 54vh;
+  display: block;
+  object-fit: contain;
+}
+
+.ns-edit-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ns-edit-empty-title { color: var(--ns-fg-3); font-size: 15px; }
+.ns-edit-empty-sub { color: var(--ns-faint); font-size: 12px; }
+
+.ns-edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ns-dim);
+}
+
+.ns-edit-file { display: none; }
+.ns-edit-size { color: var(--ns-faint); }
+.ns-edit-masknote { color: var(--ns-cyan); }
+
+/* 遮罩层：铺在原图之上，工具条浮在左下角（涂抹时也要看得见笔刷与橡皮状态） */
+.ns-edit-maskhost { position: absolute; inset: 0; }
+.ns-mask { position: absolute; inset: 0; }
+
+.ns-mask-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;   /* 桌面壳里涂抹：不让触摸手势把涂抹变成翻页 */
+}
+
+.ns-mask-bar {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--ns-raised);
+  border: 1px solid var(--ns-border);
+  box-shadow: var(--ns-pop-shadow);
+  font-size: 12px;
+  color: var(--ns-dim);
+}
+
+.ns-mask-brush-row { display: flex; align-items: center; gap: 4px; }
+.ns-mask-brush { width: 58px; }
+.ns-mask-erase.is-on { border-color: var(--ns-orange); color: var(--ns-orange); }
+.ns-mask-note { color: var(--ns-faint); }
+
+/* 模式面板：一发出控件的按钮 + 不出控件的那几发自述（能力位为假的只写原因，不给按钮） */
+.ns-edit-modes { display: flex; flex-direction: column; gap: 6px; min-width: 330px; }
+
+.ns-edit-mode {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 0 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ns-fill-1);
+  border: 1px solid var(--ns-border-3);
+  color: var(--ns-fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ns-edit-mode:hover { background: var(--ns-hover); }
+.ns-edit-mode.is-on { border-color: var(--ns-accent); background: var(--ns-primary-soft); }
+.ns-edit-mode-icon { display: flex; align-items: center; justify-content: center; grid-row: span 2; color: var(--ns-fg-6); }
+.ns-edit-mode.is-on .ns-edit-mode-icon { color: var(--ns-accent); }
+.ns-edit-mode-label { font-size: 13px; }
+.ns-edit-mode-sub { grid-column: 2; font-size: 11px; color: var(--ns-faint); }
+
+.ns-edit-gated {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-left: 2px solid var(--ns-warn-bd);
+  background: var(--ns-warn-bg);
+  border-radius: 0 8px 8px 0;
+}
+
+.ns-edit-gated-label { font-size: 12px; color: var(--ns-warn); }
+.ns-edit-gated-note { font-size: 11px; color: var(--ns-dim); }
+
+.neo-gallery-edit-angle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  background: var(--ns-fill-1a);
+  border: 1px solid var(--ns-border);
+  border-radius: 8px;
+}
+
+.neo-gallery-edit-angle[hidden] { display: none; }
+
+/* 机位行块：形态照参考端 .neo-gallery-edit-angle（angle/angle-orb.css:151-159）——球 + 三条档位滑杆排成一行，钉在输入卡的状态行之上，只在「机位」那一档出现；不是 chip 浮层。色值只吃 --ns-* token */
+.neo-angle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 1 320px; min-width: 0; }
+.neo-angle-stage { position: relative; width: 160px; height: 160px; flex: none; }
+.neo-angle-canvas { display: block; cursor: grab; }
+.neo-angle-canvas:active { cursor: grabbing; }
+.neo-angle-key { position: absolute; }
+.neo-angle-key button {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  background: var(--ns-fill-1a);
+  border: 1px solid var(--ns-border);
+  color: var(--ns-fg-6);
+  font-size: 11px;
+  cursor: pointer;
+}
+.neo-angle-key button:hover { background: var(--ns-hover); color: var(--ns-fg-strong); }
+.neo-angle-keys.k-up { top: 0; left: 50%; transform: translateX(-50%); }
+.neo-angle-keys.k-down { bottom: 0; left: 50%; transform: translateX(-50%); }
+.neo-angle-keys.k-left { left: 0; top: 50%; transform: translateY(-50%); }
+.neo-angle-keys.k-right { right: 0; top: 50%; transform: translateY(-50%); }
+.neo-angle-side { display: flex; flex-direction: column; gap: 6px; justify-content: center; flex: 1 1 170px; min-width: 170px; }
+.neo-angle-row { display: grid; grid-template-columns: 34px 1fr 46px; gap: 6px; align-items: center; font-size: 12px; color: var(--ns-dim); }
+.neo-angle-slider { width: 100%; }
+.neo-angle-row-value { text-align: right; color: var(--ns-fg-6); }
+.neo-angle-readout { font-size: 12px; color: var(--ns-cyan); }
+/* 行内读数收起（参考端 angle/angle-orb.css:106-108）：三条滑杆的档位标签已经写了「正面0° · 平视 · 中景」 */
+.neo-gallery-edit-angle .neo-angle-readout { display: none; }
+
+/* ============ M14 · 编辑页多模式行块（扩图 / LoRA 那一发 / 删除） ============
+ * 行块形态照参考端 .neo-gallery-edit-outpaint-row（gallery.css:3084-3099：一行 flex + 8px 间距 +
+ * 比例下拉 90px + 青色尺寸读数），与机位行块同一挂载位（输入卡之上），只在对应那一档出现。
+ * 色值只吃 :root 的 --ns-* token，浅色档自动跟上。 */
+.neo-gallery-edit-outpaint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  background: var(--ns-fill-1a);
+  border: 1px solid var(--ns-border);
+  border-radius: 8px;
+}
+
+.neo-gallery-edit-outpaint-row[hidden] { display: none; }
+.ns-edit-row-label { font-size: 12px; color: var(--ns-dim); }
+.ns-edit-ratio { width: 90px; }
+.ns-edit-mp { width: 64px; }
+.ns-edit-maskclear { padding: 4px 10px; }
+.neo-gallery-edit-size-label { font-size: 12px; color: var(--ns-cyan); white-space: nowrap; }
+
+/* 扩图拖框层（参考端 gallery.css:3395-3461）：舞台盒改成满宽舞台（拖框与原图归位都按舞台盒量
+ * 尺寸），画布居中、超出舞台时整幅等比缩小；手柄吃 --op-inv 反向缩放，缩到多小都抓得住。 */
+.ns-edit-stagebox.neo-gallery-edit-outpaint {
+  overflow: hidden;
+  padding: 8px;
+}
+
+.ns-edit-stagebox.neo-gallery-edit-outpaint .ns-edit-source { max-width: none; max-height: none; }
+
+.neo-gallery-edit-outpaint-canvas {
+  position: relative;
+  flex: 0 0 auto;
+  transform-origin: center;
+  background: var(--ns-inset-surface);
+  border-radius: 4px;
+}
+
+.neo-gallery-edit-outpaint-canvas .ns-edit-source {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+}
+
+.neo-gallery-edit-outpaint-box {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--ns-cyan);
+  background: var(--ns-fill-cyan-08);
+  cursor: move;
+  touch-action: none;   /* 桌面壳里拖框：不让触摸手势把拖框变成翻页 */
+}
+
+.neo-gallery-edit-outpaint-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--ns-cyan);
+  border: 1px solid var(--ns-fg-strong);
+  border-radius: 2px;
+  transform: scale(var(--op-inv, 1));
+}
+
+.neo-gallery-edit-outpaint-handle-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.neo-gallery-edit-outpaint-handle-n { top: -6px; left: calc(50% - 5px); cursor: ns-resize; }
+.neo-gallery-edit-outpaint-handle-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.neo-gallery-edit-outpaint-handle-e { top: calc(50% - 5px); right: -6px; cursor: ew-resize; }
+.neo-gallery-edit-outpaint-handle-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.neo-gallery-edit-outpaint-handle-s { bottom: -6px; left: calc(50% - 5px); cursor: ns-resize; }
+.neo-gallery-edit-outpaint-handle-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.neo-gallery-edit-outpaint-handle-w { top: calc(50% - 5px); left: -6px; cursor: ew-resize; }
+
+@media (max-width: 720px) {
+  .neo-angle { flex-direction: column; align-items: center; }
+  .neo-gallery-edit-angle { padding: 8px; }
+  .neo-angle-side { width: 100%; min-width: 0; }
+
+  .ns-edit-modes { min-width: 0; }
+
+  /* 手机端行块：一行排不开就换行，控件不缩成指甲盖 */
+  .neo-gallery-edit-outpaint-row { padding: 8px; }
+  .ns-edit-ratio { width: 100px; }
+  .neo-gallery-edit-outpaint-canvas .neo-gallery-edit-outpaint-handle { width: 14px; height: 14px; }
+}
+
+/* ==================== M9b · 素材库（页 + 挑素材浮层） ====================
+ * M9g 起排版是瀑布流：装箱在 lib/gallery-masonry.ts，列宽 400（M9k 加宽）、最多 7 列，
+ * 卡片按真实高度落进最短列，容器高度由装箱器写。卡片按媒体真实比例占位（夹 3:4 ~ 2:1），
+ * 图不裁（`object-fit: contain`）—— M9b 那套「估三档比例 + 等宽列 + cover 裁图」删掉了。
+ * 目录卡与图片卡要一眼分得开：强调色描边、堆叠卡、压暗封面、底部名字条带底色。 */
+
+/* 满幅页：素材网格跟着窗口宽度走，不夹在 #app 那 1180px 一档（生成页 / 词库页同一手法）。
+   列数由装箱器按容器实宽排，网格挂着 ResizeObserver，拖窗口即时重排。
+   页壳只认页级类名 .ns-g-page：挑素材浮层里那一份 .ns-g 是同一枚面板，宽度归浮层管。 */
+#app:has(.ns-g-page) {
+  padding: 0;
+  max-width: none;
+}
+/* 页壳吃满整页、滚动条只落在 .ns-g-scroll 上（生成页 .ns-gen-page 同一手法，44px 是顶栏）。
+ * 这一发是滚动加载的前提：页壳不给高度，`.ns-g { height: 100% }` 的百分比落空、
+ * .ns-g-scroll 就跟着内容长，滚动条落在窗口上 —— 哨兵永远待在观察器的 root 里，
+ * 接完一页没有新的「相交状态变化」回调，用户只能去点「下一页」。 */
+.ns-g.ns-g-page { height: calc(100vh - 44px); overflow: hidden; }
+
+.ns-g { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 12px 14px 0; }
+.ns-g-head { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.ns-g-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ns-g-title { font-size: 15px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-g-status { font-size: 12px; color: var(--ns-dim); }
+.ns-g-spacer { flex: 1 1 auto; }
+
+.ns-g-seg { display: inline-flex; border: 1px solid var(--ns-field-bd); border-radius: 6px; overflow: hidden; }
+.ns-g-seg-btn {
+  background: var(--ns-field); border: 0; border-right: 1px solid var(--ns-border-3);
+  color: var(--ns-fg-6); font: inherit; font-size: 12px; padding: 5px 11px; cursor: pointer;
+}
+.ns-g-seg-btn:last-child { border-right: 0; }
+.ns-g-seg-btn:hover { background: var(--ns-field-hover); }
+.ns-g-seg-btn.is-on { background: var(--ns-primary-soft); color: var(--ns-fg-strong); }
+
+.ns-g-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ns-g-crumbs::-webkit-scrollbar { display: none; }
+.ns-g-crumb {
+  background: transparent; border: 0; border-radius: 4px; color: var(--ns-link-blue);
+  font: inherit; font-size: 12px; padding: 4px 6px; cursor: pointer; white-space: nowrap;
+}
+.ns-g-crumb:hover { background: var(--ns-fill-2); }
+.ns-g-crumb.is-here { color: var(--ns-fg-strong); font-weight: 600; cursor: default; }
+.ns-g-crumb-sep { display: inline-flex; color: var(--ns-faint); }
+
+.ns-g-search-wrap {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0 8px;
+  border: 1px solid var(--ns-field-bd); border-radius: 6px; background: var(--ns-field); color: var(--ns-dim);
+}
+.ns-g-search-wrap:focus-within { border-color: var(--ns-primary); }
+.ns-g-search {
+  border: 0; background: transparent; color: var(--ns-fg); font: inherit; font-size: 12px;
+  padding: 6px 0; width: 190px; outline: none;
+}
+.ns-g-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 2px 14px; scrollbar-gutter: stable; }
+/* 装箱脚本没跑起来时的兜底：普通网格，列宽下限与余宽摊法都和瀑布流同一档 */
+.ns-g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 12px; align-content: start; }
+/* 装箱器认的是它自己那枚 neo-gallery-masonry（排第一列时才写上去），选择器必须跟着这一发走：
+   挂在自造的名字上，卡片就留在普通网格里，JS 写的 left/top 一律不生效 */
+.ns-g-grid.neo-gallery-masonry { position: relative; display: block; }
+.ns-g-grid.neo-gallery-masonry > .ns-g-card { position: absolute; top: 0; left: 0; }
+
+
+.ns-g-card {
+  position: relative; display: flex; flex-direction: column; gap: 5px; padding: 5px;
+  border: 1px solid var(--ns-border-3); border-radius: 8px; background: var(--ns-panel-2);
+  cursor: pointer; overflow: hidden;
+}
+.ns-g-card:hover { border-color: var(--ns-border-soft); background: var(--ns-raised); }
+.ns-g-card.is-picked { border-color: var(--ns-primary); box-shadow: 0 0 0 1px var(--ns-primary-soft); }
+/* 取用模式里这一扇收不下的那一类（图格上的视频、视频格上的图）：压暗、不给勾选，
+   点下去由弹窗外壳拦下来说一句「这一格收不下」—— 不铺一颗勾不走、点开又是死路的卡。 */
+.ns-g-card.is-nopick { opacity: .42; cursor: not-allowed; }
+.ns-g-card.is-nopick:hover { border-color: var(--ns-border-3); background: var(--ns-panel-2); }
+/* 取用模式里勾选框常驻（M9i）：这颗框过去只在 hover 才现，用户根本不知道能勾着批量取用。 */
+.ns-g-card.is-pickable .ns-g-check { opacity: .85; }
+.ns-g-face {
+  position: relative; display: flex; flex: 1 1 auto; min-height: 0;
+  border-radius: 6px; overflow: hidden; background: var(--ns-sunken);
+}
+/* 卡里的图不裁（M9g）：媒体按自身比例占位 —— 比例由 JS 写在 style 上（夹在 3:4 ~ 2:1），
+   `contain` 让整张图都在卡里。M9b 那套「卡片高度钉死 + cover 裁图」删掉了。 */
+.ns-g-media { width: 100%; height: auto; object-fit: contain; display: block; border: 0; background: var(--ns-code); }
+/* 视频角标（M9j）：卡面是一片静封面，这一枚说清「这一格会动起来」。
+   落右下角：左上与右上那两位是勾选框与删除钮，不抢。`pointer-events: none` —— 它不是按钮，
+   点它要点的是卡（取用 / 灯箱）。要少动效的用户那一发不自动播，前端根本不铺这一枚。 */
+.ns-g-kind {
+  position: absolute; right: 7px; bottom: 7px; width: 20px; height: 20px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 5px; pointer-events: none;
+  background: rgba(0, 0, 0, .52); color: rgba(255, 255, 255, .86);
+}
+
+.ns-g-name {
+  display: block; flex: none; font-size: 11px; color: var(--ns-fg-6);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ns-g-del, .ns-g-check {
+  position: absolute; top: 8px; width: 22px; height: 22px; display: inline-flex;
+  align-items: center; justify-content: center; border-radius: 5px; cursor: pointer;
+  border: 1px solid var(--ns-border-soft); background: var(--ns-inset-surface); color: var(--ns-fg-3);
+  opacity: 0; transition: opacity .12s;
+}
+.ns-g-del { right: 8px; }
+.ns-g-check { left: 8px; }
+.ns-g-card:hover .ns-g-del, .ns-g-card:hover .ns-g-check, .ns-g-card.is-picked .ns-g-check { opacity: 1; }
+.ns-g-del:hover { background: var(--ns-err-solid); border-color: var(--ns-err-bd); color: var(--ns-fg-strong); }
+.ns-g-check::after { content: ""; width: 10px; height: 10px; border: 1px solid var(--ns-field-bd-hover); border-radius: 3px; }
+.ns-g-card.is-picked .ns-g-check { background: var(--ns-primary); border-color: var(--ns-primary); }
+.ns-g-card.is-picked .ns-g-check::after {
+  content: ""; border-color: var(--ns-primary-fg); border-width: 0 0 2px 2px;
+  transform: rotate(-45deg) translate(1px, -1px); border-radius: 0;
+}
+
+.ns-g-audio, .ns-g-text, .ns-g-dir-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; width: 100%; height: 100%; color: var(--ns-dim); background: var(--ns-sunken);
+}
+.ns-g-text-name { font-size: 11px; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 读取中：卡片整片压暗 + 封面位走 shimmer，不出现「点了没反应」的空白帧 */
+.ns-g-scroll.is-busy .ns-g-grid { opacity: .45; }
+.ns-g-scroll.is-busy .ns-g-face {
+  background: linear-gradient(90deg, var(--ns-sunken), var(--ns-raised), var(--ns-sunken));
+  background-size: 200% 100%; animation: ns-g-shimmer 1.1s linear infinite;
+}
+@keyframes ns-g-shimmer { from { background-position: 0 0; } to { background-position: -200% 0; } }
+
+/* ---------- 目录卡：与图片卡一眼分得开 ----------
+ * 强调色描边 + 顶部堆叠卡 + 目录角标 + 计数 + 底部名字条带底色 + 压暗封面。
+ * 目录卡没有删除钮：三棵根里都是用户自己铺的层级，删目录不是素材库该干的事。 */
+.ns-g-dir { border-color: var(--ns-accent); background: var(--ns-panel); }
+.ns-g-dir:hover { background: var(--ns-raised); }
+.ns-g-stack {
+  position: absolute; left: 12px; right: 12px; top: 8px; height: 12px;
+  border: 1px solid var(--ns-border-3); border-radius: 6px 6px 0 0;
+  background: var(--ns-sunken); box-shadow: 0 4px 0 var(--ns-panel-2), 0 5px 0 1px var(--ns-border-3);
+}
+.ns-g-dir .ns-g-face { margin-top: 13px; border: 1px solid var(--ns-border-3); }
+/* 目录卡的封面是「这一层的脸」：卡面按封面自己的比例占位（M9h），`cover` 在等比例的框里铺满
+   就等于不裁 —— 竖封面不再被压成方图；压暗一层让目录卡与条目卡在一副网格里一眼分得开 */
+.ns-g-dir .ns-g-media { height: 100%; object-fit: cover; filter: saturate(.72) brightness(.78); }
+
+.ns-g-count {
+  position: absolute; right: 8px; top: 26px; padding: 2px 7px; border-radius: 999px;
+  font-size: 11px; border: 1px solid var(--ns-border-soft);
+  background: var(--ns-inset-surface); color: var(--ns-fg-3);
+}
+.ns-g-dir .ns-g-name {
+  padding: 4px 6px; border-radius: 5px; background: var(--ns-fill-2);
+  color: var(--ns-fg-strong); font-weight: 600;
+}
+
+/* ---------- 云端素材根（M9c，M9h 弱化）：图标与缓存点都跟着标签那一行走，封面不钉角标 ---------- */
+.ns-g-cloud { border-color: var(--ns-border-3); }
+.ns-g-tags {
+  position: absolute; left: 8px; right: 8px; bottom: 34px; display: flex; gap: 4px;
+  align-items: center; pointer-events: none;
+}
+/* 整行不拦点击（点了是进目录），行里这两枚要吃 hover —— 「云端 / 取过索引没有」说清落在 title 里 */
+.ns-g-mark, .ns-g-cached { pointer-events: auto; }
+.ns-g-mark {
+  display: inline-flex; align-items: center; padding: 2px 5px; border-radius: 999px;
+  border: 1px solid var(--ns-border-soft); background: var(--ns-inset-surface); color: var(--ns-dim);
+}
+.ns-g-tag {
+  padding: 1px 6px; border-radius: 999px; font-size: 10px; letter-spacing: .02em;
+  border: 1px solid var(--ns-border-soft); background: var(--ns-inset-surface); color: var(--ns-dim);
+}
+/* 已缓存 = 一个点：不写字、不描边，深浅分「取过索引 / 没取过」—— 这一发用户不关心，别和计数抢视野 */
+.ns-g-cached {
+  margin-left: auto; width: 7px; height: 7px; border-radius: 999px; background: var(--ns-border-soft);
+}
+.ns-g-cached.is-on { background: var(--ns-accent); }
+/* 自定义目录卡（M9g）：标签走强调色 —— 它不是那三棵固定根，是用户自己挂进来的 */
+.ns-g-tag.is-custom { border-color: var(--ns-accent); color: var(--ns-accent); }
+
+/* 条目卡上的云图标（M9h 弱化）：一枚淡图标，不写字、不描边；hover 才说清「本地有没有原文件」。
+   云端卡没有删除钮（只读根），右上这一位不与删除钮抢 */
+.ns-g-ondisk {
+  position: absolute; right: 6px; top: 6px; display: inline-flex; padding: 3px;
+  border-radius: 6px; color: var(--ns-faint); background: var(--ns-inset-surface);
+}
+.ns-g-ondisk.is-on { color: var(--ns-dim); }
+.ns-g-cloud-chip {
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; max-width: 34ch;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid var(--ns-border-soft); background: var(--ns-sunken); color: var(--ns-dim);
+}
+/* 滚动加载的哨兵：只占一条缝，进视野就接下一页（rootMargin 提前 400px 触发）。 */
+.ns-g-sentinel { height: 1px; }
+
+/* ---------- 分页条 ---------- */
+.ns-g-foot {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  padding: 8px 0 10px; border-top: 1px solid var(--ns-border-3);
+}
+.ns-g-foot-id { font-size: 11px; color: var(--ns-faint); font-family: ui-monospace, Consolas, monospace; }
+.ns-g-foot-note { font-size: 11px; color: var(--ns-faint); }
+
+/* ---------- 灯箱与删除确认 ---------- */
+.ns-g-light, .ns-g-ask { display: flex; flex-direction: column; gap: 10px; }
+.ns-g-light-media {
+  display: flex; justify-content: center; max-height: 62vh; overflow: auto;
+  border-radius: 6px; background: var(--ns-code);
+  cursor: zoom-out;   /* 这一片是空白：点下去收窗（见 views/assets.ts 的 openLightbox） */
+}
+.ns-g-light-media img, .ns-g-light-media video { max-width: 100%; max-height: 62vh; object-fit: contain; cursor: default; }
+.ns-g-light-audio { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px; color: var(--ns-dim); cursor: default; }
+.ns-g-light-text {
+  margin: 0; padding: 12px; max-height: 62vh; overflow: auto; background: var(--ns-code);
+  color: var(--ns-fg); font-size: 12px; white-space: pre-wrap; word-break: break-word; cursor: text;
+}
+.ns-g-light-acts, .ns-g-ask-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.ns-g-ask-line { font-size: 14px; color: var(--ns-fg-strong); }
+.ns-g-ask-hint { font-size: 12px; color: var(--ns-dim); }
+
+/* ---------- 目录管理弹窗（M9g）：挂 / 摘用户自己的目录 ----------
+ * 一行一条：名字 / 落点全路径 / 在不在 / 摘掉。摘掉只摘配置 —— 目录里是用户自己的文件，
+ * 删不删由用户在文件管理器里决定（后端那一发也不碰磁盘）。 */
+.ns-md { display: flex; flex-direction: column; gap: 10px; }
+.ns-md-hint { font-size: 12px; color: var(--ns-dim); }
+.ns-md-list { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; }
+.ns-md-empty { font-size: 12px; color: var(--ns-faint); padding: 10px 0; }
+.ns-md-row {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px;
+  border: 1px solid var(--ns-border-3); border-radius: 7px; background: var(--ns-panel-2);
+}
+.ns-md-label {
+  flex: none; max-width: 16ch; font-size: 12px; color: var(--ns-fg-strong);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ns-md-path {
+  flex: 1 1 auto; min-width: 0; font-size: 11px; color: var(--ns-dim);
+  font-family: ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ns-md-exists {
+  flex: none; padding: 1px 7px; border-radius: 999px; font-size: 10px;
+  border: 1px solid var(--ns-border-soft); background: var(--ns-sunken); color: var(--ns-faint);
+}
+.ns-md-exists.is-on { border-color: var(--ns-accent); color: var(--ns-accent); }
+.ns-md-drop {
+  flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 5px; cursor: pointer; border: 1px solid var(--ns-border-soft);
+  background: var(--ns-inset-surface); color: var(--ns-fg-3);
+}
+.ns-md-drop:hover { background: var(--ns-err-solid); border-color: var(--ns-err-bd); color: var(--ns-fg-strong); }
+.ns-md-add { display: flex; gap: 8px; }
+.ns-md-input {
+  flex: 1 1 auto; min-width: 0; padding: 7px 9px; border: 1px solid var(--ns-field-bd);
+  border-radius: 6px; background: var(--ns-field); color: var(--ns-fg); font: inherit; font-size: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.ns-md-input:focus { outline: none; border-color: var(--ns-primary); }
+.ns-md-foot { font-size: 11px; color: var(--ns-faint); }
+
+
+/* 挑素材浮层里同一副面板：内边距收一档，标题栏插槽里的控件不吃网格宽度 */
+.ns-libmodal-content .ns-g { padding: 8px 10px 0; }
+
+@media (max-width: 720px) {
+  .ns-g { padding: 8px 8px 0; }
+  .ns-g-search { width: 120px; }
+  .ns-g-title { font-size: 14px; }
+}
+
+
+/* ==================== M9f · 提示词库页（源端 prompt-library.css 逐条移植） ====================
+ * 标题行 + 筛子条 + 满幅卡片网格 + 页码条（卡片照配方卡那份扁平描边）。
+ * 颜色一律取本端 --ns-* 变量，页面自身不引入第二套色板。
+ * 页只有一根滚动条，落在 .ns-pl-body 上；页码条常驻页面底沿，不跟着卡片滚。 */
+
+/* 满幅页：卡片网格跟着窗口宽度走，不夹在 #app 那 1180px 一档（生成页同一手法）。
+   列数由装箱脚本按容器实宽排：1440 屏 4 列、1920 屏 6 列，2.5K 以上夹在 CARD_MAX_COLUMNS
+   那一档，余下的宽度摊进每一列——列数与卡宽都随窗口变，不写死。 */
+#app:has(.ns-prompt-library) {
+  padding: 0;
+  max-width: none;
+}
+
+.ns-prompt-library {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 标题行：页名与条数在左，重新读取吃行尾那一位 */
+.ns-pl-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 4px;
+}
+.ns-pl-h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ns-fg);
+}
+.ns-pl-top .ns-pl-btn { margin-left: auto; }
+
+.ns-pl-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  column-gap: 12px;
+  padding: 4px 14px 8px;
+  border-bottom: 1px solid var(--ns-border);
+}
+
+.ns-pl-search {
+  flex: 1 1 200px;
+  min-width: 160px;
+  max-width: 320px;
+  padding: 6px 10px;
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 8px;
+  color: var(--ns-fg);
+  font-size: 13px;
+}
+.ns-pl-search:focus { outline: none; border-color: var(--ns-primary); }
+
+.ns-pl-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* 筛选 chip 与素材页归类标签（.ns-g-seg-btn）、增强页标签同一枚胶囊基座：
+   透底胶囊 + 浅描边、11px 字、hover 描边走强调橙。选中档不在本页写，三页共用那一条 */
+.ns-pl-chip {
+  padding: 3px 10px;
+  background: transparent;
+  border: 1px solid var(--ns-fill-7);
+  border-radius: 12px;
+  color: var(--ns-dim);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.ns-pl-chip:hover { border-color: var(--ns-orange); color: var(--ns-fg); }
+.ns-pl-chip.is-on {
+  border-color: var(--ns-orange); color: var(--ns-fg-strong);
+  background: var(--ns-fill-orange-12);
+}
+/* 标签筛子那一排独占一行：词表长短跟着列表走，挤在同一行会把来源与排序挤成两截。
+   词表是十几颗一路排开的，行距比筛子那几排收一档，换行才不散成一团 */
+.ns-pl-tagbox { flex: 1 1 100%; row-gap: 5px; }
+
+.ns-pl-count { color: var(--ns-dim); font-size: 12px; }
+
+/* 卡片长短不一（媒体位认画面朝向定高），排版吃素材页那一份装箱：lib/gallery-masonry.ts
+   把卡片按最短列绝对定位、容器高度由它写。滚动条落在这一层宿主上，页码条常驻页面底沿。 */
+.ns-pl-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+  scrollbar-gutter: stable;
+}
+
+/* 装箱脚本没跑起来时的兜底：普通网格，列宽下限与余宽摊法都和瀑布流同一档 */
+.ns-pl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+/* 装箱脚本认的是它自己那枚 neo-gallery-masonry（排第一列时才写上去），
+   选择器必须跟着这一发走：挂在自造的名字上，卡片就留在普通网格里，JS 写的 left/top 一律不生效 */
+.ns-pl-grid.neo-gallery-masonry {
+  position: relative;
+  display: block;
+}
+.ns-pl-grid.neo-gallery-masonry > .ns-pl-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+
+.ns-pl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--ns-panel);
+  border: 1px solid var(--ns-border);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: border-color .15s;
+}
+.ns-pl-card:hover { border-color: var(--ns-orange); }
+/* 有画面的卡整张点开灯箱（openCardLightbox）：光标认这一发是放大。
+   文字位卡片没有可放的画面，不铺这一位，点开不开窗 */
+.ns-pl-card.is-viewable { cursor: zoom-in; }
+
+/* 媒体位那一档：宽度吃满卡片，高度认画面朝向（JS 写 aspect-ratio，见 bindMediaRatio）——横版裁到 3/4 卡宽、
+   竖版整宽最长 2 倍卡宽；画面到位之前先按 4:3 占位。512px 长边的 sidecar 直接进 <img>：
+   贴着卡的四边铺，圆角由卡片裁 */
+.ns-pl-media {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  flex: none;
+  margin: -10px -10px 0;
+  overflow: hidden;
+  background: var(--ns-raised);
+}
+.ns-pl-cover, .ns-pl-preview { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+/* 预览位（云端预设的 480p 静音片与封面指针那条本地成片同一格）：尺寸与封面同档，poster 就是那张封面 */
+.ns-pl-preview { background: #000; }
+
+.ns-pl-head { display: flex; align-items: flex-start; gap: 6px; }
+.ns-pl-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ns-fg);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ns-pl-badges { flex: none; display: flex; gap: 4px; }
+.ns-pl-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 999px;
+  color: var(--ns-dim);
+  font-size: 10px;
+}
+
+/* 正文摘要位：服务端把正文压成一行后的那一段；读不到（离线、源文件不在、正文是空的）整位收掉 */
+.ns-pl-excerpt {
+  padding: 6px 8px;
+  background: var(--ns-raised);
+  border-radius: 6px;
+  color: var(--ns-dim);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ns-pl-excerpt:empty { display: none; }
+
+.ns-pl-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.ns-pl-tag {
+  max-width: 100%;
+  padding: 1px 6px;
+  background: var(--ns-primary-soft);
+  border-radius: 4px;
+  color: var(--ns-primary-fg);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 卡底：来源与「多久前」在左，动作排右；这一行永远落在卡片底沿 */
+.ns-pl-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--ns-border);
+}
+.ns-pl-src {
+  min-width: 0;
+  color: var(--ns-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 云端预设只读那一行：这一行只在预设卡上出现，卡上没有「设封面 / 删除」，口径就写在这里 */
+.ns-pl-readonly {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--ns-border);
+  border-radius: 999px;
+  color: var(--ns-dim);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: help;
+}
+.ns-pl-actions { display: flex; gap: 4px; margin-left: auto; }
+
+.ns-pl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 7px;
+  color: var(--ns-fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ns-pl-btn:hover { background: var(--ns-field-hover); border-color: var(--ns-field-bd-hover); }
+
+/* 刷新钮：图标 + 一个字，重拉云端索引那一发在路上时图标转着、这颗钮收着（一发不排第二发） */
+.ns-pl-refresh.is-busy { opacity: .65; }
+.ns-pl-refresh.is-busy svg { animation: ns-pl-spin .9s linear infinite; }
+@keyframes ns-pl-spin { to { transform: rotate(360deg); } }
+
+/* 存词钮（M11 写侧）：词库页自己存一条，不绕到生成页「先出一发再存」。
+   走全局 .btn.btn-primary 那套底色，这里只把字号压到顶栏那一行的尺寸，与刷新钮齐高。 */
+.ns-pl-save { font-size: 12px; padding: 5px 10px; border-radius: 7px; }
+
+.ns-pl-note {
+  padding: 48px 12px;
+  text-align: center;
+  color: var(--ns-dim);
+  font-size: 13px;
+}
+.ns-pl-note:empty { display: none; }
+
+/* 底部那一行（滚动加载）：还有下一屏是「载入更多…」，铺完是「已全部 N 条」；
+   它是 IntersectionObserver 的观察目标，靠网格下方那格空隙进视野 */
+.ns-pl-more {
+  padding: 14px 4px 4px;
+  text-align: center;
+  color: var(--ns-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ns-pl-more:empty { display: none; }
+
+/* 角标：视频那一枚播放角标与素材方块那枚同一口径 */
+.ns-pl-kind {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background: rgba(0, 0, 0, .55);
+  border-radius: 50%;
+  color: #fff;
+  pointer-events: none;
+}
+
+/* 没有画面的卡铺文字位：与横版媒体位同一档（3/4 卡宽）的那一格正文，不铺假缩略图。
+   标题行在上方，这一格落在卡的内边距里，不贴卡的四边 */
+.ns-pl-tile {
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 4 / 3;
+  padding: 10px;
+  background: var(--ns-raised);
+  border-radius: 8px;
+}
+/* 文字位里的摘要那一格随页面字体（这一位不是代码块），吃掉文字位剩下的高度 */
+.ns-pl-tile .ns-pl-excerpt {
+  flex: 1 1 auto;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 12px;
+  -webkit-line-clamp: 8;
+}
+/* 按页那一发读不到正文（离线、源文件不在）时整格收掉：标题行已经在上方，卡片不落一块空灰底 */
+.ns-pl-tile:has(.ns-pl-excerpt:empty) { display: none; }
+
+/* hover 推近一档只是浏览的那一点反馈，prefers-reduced-motion 全收（预览位的 <video> 在 JS 里就不挂 src） */
+.ns-pl-cover, .ns-pl-preview { transition: transform .18s ease-out; }
+.ns-pl-card:hover .ns-pl-cover,
+.ns-pl-card:hover .ns-pl-preview { transform: scale(1.05); }
+
+/* 骨架卡：列表到位之前铺一屏卡形占位，瀑布流先有一屏形状。卡片形状照真卡，内容位是三条微光条 */
+.ns-pl-skel { pointer-events: none; }
+.ns-pl-skel > * { animation: ns-pl-shimmer 1.2s ease-in-out infinite; }
+.ns-pl-skel-media {
+  aspect-ratio: 4 / 3;
+  flex: none;
+  margin: -10px -10px 0;
+  background: var(--ns-raised);
+}
+.ns-pl-skel-line { height: 12px; border-radius: 6px; background: var(--ns-raised); }
+.ns-pl-skel-line.is-name { width: 62%; }
+.ns-pl-skel-line.is-short { width: 38%; }
+@keyframes ns-pl-shimmer { 50% { opacity: .45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-pl-cover, .ns-pl-preview { transition: none; }
+  .ns-pl-card:hover .ns-pl-cover,
+  .ns-pl-card:hover .ns-pl-preview { transform: none; }
+  .ns-pl-skel > * { animation: none; }
+  .ns-pl-refresh.is-busy svg { animation: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-pl-cover, .ns-pl-preview { transition: none; }
+  .ns-pl-card:hover .ns-pl-cover,
+  .ns-pl-card:hover .ns-pl-preview { transform: none; }
+  .ns-pl-skel > * { animation: none; }
+  .ns-pl-refresh.is-busy svg { animation: none; }
+}
+
+/* ============ 画布页（M10）============
+ * 骨架：工具条 + 舞台 + 状态行。手势层挂在舞台上，平移与缩放只改世界层那一条 transform，
+ * 节点层（DOM）与连线层（一张 svg）都住在世界层里 —— 两层永远对得上，靠的是同一份视口。
+ * 色值一律吃 --ns-* 那一族，画布底比页面底深一档，节点卡比页面底浅一档。 */
+
+/* 页壳吃满整页（素材库 .ns-g-page / 生成页 .ns-gen-page 同一手法，44px 是顶栏）。
+   原来这一条写 height:100% —— #app 没有确定高度，百分比落空，舞台那条 flex:1 跟着塌成 0 高：
+   画布整块看不见，双击也落不到舞台上（点的是页面空白，加节点菜单自然不出现）。
+   满幅同时撤 #app 的 1180px 夹档与 16px 内边距：画布跟着窗口宽度走，节点摆到边上不该被夹住。 */
+#app:has(.ns-canvas-page) {
+  padding: 0;
+  max-width: none;
+}
+
+.ns-canvas-page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: calc(100vh - 44px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 工具条只一行：整条不换行，窗口不够宽就在条内横向滚（滚动条藏起来，条高不跟着抖）。
+   三组（参考端 .ns-canvas-bar-group / -bar-sep 同形态）：画布本身 | 加节点与撤销重做 | 视图 */
+.ns-canvas-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ns-canvas-bar::-webkit-scrollbar { display: none; }
+.ns-canvas-bar-gap { flex: 1; }
+.ns-canvas-bar-group { display: flex; align-items: center; gap: 6px; flex: none; }
+.ns-canvas-bar-sep { flex: none; width: 1px; height: 18px; background: var(--ns-border); }
+/* 条上每一枚图标钮（参考端 .ns-canvas-tool）：只有图标，名字写在悬停提示与 aria-label 里；
+   「加节点」菜单里的行共用这一条，只是多写一行名字 */
+.ns-canvas-tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--ns-field-bd); background: var(--ns-field); color: var(--ns-fg); font: inherit; cursor: pointer; }
+.ns-canvas-tool:hover { border-color: var(--ns-field-bd-hover); background: var(--ns-field-hover); color: var(--ns-fg-strong); }
+/* 没有可撤销 / 可重做时那两枚是灰的：灰态不能跟着 hover 亮起来，亮了就是点了也没反应 */
+.ns-canvas-tool:disabled { opacity: .45; cursor: default; }
+.ns-canvas-tool:disabled:hover { border-color: var(--ns-field-bd); background: var(--ns-field); color: var(--ns-fg); }
+/* 「加节点」那枚钮在菜单开着时抬到主色：一眼看得出条上哪一枚正在展开 */
+.ns-canvas-tool-on { border-color: var(--ns-primary); background: var(--ns-primary-soft); color: var(--ns-primary-fg); }
+/* 画布切换自绘面板：条上是当前画布名加箭头，点开是一列画布，末行是新建画布。改名与删除收在每一行右端
+   —— 原生 select 的弹层装不下钮；这两枚默认收着，指针落到那一行、键盘 Tab 进那一行才现出来，触屏档没有
+   hover 就常显。position: fixed 让面板不被工具条的横向滚动裁掉，落点在 openProjectPanel 里照钮的视口矩形算 */
+.ns-canvas-project-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 190px; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--ns-field-bd); background: var(--ns-field); color: var(--ns-fg); font: inherit; cursor: pointer; }
+.ns-canvas-project-btn:hover { border-color: var(--ns-field-bd-hover); background: var(--ns-field-hover); color: var(--ns-fg-strong); }
+.ns-canvas-project-btn[aria-expanded="true"] { border-color: var(--ns-primary); background: var(--ns-primary-soft); color: var(--ns-primary-fg); }
+.ns-canvas-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-canvas-project-caret { flex: none; display: inline-flex; transform: rotate(90deg); }
+.ns-canvas-project-btn[aria-expanded="true"] .ns-canvas-project-caret { transform: rotate(-90deg); }
+.ns-canvas-project-panel { display: none; position: fixed; z-index: 30; flex-direction: column; gap: 2px; min-width: 220px; max-height: 320px; overflow: auto; padding: 4px; border-radius: 8px; border: 1px solid var(--ns-border); background: var(--ns-panel); box-shadow: 0 6px 20px var(--ns-scrim-5, rgba(0, 0, 0, .45)); }
+.ns-canvas-project-panel-open { display: flex; }
+.ns-canvas-project-row { display: flex; align-items: center; gap: 6px; padding: 2px; border-radius: 6px; }
+.ns-canvas-project-row:hover { background: var(--ns-field-hover); }
+.ns-canvas-project-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.ns-canvas-project-row-on .ns-canvas-project-row-name { background: var(--ns-primary-soft); color: var(--ns-primary-fg); }
+.ns-canvas-project-row-act { opacity: 0; pointer-events: none; transition: opacity .12s; }
+.ns-canvas-project-row:hover .ns-canvas-project-row-act,
+.ns-canvas-project-row:focus-within .ns-canvas-project-row-act { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .ns-canvas-project-row-act { opacity: 1; pointer-events: auto; } }
+.ns-canvas-project-new { width: 100%; justify-content: flex-start; gap: 8px; white-space: nowrap; margin-top: 2px; border-top: 1px solid var(--ns-border); border-radius: 0 0 6px 6px; }
+/* 「加节点」下拉菜单：position: fixed 才不被工具条的横向滚动裁掉，落点在 openAddMenu 里算 —— 条上那枚钮开的
+   钉在钮下方，双击画布空白开的钉在指针上（按视口收边）。菜单里的钮就是工具条那枚钮，只是多写一行名字；
+   三大类的标题行不可按，标题与上一档之间一条线（菜单一屏二十来行，没有这一层就要逐行读完才找得到） */
+.ns-canvas-add-menu { position: fixed; display: none; z-index: 30; flex-direction: column; gap: 2px; min-width: 148px; padding: 4px; border-radius: 8px; border: 1px solid var(--ns-border); background: var(--ns-panel); box-shadow: 0 6px 20px var(--ns-scrim-5, rgba(0, 0, 0, .45)); }
+.ns-canvas-add-menu-open { display: flex; }
+.ns-canvas-add-item { width: 100%; justify-content: flex-start; gap: 8px; white-space: nowrap; }
+.ns-canvas-add-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ns-canvas-add-group { padding: 2px 8px; font-size: 11px; color: var(--ns-dim); }
+.ns-canvas-add-group:not(:first-child) { margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--ns-border); }
+.ns-canvas-zoom {
+  min-width: 44px;
+  color: var(--ns-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ns-canvas-save {
+  min-width: 66px;
+  color: var(--ns-dim);
+  font-size: 12px;
+  text-align: right;
+}
+.ns-canvas-save[data-tone="ok"] { color: var(--ns-ok); }
+.ns-canvas-save[data-tone="warn"] { color: var(--ns-warn); }
+.ns-canvas-save[data-tone="bad"] { color: var(--ns-err); }
+
+/* 状态行：越限、跳过停用节点、链上的话都落这一行；空着不占高度 */
+.ns-canvas-status { min-height: 0; color: var(--ns-dim); font-size: 12px; }
+.ns-canvas-status:empty { display: none; }
+
+/* 离线锁：只认 service_unreachable 这一条判据，锁住时平移照常、改动全停 */
+.ns-canvas-lock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--ns-warn-bg);
+  border: 1px solid var(--ns-warn-bd);
+  border-radius: 9px;
+  color: var(--ns-warn);
+  font-size: 12px;
+}
+.ns-canvas-lock-text { flex: 1 1 auto; }
+.ns-canvas-lock-retry {
+  flex: none;
+  padding: 4px 10px;
+  background: var(--ns-field);
+  border: 1px solid var(--ns-warn-bd);
+  border-radius: 7px;
+  color: var(--ns-warn);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* ---------- 舞台与两层画面 ---------- */
+
+/* 舞台：手势层挂事件的那一格。touch-action:none 让指针会话不被浏览器手势抢走，
+   user-select:none 让拖节点时不划词；光标照手势换档 */
+.ns-canvas-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  background: var(--ns-panel-2);
+  border: 1px solid var(--ns-border);
+  border-radius: 12px;
+  cursor: default;
+}
+.ns-canvas-stage.ns-canvas-grabbing { cursor: grabbing; }
+.ns-canvas-stage.ns-canvas-marqueeing { cursor: crosshair; }
+
+/* 背景三挡走类名（参考端同一族，与后端 BACKGROUND_MODES 同三名）：这一层是舞台的子层，inset:0 就是
+   整块舞台；格距与取模位置由 gridGeometry 落 inline（background-size 跟缩放走、background-position
+   吃 viewport 取模，格子跟着画面平移），缩到 0.12 以下点要变小（-fine 那一档）。
+   pointer-events:none 是硬要求：这一层铺满舞台，吃了命中就双击加节点与平移全落不到舞台上。 */
+.ns-canvas-grid { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(var(--ns-fill-4) 1px, transparent 1px); }
+.ns-canvas-grid-fine { background-image: radial-gradient(var(--ns-fill-1) 1px, transparent 1px); }
+.ns-canvas-grid-lines {
+  background-image:
+    linear-gradient(to right, var(--ns-fill-1a) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ns-fill-1a) 1px, transparent 1px);
+}
+.ns-canvas-grid-lines-fine {
+  background-image:
+    linear-gradient(to right, var(--ns-fill-1) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ns-fill-1) 1px, transparent 1px);
+}
+.ns-canvas-grid-blank { background-image: none; }
+
+/* 世界层：宽高都是 0，节点与连线按世界坐标绝对定位铺出去；平移缩放只有这一条 transform */
+.ns-canvas-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.ns-canvas-nodes { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+
+/* 连线层：世界坐标直接落在 path 上，靠 overflow:visible 画到那张 1px 的框外；
+   线宽走 vector-effect，缩到多远屏幕上一样粗（与命中阈值除以 k 同一口径）。
+   2026-11-27 用户实测「连线过于抢眼」：原先 stroke: var(--ns-accent) + 2px，满屏蓝线比节点本身还显眼。
+   收成一根细白线（常态 1px 半透白，选中/拉线中 1.5px 实白）—— 橙色与红色这一页只留给异常。 */
+.ns-canvas-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.ns-canvas-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ns-fg-strong) 42%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.ns-canvas-line-on {
+  stroke: var(--ns-fg-strong);
+  stroke-width: 1.5;
+}
+/* 宽的那一条只吃命中（几何层 16px 透明描边），看得见的是细的那一条 */
+.ns-canvas-line-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.ns-canvas-active-line {
+  fill: none;
+  stroke: var(--ns-fg-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 7 6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* 空画布提示（参考端 .ns-canvas-hint 同一句）：纯浏览层，不吃指针（双击要落到舞台上才开得出加节点菜单） */
+.ns-canvas-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  color: var(--ns-dim);
+  pointer-events: none;
+}
+
+/* 框选框画在世界层里：跟着画面一起缩放，框与节点永远对得上 */
+.ns-canvas-marquee {
+  position: absolute;
+  border: 1px solid var(--ns-accent);
+  background: var(--ns-primary-soft);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.ns-canvas-lock-retry:hover { background: var(--ns-field-hover); }
+
+/* 改名与删除那两扇弹窗的内容：一行说明 / 一个输入框 + 一颗主行动钮 */
+.ns-canvas-form { display: flex; flex-direction: column; gap: 10px; }
+.ns-canvas-form p { margin: 0; color: var(--ns-fg-3); font-size: 13px; line-height: 1.6; }
+.ns-canvas-form .btn { align-self: flex-start; }
+
+
+/* ---------- 节点卡 ----------
+ * 内容面铺满整张卡（图 / 视频 / 音频 / 正文框 / 生成卡），附加操作浮在节点上沿外头那一排，
+ * 选中该节点才出现；四枚接线点与四角尺寸柄只在选中（或悬停）时露出来。 */
+
+.ns-canvas-node {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--ns-panel);
+  border: 1px solid var(--ns-border);
+  border-radius: 10px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .35);
+}
+/* 选中：一根白框就够（2026-11-27 用户实测「选中节点，一个白框即可」）。
+   原先是橙框 + 橙色光晕（--ns-orange / --ns-fill-orange-12），满屏选中态比内容还跳；
+   橙色与红色这一页只留给异常，选中态不抢戏。 */
+.ns-canvas-node-on {
+  border-color: var(--ns-fg-strong);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ns-fg-strong) 22%, transparent), 0 2px 12px rgba(0, 0, 0, .4);
+}
+/* 停用：生成链取上游时跳过它，卡面灰下去并挂一枚「已停用」 */
+.ns-canvas-node-off { opacity: .55; }
+.ns-canvas-node-run { border-color: var(--ns-accent); }
+/* 拉线中的候选落点 / 拖放进来要换的那一张：同一族青蓝，一眼看出这一放落在它身上 */
+.ns-canvas-node-drop,
+.ns-canvas-node-dropon {
+  border-color: var(--ns-cyan);
+  box-shadow: 0 0 0 2px var(--ns-fill-cyan-08), 0 2px 12px rgba(0, 0, 0, .4);
+}
+
+/* 卡面按类型那一行分档：图位与视频位是画面本身（背景色不同），其余类型卡面长得一样。
+ * 左侧不挂类型条 —— 原先 .ns-canvas-node--gen 那一条 border-left: 3px 落在 border-radius: 10px 的卡框上
+ * 会跟着圆角往外拐，上下两端探出卡框，看着像一根贴在旁边的圆头条（2026-11-27 用户实测「左侧有点奇怪」，
+ * 并明确「左侧没有必要加个蓝条」）；border-left 还把左边吃掉 2px 让卡面内容偏右，选中时 border-color 一变
+ * 类型条还跟着变色。类型本来就写在卡里（生成卡有模型下拉与「生成视频」钮，回落面带一行说明），不需要额外标记。 */
+.ns-canvas-node--image { background: var(--ns-code); }
+.ns-canvas-node--video { background: #000; }
+
+/* 附加操作栏：栏首一枚固定抓手（整张铺满播控的视频卡没有按得中的空白），选中才浮出 */
+/* 附加操作栏：整栏钉在节点上沿外头（bottom 100% 加一格 6px），右端对齐节点右沿，栏底就是缩放支点 ——
+   反缩放（--ns-canvas-inv 由 applyViewport 落 1/zoom）之后栏仍贴着节点上沿、缩到很小也按得中。
+   栏在节点外就不盖卡上的胶囊与正文；栏首一枚固定抓手（整张铺满播控的视频卡没有按得中的空白），选中才浮出。 */
+.ns-canvas-node-bar {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 4;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ns-raised);
+  border: 1px solid var(--ns-border);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px var(--ns-scrim-5, rgba(0, 0, 0, .45));
+  transform: scale(var(--ns-canvas-inv, 1));
+  transform-origin: 100% 100%;
+}
+.ns-canvas-node-on > .ns-canvas-node-bar { display: flex; }
+/* 离线锁下改动全停：这一排的停用 / 取素材 / 复制 / 删除都不给落点 */
+.ns-canvas-stage.ns-canvas-locked .ns-canvas-node-bar { display: none; }
+
+.ns-canvas-node-drag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+  color: var(--ns-fg-6);
+  cursor: grab;
+}
+.ns-canvas-node-act,
+.ns-canvas-node-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ns-fg-6);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ns-canvas-node-act:hover,
+.ns-canvas-node-pick:hover { background: var(--ns-hover); color: var(--ns-fg); }
+.ns-canvas-node-act-on { color: var(--ns-orange); }
+
+.ns-canvas-node-tag {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 3;
+  padding: 2px 7px;
+  background: var(--ns-raised);
+  border: 1px solid var(--ns-border);
+  border-radius: 6px;
+  color: var(--ns-accent);
+  font-size: 12px;
+  pointer-events: none;
+  transform: scale(var(--ns-canvas-inv, 1));
+  transform-origin: 0 0;
+}
+.ns-canvas-node-off .ns-canvas-node-tag { color: var(--ns-dim); }
+
+/* 四枚接线点：左与上收线（入），右与下出线（源）。
+ * 2026-11-27「不能连线」：这一族原本 opacity:0，只在悬停/选中/拉线中才露出来，11px 的圆点浮在边框外
+ * 6px —— 用户找不到该按哪儿，那一发落在卡面上就是拖节点、落在空白就是平移画面，拉线从来起不来。
+ * 改常驻低对比可见（悬停/选中/拉线中亮起来），并用 ::after 把命中垫到 23px（看得见 11px、按得中 23px）。 */
+.ns-canvas-handle {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--ns-panel);
+  border: 2px solid var(--ns-line-strong);
+  opacity: .34;
+  transition: opacity .12s ease-out;
+  cursor: crosshair;
+  z-index: 2;
+}
+.ns-canvas-handle::after { content: ""; position: absolute; inset: -6px; }
+.ns-canvas-handle-left { left: -6px; top: calc(50% - 6px); }
+.ns-canvas-handle-right { right: -6px; top: calc(50% - 6px); }
+.ns-canvas-handle-top { left: calc(50% - 6px); top: -6px; }
+.ns-canvas-handle-bottom { bottom: -6px; left: calc(50% - 6px); }
+.ns-canvas-handle-source { border-color: var(--ns-orange); }
+.ns-canvas-handle-target { border-color: var(--ns-accent); }
+.ns-canvas-node:hover .ns-canvas-handle,
+.ns-canvas-node-on .ns-canvas-handle,
+.ns-canvas-node-linking .ns-canvas-handle { opacity: 1; }
+
+/* 四角尺寸柄：命中区 16px 常驻，角标只在鼠标落到那一角才露出来。
+ * 2026-11-27 用户实测「选中时四个角显得多余」—— 白框已经把「选中」说清楚了，
+ * 四角那对 L 形角标像裁切标记，跟白框打架。要改尺寸的人鼠标本来就会往角上走，
+ * 落到那一角自然看得见：命中区与光标照旧（摸得到就拉得动），拉尺寸进行中角标留住不闪。 */
+.ns-canvas-resize { position: absolute; width: 16px; height: 16px; opacity: 0; transition: opacity .12s ease-out; }
+.ns-canvas-resize:hover { opacity: 1; }
+.ns-canvas-node-resizing > .ns-canvas-resize { opacity: 1; }
+.ns-canvas-resize::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--ns-fg-strong);
+  border-radius: 2px;
+}
+.ns-canvas-resize-top-left { left: -6px; top: -6px; cursor: nwse-resize; }
+.ns-canvas-resize-top-right { right: -6px; top: -6px; cursor: nesw-resize; }
+.ns-canvas-resize-bottom-left { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.ns-canvas-resize-bottom-right { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.ns-canvas-resize-top-left::after { left: 2px; top: 2px; border-right: 0; border-bottom: 0; }
+.ns-canvas-resize-top-right::after { right: 2px; top: 2px; border-left: 0; border-bottom: 0; }
+.ns-canvas-resize-bottom-left::after { left: 2px; bottom: 2px; border-right: 0; border-top: 0; }
+
+/* ---------- 内容面 ---------- */
+
+/* 提示词节点：整张就是那块正文。单击不落焦点（nodes.ts 里那条 mousedown），双击才进编辑 */
+.ns-canvas-node-textarea {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  resize: none;
+  color: var(--ns-fg);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.ns-canvas-node-textarea::placeholder { color: var(--ns-faint); }
+.ns-canvas-node-textarea:focus { background: var(--ns-fill-1); }
+
+.ns-canvas-node-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  user-select: none;
+  -webkit-user-drag: none;
+  /* 图读不到时浏览器把 alt 画在图框里：不裁就把整条路径摊到节点外面（节点本身不能 overflow:hidden，
+     附加操作栏与接线点都浮在框外）。nodes.ts 认到 error 会换成占位，这一条是那一瞬的兜底 */
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+.ns-canvas-node-video-el {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  border-radius: inherit;
+}
+/* 空位：出片落点还没填、输入节点还没取素材。说清楚是空位，不落一块无名的灰底 */
+.ns-canvas-node-media-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--ns-sunken);
+  border-radius: inherit;
+  color: var(--ns-faint);
+  font-size: 12px;
+  text-align: center;
+}
+.ns-canvas-node-audio-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+}
+.ns-canvas-node-audio-el { width: 100%; }
+.ns-canvas-node-audio-name {
+  display: block;
+  overflow: hidden;
+  color: var(--ns-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 生成卡（出图 / 出片 / 编辑三条链）：一行控件 + 一行状态 + 底下一行家族 */
+.ns-canvas-gen {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+}
+/* 生成卡的控件两行（参考端 canvas gen-controls.js 同一族类名）：家族一行、参数一行
+   （尺寸 /（出片多一枚时长）/ 参数胶囊 + 运行钮）。胶囊在节点里吃满一格，长了走省略号。 */
+.ns-canvas-gen-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ns-canvas-gen-skill,
+.ns-canvas-gen-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ns-canvas-gen-ctl select { min-width: 0; max-width: 100%; font-size: 12px; }
+/* 胶囊壳在节点里不吃页面那一排的宽度上限：节点 330px，四颗壳各占一格才按得中 */
+.ns-canvas-gen-ctl .ns-chip-wrap { display: block; min-width: 0; flex: 1 1 auto; }
+/* 壳在 wrap 里吃满那一格（wrap 自己按 flex 分宽）；没裹 wrap 的裸胶囊才按内容占宽 */
+.ns-canvas-gen-ctl .ns-chip-wrap > .ns-chip,
+.ns-canvas-gen-ctl .ns-chip-wrap > .ns-chip-btn { width: 100%; }
+.ns-canvas-gen-ctl .ns-chip,
+.ns-canvas-gen-ctl .ns-chip-btn {
+  max-width: none;
+  min-width: 0;
+  /* 不吃 100%：吃了就是一颗占一行 —— 参数那一行要把「尺寸 /（时长）/ 参数 + 运行钮」排开，
+     一颗一行就把卡片顶到溢出。家族那一行只有一颗，跟着 flex 自己吃满。 */
+  width: auto;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 0 7px;
+}
+.ns-canvas-gen-ctl .ns-chip-label,
+.ns-canvas-gen-ctl .ns-chip-value,
+.ns-canvas-gen-ctl .ns-chip-select {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ns-canvas-gen-ctl .ns-chip-select { max-width: 100%; }
+.ns-canvas-gen-ctl .ns-chip-badge { flex: none; }
+/* 运行钮那一枚不跟着胶囊吃格：胶囊可缩，运行那两颗定宽（参考端 .ns-canvas-gen-go 高一档） */
+.ns-canvas-gen-params .ns-canvas-gen-btn { flex: none; }
+.ns-canvas-gen-go { height: 28px; font-size: 13px; }
+.ns-canvas-gen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  background: var(--ns-primary);
+  border: 1px solid var(--ns-primary);
+  border-radius: 7px;
+  color: var(--ns-primary-fg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ns-canvas-gen-btn:hover { background: var(--ns-primary-hover); }
+.ns-canvas-gen-btn[disabled] { opacity: .6; cursor: default; }
+.ns-canvas-gen-stop { background: var(--ns-field); border-color: var(--ns-field-bd); color: var(--ns-fg); }
+.ns-canvas-gen-stop:hover { background: var(--ns-field-hover); }
+.ns-canvas-gen-status { min-height: 0; color: var(--ns-dim); font-size: 11px; line-height: 1.4; }
+.ns-canvas-gen-status:empty { display: none; }
+.ns-canvas-gen-fail { color: var(--ns-err); }
+.ns-canvas-gen-model {
+  margin-top: auto;
+  overflow: hidden;
+  color: var(--ns-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 链还没做的四类（车厢 / 增强 / 反推 / 故事板）：正文照读，链那一行说清楚要等哪一期。
+   横向 padding 留 10px —— 类型那条竖标贴在框内左边 1px 起 3px 宽，正文贴着 0 就开始会压在标上 */
+.ns-canvas-gen-fallback .ns-canvas-node-textarea { padding: 6px 10px; }
+.ns-canvas-gen-note { color: var(--ns-warn); font-size: 11px; line-height: 1.4; }
+
+/* ---------- 手势期间的让位 ----------
+ * 拖动与缩放进行中，铺满卡面的那几片内容（正文框 / 片 / 播控）不吃指针：不然每帧的落点被
+ * 文本框与视频截走，节点拖到一半焦点跑掉。框选框与拉线虚线本来就在独立层。 */
+.ns-canvas-stage.ns-canvas-dragging .ns-canvas-node-textarea,
+.ns-canvas-stage.ns-canvas-dragging .ns-canvas-node-video-el,
+.ns-canvas-stage.ns-canvas-dragging .ns-canvas-node-audio-el,
+.ns-canvas-node-resizing .ns-canvas-node-textarea,
+.ns-canvas-node-resizing .ns-canvas-node-img,
+.ns-canvas-node-resizing .ns-canvas-node-video-el,
+.ns-canvas-node-linking .ns-canvas-node-textarea { pointer-events: none; }
+/* 拉线中接线点要吃得下松手那一发：整张卡让位给接线点 */
+.ns-canvas-node-linking .ns-canvas-node-bar { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-canvas-handle { transition: none; }
+}
+
+.ns-canvas-resize-bottom-right::after { right: 2px; bottom: 2px; border-left: 0; border-top: 0; }
+
+
+.ns-canvas-resize-bottom-right::after { right: 2px; bottom: 2px; border-left: 0; border-top: 0; }
+
+/* ================= 技能页（M11）：池子条 + 卡片墙 + 编辑窗 =================
+ *  只吃 --ns-* token。技能池是「后端注入位」这件事写在卡片脚注里，界面不演注入。 */
+.ns-sk { display: flex; flex-direction: column; gap: 12px; }
+.ns-sk-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ns-sk-h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.ns-sk-count { color: var(--ns-muted); font-size: 12px; }
+.ns-sk-actions { display: flex; gap: 8px; margin-left: auto; }
+.ns-sk-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ns-sk-search { flex: 1 1 240px; min-width: 180px; }
+.ns-sk-chips { display: flex; gap: 6px; }
+.ns-sk-chip {
+  padding: 4px 11px; border-radius: 999px; border: 1px solid var(--ns-border);
+  background: var(--ns-bg); color: var(--ns-muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ns-sk-chip[data-on="true"] { border-color: var(--ns-accent); color: var(--ns-accent); }
+.ns-sk-chip.is-on { border-color: var(--ns-accent); color: var(--ns-accent); }
+.ns-sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr)); gap: 10px; }
+/* 分类分组（M11 续）：一档一段，标题行后拖一条细线 —— 与源端技能管理器同一形态 */
+.ns-sk-groups { display: flex; flex-direction: column; gap: 18px; }
+.ns-sk-group { display: flex; flex-direction: column; gap: 8px; }
+.ns-sk-group-title { display: flex; align-items: center; gap: 8px; }
+.ns-sk-group-title::after { content: ""; flex: 1; border-top: 1px solid var(--ns-border); }
+.ns-sk-group-name { font-size: 13px; font-weight: 600; }
+.ns-sk-group-count { color: var(--ns-muted); font-size: 11px; }
+.ns-sk-cats { flex-wrap: wrap; }
+.ns-sk-cat {
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; white-space: nowrap;
+  border: 1px solid var(--ns-border); color: var(--ns-muted); background: var(--ns-bg);
+}
+.ns-sk-cat[data-cat="image_enhance"],
+.ns-sk-cat[data-cat="video_enhance"] { border-color: var(--ns-accent); color: var(--ns-accent); }
+.ns-sk-meta { color: var(--ns-muted); font-size: 11px; line-height: 1.5; }
+.ns-sk-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border: 1px solid var(--ns-border); border-radius: 12px; background: var(--ns-panel);
+}
+.ns-sk-head { display: flex; align-items: center; gap: 8px; }
+.ns-sk-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-sk-badge {
+  margin-left: auto; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+  border: 1px solid var(--ns-border); color: var(--ns-muted);
+}
+.ns-sk-badge[data-pool="custom"] { border-color: var(--ns-accent); color: var(--ns-accent); }
+.ns-sk-desc { color: var(--ns-muted); font-size: 12px; line-height: 1.5; }
+.ns-sk-defaults { display: flex; flex-wrap: wrap; gap: 4px; }
+.ns-sk-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.ns-sk-foot .muted { color: var(--ns-muted); font-size: 11px; }
+.ns-sk-editor { display: flex; flex-direction: column; gap: 10px; }
+.ns-sk-defaults-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px;
+  padding: 10px; border: 1px dashed var(--ns-border); border-radius: 10px;
+}
+.ns-sk-chars { color: var(--ns-muted); font-size: 11px; }
+.ns-sk-chars[data-over="true"] { color: #e0685f; }
+.ns-sk-readonly {
+  margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+  background: rgba(255, 255, 255, 0.04); color: var(--ns-muted);
+}
+.ns-sk-note { margin: 0; font-size: 12px; }
+.ns-sk-empty { color: var(--ns-muted); font-size: 13px; padding: 18px 0; }
+
+/* ================= 设置页 · 模型（LLM）面板（M11） ================= */
+.ns-llm-gate { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; }
+.ns-llm-gate-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; background: #e0685f; }
+.ns-llm-gate-dot[data-on="true"] { background: #4caf7d; }
+.ns-llm-gate-text { color: var(--ns-muted); }
+.ns-llm-form { display: flex; flex-direction: column; gap: 10px; }
+.ns-llm-status {
+  min-height: 18px; font-size: 12px; color: var(--ns-muted);
+  white-space: pre-wrap; word-break: break-word;
+}
+.ns-llm-warn { color: var(--ns-warn); }
+/* 分组与折叠区照参考端 llm-setting.js 的形态（类名不改名：.rs-form-group / .rs-remote-advanced）：
+ * 组标题压在整组上方、整组收起时随行一起收起；有预设端点的默认收起，▸/▾ 就是那一颗收起入口 */
+.rs-form-group { display: flex; flex-direction: column; gap: 10px; }
+.rs-form-group-title { font-size: 11px; font-weight: 600; letter-spacing: .4px; color: var(--ns-faint); }
+.rs-remote-advanced { display: flex; flex-direction: column; gap: 10px; }
+.rs-remote-adv-content { display: flex; flex-direction: column; gap: 10px; }
+.rs-remote-advanced > summary {
+  cursor: pointer; font-size: 12px; color: var(--ns-fg-6);
+  user-select: none; list-style: none; width: fit-content;
+}
+.rs-remote-advanced > summary::-webkit-details-marker { display: none; }
+.rs-remote-advanced > summary::before { content: "▸ "; color: var(--ns-faint); }
+.rs-remote-advanced[open] > summary::before { content: "▾ "; }
+/* 模型名两枚控件：同一时刻只显一枚（下拉以端点列表为准，手填是列表拉不通时的回退） */
+.ns-llm-model { display: flex; flex-direction: column; gap: 6px; }
+.ns-llm-model select, .ns-llm-model input { width: 100%; }
+/* 供应商能力说明 + 视觉能力那一行（只上报不校验）：压在「服务商与模型」组里，跟着换档与选模型刷新 */
+.ns-llm-note { margin: 0; font-size: 12px; color: var(--ns-muted); }
+.ns-llm-vision { margin: 0; font-size: 12px; color: var(--ns-faint); }
+
+/* ================= 提示词库 · 写侧（M11） ================= */
+.ns-pl-editor { display: flex; flex-direction: column; gap: 10px; }
+.ns-pl-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.ns-pl-empty { color: var(--ns-muted); font-size: 13px; padding: 18px 0; }
+
+
+/* ==================== M11 · 顶栏「队列」· 筛子与搜索（整页版删了，筛子跟着进浮层） ====================
+ * 筛选胶囊沿用提示词库那一枚基座（.ns-pl-chip 同形），选中档走全站那一条 .is-on；
+ * 颜色全取 --ns-* 变量，页面自身不引入第二套色板。 */
+.ns-queue-filter {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-queue-search {
+  flex: 1 1 160px; min-width: 0;
+  padding: 5px 9px;
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 8px;
+  color: var(--ns-fg);
+  font-size: 12px;
+}
+.ns-queue-search:focus { outline: none; border-color: var(--ns-primary); }
+.ns-queue-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ns-queue-chip {
+  padding: 3px 10px;
+  background: transparent;
+  border: 1px solid var(--ns-fill-7);
+  border-radius: 12px;
+  color: var(--ns-dim);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.ns-queue-chip:hover { border-color: var(--ns-orange); color: var(--ns-fg); }
+.ns-queue-chip.is-on {
+  border-color: var(--ns-orange); color: var(--ns-fg-strong);
+  background: var(--ns-fill-orange-12);
+}
+.ns-queue-chip-n {
+  margin-left: 5px;
+  color: var(--ns-dim);
+  font-variant-numeric: tabular-nums;
+}
+.ns-queue-chip.is-on .ns-queue-chip-n { color: var(--ns-fg); }
+.ns-queue-chips[hidden] { display: none; }
+.ns-queue-summary { padding: 6px 12px 0; font-size: 11px; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
+.ns-queue-summary[hidden] { display: none; }
+
+
+/* ==================== M11 · 设置页（参考端 .ns-settings 同形态：一张卡 + 左栏 tab） ====================
+ * 类名与参考端一致（.ns-settings / -tabs / -tab / -sep / -content），续搬不改名。
+ * 骨架只画一层：tab 与内容共用这一张卡的边框，两栏之间一条线；段间那一条细线由档表的 group 派生，
+ * 线里不写字——界面上的行数就等于设定项的数目。 */
+.ns-settings {
+  display: flex; align-items: stretch; min-height: 420px;
+  border: 1px solid var(--ns-border); border-radius: 8px;
+  background: var(--ns-panel); overflow: hidden;
+}
+.ns-settings-tabs {
+  display: flex; flex-direction: column; gap: 4px; flex: none;
+  width: 150px; padding: 10px 8px;
+  border-right: 1px solid var(--ns-border-3); background: var(--ns-tip-bg);
+}
+.ns-settings-sep { height: 1px; margin: 4px 8px; background: var(--ns-border-3); }
+.ns-settings-tab {
+  text-align: left; padding: 7px 10px;
+  background: transparent; border: none; border-radius: 6px;
+  color: var(--ns-fg-6); font-size: 13px; cursor: pointer;
+}
+.ns-settings-tab:hover { background: var(--ns-raised); color: var(--ns-fg-strong); }
+.ns-settings-tab.active {
+  background: var(--ns-primary-soft); color: var(--ns-fg-strong);
+  box-shadow: inset 2px 0 0 var(--ns-primary);
+}
+.ns-settings-content {
+  flex: 1; min-width: 0; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 14px 18px;
+}
+.ns-settings-hint { margin: 0; font-size: 12px; color: var(--ns-muted); }
+/* 改了要重启的那几格：保存后由后端逐格点名（settings.restart_required），空清单整条藏掉。 */
+.ns-restart-bar {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ns-warn);
+  border-left: 2px solid var(--ns-warn-bd);
+  background: var(--ns-warn-bg);
+}
+.ns-settings-content > [hidden] { display: none; }
+/* 档名就是面板名：右侧那一份标题重复，藏掉，副标题留作说明行（参考端同口径）。 */
+.ns-settings-content .panel > .panel-head > .panel-title { display: none; }
+
+/* ---------- 界面主题 / 界面语言（参考端 .ns-theme / .ns-lang 同形态：单选行 + 状态 + 说明） ---------- */
+.ns-theme,
+.ns-lang { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 12px; }
+.ns-theme-row,
+.ns-lang-row {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; color: var(--ns-fg-strong); cursor: pointer;
+}
+.ns-theme-row input,
+.ns-lang-row input { accent-color: var(--ns-primary); width: 15px; height: 15px; cursor: pointer; }
+.ns-theme-status { width: 100%; font-size: 12px; color: var(--ns-muted); }
+.ns-theme-hint,
+.ns-lang-hint { width: 100%; font-size: 12px; color: var(--ns-dim); line-height: 1.5; }
+
+/* ---------- 关于（参考端 .ns-about-* 同形态：一行一路径，值可复制 / 可打开） ---------- */
+.ns-about-version { font-size: 13px; font-weight: 600; color: var(--ns-fg-strong); margin-bottom: 10px; }
+.ns-about-rows { display: flex; flex-direction: column; gap: 6px; }
+.ns-about-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border: 1px solid var(--ns-border); border-radius: 6px;
+  background: var(--ns-sunken);
+}
+.ns-about-label { flex: none; width: 92px; font-size: 12px; color: var(--ns-muted); }
+.ns-about-value {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--ns-fg-strong);
+  font-family: ui-monospace, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-about-copy,
+.ns-about-open {
+  flex: none; padding: 3px 9px; font-size: 11px;
+  border: 1px solid var(--ns-border); border-radius: 5px;
+  background: transparent; color: var(--ns-muted); cursor: pointer;
+}
+.ns-about-copy:hover,
+.ns-about-open:hover { border-color: var(--ns-primary); color: var(--ns-primary); }
+/* 手机：左栏 150px 竖 tab 在窄窗口里吃掉半幅，tab 移到顶部成一条可横滚的行；
+   选中那枚的内描边原来贴左缘读作「这一列被选中」，横排里改贴底缘 */
+@media (max-width: 720px) {
+  .ns-settings { flex-direction: column; min-height: 0; }
+  .ns-settings-tabs {
+    flex-direction: row; width: auto; gap: 4px; padding: 6px;
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    border-right: none; border-bottom: 1px solid var(--ns-border-3);
+  }
+  .ns-settings-tabs::-webkit-scrollbar { display: none; }
+  .ns-settings-tab { padding: 6px 10px; white-space: nowrap; }
+  .ns-settings-sep { flex: none; width: 1px; height: auto; align-self: stretch; margin: 6px 2px; }
+  .ns-settings-tab.active { box-shadow: inset 0 -2px 0 var(--ns-primary); }
+  .ns-settings-content { padding: 10px 12px; }
+  /* 关于里的路径长，窄窗口里让标签独占一行、值整行显示 */
+  .ns-about-row { flex-wrap: wrap; }
+  .ns-about-label { width: 100%; }
+  .ns-about-value { flex: 1 1 100%; }
+}
+
+
+/* ==================== M11 · 顶栏「队列」：一颗钮 + 弹出面板（参考端 queue-panel.css 同形态） ====================
+ * 顶栏图标钮带右上角徽标；面板钉在顶栏下方那一片浮层，一行一发 = 缩略格 + 主列 + 右列动作钮。
+ * 展开才轮询与订阅进度流（收口在 lib/queue-panel.ts），这一层只管形态。 */
+.ns-queue-toggle {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd); border-radius: 7px;
+  color: var(--ns-fg); font-size: 12px; cursor: pointer;
+}
+.ns-queue-toggle:hover { background: var(--ns-field-hover); border-color: var(--ns-field-bd-hover); color: var(--ns-fg-strong); }
+.ns-queue-toggle[hidden] { display: none; }
+.ns-queue-badge {
+  position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px;
+  display: grid; place-items: center; background: var(--ns-primary); color: #fff;
+  border-radius: 8px; font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.ns-queue-badge[hidden] { display: none; }
+.ns-queue {
+  position: absolute; top: 100%; right: 12px; z-index: 9690;
+  width: 420px; max-width: calc(100vw - 24px); max-height: min(70vh, 640px);
+  display: flex; flex-direction: column;
+  background: var(--ns-panel); border: 1px solid var(--ns-border); border-radius: 10px;
+  box-shadow: var(--ns-pop-shadow); overflow: hidden;
+}
+.ns-queue[hidden] { display: none; }
+.ns-queue-head {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-queue-title { font-size: 13px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-queue-note { font-size: 11px; color: var(--ns-dim); }
+.ns-queue-mem {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-bottom: 1px solid var(--ns-border-3); font-size: 11px;
+}
+.ns-queue-mem-item { color: var(--ns-dim); font-variant-numeric: tabular-nums; }
+.ns-queue-mem-item.warn { color: var(--ns-warn); }
+.ns-queue-mem-item.crit { color: var(--ns-err); }
+.ns-queue-mem-clear {
+  margin-left: auto; padding: 3px 10px; background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd); border-radius: 6px;
+  color: var(--ns-fg); font-size: 11px; cursor: pointer;
+}
+.ns-queue-mem-clear:hover { background: var(--ns-field-hover); border-color: var(--ns-field-bd-hover); color: var(--ns-fg-strong); }
+.ns-queue-mem-clear[disabled] { opacity: .6; cursor: default; }
+.ns-queue-list {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 4px; padding: 6px;
+}
+.ns-queue-empty { padding: 18px 12px; text-align: center; color: var(--ns-muted); font-size: 12px; }
+.ns-queue-empty[hidden] { display: none; }
+.ns-queue-day { padding: 6px 6px 2px; font-size: 10px; letter-spacing: .04em; color: var(--ns-dim); }
+.ns-queue-row {
+  display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 8px;
+  padding: 6px; border: 1px solid transparent; border-radius: 8px;
+}
+.ns-queue-row:hover { background: var(--ns-raised); border-color: var(--ns-border); }
+.ns-queue-thumb {
+  width: 46px; height: 46px; background: var(--ns-sunken);
+  border: 1px solid var(--ns-border); border-radius: 6px; overflow: hidden; cursor: pointer;
+}
+.ns-queue-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 成片已被删掉的历史行：一格明说「已删」的占位，不拿碎图占位 */
+.ns-queue-thumb-gone { display: flex; align-items: center; justify-content: center; cursor: default; }
+.ns-queue-thumb-gone-mark { color: var(--ns-dim); font-size: 11px; letter-spacing: 1px; }
+.ns-queue-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ns-queue-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ns-queue-kind {
+  flex: none; padding: 1px 6px; border: 1px solid var(--ns-border); border-radius: 999px;
+  color: var(--ns-dim); font-size: 10px;
+}
+.ns-queue-label {
+  flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: var(--ns-fg-strong);
+}
+.ns-queue-prompt {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: var(--ns-dim);
+}
+.ns-queue-meta { display: flex; gap: 8px; font-size: 11px; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
+.ns-queue-bar { height: 4px; border-radius: 2px; background: var(--ns-fill-7); overflow: hidden; }
+.ns-queue-bar[hidden] { display: none; }
+.ns-queue-bar > div { height: 100%; background: var(--ns-primary); transition: width .2s; }
+.ns-queue-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ns-queue-status { font-size: 11px; color: var(--ns-dim); white-space: nowrap; }
+.ns-queue-status-done { color: var(--ns-ok); }
+.ns-queue-status-failed { color: var(--ns-err); }
+.ns-queue-actions { display: flex; gap: 4px; }
+.ns-queue-act {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+  background: var(--ns-field); border: 1px solid var(--ns-field-bd); border-radius: 5px;
+  color: var(--ns-fg); font-size: 11px; text-decoration: none; cursor: pointer;
+}
+.ns-queue-act:hover { background: var(--ns-field-hover); border-color: var(--ns-field-bd-hover); color: var(--ns-fg-strong); }
+.ns-queue-drop { padding: 2px 6px; }
+@media (max-width: 720px) {
+  .ns-queue { position: fixed; top: 48px; right: 8px; left: 8px; width: auto; max-height: 62vh; }
+  .ns-queue-thumb { display: none; }
+  .ns-queue-row { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* ============ M13「3D 姿势」页（源 studio/web/pose/pose.css 逐条搬，类名不改名） ============
+   画布吃满整页的 iframe 舞台 + 画布上的两条透明工具条与弹层 + 姿势库 / 道具弹窗 + 缺包提示。
+   颜色一律取 :root 的 --ns-* token，页面自身不引入第二套色板。
+   这一族必须住在顶层：M13 搬样式时整段落进了上面队列页那条 @media (max-width: 720px) 里，
+   桌面宽度下一条都不生效 —— 画布没有尺寸规则（iframe 落回浏览器默认矮块）、工具条与弹层裸奔，
+   就是「UI 乱七八糟」。 */
+
+/* 页壳吃满整页（画布 .ns-canvas-page / 生成页 .ns-gen-page 同一手法，44px 是顶栏）。
+   参考端这一条写 height:100% 是成立的 —— 参考端的页面容器有确定高度；目标端 #app 没有，百分比落空，
+   舞台那条 flex:1 跟着塌成一小块。满幅同时撤 #app 的 1180px 夹档与 16px 内边距：画布跟着窗口走。 */
+#app:has(.ns-pose) {
+  padding: 0;
+  max-width: none;
+}
+
+.ns-pose {
+    position: relative;   /* 工具条与弹层浮在画布上，靠这一条定位 */
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 44px);
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+}
+
+.ns-pose-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border: 1px solid var(--ns-border-soft);
+    border-radius: 8px;
+    background: var(--ns-raised);
+    color: var(--ns-fg);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.ns-pose-btn:hover { background: var(--ns-field-hover); border-color: var(--ns-accent); }
+
+.ns-pose-btn:disabled { opacity: .45; cursor: default; }
+
+.ns-pose-btn-primary {
+    border-color: var(--ns-primary);
+    background: var(--ns-primary-soft);
+    color: var(--ns-primary-fg);
+}
+
+.ns-pose-btn-primary:hover { background: var(--ns-primary); color: #fff; }
+
+.ns-pose-name {
+    width: 116px;
+    padding: 6px 9px;
+    border: 1px solid var(--ns-field-bd);
+    border-radius: 8px;
+    background: var(--ns-field);
+    color: var(--ns-fg);
+    font: inherit;
+    font-size: 13px;
+}
+
+.ns-pose-stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+}
+
+.ns-pose-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #000;
+}
+
+/* 浅色外壳里画布底色跟页面走：iframe 挂上到姿势包画出第一帧之间，这里不留一整块黑底 */
+html[data-neo-theme="light"] .ns-pose-frame { background: var(--ns-bg); }
+
+.ns-pose-hint,
+.ns-pose-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 28px;
+    text-align: center;
+    color: var(--ns-dim);
+}
+
+.ns-pose-empty h3 { margin: 0; font-size: 16px; color: var(--ns-fg); }
+
+.ns-pose-empty p { margin: 0; max-width: 560px; line-height: 1.7; }
+
+/* 画布吃满整页：这一页没有固定侧栏，控件都从下面的透明工具条里点开 */
+/* 透明工具条：画布吃满整页，控件从这两条钮上点开弹层。底色是面板色掺透明再模糊，
+   网格与素体从底下透出来；弹层一关，画布上就只剩这两条 */
+.ns-pose-dock {
+    position: absolute;
+    top: 8px;
+    z-index: 3;
+    display: flex;
+    gap: 6px;
+    padding: 4px;
+    border: 1px solid rgb(255 255 255 / 10%);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ns-panel) 55%, transparent);
+    backdrop-filter: blur(8px);
+}
+
+.ns-pose-dock-left { left: 8px; }
+.ns-pose-dock-right { right: 8px; }
+.ns-pose-dock[hidden] { display: none; }   /* 缺包与后端未就绪时整条不出：那时每个控件都只会失败 */
+
+.ns-pose-dock-btn { background: transparent; border-color: transparent; }
+.ns-pose-dock-btn:hover { background: rgb(255 255 255 / 10%); border-color: var(--ns-accent); }
+.ns-pose-dock-btn-on { background: var(--ns-primary-soft); border-color: var(--ns-primary); }
+
+/* 弹层：浮在画布上的一扇面板，一次只留一扇，Esc / 点弹层外 / 再点同一条钮都关。
+   左侧两扇（角色与外观、道具）贴在左上工具条下面，右侧三扇（保存姿势、导出图组、画布状态）
+   贴在右上工具条下面，弹层里自己滚。「姿势库」那条钮不开弹层，直接开整屏那扇姿势库弹窗 */
+.ns-pose-pop {
+    position: absolute;
+    top: 52px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(340px, calc(100% - 16px));
+    max-height: calc(100% - 62px);
+    overflow: auto;
+    padding: 10px;
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ns-panel) 84%, transparent);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+}
+
+.ns-pose-pop-left { left: 8px; }
+.ns-pose-pop-right { right: 8px; }
+.ns-pose-pop[hidden] { display: none; }
+
+.ns-pose-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.ns-pose-pop-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--ns-dim);
+}
+
+.ns-pose-pop-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+}
+
+.ns-pose-head {
+    margin-top: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--ns-dim);
+}
+
+.ns-pose-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--ns-border);
+}
+
+.ns-pose-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.ns-pose-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 168px;
+    overflow-y: auto;
+}
+
+.ns-pose-item {
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: 13px;
+    color: var(--ns-fg);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ns-pose-item:hover { background: var(--ns-field-hover); }
+
+.ns-pose-item-on {
+    border-color: var(--ns-accent);
+    background: var(--ns-field);
+}
+
+/* 行里的名字与出处角标：一条姿态是库里预设、本机的存档还是云端取回的，行末要分得出来 */
+.ns-pose-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ns-pose-item-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 本机存档那一行：名字占满剩余宽度，两颗动作小钮钉在行末（套用 / 删除） */
+.ns-pose-item-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ns-pose-item-acts {
+    flex: none;
+    margin-left: auto;
+    display: flex;
+    gap: 4px;
+}
+
+.ns-pose-row-origin {
+    flex: none;
+    margin-left: auto;
+    padding: 0 5px;
+    border-radius: 5px;
+    font-size: 10px;
+    color: #0b1220;
+}
+
+/* 姿势库弹窗里那一列本机存档整块滚：本机存档攒多了吃不下，不在弹窗里嵌第二层滚动。
+   这一列吃弹窗里剩下的高度 —— 这一列里别再有第二样控件跟着 grow，搜索框与「加载更多」都是它的直接子行 */
+.ns-pose-pose-list {
+    max-height: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+/* 搜索框是这一列的固定一行：它是列表那份 flex: 1 1 auto 的同层兄弟，flex: 1 在这里是纵向的 grow，
+   列表空无一物时输入框就被拉成一整块。弹窗的搜索框钉在标题栏右侧（见下面 .ns-libmodal-titlebar 那一条），
+   这一列的输入框与它不共用样式 */
+.ns-pose-list-search {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--ns-field-bd);
+    border-radius: 8px;
+    background: var(--ns-field);
+    color: var(--ns-fg);
+    font: inherit;
+    font-size: 13px;
+}
+
+.ns-pose-list-more {
+    justify-self: start;
+    font-size: 12px;
+}
+
+.ns-pose-list-more[hidden] { display: none; }
+
+/* 搜不到时那一行就一句实话：不出行框、不可点，颜色比行淡一档 */
+.ns-pose-item-empty {
+    padding: 4px 8px;
+    cursor: default;
+    font-size: 12px;
+    color: var(--ns-dim);
+}
+
+.ns-pose-item-empty:hover { background: none; }
+
+.ns-pose-blank {
+    padding: 6px 8px;
+    font-size: 12px;
+    color: var(--ns-dim);
+}
+
+/* 筛选 chip（库来源 / 基座 / 来源 / 分组 / 道具分类）：整屏弹窗里的筛选点着走 —— 下拉要点开再挑一项，
+   chip 让这一下点击直接落在档位名上。chip 是按钮，与卡片同一把门禁（每遍重画时按当前 ready 态落 disabled） */
+.ns-pose-chip {
+    padding: 4px 11px;
+    border: 1px solid var(--ns-border);
+    border-radius: 999px;
+    background: var(--ns-raised);
+    color: var(--ns-fg);
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.ns-pose-chip:hover { background: var(--ns-field-hover); border-color: var(--ns-accent); }
+
+.ns-pose-chip-on {
+    border-color: var(--ns-primary);
+    background: var(--ns-primary-soft);
+    color: var(--ns-primary-fg);
+}
+
+.ns-pose-chip:disabled { opacity: .45; cursor: default; }
+
+/* 库筛选 chip 全挤在一块里：来源 / 基座 / 来源 三组排同一行，分组 chip 多、自己续行。
+   四组各占一整行会把弹窗头部堆成五行，卡片网格只剩两行能看 */
+.ns-pose-lib-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 7px;
+}
+.ns-pose-lib-chipgroup { display: flex; flex-wrap: wrap; gap: 5px; }
+/* 上面那条 display 压过 UA 的 [hidden]：云端那组来源 chip 收起要显式收 */
+.ns-pose-lib-chipgroup[hidden] { display: none; }
+/* 组间那一条竖线只做视觉分组，不是一档筛选；藏掉的组（云端的来源行）连它一起不占位 */
+.ns-pose-lib-sep { width: 1px; align-self: stretch; background: rgba(255, 255, 255, .12); }
+/* 浅色弹窗里这条竖线落在浅底上：白描边等于画不出分组 */
+html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); }
+.ns-pose-prop-chips { row-gap: 6px; }
+
+/* 道具弹窗（外壳是 js/core/lib-modal.js）：名字行、分类 chip 行、数量行、一页卡片、页码条、动作行、场上道具清单。
+   一页 PROP_PAGE_SIZE 件，卡片网格自己滚，页码条与动作行钉在网格下方不跟着滚。
+   搜索框不在这一页里 —— 它钉在弹窗标题栏右侧（见下面 .ns-libmodal-titlebar 那一条） */
+.ns-pose-proppane {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto;
+    gap: 8px;
+    padding: 10px;
+    overflow: hidden;
+}
+
+.ns-pose-prop-tools {
+    display: flex;
+    gap: 8px;
+}
+
+.ns-pose-prop-tools .ns-pose-name {
+    flex: 1 1 140px;
+    min-width: 0;
+}
+
+/* 一格只放得下三张：图上认得出长棍与手枪，就不用猜下拉里那行字是哪件道具 */
+.ns-pose-prop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    grid-auto-rows: minmax(96px, auto);
+    align-content: start;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.ns-pose-prop-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--ns-border);
+    border-radius: 8px;
+    background: var(--ns-raised);
+    font: inherit;
+    color: var(--ns-fg);
+    text-align: center;
+    cursor: pointer;
+}
+
+.ns-pose-prop-card:hover { border-color: var(--ns-accent); }
+
+.ns-pose-prop-card:disabled { opacity: .45; cursor: default; }
+
+.ns-pose-prop-pic {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    min-height: 64px;
+    border-radius: 6px;
+    background: #000;
+    overflow: hidden;
+}
+
+/* contain 不是 cover：道具是细长件（长棍 1.6m、手枪 0.28m），裁成方图就只剩一截。
+   预览图由 tools\pose_prop_clay.mjs 统一渲成灰底白膜；这条滤镜留给还没重渲的那批（云端旧的来源图），
+   原色混进一页就是一块彩色马赛克，去掉颜色至少让形状读得出来 */
+.ns-pose-prop-thumb {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: grayscale(1);
+}
+
+.ns-pose-prop-noimg {
+    font-size: 11px;
+    color: var(--ns-dim);
+}
+
+.ns-pose-prop-label {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ns-pose-prop-badge {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 10px;
+    color: #0b1220;
+    background: #7fb3d6;
+    pointer-events: none;
+}
+
+.ns-pose-prop-meta,
+.ns-pose-prop-blank {
+    margin: 0;
+    font-size: 11px;
+    color: var(--ns-dim);
+}
+
+/* 页码条：首末各三颗、当前页前后各一颗，空档用省略号接上；一页装得下整条不出 */
+.ns-pose-prop-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.ns-pose-prop-pager[hidden] { display: none; }
+
+.ns-pose-prop-page {
+    min-width: 30px;
+    padding: 3px 8px;
+    font-size: 12px;
+}
+
+.ns-pose-prop-page:disabled { opacity: .45; }
+
+.ns-pose-prop-page-on {
+    border-color: var(--ns-accent);
+    background: var(--ns-primary-soft);
+    color: var(--ns-accent);
+}
+
+/* 页码条中间那段空档：首页三颗 + 当前页前后各一颗 + 末页三颗，接不上的地方用省略号 */
+.ns-pose-prop-page-dots {
+    padding: 0 2px;
+    font-size: 12px;
+    color: var(--ns-muted);
+    user-select: none;
+}
+
+.ns-pose-prop-jump { padding: 3px 6px; }
+
+.ns-pose-prop-pager > .ns-pose-prop-jump:first-child svg { transform: rotate(180deg); }
+
+.ns-pose-prop-gap {
+    padding: 0 2px;
+    font-size: 12px;
+    color: var(--ns-dim);
+}
+
+.ns-pose-prop-added {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 160px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ns-border);
+    overflow: auto;
+}
+
+.ns-pose-sel {
+    min-width: 0;
+    flex: 1;
+    padding: 6px 8px;
+    border: 1px solid var(--ns-field-bd);
+    border-radius: 8px;
+    background: var(--ns-field);
+    color: var(--ns-fg);
+    font: inherit;
+    font-size: 13px;
+}
+
+.ns-pose-sel:disabled { opacity: .45; }
+
+.ns-pose-checkrow {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    color: var(--ns-fg);
+}
+
+.ns-pose-check { accent-color: var(--ns-accent); }
+
+.ns-pose-checkrow:has(.ns-pose-check:disabled) { opacity: .45; }
+
+.ns-pose-formats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+}
+
+.ns-pose-format {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ns-fg);
+}
+
+.ns-pose-state {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.ns-pose-state-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.ns-pose-state-key { color: var(--ns-dim); }
+
+.ns-pose-state-val {
+    color: var(--ns-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ns-pose-notice {
+    padding: 8px 10px;
+    border: 1px solid var(--ns-accent);
+    border-radius: 8px;
+    background: var(--ns-primary-soft);
+    color: var(--ns-primary-fg);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* 本机姿势文件的选择框：只当「本机姿势文件…」那颗钮的选文件器（按钮自己 .click()），
+   框子不排在画布上 —— 不钉这一条，画布左下角就挂着一颗原生「选择文件」 */
+.ns-pose-file { display: none; }
+
+/* 姿势库弹窗的内容（外壳是 js/core/lib-modal.js，样式取本页面自己的 --ns-* 色板）：
+   上半是库的卡片网格（预设 / 云端），下半是本机存档那一列，两边共用一条装载路。
+   卡片网格里每张缩略图按库自己的路径拼地址，缺图的那一档留一个占位槽，卡片不会被撑歪 */
+.ns-pose-libpane {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    overflow: auto;
+}
+
+/* 上半吃弹窗剩下的空间，卡片网格在里面滚；下半是本机存档，给一条下沿线与一个下限高度，
+   存档很少时它缩成一小条，多了就在自己里面滚，不跟卡片网格抢高度。
+   行距 6px：筛选块、条数行、卡片网格三层各占一行的话，头部就把网格挤成两行 */
+.ns-pose-lib-preset {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.ns-pose-lib-local {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-height: 140px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ns-border);
+}
+
+/* 两扇弹窗的搜索框钉在标题栏右侧（插槽见 studio/style.css 的 .ns-libmodal-titlebar-slot）：
+   内容区不再为它留一行，工具行只剩筛选与名字框 */
+.ns-libmodal-titlebar .ns-pose-lib-search,
+.ns-libmodal-titlebar .ns-pose-prop-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 5px 9px;
+    border: 1px solid var(--ns-field-bd);
+    border-radius: 8px;
+    background: var(--ns-field);
+    color: var(--ns-fg);
+    font: inherit;
+    font-size: 13px;
+}
+
+.ns-pose-lib-blank {
+    margin: 0;
+    padding: 14px 4px;
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--ns-dim);
+}
+
+.ns-pose-lib-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+    gap: 10px;
+}
+
+.ns-pose-lib-group-title {
+    grid-column: 1 / -1;
+    margin: 6px 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--ns-dim);
+}
+
+.ns-pose-lib-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--ns-border);
+    border-radius: 8px;
+    background: var(--ns-raised);
+    font: inherit;
+    color: var(--ns-fg);
+    text-align: left;
+    cursor: pointer;
+}
+
+.ns-pose-lib-card:hover { border-color: var(--ns-accent); }
+
+.ns-pose-lib-thumb,
+.ns-pose-lib-noimg {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 6px;
+}
+
+.ns-pose-lib-thumb {
+    display: block;
+    object-fit: cover;
+    background: #000;
+}
+
+.ns-pose-lib-thumbbox { position: relative; }
+
+/* 参考图角标：预览是姿势仓库对参考图的渲染，图上的人数可以比副标题多，角上说一句 */
+.ns-pose-lib-ref {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 10px;
+    color: var(--ns-dim);
+    background: rgb(0 0 0 / 62%);
+    pointer-events: none;
+}
+
+/* 预设 / 本地角标：预设 pose-lib 与本地 pose-lab 并成一份后，卡片要分得出一条姿态是随仓库发的还是本机自己写的 */
+.ns-pose-lib-origin-badge {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 10px;
+    color: #0b1220;
+    pointer-events: none;
+}
+
+.ns-pose-lib-origin-ship { background: #6b7a90; }
+.ns-pose-lib-origin-lab { background: #7fd6a0; }
+.ns-pose-lib-origin-cloud { background: #7fb3d6; }
+
+/* 来源开关排在筛选行最前：本机 / 云端两条词短，给它一档窄宽度，搜索框继续吃掉行宽 */
+.ns-pose-lib-source { flex: 0 0 auto; }
+
+
+/* 无预览的卡片没有缩略图那层相对定位，包一层与 thumbbox 同职责的壳，角标的绝对定位才有祖先 */
+.ns-pose-lib-noimgbox { position: relative; }
+
+.ns-pose-lib-noimg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--ns-dim);
+    background: var(--ns-field);
+}
+
+.ns-pose-lib-label,
+.ns-pose-lib-tags {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ns-pose-lib-label { font-size: 12px; }
+
+.ns-pose-lib-tags { font-size: 11px; color: var(--ns-dim); }
+
+.ns-pose-lib-more { justify-self: start; }
+
+.ns-pose-lib-grid[hidden],
+.ns-pose-lib-blank[hidden],
+.ns-pose-lib-more[hidden] { display: none; }
+
+/* ===== 移动端：画布照旧吃满整页，两条透明工具条与弹层就是这一页的全部界面。
+   窄屏上弹层铺到近整幅，工具条允许换行 —— 换行只往下长，不吃画布的宽度 ===== */
+@media (max-width: 720px) {
+    .ns-pose { height: calc(100dvh - 44px); }   /* 手机端吃动态视口：100vh 在移动浏览器里含地址栏，画布底部会被裁掉 */
+    .ns-pose-dock {
+        top: 6px;
+        flex-wrap: wrap;
+        max-width: calc(50% - 10px);
+    }
+    .ns-pose-pop {
+        top: 46px;
+        width: calc(100% - 12px);
+        max-height: calc(100% - 54px);
+    }
+    .ns-pose-pop-left,
+    .ns-pose-pop-right { left: 6px; right: 6px; }
+    .ns-pose-list {
+        max-height: 116px;
+    }
+    .ns-pose-name {
+        width: 100%;
+    }
+}
+
+/* ================= M24 开机向导（views/wizard.ts） =================
+   步骤条 + 一步一块正文 + 底部导航。颜色只吃 :root 的 --ns-* token（无写死色值）；
+   取件进度条复用 .ns-modelhub-bar-* 那套视觉，向导自己不再画一套。 */
+.ns-wizard-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 2px; }
+.ns-wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ns-wizard-step {
+  border: 1px solid var(--ns-border); border-radius: 999px; padding: 4px 12px;
+  background: transparent; color: var(--ns-muted); cursor: pointer; font-size: 12px;
+}
+.ns-wizard-step.is-on { border-color: var(--ns-accent); color: var(--ns-fg); }
+.ns-wizard-step.is-done { color: var(--ns-ok); }
+.ns-wizard-step:disabled { opacity: .5; cursor: not-allowed; }
+.ns-wizard-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.ns-wizard-title { font-size: 15px; font-weight: 600; color: var(--ns-fg); }
+.ns-wizard-sub { font-size: 12px; color: var(--ns-muted); }
+.ns-wizard-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-wizard-label { font-size: 12px; color: var(--ns-muted); }
+.ns-wizard-summary { font-size: 13px; color: var(--ns-fg); }
+.ns-wizard-note { font-size: 12px; color: var(--ns-muted); }
+.ns-wizard-ok { font-size: 13px; color: var(--ns-ok); }
+.ns-wizard-bad { font-size: 13px; color: var(--ns-err); }
+.ns-wizard-list { display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow: auto; }
+.ns-wizard-gap-row {
+  display: grid; grid-template-columns: 1fr 90px 80px 60px; gap: 8px; align-items: center;
+  padding: 5px 8px; border: 1px solid var(--ns-border); border-radius: 6px; font-size: 12px;
+}
+.ns-wizard-gap-id { color: var(--ns-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-wizard-gap-role { color: var(--ns-muted); }
+.ns-wizard-gap-size { color: var(--ns-muted); text-align: right; }
+.ns-wizard-gap-flag { text-align: center; border-radius: 999px; padding: 1px 8px; font-size: 11px; }
+.ns-wizard-gap-flag.is-required { color: var(--ns-err); border: 1px solid var(--ns-err); }
+.ns-wizard-gap-flag.is-optional { color: var(--ns-muted); border: 1px solid var(--ns-border); }
+.ns-wizard-hub-state { font-size: 11px; border-radius: 999px; padding: 1px 8px; }
+.ns-wizard-hub-state.is-running { color: var(--ns-accent); }
+.ns-wizard-hub-state.is-verifying { color: var(--ns-warn); }
+.ns-wizard-hub-state.is-queued { color: var(--ns-muted); }
+.ns-wizard-bar { height: 6px; border-radius: 999px; background: var(--ns-sunken); overflow: hidden; }
+.ns-wizard-bar-fill { height: 100%; background: var(--ns-accent); transition: width .3s; }
+.ns-wizard-nav { display: flex; gap: 8px; margin-top: 14px; }
+.ns-wizard-nav-gap { flex: 1 1 auto; }
+
+/* ===== M15 反推两条页（图片 / 视频）：骨架吃生成页那一副（.ns-gen-*），这里只补两块 ——
+   反推结果卡（.ns-rev-*）与视频反推页（.ns-revvid-*，形态照参考端 reverse-video/reverse-video.css）。
+   类名沿用参考端同族不改名，色值只吃 :root 的 --ns-* token，浅色档自动跟上。 ===== */
+.ns-rev-card {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--ns-panel);
+  border: 1px solid var(--ns-border);
+  border-radius: 10px;
+}
+
+.ns-rev-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ns-rev-title {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ns-fg-strong);
+}
+
+/* 状态行：把「几帧、哪一发写的、写进了哪个文件」一行说完，长就裁掉 */
+.ns-rev-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ns-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-rev-acts {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.ns-rev-text,
+.ns-rev-think-text {
+  margin: 0;
+  padding: 10px 12px;
+  min-height: 44px;
+  background: var(--ns-code);
+  border: 1px solid var(--ns-border-3);
+  border-radius: 8px;
+  color: var(--ns-fg);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ns-rev-think { display: flex; flex-direction: column; gap: 6px; }
+.ns-rev-think[hidden] { display: none; }
+.ns-rev-think > summary { font-size: 12px; color: var(--ns-faint); cursor: pointer; }
+.ns-rev-think-text { max-height: 220px; overflow: auto; color: var(--ns-dim); }
+
+/* ---- 视频反推页（参考端 .ns-revvid-*）：整页就一条居中竖列 ——
+   播放器 → 时间窗滑轨 → 帧数 chips 与动作 → 帧预览条 → 结果框 → 状态句 → 起手卡片。
+   本页不给自己定死高度：超出视口的那一段交给舞台那根条（.ns-gen-stage），
+   正文流回来时由 JS 把舞台滚到结果框底沿（见 views/reverse-video.ts 的 followStream）。 ---- */
+.ns-revvid-main,
+.ns-revvid-out-box,
+.ns-revvid-status,
+.ns-revvid-empty {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ns-revvid-main[hidden],
+.ns-revvid-out-box[hidden],
+.ns-revvid-empty[hidden] { display: none; }
+
+/* 播放器 / 结果框 / 状态句同一条居中列（参考端 min(720px, 100%)） */
+.ns-revvid-video-box,
+.ns-revvid-out-box,
+.ns-revvid-status {
+  width: min(720px, 100%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ns-revvid-out-box,
+.ns-revvid-status { justify-self: center; }
+
+.ns-revvid-video {
+  align-self: center;
+  width: 100%;
+  max-height: 40vh;
+  border: 1px solid var(--ns-border);
+  border-radius: 10px;
+  background: #000;   /* 播放器底色：解码器起不来的时候是一片黑，不给它留白的 */
+}
+
+/* 时间窗滑轨：两个手柄拖出采样窗口，拖到哪儿播放器就跳到那一帧预览。
+   手柄是绝对定位的圆钮，靠内联 left 百分比站队（paintRange 是唯一的落位出口） */
+.ns-revvid-timeline {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ns-revvid-range {
+  font-size: 12px;
+  color: var(--ns-dim);
+  font-variant-numeric: tabular-nums;   /* 秒数读数对齐：拖动手时数字不左右抖 */
+}
+
+.ns-revvid-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ns-revvid-track {
+  position: relative;
+  height: 28px;
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 8px;
+  background: var(--ns-field);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ns-revvid-track.dragging { cursor: grabbing; }
+
+/* 键盘走查：钮与滑轨在键盘导航时亮焦点环（与参考端那族同款，鼠标点击不亮） */
+.ns-revvid-btn:focus-visible,
+.ns-revvid-chip:focus-visible { outline: 2px solid var(--ns-accent); outline-offset: 2px; }
+.ns-revvid-track:focus-visible { outline: 2px solid var(--ns-primary); outline-offset: 2px; }
+
+.ns-revvid-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 7px;
+  background: var(--ns-primary-soft);
+  border-inline: 2px solid var(--ns-primary);
+  pointer-events: none;
+}
+
+.ns-revvid-handle {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 22px;
+  margin-left: -7px;
+  transform: translateY(-50%);
+  border: 1px solid var(--ns-primary-fg);
+  border-radius: 5px;
+  background: var(--ns-primary);
+  pointer-events: none;
+}
+
+/* 刻度只反映「这一批会抽在哪几秒」：帧数一换、窗一拖、画面一 seek 都重画 */
+.ns-revvid-ticks { position: absolute; inset: 0; pointer-events: none; }
+
+.ns-revvid-tick {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ns-primary);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.ns-revvid-counts {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ns-revvid-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 8px;
+  background: var(--ns-raised);
+  color: var(--ns-fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ns-revvid-btn:hover { background: var(--ns-field-hover); border-color: var(--ns-accent); }
+.ns-revvid-btn:disabled { opacity: 0.45; cursor: default; }
+/* native hidden 要真收起来：上面这条给了 display，author 规则压过 UA 的 [hidden]（换视频钮跟着「有没有视频」收放） */
+.ns-revvid-btn[hidden] { display: none; }
+.ns-revvid-icon { padding: 6px 8px; }
+
+/* 抽出来的帧只在这里看一眼：不进素材库，落点在 .rp.txt 的正文里 */
+.ns-revvid-frames {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.ns-revvid-frames[hidden] { display: none; }
+
+.ns-revvid-frame {
+  margin: 0;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.ns-revvid-frame img {
+  width: 128px;
+  height: 82px;
+  object-fit: cover;
+  border: 1px solid var(--ns-border);
+  border-radius: 8px;
+  background: var(--ns-field);
+}
+
+.ns-revvid-frame figcaption {
+  font-size: 11px;
+  color: var(--ns-dim);
+  font-variant-numeric: tabular-nums;   /* 时间戳标签按秒对齐，不逐张跳位 */
+}
+
+/* 结果框是「有结果才出现」的一栏：没正文时整块收起（含语言 chip），与播放器同一条居中列。
+   页面就这一条竖列，出结果也不套外框 —— 标题行与正文直接站在页面上 */
+.ns-revvid-out-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ns-dim);
+}
+
+.ns-revvid-out-head .ns-revvid-btn {
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+/* 语言 chip 挤在结果框标题里：反推中途换语言重跑就是这一位，不给它单独一行面板 */
+.ns-revvid-langs {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.ns-revvid-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 999px;
+  background: var(--ns-field);
+  color: var(--ns-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ns-revvid-chip.is-on {
+  border-color: var(--ns-primary);
+  background: var(--ns-primary-soft);
+  color: var(--ns-primary-fg);
+}
+
+.ns-revvid-out {
+  margin: 0;
+  padding: 0;
+  color: var(--ns-fg);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+/* 状态句在结果框外面：结果框出结果之前是收着的，反推中 / 失败的这一句得看得见 */
+.ns-revvid-status {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ns-dim);
+}
+
+.ns-revvid-empty {
+  padding: 28px;
+  text-align: center;
+  color: var(--ns-dim);
+}
+
+.ns-revvid-empty-icon { font-size: 26px; }
+
+.ns-revvid-empty p {
+  margin: 0;
+  max-width: 560px;
+  line-height: 1.7;
+}
+
+/* 顶栏那一行的视频名胶囊与弱字（参考端 .ns-revvid-source / .ns-revvid-dim） */
+.ns-revvid-source {
+  align-self: center;
+  padding: 3px 9px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 999px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.ns-revvid-dim { color: var(--ns-dim); }
+
+@media (max-width: 720px) {
+    .ns-rev-acts { margin-left: 0; }
+    .ns-revvid-langs { margin-left: 0; }
+    .ns-revvid-frame img { width: 84px; height: 47px; }
+    .ns-revvid-track { height: 40px; }
+    .ns-revvid-video { max-height: 30vh; }
+    .ns-revvid-source { max-width: 160px; }
+}
+
+
+
+/* ==================== M16 · 模型库（标签条 + 家族分组卡 + 目录设置窗） ====================
+ * 家族分组那一形照参考端 model-hub 的 `.neo-hub-ready-family`（一家一段、段头带徽标），
+ * 胶囊 / 搜索 / 摘要沿用队列面板那一套（.ns-queue-chip / .ns-queue-search / .ns-queue-summary），
+ * 目录树那一列照 `.ns-settings-tabs`（选中档半透明蓝底 + inset 描边）。颜色只吃 --ns-* token。 */
+.ns-modelhub-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-modelhub-bar .ns-queue-search { flex: 1 1 200px; }
+.ns-modelhub-groups { display: flex; flex-direction: column; gap: 10px; }
+.ns-modelhub-empty { padding: 16px 0; color: var(--ns-muted); font-size: 13px; }
+
+.ns-modelhub-family {
+  border: 1px solid var(--ns-border); border-radius: 8px;
+  background: var(--ns-panel); overflow: hidden;
+}
+.ns-modelhub-fam-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-bottom: 1px solid var(--ns-border-3);
+  background: var(--ns-panel-2);
+}
+.ns-modelhub-fam-name { font-size: 13px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-modelhub-fam-meta { font-size: 11px; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
+.ns-modelhub-badge {
+  padding: 1px 7px; border-radius: 4px; font-size: 11px;
+  background: var(--ns-sunken); color: var(--ns-dim);
+}
+.ns-modelhub-badge.is-ok { background: var(--ns-primary-soft); color: var(--ns-ok); }
+.ns-modelhub-badge.is-warn { background: var(--ns-warn-bg); color: var(--ns-warn); }
+
+.ns-modelhub-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 10px; border-bottom: 1px solid var(--ns-border-3);
+  font-size: 12px; color: var(--ns-fg);
+}
+.ns-modelhub-row:last-child { border-bottom: none; }
+.ns-modelhub-row:hover { background: var(--ns-hover); }
+.ns-modelhub-role {
+  flex: none; min-width: 74px; padding: 1px 6px; border-radius: 4px;
+  background: var(--ns-fill-1a); color: var(--ns-fg-6); font-size: 11px;
+}
+.ns-modelhub-name { flex: 1 1 240px; min-width: 0; color: var(--ns-fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-modelhub-quant { flex: none; color: var(--ns-cyan); font-size: 11px; }
+.ns-modelhub-size { flex: none; min-width: 58px; text-align: right; color: var(--ns-dim); font-variant-numeric: tabular-nums; }
+.ns-modelhub-dir { flex: 1 1 160px; min-width: 0; color: var(--ns-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-modelhub-tag {
+  flex: none; padding: 1px 6px; border-radius: 4px; font-size: 11px;
+  background: var(--ns-fill-1a); color: var(--ns-accent);
+}
+.ns-modelhub-src { flex: none; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--ns-sunken); color: var(--ns-dim); }
+.ns-modelhub-src.is-manual-file,
+.ns-modelhub-src.is-manual-dir { background: var(--ns-primary-soft); color: var(--ns-primary-fg); }
+.ns-modelhub-src.is-name { background: var(--ns-fill-cyan-08); color: var(--ns-cyan); }
+.ns-modelhub-src.is-none { background: var(--ns-warn-bg); color: var(--ns-warn); }
+/* 逐条的引擎签名徽标：家族卡上的「已验收」是整组的口径，这一枚才是这一发文件的真相 */
+.ns-modelhub-vf { flex: none; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: var(--ns-sunken); color: var(--ns-dim); }
+.ns-modelhub-vf.is-ok { background: var(--ns-primary-soft); color: var(--ns-ok); }
+.ns-modelhub-vf.is-warn { background: var(--ns-warn-bg); color: var(--ns-warn); }
+
+/* 胶囊条自己的展开位 + 收起那几家的汇总行（.ns-queue-chip 的形，弱一档：它是入口不是筛子） */
+.ns-modelhub-more-chip,
+.ns-modelhub-fold-chip { border-style: dashed; }
+.ns-modelhub-more-chip > span:first-child::before { content: "+"; margin-right: 4px; color: var(--ns-faint); }
+.ns-modelhub-fold {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border: 1px dashed var(--ns-border-3); border-radius: 8px;
+  background: var(--ns-sunken);
+}
+.ns-modelhub-fold-text { font-size: 11px; color: var(--ns-muted); }
+
+/* 缺口徽标与补齐视图（M16 续）：徽标是一枚可点的催办（缺才摆），补齐视图照家族卡那一形 */
+.ns-modelhub-gap {
+  border: 1px solid var(--ns-border); border-radius: 4px; padding: 1px 7px; font-size: 11px;
+  background: var(--ns-sunken); color: var(--ns-warn); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.ns-modelhub-gap.is-block { background: var(--ns-warn-bg); border-color: var(--ns-warn); }
+.ns-modelhub-gap-go { color: var(--ns-primary-fg); }
+.ns-modelhub-gap:hover { border-color: var(--ns-orange); }
+.ns-modelhub-rowgap { border: none; padding: 1px 6px; }
+.ns-modelhub-viewchip { border-style: solid; }
+.ns-modelhub-gap-row .ns-modelhub-gap-kind {
+  flex: none; padding: 1px 6px; border-radius: 4px; font-size: 11px;
+  background: var(--ns-fill-1a); color: var(--ns-muted);
+}
+.ns-modelhub-gap-row .ns-modelhub-gap-kind.is-block { background: var(--ns-warn-bg); color: var(--ns-warn); }
+.ns-modelhub-src-link {
+  flex: none; padding: 1px 7px; border-radius: 4px; font-size: 11px; text-decoration: none;
+  background: var(--ns-fill-cyan-08); color: var(--ns-cyan);
+}
+.ns-modelhub-src-link.is-modelscope { background: var(--ns-primary-soft); color: var(--ns-primary-fg); }
+.ns-modelhub-gap-have {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 10px; border-top: 1px dashed var(--ns-border-3); background: var(--ns-sunken);
+}
+.ns-modelhub-gap-have-item { font-size: 11px; color: var(--ns-dim); }
+
+/* ---------- 取件 hub（P1）：补齐视图的进度面板、取件动作与挑文件窗 ---------- */
+.ns-modelhub-hub {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--ns-border-3);
+  border-radius: 8px; background: var(--ns-sunken);
+}
+.ns-modelhub-hub-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ns-modelhub-hub-meta { font-size: 11px; color: var(--ns-dim); }
+.ns-modelhub-hub-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-modelhub-hub-state {
+  flex: none; padding: 1px 7px; border-radius: 4px; font-size: 11px;
+  background: var(--ns-fill-1a); color: var(--ns-muted);
+}
+.ns-modelhub-hub-state.is-running { background: var(--ns-primary-soft); color: var(--ns-primary-fg); }
+.ns-modelhub-hub-state.is-done { background: var(--ns-primary-soft); color: var(--ns-ok); }
+.ns-modelhub-hub-state.is-paused, .ns-modelhub-hub-state.is-cancelled { background: var(--ns-warn-bg); color: var(--ns-warn); }
+.ns-modelhub-hub-state.is-error { background: var(--ns-warn-bg); color: var(--ns-err); }
+.ns-modelhub-hub-name {
+  flex: 1 1 220px; min-width: 0; color: var(--ns-fg-strong);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-modelhub-hub-dir {
+  flex: none; max-width: 40%; font-size: 11px; color: var(--ns-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-modelhub-hub-pct { flex: none; min-width: 44px; text-align: right; color: var(--ns-accent); }
+.ns-modelhub-bar-track { height: 6px; border-radius: 3px; background: var(--ns-fill-1a); overflow: hidden; }
+.ns-modelhub-bar-fill { height: 100%; border-radius: 3px; background: var(--ns-cyan); transition: width .4s ease; }
+.ns-modelhub-hub-prog { font-size: 12px; color: var(--ns-muted); }
+.ns-modelhub-hub-note { font-size: 11px; line-height: 1.5; color: var(--ns-warn); }
+.ns-modelhub-fetch { flex: none; border-style: solid; }
+.ns-modelhub-fetch.is-fetch, .ns-modelhub-fetch.is-resume { color: var(--ns-primary-fg); }
+.ns-modelhub-fetch.is-browse { color: var(--ns-cyan); }
+.ns-modelhub-fetch.is-running, .ns-modelhub-fetch.is-queued, .ns-modelhub-fetch.is-installed {
+  background: var(--ns-fill-1a); color: var(--ns-dim);
+}
+.ns-modelhub-rowpct { flex: none; min-width: 34px; text-align: right; font-size: 11px; color: var(--ns-accent); }
+.ns-modelhub-pick { display: flex; flex-direction: column; gap: 8px; }
+.ns-modelhub-pick-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.ns-modelhub-pick-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left;
+  border: 1px solid var(--ns-border-3); border-radius: 6px; background: var(--ns-raised); cursor: pointer;
+}
+.ns-modelhub-pick-row:hover { border-color: var(--ns-primary-fg); }
+.ns-modelhub-pick-row.is-off { opacity: .55; cursor: not-allowed; }
+.ns-modelhub-pick-path {
+  flex: 1 1 320px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-modelhub-hub-settings { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-modelhub-hub-settings .input { flex: 1 1 220px; min-width: 140px; }
+/* 设置两块（源+端点 / 双源 Token）各占一行：并排会把 Token 格挤成一指宽 */
+.ns-modelhub-hub-settings .ns-modelhub-hub-line { flex: 1 1 100%; }
+/* Token 格走密码型：值不回显，宽度收在一格内（判据在 m17） */
+.ns-modelhub-hub-line input[type="password"] {
+  max-width: 230px; font-family: ui-monospace, Consolas, monospace;
+}
+.ns-modelhub-hub-state.is-queued { background: var(--ns-fill-1a); color: var(--ns-muted); }
+.ns-modelhub-files {
+  margin: 6px 0 0; font-size: 11px; font-family: ui-monospace, Consolas, monospace;
+  color: var(--ns-dim); white-space: pre-wrap;
+}
+.ns-modelhub-pick-empty { font-size: 12px; color: var(--ns-dim); padding: 8px 0; }
+
+
+
+/* ---------- 目录设置窗（一卡三档：卡与档条照设置页那一形 `.ns-settings` / `.ns-settings-tabs`） ---------- */
+.ns-modelhub-settings { display: flex; flex-direction: column; gap: 12px; }
+/* 窗里那一卡比设置页矮一截：设置页是整页版面，这一发只在弹窗里。 */
+.ns-modelhub-win { min-height: 380px; }
+.ns-modelhub-tab { display: flex; flex-direction: column; gap: 8px; }
+.ns-modelhub-count { font-size: 11px; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
+.ns-modelhub-dirs {
+  display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto;
+  padding: 6px; border: 1px solid var(--ns-border-3); border-radius: 8px; background: var(--ns-tip-bg);
+}
+.ns-modelhub-dirline { border-radius: 6px; }
+.ns-modelhub-dirline.is-on { background: var(--ns-raised); }
+.ns-modelhub-dirline-main { display: flex; align-items: center; gap: 6px; }
+.ns-modelhub-dirline-main .ns-modelhub-tree-item { flex: 1; min-width: 0; }
+.ns-modelhub-tree-item {
+  display: flex; align-items: center; gap: 6px; text-align: left;
+  padding: 6px 8px; background: transparent; border: none; border-radius: 6px;
+  color: var(--ns-fg-6); font-size: 12px; cursor: pointer;
+}
+.ns-modelhub-tree-item:hover { background: var(--ns-raised); color: var(--ns-fg-strong); }
+.ns-modelhub-tree-item.active {
+  background: var(--ns-primary-soft); color: var(--ns-fg-strong);
+  box-shadow: inset 2px 0 0 var(--ns-primary);
+}
+.ns-modelhub-dir-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-modelhub-dir-n { flex: none; color: var(--ns-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ns-modelhub-dir-rule { flex: none; max-width: 78px; color: var(--ns-accent); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 就地展开的那一行编辑器：缩进对齐目录名，一眼看得出它是这一行的编辑器而不是新一档 */
+.ns-modelhub-editor { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px 30px; }
+.ns-modelhub-editor-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-modelhub-pick { display: flex; align-items: center; gap: 6px; }
+.ns-modelhub-pick .input { min-width: 132px; }
+.ns-modelhub-more { font-size: 12px; color: var(--ns-muted); }
+.ns-modelhub-more summary { cursor: pointer; }
+.ns-modelhub-sec-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; font-weight: 600; color: var(--ns-fg-strong);
+}
+.ns-modelhub-field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-modelhub-field-label { flex: none; width: 92px; font-size: 12px; color: var(--ns-muted); }
+.ns-modelhub-field .input { flex: 1 1 220px; min-width: 0; }
+.ns-modelhub-checks { display: flex; flex-direction: column; gap: 6px; }
+.ns-modelhub-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ns-modelhub-rules { display: flex; flex-direction: column; gap: 4px; }
+.ns-modelhub-rule-row { display: flex; align-items: center; gap: 8px; }
+.ns-modelhub-rule-row .input { flex: 1 1 180px; min-width: 0; }
+.ns-modelhub-rule-pat { flex: 1 1 220px; min-width: 0; color: var(--ns-fg-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-modelhub-rule-fam { flex: none; min-width: 90px; color: var(--ns-accent); }
+.ns-modelhub-rule-del {
+  flex: none; padding: 2px 7px; border: 1px solid var(--ns-border); border-radius: 5px;
+  background: transparent; color: var(--ns-muted); cursor: pointer;
+}
+.ns-modelhub-rule-del:hover { border-color: var(--ns-err-solid); color: var(--ns-err); }
+@media (max-width: 720px) {
+  .ns-modelhub-editor { padding-left: 8px; }
+  .ns-modelhub-field-label { width: 100%; }
+}
+
+/* ===== 监控页=====
+ * 信息架构照 Strata 的 Monitor：状态条 + 读数卡 + 三块表。类名 .ns-monitor*，
+ * 色值只吃 --ns-* token（深色基准 + 浅色档自动跟上），不写死任何颜色。 */
+.ns-monitor {
+  display: flex; flex-direction: column; gap: 14px;
+  /* 满幅：宽窗口里不在正中留一条 1240px 的窄柱（大窗档再放宽内边距与卡片下限） */
+  width: 100%; padding: 14px 16px 22px;
+}
+.ns-monitor-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ns-monitor-title { margin: 0; font-size: 18px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-monitor-sub { margin: 4px 0 0; font-size: 12px; color: var(--ns-muted); }
+.ns-monitor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* 状态条：引擎态 + 设备 / 家族 / 显卡 / 采集源 / 采样时刻（读数不对时先看「采集源」） */
+.ns-monitor-strip {
+  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
+  padding: 8px 12px; border: 1px solid var(--ns-border); border-radius: 8px;
+  background: var(--ns-panel);
+}
+.ns-monitor-phase {
+  font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--ns-border-soft); color: var(--ns-fg-3); background: var(--ns-fill-1);
+}
+.ns-monitor-phase[data-tone="ok"] { color: var(--ns-ok); border-color: var(--ns-border-soft); background: var(--ns-fill-1); }
+.ns-monitor-phase[data-tone="warn"] { color: var(--ns-warn); border-color: var(--ns-warn-bd); background: var(--ns-warn-bg); }
+.ns-monitor-phase[data-tone="bad"] { color: var(--ns-err); border-color: var(--ns-err-bd); background: var(--ns-err-deep); }
+.ns-monitor-fact { display: inline-flex; align-items: baseline; gap: 5px; font-size: 12px; }
+.ns-monitor-fact-label { color: var(--ns-dim); }
+.ns-monitor-fact-value { color: var(--ns-fg-3); font-variant-numeric: tabular-nums; }
+
+/* 读数卡：主值 + 单位 + 副读数 + 一条 spark（几何在 lib/monitor-view.ts） */
+.ns-monitor-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.ns-monitor-card {
+  display: flex; flex-direction: column; gap: 6px; min-height: 112px;
+  padding: 10px 12px 8px; border: 1px solid var(--ns-border-3); border-radius: 9px;
+  background: var(--ns-panel);
+}
+.ns-monitor-card[data-level="warn"] { border-color: var(--ns-warn-bd); }
+.ns-monitor-card[data-level="crit"] { border-color: var(--ns-err-bd); }
+.ns-monitor-card-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ns-dim); }
+.ns-monitor-card-icon { display: inline-flex; color: var(--ns-accent); }
+.ns-monitor-card-reading { display: flex; align-items: baseline; gap: 6px; min-height: 30px; }
+.ns-monitor-card-value { font-size: 22px; font-weight: 600; color: var(--ns-fg-strong); font-variant-numeric: tabular-nums; }
+.ns-monitor-card-unit { font-size: 12px; color: var(--ns-muted); }
+.ns-monitor-card-sub { font-size: 11px; color: var(--ns-muted); min-height: 16px; font-variant-numeric: tabular-nums; }
+.ns-monitor-spark { display: block; width: 100%; height: 34px; margin-top: auto; overflow: visible; }
+.ns-monitor-spark-line { fill: none; stroke: var(--ns-accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.ns-monitor-spark-area { fill: var(--ns-fill-1); stroke: none; }
+
+/* 三块表：驻留账 / 分阶段 / 近期作业 */
+.ns-monitor-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+.ns-monitor-panel {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px 12px; border: 1px solid var(--ns-border-3); border-radius: 9px;
+  background: var(--ns-panel);
+}
+.ns-monitor-panel-wide { width: 100%; }
+.ns-monitor-panel-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-monitor-panel-note { margin: 0; font-size: 11px; color: var(--ns-dim); }
+.ns-monitor-panel-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ns-monitor-tablewrap { overflow-x: auto; }
+.ns-monitor-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ns-monitor-table th, .ns-monitor-table td { padding: 4px 8px 4px 0; text-align: left; white-space: nowrap; }
+.ns-monitor-table th { font-weight: 500; color: var(--ns-dim); border-bottom: 1px solid var(--ns-border-3); }
+.ns-monitor-table tbody tr:hover { background: var(--ns-fill-1); }
+.ns-monitor-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--ns-fg-3); }
+.ns-monitor-mono { color: var(--ns-fg-3); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ns-monitor-code { color: var(--ns-err); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ns-monitor-status { font-size: 11px; color: var(--ns-fg-3); }
+.ns-monitor-status[data-status="succeeded"] { color: var(--ns-ok); }
+.ns-monitor-status[data-status="failed"], .ns-monitor-status[data-status="cancelled"] { color: var(--ns-err); }
+.ns-monitor-status[data-status="running"], .ns-monitor-status[data-status="queued"] { color: var(--ns-accent); }
+.ns-monitor-empty { margin: 0; padding: 10px 0; font-size: 12px; color: var(--ns-muted); }
+.ns-monitor-foot { margin: 2px 0 0; font-size: 11px; color: var(--ns-dim); font-variant-numeric: tabular-nums; }
+.ns-monitor-log { color: var(--ns-faint); word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+/* 分阶段：名字 / 占比条 / 秒数（条宽 = metrics.stage_seconds 的占比） */
+.ns-monitor-stage { display: grid; grid-template-columns: 84px 1fr 62px; align-items: center; gap: 8px; font-size: 12px; }
+.ns-monitor-stage-name { color: var(--ns-fg-3); overflow: hidden; text-overflow: ellipsis; }
+.ns-monitor-stage-bar { height: 6px; border-radius: 3px; background: var(--ns-fill-4); overflow: hidden; }
+.ns-monitor-stage-bar > span { display: block; height: 100%; background: var(--ns-accent); }
+.ns-monitor-stage-sec { text-align: right; color: var(--ns-muted); font-variant-numeric: tabular-nums; }
+
+.ns-monitor-hint { margin: 0; font-size: 11px; color: var(--ns-faint); }
+
+/* 大窗档（≥1400px，与首页同一条断点）：满幅铺开 —— 读数卡下限放到 200px（1920 上九张一行）、
+   两块表固定并排各占一半、表格与标题跟着窗口长，右半边不留空地。 */
+@media (min-width: 1400px) {
+  .ns-monitor { padding: 18px 24px 26px; gap: 16px; }
+  .ns-monitor-cards { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .ns-monitor-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ns-monitor-card { min-height: 118px; }
+}
+/* 超宽档（≥1900px）：九张卡正好排成一行，主值与 spark 各放大一档（卡片变宽后读数不该还是小字）。 */
+@media (min-width: 1900px) {
+  .ns-monitor-cards { grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); }
+  .ns-monitor-card-value { font-size: 24px; }
+  .ns-monitor-spark { height: 42px; }
+}
+
+@media (max-width: 720px) {
+  .ns-monitor { padding: 10px 10px 18px; }
+  .ns-monitor-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .ns-monitor-stage { grid-template-columns: 70px 1fr 54px; }
+}

@@ -1,0 +1,121 @@
+/**
+ * job-stream.ts — 作业事件流的收口判据 + 结果区的滚动档（出图页 / 出片页共用件，M16 续）。
+ *
+ * 两件事都只在这一处判，页面不各写一份：
+ *
+ * 1. **事件收口**：壳的 SSE 在终态那一拍**先发 `progress` 再发 `final`**
+ *    （`app/neostudio/stream.py:78-86`），而 `progress` 那份载荷是 `_snapshot_fields` 投出来的。
+ *    它历史上不带 `artifacts`（2026-12-04 补上），页面又一认终态就关流 —— 于是永远只吃到
+ *    没有产物那一份：状态落成「已完成 · 0 张」、舞台空着，图在库与队列面板里躺着（实机踩到）。
+ *    判据：`progress` 报成功但没带产物 = 不收口，等 `final`；带了产物 = 立刻收口（新壳快路）；
+ *    `final` / `timeout` 一律收口（`final` 也没带产物时页面自己去补一发 `engine.job`）。
+ *
+ * 2. **结果区的滚动档**：结果区留最近 `RESULT_BATCH_LIMIT` 发（含打开页面时从历史恢复的），
+ *    新的一发进来把最旧那一发整批发摘掉——出图是分钟级的事，堆到二十张就不是一屏而是翻页。
+ */
+import { mediaArtifacts } from "./media-kind";
+import { jobFamilyLabel } from "./tasks-view";
+import { tf } from "./i18n";
+import type { StudioTaskRow } from "../engine";
+
+/** 引擎的终态集合（`jobs.py:TERMINAL`，前端这一份只认这三个字）。 */
+export const TERMINAL_STATUSES = ["succeeded", "failed", "cancelled"];
+
+export function isTerminalStatus(status: unknown): boolean {
+  return TERMINAL_STATUSES.includes(String(status ?? ""));
+}
+
+/** 这一发事件之后，页面这条流还开不开：`run` = 继续跑，`close` = 收口铺图，
+ *  `await-final` = 已经知道成功了，但这一份没带产物，等 `final`。 */
+export type RunOutcome = "run" | "close" | "await-final";
+
+export function runOutcome(kind: string, status: unknown, names: string[]): RunOutcome {
+  const ev = String(kind ?? "");
+  const st = String(status ?? "");
+  // 流到头了（超时 / 收流）：页面自己收尾，不能再等
+  if (ev === "final" || ev === "timeout") return "close";
+  if (!isTerminalStatus(st)) return "run";
+  if (st !== "succeeded") return "close";               // 失败 / 取消：没有产物可铺
+  if (names.length > 0) return "close";                 // 新壳：progress 就带了产物，立刻铺
+  return "await-final";                                 // 旧壳 / 载荷缺项：等 final 那一份
+}
+
+/** 事件里的媒体产物（sidecar `.json` 不算一张，`api.py:109`）。 */
+export function mediaNamesOf(artifacts: unknown): string[] {
+  return mediaArtifacts(artifacts);
+}
+
+/** 产物的出处：事件带的优先，空了吃作业快照那一份（`engine.job` 兜底）。 */
+export function pickMediaNames(fromEvent: unknown, fromJob: unknown): string[] {
+  const names = mediaNamesOf(fromEvent);
+  return names.length ? names : mediaNamesOf(fromJob);
+}
+
+/* ---------------- 结果区的滚动档 ---------------- */
+
+/** 结果区留最近几发（一发 = 一次作业交回的那一批）。 */
+export const RESULT_BATCH_LIMIT = 4;
+
+export interface ResultBatch {
+  /** 卡上的细注：本次生成是页面现算的参数，恢复的是历史行里的参数 */
+  meta: string;
+  names: string[];
+}
+
+/** 历史行 → 一发（`studio.tasks` 的行 newest-first，进行中的排最前）：
+ *  只吃落点这页的成功发，成片已不在盘上的不铺（摆一张读不出来的破图比空着更糟）。 */
+function batchOfRow(row: StudioTaskRow): ResultBatch | null {
+  if (String(row.status ?? "") !== "succeeded") return null;
+  if (row.missing === true) return null;
+  const names = mediaNamesOf(row.artifacts);
+  if (!names.length) return null;
+  const req = (row.request ?? {}) as Record<string, unknown>;
+  const parts: string[] = [];
+  const fam = jobFamilyLabel(String(row.family ?? ""), null);
+  if (fam) parts.push(fam);
+  const w = Number(req.width) || 0;
+  const h = Number(req.height) || 0;
+  if (w > 0 && h > 0) parts.push(`${w}×${h}`);
+  const seed = Number(req.seed) || 0;
+  if (seed > 0) parts.push(tf("种子 {0}", seed));
+  return { meta: parts.join(" · "), names };
+}
+
+/** 打开页面时从历史恢复最近几发：`page` 是落点（image / video），行序新在前。 */
+export function restoreBatches(rows: unknown, page: string, limit: number = RESULT_BATCH_LIMIT): ResultBatch[] {
+  const out: ResultBatch[] = [];
+  for (const raw of Array.isArray(rows) ? rows : []) {
+    const row = raw as StudioTaskRow;
+    if (String(row.page ?? "") !== String(page)) continue;
+    const batch = batchOfRow(row);
+    if (!batch) continue;
+    out.push(batch);
+    if (out.length >= Math.max(1, Math.floor(Number(limit) || RESULT_BATCH_LIMIT))) break;
+  }
+  return out;
+}
+
+/** 新的一发进结果区（数组新在前）：过档了把最旧那一发整批发摘掉，交回它那些名字让页面收卡。 */
+export function pushBatch(
+  batches: ResultBatch[], batch: ResultBatch, limit: number = RESULT_BATCH_LIMIT,
+): { batches: ResultBatch[]; dropped: string[] } {
+  const cap = Math.max(1, Math.floor(Number(limit) || RESULT_BATCH_LIMIT));
+  const names = batch.names.filter((n) => String(n || ""));
+  const kept = (Array.isArray(batches) ? batches : []).filter((b) => b && b.names.length);
+  if (!names.length) return { batches: kept, dropped: [] };
+  const next = [{ meta: batch.meta, names }, ...kept.filter((b) => b.names.join("|") !== names.join("|"))];
+  const dropped = next.length > cap ? (next[next.length - 1]?.names ?? []) : [];
+  return { batches: next.slice(0, cap), dropped };
+}
+
+/** 删掉一张：那一发空了就整发从档里收掉（剩一堆空壳会让「最近 N 发」说谎）。 */
+export function dropFromBatches(batches: ResultBatch[], name: string): ResultBatch[] {
+  return (Array.isArray(batches) ? batches : [])
+    .map((b) => ({ meta: b.meta, names: b.names.filter((n) => n !== name) }))
+    .filter((b) => b.names.length > 0);
+}
+
+/** 档里现在都躺着哪些文件（页面按它数「结果区几张」、按它收卡）。 */
+export function flattenBatches(batches: ResultBatch[]): string[] {
+  return (Array.isArray(batches) ? batches : []).flatMap((b) => b.names);
+}

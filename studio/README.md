@@ -1,0 +1,147 @@
+# Neo-Studio
+
+自研引擎 `neo-engine-lab` 的**桌面端与 Web 端**。零 ComfyUI：引擎进程内直装量化权重出图出片，
+桌面壳是 **Tauri 2**（Rust + WebView2），形态对齐 Unsloth Studio 的桌面框架。
+
+独立于原版 ComfyUI-Neo-Studio（`F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`），
+互不读写、互不安装、端口与锁名不重叠 → 隔离逐条见 [docs/isolation.md](docs/isolation.md)。
+
+## 模块状态
+
+全局状态唯一真源就是这张表：模块 → 验收要点 → 状态。逐轮判据与落地记录在
+[PROGRESS.md](PROGRESS.md) 与 [docs/migration-plan.md](docs/migration-plan.md)，各模块的现行口径在 `docs/` 对应文档。
+
+| 模块 | 验收要点 | 状态 |
+| --- | --- | --- |
+| 桌面壳（Tauri 2） | 开窗（WebView2）/ sidecar 拉起 + Job Object 回收 / handoff 发现 / 单实例 / 无边框拖动 / 就绪原地接上 / 关窗收引擎 / `open_url` scheme 门 | 完成 |
+| 应用服务（aiohttp） | `/engine/*` 引擎契约 + `/studio/*`（首页版式 / 素材 / 画布 / 配方 / 提示词 / 技能 / LLM / 设置 / 任务 / 模型库 / 遥测）+ 产物文件服务 + 参考上传 + SSE 进度流 + handoff token 鉴权 + 48MB 请求体上限；`pytest` 全绿、`smoke_web.py` 全路由通 | 完成 |
+| Web 端 | 同一份 `web/dist` 由 aiohttp 托管，浏览器直连 + 局域网监听 + 手机配对二维码 | 完成（`smoke_pair.py` 13 项全 PASS） |
+| 前端基座 | `registry` / `lib-modal` / `media-slot` / `preset-picker` / `lightbox` / `icons` / `cache` + `engine.ts` 全路由封装；`tsc --noEmit` 零错、`vite build` 成功 | 完成 |
+| 首页 | 意图卡页 + 原地编辑（卡片增删 / 排序 / 改字 / 列数）落 `home_layout.json`；坏文件回落默认版式不空屏；口径见 [docs/home-cards.md](docs/home-cards.md) | 完成 |
+| 出图页 | 文生图全链路 + 提示词入口 + 结果区灯箱看大图 + 记住最近用的家族与参数 | 完成 |
+| 出片页 | 双流视频 + 帧网格 `17n+5` + 首尾帧锚点 + 记住最近用的家族与参数 | 完成 |
+| 编辑页 | 九发出图（多图编辑 / 机位 / 融合 / 局部重绘带 mask / 姿势 / 删除 / 扩图 / 换头 / 换身）；LoRA 三发钉家族（`loraFamilyFor`）；能力位不足显式 `capability_unsupported` 原码上屏 | 完成 |
+| 画布页 | 纯前端：节点 / 连线 / 生成 / 手势四层 + 撤销；离线可铺可存可重开（逐位还原）、连跑两节点各自收流、400 节点 / 800 连线越限上屏、带 `recipe` 的画布不崩；拖素材落点 + 结果板「摆到画布」 | 完成 |
+| 素材库页 | 树 / 分页 / 缩略图 / 灯箱 / 删除 / `take` 取用链（取用一律走 `POST /studio/media/take`） | 完成 |
+| 提示词库页 | 读侧 + 写侧（存 / 删 / 设封面）+ 送生图 / 送视频交接槽（TTL 120s，不走 URL） | 完成 |
+| 反推页 | 图片反推（逐 token 上屏）+ 视频反推（抽帧带时间戳）；视觉能力只由端点声明、不做校验 | 完成 |
+| 技能页 | 两池清单 + 编辑面板（预设池只读，写侧只认自定义池）；技能 = markdown 正文 + 默认参数 | 完成 |
+| 3D 姿势 | 姿势包 iframe + 存档读写 / 画布截图 / 控制图组 + 送编辑页 | 完成 |
+| 模型库 | 家族 = 引擎签名一条腿（手动规则层整层删除）；签名缓存重扫（默认只清认不出的）；`family` 只做展示分组，能力闸门走 `engine_family`；口径见 [docs/models-library.md](docs/models-library.md) | 完成 |
+| 任务中心 | 队列面板 + 显存/内存读数（NVML 优先）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |
+| LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框 | 完成 |
+| 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业；NVML → `nvidia-smi` → `unavailable` 三级兜底，明账不编数 | 完成 |
+| 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
+| 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
+| 打包发布 | `cargo tauri build` 出 NSIS + 便携 exe；CI workflow；未签名说明 | 进行中（脚本与 workflow 已落盘，未跑发布构建） |
+| 导演页 | 一份三段配方逐段出片；帧数越窗上屏 `frames_invalid`（前置 = 引擎侧锚点原语 E1，在引擎仓库） | 未开工 |
+| 可选追加 | SAM3 分割服务未迁（删除已走「遮罩当第二张参考图」腿，不依赖它）；引擎侧 LoRA 注入已验收、前端已落地 | 按需排期 |
+
+状态取值：`未开工` / `进行中` / `完成`；逐轮判据直接落 [PROGRESS.md](PROGRESS.md)（模块明细与落地记录在
+[docs/migration-plan.md](docs/migration-plan.md)）。改状态同轮在 [PROGRESS.md](PROGRESS.md) 落一行。
+
+## 开发命令（都在仓库根跑）
+
+```powershell
+npm install                      # 装 @tauri-apps/cli
+npm --prefix web install         # 装 vite + typescript
+npm run build:web                # 前端构建 -> web/dist
+npm run tauri:dev                # 桌面壳开发（vite dev + 壳 + 引擎 sidecar 全链路）
+npm run tauri:build              # 打 NSIS 安装器与便携 exe
+
+# Web 端一键起（构建 + 起服务 + 回 URL，逐条见下节「一键启动（Web 端）」）
+pwsh -File scripts\dev-web.ps1                 # → http://127.0.0.1:8765/
+pwsh -File scripts\dev-web.ps1 -Dev            # 加 vite 热更新 → :5173
+pwsh -File scripts\dev-web.ps1 -Smoke          # 三条冒烟全跑
+pwsh -File scripts\dev-web.ps1 -Stop           # 收摊（含端口顺延的孤儿）
+
+python -m pytest -q              # 服务层单测（判据文件见 app/tests 与 tests）
+npm --prefix web run test:js     # 前端判据（判据文件见 web/tests/js）
+powershell -File packaging\build.ps1
+```
+
+> `tauri.conf.json` 的 `beforeDevCommand` / `beforeBuildCommand` 以仓库根为工作目录，
+> 所以 `tauri:dev` / `tauri:build` 必须从仓库根调用。
+
+
+## 一键启动（Web 端）
+
+手动测 Web 端只敲 `scripts\dev-web.ps1` 这一发——仓库根与任意目录都能跑，脚本自己找根。
+
+| 命令 | 干什么 | 落点 |
+| --- | --- | --- |
+| `pwsh -File scripts\dev-web.ps1` | 构建前端 → 起服务（回环）→ 打印 URL | `http://127.0.0.1:8765/` |
+| `… -Dev` | 上面那发 + vite 热更新 | 改 `web/src` 即时生效 → `http://127.0.0.1:5173/` |
+| `… -Listen lan` | 局域网监听，出手机配对直链 | 二维码页 `/pair?token=…`（一次性令牌） |
+| `… -Smoke` | 三条冒烟全跑（`smoke_web` / `smoke_m9` / `smoke_pair`） | 要 GPU 的出图判据自动跳过；pair 那三条要局域网 |
+| `… -Stop` | 收服务与 vite，含端口顺延留下的孤儿进程 | 清 `data/run/dev-web.json` |
+| `… -NoBuild` / `… -Open` | 跳过构建用现成 `web/dist` / 起完直接开浏览器 | 可与上面任意模式叠加 |
+| `… -Port 8799` | 换端口（默认 8765） | — |
+
+- **服务 = `python -m neostudio.launcher`**（`PYTHONPATH` 指 `app/`）：自己拉引擎、自己托管 `web/dist`，
+  首启装引擎约 10–30s。就绪探针是 `/studio/info`；引擎装不起来服务照起，`/engine/*` 显式 503。
+- **端口被占会顺延**：脚本从服务日志读「实际端口」并打出来。`-Dev` 的 vite 代理钉在 8765
+  （`web/vite.config.ts`），顺延之后热更新页的 `/engine` 与 `/studio` 打不通——先 `-Stop` 收干净再起。
+- 日志与状态落 `data/logs/dev-web.*.log` 与 `data/run/dev-web.json`（都在 gitignore 内），
+  不往仓库根丢临时文件。
+- 回环直连不需要 token；要给手机/局域网用就加 `-Listen lan`，脚本把 `direct_url` 打出来。
+- `-Dev` / `-Smoke` / `-Stop` 是 `-Mode` 的别名开关，**开关优先**；`-Mode` 也走位置参数
+  （`pwsh -File scripts\dev-web.ps1 dev` 与 `-Dev` 同效）。
+- `-Stop` 认的是**端口**：`8765..8770` 与 `5173` 上还在听的进程一并收掉（清端口顺延留下的孤儿）。
+  **手动起的 launcher 占着这些端口也会被一起收走**——不想被收就用 `-Port` 换端口起脚本。
+- 手动等价（脚本内部就是这一发，解释器口径见 [RUNTIME.md](RUNTIME.md)）：
+
+  ```powershell
+  python -m pip install aiohttp
+  $env:PYTHONPATH = "$PWD\app"
+  C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe -m neostudio.launcher --port 8765
+  ```
+
+
+## 三层结构
+
+| 层 | 位置 | 职责 |
+| --- | --- | --- |
+| 桌面壳 | `desktop/src-tauri/` | Tauri 2 Rust：建窗、拉起引擎 sidecar、Job Object 回收、handoff 发现、单实例、无边框 |
+| 应用服务 | `app/neostudio/` | aiohttp：`/engine/*`（引擎契约）+ `/studio/*`（素材/配方/设置/任务）+ 静态托管前端 |
+| 前端 | `web/` | Vite + TypeScript，**桌面壳与浏览器共用同一份构建** |
+
+## 目录口径（一个数据目录装下一切）
+
+**数据目录默认 = `<安装目录>/data`**：dev 形态安装目录 = 仓库根，打包形态 = exe 所在目录
+（便携 exe 放哪个盘，数据就跟哪个盘）。解析顺序 **环境变量 `NEO_STUDIO_DATA` > 锚点指针 >
+安装目录默认 > 回落**；安装目录不可写（Program Files 这类只读位置）才回落
+`%APPDATA%\Neo-Studio-Desktop\data`，回落原因在设置页与 `/studio/info` 原样上屏。
+
+| 目录 | 装什么 |
+| --- | --- |
+| `data/input` | 输入素材：上传落点，素材方块「目录」入口从这里挑 |
+| `data/output` | 生成产物：产物文件服务只允许这一根内 |
+| `data/logs` | `service.log` / `tauri.log` |
+| `data/configs` | `studio_config.json`（设置页白名单键） |
+| `data/run` | `desktop_handoff.json`（壳与服务的握手文件） |
+| `data/window.json` | 窗口几何（跨重启保留） |
+
+- 迁移 = 挪 `data/` 这一个目录；设置页只有一个「数据目录」旋钮，留空 = 回到安装目录默认。
+- 锚点 `%APPDATA%\Neo-Studio-Desktop\configs\studio_config.json` 只存 `data_dir` 指针与旧版遗留数据，
+  永不迁；旧版设置首次启动继承过来，旧 `outputs/` `uploads/` 只告知不自动搬。
+- 逐条口径见 [docs/desktop.md](docs/desktop.md) 与 [docs/engine_gaps.md](docs/engine_gaps.md) 第 4 项。
+
+## 事实
+
+- 引擎：`D:\Work\projects\neo-engine-lab`（aiohttp 服务 + 出图 + 双流视频 + 全参考已验收）。
+- 引擎契约：`neo-engine-lab/docs/engine_api.md`（路由、请求体、30+ 错误码、帧网格 `17n+5`）。
+- 模型资产：`F:\models`（引擎 registry 的 `MODEL_ROOT`，本项目配置化，默认沿用）。
+- 桌面框架范本：`C:\Users\tony\.unsloth\studio\`（`src-tauri` / `backend` / `frontend` /
+  `run/desktop_backend.json` / `desktop_capability_cache.json` / `tauri.log`）。
+- 运行解释器与工具链实测见 [RUNTIME.md](RUNTIME.md)。
+
+## 三条铁律（从引擎继承）
+
+1. **不静默降级**：能力位不足、家族认不出、参数越界一律显式错误码上屏，UI 不粉饰。
+2. **零 ComfyUI**：不 import `comfy.*` / `folder_paths` / `server`，不写 `custom_nodes`。
+3. **计划即文档**：模块状态只认 README 表，进展只认 PROGRESS.md，判据证据落 `reports/`。
+
+## 许可
+
+Apache-2.0。不 import、不复制 Unsloth Studio 的 AGPL 源码——其 venv 仅作已装库的运行环境使用。

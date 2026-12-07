@@ -1,0 +1,35 @@
+[project]
+name = "neo-studio"
+version = "0.1.0"
+description = "Neo-Studio desktop + web app for the neo-engine-lab engine (zero ComfyUI)"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "aiohttp>=3.9",
+    # 显存读数要驱动级（NVML）：torch 的 mem_get_info 只含本进程上下文，参考端实测在 Blackwell
+    # 上少报十几 GB（sysinfo.py 第 2 条口径）。纯 Python 封装，读不到就落 None，不影响服务起。
+    # 用 NVIDIA 官方发行版 `nvidia-ml-py`（模块名仍是 `pynvml`）：弃用包 `pynvml` 会装一条
+    # `_pynvml_redirector.pth`，每次解释器启动都喊 FutureWarning，且它自己就依赖 nvidia-ml-py。
+    "nvidia-ml-py>=13",
+]
+
+[project.optional-dependencies]
+# 引擎本体在 D:\Work\projects\neo-engine-lab，其 GPU 依赖由引擎侧声明（见 RUNTIME.md）。
+# 本项目不复制引擎依赖，只在需要进程内直连时把引擎 src 加进 sys.path。
+engine = [
+    "torch>=2.9",
+    "diffusers==0.42.1",
+    "transformers>=5.0",
+    "accelerate>=1.13",
+    "safetensors>=0.5",
+    "comfy-kitchen==0.2.40",
+    "av>=14",
+    "einops",
+]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "app/tests"]
+
+[tool.setuptools]
+packages = ["neostudio"]

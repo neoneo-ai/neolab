@@ -1,0 +1,16 @@
+{
+  "name": "neo-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build",
+    "test:js": "node --test --test-force-exit \"web/tests/js/*.test.mjs\"",
+    "tauri:dev": "tauri dev -c desktop/src-tauri/tauri.conf.json",
+    "tauri:build": "tauri build -c desktop/src-tauri/tauri.conf.json"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

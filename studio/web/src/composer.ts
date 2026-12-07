@@ -1,0 +1,1764 @@
+/** 生成页共用骨架：整页舞台 + 钉在页底的浮动胶囊输入卡。
+ *
+ *  版式照原桌面端出视频页 / 绘画页那副聊天框（.ns-video-dock + .neo-gallery-gm-composer 那一套）：
+ *  结果在舞台里滚，输入卡居中贴页底（980px 上限），状态行空着整条收起，
+ *  起手提示盖在舞台正中、出第一发之后淡出。类名沿用参考端 ns-* 族，两端并排看是同一副骨架。
+ *  只吃 styles.css 的 --ns-* token，不写死色值。
+ */
+import { EngineError, studio, type Caps, type Manifest, type ModelLibraryRow, type ModelRow, type RoleSpecInfo } from "./engine";
+import { libraryRows } from "./lib/model-cache";
+import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilyOf, loraFamilySet, componentCandidates } from "./lib/models-view";
+import { button, clear, el, modal, numberInput, select, textarea, toast } from "./ui";
+import {
+  GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
+  frameGridOf, framesForSeconds, rollSeed, secondsOfFrames, type GenParamSeed,
+} from "./lib/gen-params";
+import { t, tf } from "./lib/i18n";
+import { icon, setIcon } from "./lib/icons";
+import { llmEnabled } from "./lib/llm-view";
+
+/** 页面离场时摘 document 级监听：路由重建页面不会把监听一次次堆在 document 上。 */
+export function onPageLeave(fn: () => void): void {
+  window.addEventListener("neo:page-leave", fn, { once: true });
+}
+
+/** 引擎错误码原样上屏：码与文案同框，不翻译成「生成失败」。 */
+export function errText(exc: unknown): string {
+  const err = exc instanceof EngineError ? exc : null;
+  return `${err?.code ?? "unknown"} · ${err?.message ?? String(exc)}`;
+}
+
+export function errToast(exc: unknown): void {
+  toast(errText(exc));
+}
+
+/** LLM 链的入口胶囊（M11）：闸门只认 `/studio/caps` 的 `features.llm` —— 没密钥时这颗钮根本不出现，
+ *  比「按下去吃一个 409」诚实。后端同一处挡（`llm_key_missing`），两端挡的是同一件事。
+ *  `run` 里自己决定把结果写去哪（提示词框 / 别的槽位）；忙时胶囊改名并禁用，失败原样上屏。 */
+export function llmChip(o: {
+  label: string;
+  title: string;
+  run: () => Promise<void>;
+}): HTMLElement {
+  const label = el("span", { class: "ns-chip-label", text: o.label });
+  const btn = el("button", {
+    class: "ns-chip ns-chip-btn ns-chip-llm",
+    attrs: { type: "button", title: o.title, hidden: "true" },
+  }, [label]) as HTMLButtonElement;
+  btn.addEventListener("click", () => void go());
+  studio.caps()
+    .then((caps: Caps) => { btn.hidden = !llmEnabled(caps); })
+    .catch(() => { btn.hidden = true; });
+
+  async function go(): Promise<void> {
+    btn.disabled = true;
+    label.textContent = t("处理中…");
+    try {
+      await o.run();
+    } catch (exc) {
+      toast(errText(exc));
+    } finally {
+      btn.disabled = false;
+      label.textContent = o.label;
+    }
+  }
+  return btn;
+}
+
+/** chip 行的一枚图标小钮：一个动作的入口该是这么一枚小钮（图标 + 悬浮说明），不该占一颗胶囊。
+ *  忙时禁用，失败原样上屏。`llmGate` 打开时吃 `/studio/caps` 闸门（闸门关着收起）——
+ *  只有真要调模型的动作用它，「存为提示词」这类本地动作不该被 LLM 闸门收起。 */
+export function chipIconBtn(o: {
+  icon: string;
+  title: string;
+  run: () => Promise<void> | void;
+  llmGate?: boolean;
+}): HTMLButtonElement {
+  const btn = el("button", {
+    class: "ns-chip-part ns-chip-part-icon",
+    attrs: { type: "button", title: o.title },
+  }) as HTMLButtonElement;
+  setIcon(btn, o.icon, 12);
+  btn.addEventListener("click", () => void go());
+  if (o.llmGate) {
+    studio.caps()
+      .then((caps: Caps) => { btn.hidden = !llmEnabled(caps); })
+      .catch(() => { btn.hidden = true; });
+  }
+
+  async function go(): Promise<void> {
+    btn.disabled = true;
+    try {
+      await o.run();
+    } catch (exc) {
+      toast(errText(exc));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  return btn;
+}
+
+export type ChipGroupPart = {
+  icon: string;
+  title: string;
+  run: () => Promise<void> | void;
+  llmGate?: boolean;
+};
+
+/** 一体胶囊：一颗文字入口 + 若干枚图标小钮共用一副胶囊壳（`chipIconBtn` 造的件）。
+ *  「提示词 / 骰子抽一条 / 存为提示词」原本三颗胶囊并排 —— 三个入口在 chip 行里抢位置，
+ *  看着像三件事，其实是一件事（这一发的提示词从哪来、往哪去）。收成一副壳里的一体件。 */
+export function chipGroup(o: {
+  label: string;
+  title: string;
+  onLabel: () => void;
+  parts: ChipGroupPart[];
+}): HTMLElement {
+  const head = el("button", {
+    class: "ns-chip-part ns-chip-part-label",
+    attrs: { type: "button", title: o.title },
+  }, [el("span", { class: "ns-chip-label", text: o.label })]) as HTMLButtonElement;
+  head.addEventListener("click", () => void o.onLabel());
+  return el("div", { class: "ns-chip ns-chip-group" }, [head, ...o.parts.map(chipIconBtn)]);
+}
+
+export type SlotItem = {
+  path: string; name: string; url: string; kind: "image" | "video" | "audio";
+  /** 后端坐标（`input/x.png` / `output/…` / `d-…/…` 这一族）：素材库取用来的行带着，
+   *  本机挑进来的文件没有。`path` 是磁盘绝对路径 —— 要把素材写进文件页面的（画布）
+   *  认这一条 `id`，落 `path` 等于把这台机器的目录写进文件，换机器就是破图。 */
+  id?: string;
+  /** 后端探测到的像素：素材库取用的行带着，本地挑进来的文件为 0。 */
+  w?: number; h?: number;
+};
+
+/** 素材库取用器：由 views/assets 在启动时注册一次（挑素材浮层与 take 那一串都在那边）。
+ *  注册不上就是「素材库」入口按下去没反应 —— 不静默吞，直接上屏。 */
+export type MaterialPicker = (o: {
+  accept: "image" | "video" | "audio";
+  label: string;
+  max: number;
+  multiple: boolean;
+}) => Promise<SlotItem[]>;
+
+let materialPicker: MaterialPicker | null = null;
+
+export function setMaterialPicker(fn: MaterialPicker): void {
+  materialPicker = fn;
+}
+
+/** 输入卡上的「素材库」入口：开挑素材浮层，选中的文件由后端 take 进输入根后交回。 */
+export async function pickFromLibrary(o: {
+  kind: "image" | "video" | "audio";
+  label: string;
+  max?: number;
+  multiple?: boolean;
+}): Promise<SlotItem[]> {
+  if (!materialPicker) {
+    toast(t("素材库还没就位：这一发挑不了现成素材"));
+    return [];
+  }
+  return materialPicker({
+    accept: o.kind,
+    label: o.label,
+    max: o.max ?? 1,
+    multiple: !!o.multiple,
+  });
+}
+
+export interface GenPage {
+  root: HTMLElement;
+  stage: HTMLElement;
+  deck: HTMLElement;
+  chips: HTMLElement;
+  head: HTMLElement;
+  /** 结果条：出图 / 出片之后钉在结果最上沿。结果动作（批量「摆到画布」）钉在这里，
+   *  不塞进输入框的 chip 行 —— 输入框那一行是写提示词与选模型的地方。 */
+  resultsBar: HTMLElement;
+  prompt: HTMLTextAreaElement;
+  run: HTMLButtonElement;
+  cancel: HTMLButtonElement;
+  setStatus(text: string): void;
+  setProgress(ratio: number | null): void;
+  beginRun(label: string): void;
+  endRun(): void;
+  addResult(node: Node): void;
+  showErr(code: string, message: string): void;
+}
+
+export function genPage(o: {
+  title: string;
+  sub: string;
+  placeholder: string;
+  runLabel?: string;
+}): GenPage {
+  const status = el("div", { class: "ns-gen-status" });
+  const bar = el("div", { class: "ns-gen-progress" }, [el("div")]);
+  const head = el("div", { class: "ns-gen-head" }, [status, bar]);
+
+  const deck = el("div", { class: "ns-gen-deck" });
+  const prompt = el("textarea", {
+    class: "ns-gen-prompt",
+    attrs: { rows: "2", spellcheck: "false", placeholder: o.placeholder },
+  }) as HTMLTextAreaElement;
+  const count = el("span", { class: "ns-gen-count", text: "0 / ∞" });
+  prompt.addEventListener("input", () => { count.textContent = `${prompt.value.length} / ∞`; });
+  const top = el("div", { class: "ns-gen-top" }, [
+    deck,
+    el("div", { class: "ns-gen-input" }, [prompt, count]),
+  ]);
+
+  const chips = el("div", { class: "ns-gen-chips" });
+  const cancel = el("button", {
+    class: "ns-gen-cancel", text: t("取消"), attrs: { type: "button", hidden: "true" },
+  }) as HTMLButtonElement;
+  const run = el("button", {
+    class: "ns-gen-run", text: o.runLabel ?? t("生成"), attrs: { type: "button" },
+  }) as HTMLButtonElement;
+  const bar2 = el("div", { class: "ns-gen-bar" }, [
+    chips,
+    el("div", { class: "ns-gen-gap" }),
+    el("div", { class: "ns-gen-actions" }, [cancel, run]),
+  ]);
+
+  const card = el("div", { class: "ns-gen-card" }, [head, top, bar2]);
+  const dock = el("div", { class: "ns-gen-dock" }, [card]);
+  const hero = el("section", { class: "ns-gen-hero" }, [
+    el("div", { class: "ns-gen-hero-card" }, [
+      el("div", { class: "ns-gen-hero-title", text: o.title }),
+      el("div", { class: "ns-gen-hero-sub", text: o.sub }),
+      el("i", { class: "ns-gen-corner c-tl" }),
+      el("i", { class: "ns-gen-corner c-tr" }),
+      el("i", { class: "ns-gen-corner c-bl" }),
+      el("i", { class: "ns-gen-corner c-br" }),
+    ]),
+  ]);
+  const resultsBar = el("div", { class: "ns-gen-results-bar", attrs: { hidden: "true" } });
+  const stage = el("div", { class: "ns-gen-stage" }, [resultsBar]);
+  const root = el("div", { class: "ns-gen" }, [stage, hero, dock]);
+
+  const page: GenPage = {
+    root, stage, deck, chips, head, resultsBar, prompt, run, cancel,
+    setStatus: (text) => { status.textContent = text; },
+    setProgress: (ratio) => {
+      if (ratio === null) { bar.style.display = "none"; return; }
+      bar.style.display = "block";
+      const fill = bar.firstElementChild as HTMLElement;
+      fill.style.width = `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
+    },
+    beginRun: (label) => {
+      run.disabled = true;
+      cancel.hidden = false;
+      page.setStatus(label);
+    },
+    endRun: () => {
+      run.disabled = false;
+      cancel.hidden = true;
+      page.setProgress(null);
+    },
+    addResult: (node) => {
+      // 结果永远插在结果条之前：条钉在结果最上沿，不跟着新的一发往下跑
+      stage.insertBefore(node, resultsBar);
+      resultsBar.hidden = false;
+      hero.classList.add("ns-gen-hero-off");
+    },
+    showErr: (code, message) => {
+      // 状态行空着时整条 head 由 :has 收起，错误框会被一起藏掉：先给这一行落一个字
+      if (!status.textContent) status.textContent = t("引擎拒绝这一发");
+      head.appendChild(el("div", { class: "errbox ns-gen-err" }, [
+        el("code", { class: "errbox-code", text: code }),
+        el("span", { class: "errbox-msg", text: message }),
+      ]));
+    },
+  };
+  return page;
+}
+
+
+/** 素材方块：一枚虚线方块 = 一个素材落点（首帧 / 尾帧 / 参考素材共用，与参考端 media-slot 同一副）。
+ *  空格时点它是「挑一张」，填满后方块面就是缩略图，✕ 在方块内右上角。
+ *  本地挑的文件走 object URL；`library: true` 时多一个「目录」入口，从输入目录里挑现成文件
+ *  （已在磁盘上，不再上传，缩略图走 /engine/inputs 直链）。 */
+export function mediaSlot(o: {
+  label: string;
+  multiple?: boolean;
+  max?: number;
+  accept?: string;
+  kind?: "image" | "video" | "audio";
+  library?: boolean;
+  onPick: (file: File) => Promise<SlotItem>;
+}): { el: HTMLElement; items: SlotItem[]; clear: () => void; pick: () => void } {
+  const multiple = !!o.multiple;
+  const max = o.max ?? 1;
+  const items: SlotItem[] = [];
+
+  const fileInput = el("input", {
+    class: "ns-slot-file",
+    attrs: {
+      type: "file",
+      accept: o.accept ?? "image/*",
+      ...(multiple ? { multiple: "true" } : {}),
+    },
+  }) as HTMLInputElement;
+
+  const kindOf = (file: File): "image" | "video" | "audio" => {
+    if (o.kind) return o.kind;
+    if (file.type.startsWith("video/")) return "video";
+    if (file.type.startsWith("audio/")) return "audio";
+    return "image";
+  };
+
+  /** 素材库开在哪一类：`kind` 没给就从 `accept` 认。参考视频 / 参考音频那两格只写了 accept，
+   *  不认这一条就是拿图片选择器去挑视频 —— 开窗铺的是全库图片，视频卡连勾选都被取用闸挡在门外。 */
+  const libKind = (): "image" | "video" | "audio" => {
+    if (o.kind) return o.kind;
+    if (o.accept?.startsWith("video")) return "video";
+    if (o.accept?.startsWith("audio")) return "audio";
+    return "image";
+  };
+
+  const face = (it: SlotItem): Node => {
+    if (it.kind === "video") {
+      const node = el("video", {
+        class: "ns-slot-media",
+        attrs: { src: it.url, preload: "metadata", playsinline: "true" },
+      }) as HTMLVideoElement;
+      node.muted = true;
+      return node;
+    }
+    if (it.kind === "audio") return el("span", { class: "ns-slot-audio", text: "♪" });
+    return el("img", { class: "ns-slot-img", attrs: { src: it.url, alt: it.name } });
+  };
+
+  const del = (it: SlotItem): Node => el("button", {
+    class: "ns-slot-x",
+    text: "✕",
+    attrs: { type: "button", title: t("移除") },
+    on: {
+      click: () => {
+        URL.revokeObjectURL(it.url);
+        items.splice(items.indexOf(it), 1);
+        render();
+      },
+    },
+  });
+
+  const cap = el("span", { class: "ns-slot-cap" });
+  const add = el("button", { class: "ns-slot-add", attrs: { type: "button" } },
+    [el("span", { class: "ns-slot-plus", text: "＋" })]);
+  // 空方块那一发点谁：开了素材库就开素材库那扇窗（默认那条路 —— 库里挑现成的不用先落盘），
+  // 没开素材库才落原生选文件框。本机选文件那条口在方块左下角那颗「本地」上。
+  add.addEventListener("click", () => { if (o.library) void pickLibrary(); else fileInput.click(); });
+
+  /** 从素材库挑现成素材：不上传，选中的文件由后端 take 进输入根，落点是那条磁盘路径。 */
+  async function pickLibrary(): Promise<void> {
+    const rows = await pickFromLibrary({
+      kind: libKind(),
+      label: o.label,
+      max,
+      multiple,
+    });
+    if (!rows.length) return;
+    const room = Math.max(0, max - items.length);
+    if (rows.length > room) toast(tf("{0}最多 {1} 个，多出来的没进", o.label, max));
+    const taken = rows.slice(0, room);
+    if (!taken.length) return;
+    if (multiple) {
+      items.push(...taken);
+    } else {
+      for (const old of items) URL.revokeObjectURL(old.url);
+      items.length = 0;
+      items.push(taken[0]);
+    }
+    render();
+  }
+
+  // 方块默认那一点开的就是素材库，不再多摆一颗「素材库」；本机那条口单独留在右下角
+  const local = el("button", {
+    class: "ns-slot-local",
+    text: t("本地"),
+    attrs: { type: "button", title: tf("从本机选{0}文件", o.label) },
+  });
+  local.addEventListener("click", () => fileInput.click());
+
+  const root = el("div", { class: "ns-slot" });
+
+  function render(): void {
+    if (!multiple) {
+      const thumbs = el("div", { class: "ns-slot-thumbs" });
+      for (const it of items) {
+        thumbs.appendChild(el("span", { class: "ns-slot-thumb" }, [face(it), del(it)]));
+      }
+      root.className = `ns-slot ns-slot-single${items.length ? " has-img" : ""}`;
+      root.replaceChildren(thumbs, add, ...(o.library ? [local] : []), cap, fileInput);
+      cap.textContent = items.length ? t("换图") : o.label;
+      add.title = o.library
+        ? (items.length ? tf("换一张{0}（素材库）", o.label) : tf("从素材库挑{0}", o.label))
+        : (items.length ? tf("换一张{0}", o.label) : tf("挑一张{0}", o.label));
+      return;
+    }
+    const kids: Node[] = items.map((it) => el("div", {
+      class: "ns-slot-tile has-img",
+      attrs: { title: `${o.label} · ${it.name}` },
+    }, [face(it), del(it)]));
+    if (items.length < max) {
+      kids.push(el("div", { class: "ns-slot-tile" }, [add, ...(o.library ? [local] : []), cap]));
+    }
+    kids.push(fileInput);
+    root.className = "ns-slot ns-slot-row";
+    root.replaceChildren(...kids);
+    cap.textContent = items.length ? `${items.length}/${max}` : o.label;
+    add.title = o.library
+      ? `${tf("从素材库挑{0}", o.label)} · ${items.length}/${max}`
+      : `${o.label} ${items.length}/${max}`;
+    root.scrollLeft = root.scrollWidth;
+  }
+
+  fileInput.addEventListener("change", async () => {
+    for (const file of Array.from(fileInput.files ?? [])) {
+      if (items.length >= max) {
+        toast(tf("{0}最多 {1} 个，多出来的没进", o.label, max));
+        break;
+      }
+      try {
+        const item = await o.onPick(file);
+        const kind = kindOf(file);
+        if (multiple) {
+          items.push({ ...item, kind });
+        } else {
+          for (const old of items) URL.revokeObjectURL(old.url);
+          items.length = 0;
+          items.push({ ...item, kind });
+        }
+      } catch (exc) {
+        errToast(exc);
+      }
+    }
+    fileInput.value = "";
+    render();
+  });
+
+  render();
+  return {
+    el: root,
+    items,
+    /** 从页外点开这一格的取料口：`library: true` 开素材库浮层，否则开本机选文件框
+     *  （与方块里那颗「＋」同一发 —— 反推页的「换视频」「从素材库选视频」走的就是这一条）。 */
+    pick: () => { if (o.library) void pickLibrary(); else fileInput.click(); },
+    clear: () => {
+      for (const it of items) URL.revokeObjectURL(it.url);
+      items.length = 0;
+      render();
+    },
+  };
+}
+
+/** chip：胶囊壳 + 从上方浮出的选项（输入卡钉在页底，菜单只能朝上开）。
+ *  壳里的原生 select 就是状态容器，外观交给胶囊壳，选项走系统下拉。
+ *  壳上不写名称档 —— 这颗胶囊显示的就是它的值（1024×1024、文生视频），名字进 title 与 aria-label：
+ *  同一排胶囊并排时把「尺寸 / 模式」这类名字全铺出来，占的是同一行最贵的位置，读的还是同一件事。 */
+export function chipSelect(o: {
+  label: string;
+  options: { value: string; label: string }[];
+  value?: string;
+  title?: string;
+  onChange?: (v: string, sel: HTMLSelectElement) => void;
+}): { el: HTMLElement; select: HTMLSelectElement } {
+  const select = el("select", {
+    class: "ns-chip-select",
+    attrs: { title: o.title ?? o.label },
+  }, o.options.map((op) => el("option", { text: op.label, attrs: { value: op.value } }))) as HTMLSelectElement;
+  if (o.value) select.value = o.value;
+  select.addEventListener("change", () => o.onChange?.(select.value, select));
+  const node = el("label", {
+    class: "ns-chip",
+    attrs: { title: o.title ?? o.label, "aria-label": o.label },
+  }, [
+    select,
+    el("span", { class: "ns-chip-caret", text: "▾" }),
+  ]);
+  return { el: node, select };
+}
+
+/** 参数 chip：点开从输入卡上方浮出的面板（自定参数那一档：标签定宽 + 控件吃余宽）。
+ *  菜单开着的 chip 点外面才收；换页会重建页面，离场时把 document 监听摘掉。
+ *  壳上只铺关键值（`value`，随面板里的输入由 `setValue` 更新），名称走 title 与 aria-label；
+ *  面板里那一栏标题就是名字，点开看得见。 */
+export function chipPanel(o: {
+  label: string;
+  value?: string;
+  title?: string;
+  body: HTMLElement;
+  onPanelOpen?: () => void;
+}): {
+  el: HTMLElement;
+  panel: HTMLElement;
+  open: () => void;
+  close: () => void;
+  setValue: (text: string) => void;
+  /** 收掉这颗 chip：摘 document 监听 + 把挂在 body 上的浮层摘干净（画布节点重画时用，
+   *  节点没了不能把浮层留在新页面上） */
+  dispose: () => void;
+} {
+  const panel = el("div", { class: "ns-param-panel", attrs: { hidden: "true" } }, [o.body]);
+  const value = el("span", { class: "ns-chip-value", text: o.value ?? "" });
+  const caret = el("span", { class: "ns-chip-caret", text: "▾" });
+  value.hidden = !o.value;
+  const btn = el("button", {
+    class: "ns-chip ns-chip-btn",
+    attrs: { type: "button", title: o.title ?? o.label, "aria-label": o.label },
+  }, [value, caret]);
+  const setValue = (text: string): void => {
+    value.textContent = text;
+    value.hidden = !text;
+  };
+  const wrap = el("div", { class: "ns-chip-wrap" }, [btn]);
+
+  /** 面板挂在 body 上走 fixed：chip 行是 overflow-x:auto 的滚动容器，浮层放在行内会被这道
+   *  overflow 裁掉（参考端的运行时菜单同样是 body 上的 fixed 层）。输入卡钉在页底，菜单朝上开，
+   *  上方放不下才落到 chip 下沿。 */
+  const place = () => {
+    if (!document.body.contains(panel)) document.body.appendChild(panel);
+    panel.hidden = false;
+    // 打开面板那一下按输入框现值重算壳上的关键值：家族预设那一类是代码直接写的 `.value`，
+    // 不吃 input 事件 —— 光靠监听，壳会停在旧值上（探针实测「25 步」配着面板里的「8 步」）
+    o.onPanelOpen?.();
+    const r = btn.getBoundingClientRect();
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+    const above = r.top - h - 6;
+    panel.style.left = `${left}px`;
+    panel.style.top = `${above > 8 ? above : Math.min(r.bottom + 6, window.innerHeight - h - 8)}px`;
+    btn.classList.add("ns-chip-open");
+  };
+
+  const close = () => {
+    panel.hidden = true;
+    btn.classList.remove("ns-chip-open");
+  };
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (panel.hidden) place();
+    else close();
+  });
+
+  const onDocPress = (e: Event) => {
+    const target = e.target as Node;
+    if (wrap.contains(target) || panel.contains(target)) return;
+    close();
+  };
+  document.addEventListener("pointerdown", onDocPress, true);
+  // 浮层挂在 body 上：节点/页面没了就得自己收（画布每改一格参数就整层重画，收不干净就会
+  // 满屏飘着没人认的菜单）。换页会重建页面，离场时同样走这一条。
+  let disposed = false;
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    close();
+    document.removeEventListener("pointerdown", onDocPress, true);
+    panel.remove();
+  };
+  onPageLeave(dispose);
+
+  return { el: wrap, panel, open: place, close, setValue, dispose };
+}
+
+/** 参数面板里的一行：标签定宽 84px，控件吃余宽（参考端紧凑档那一版式）。 */
+export function paramRow(label: string, control: HTMLElement, hint = ""): HTMLElement {
+  return el("div", { class: "ns-param-row" }, [
+    el("span", { class: "ns-param-label", text: label }),
+    control,
+    hint ? el("span", { class: "ns-param-hint", text: hint }) : null,
+  ]);
+}
+
+/** 「自定义尺寸」那一档的弹窗：宽高两个数 + 实时 32 对齐检查，Esc / 遮罩 / × 三条退路都算「不改了」。
+ *  尺寸 chip 挑「自定义」走的就是这一位 —— 宽高不在参数面板里铺行，总要有个入口填。 */
+export function promptCustomSize(o: {
+  title: string;
+  width: number;
+  height: number;
+}): Promise<{ w: number; h: number } | null> {
+  return new Promise((resolve) => {
+    let box: { w: number; h: number } | null = null;
+    const width = numberInput(o.width, { min: "64", max: "2048", step: "1" });
+    const height = numberInput(o.height, { min: "64", max: "2048", step: "1" });
+    const note = el("span", { class: "ns-param-hint", text: t("需 32 对齐") });
+    const okBtn = button(t("好"), () => {
+      box = { w: Number(width.value), h: Number(height.value) };
+      close();
+    }, "primary") as HTMLButtonElement;
+    const check = () => {
+      const w = Number(width.value);
+      const h = Number(height.value);
+      const okSize = Number.isInteger(w) && Number.isInteger(h)
+        && w >= 64 && w <= 2048 && h >= 64 && h <= 2048 && w % 32 === 0 && h % 32 === 0;
+      note.textContent = okSize ? t("对齐通过") : t("需 32 对齐");
+      okBtn.disabled = !okSize;
+    };
+    const rows = el("div", { class: "ns-param-body" }, [
+      el("div", { class: "ns-param-pair" }, [paramRow(t("宽"), width), paramRow(t("高"), height)]),
+      el("div", { class: "ns-param-foot" }, [note]),
+      el("div", { class: "ns-param-actions" }, [okBtn]),
+    ]);
+    const { root, open, close } = modal({
+      title: o.title,
+      body: rows,
+      width: 300,
+      storageKey: "neo_studio_custom_size",
+      onOpen: () => width.focus(),
+    });
+    width.addEventListener("input", check);
+    height.addEventListener("input", check);
+    check();
+    (document.querySelector(".ns-gen-dock") ?? document.body).appendChild(root);
+    open();
+    // 轻量弹窗关闭只加 `.ns-hidden`（不摘节点）：认这一条 class 变化当「窗收了」，把结果交回页面
+    const seen = new MutationObserver(() => {
+      if (!root.classList.contains("ns-hidden")) return;
+      seen.disconnect();
+      root.remove();
+      resolve(box);
+    });
+    seen.observe(root, { attributes: true, attributeFilter: ["class"] });
+  });
+}
+
+/** 成片 / 成图卡：画面 + 一行细注（文件名 · 生效参数 · 打开 · 目录 · 删掉）。 */
+export function resultCard(o: {
+  kind: "image" | "video";
+  name: string;
+  url: string;
+  meta?: string;
+  /** 「摆到画布」：给了这一位才铺那枚钮（结果板在出图 / 出片页，画布页自己没有结果板） */
+  onPlace?: () => void;
+  /** 「打开所在目录」：给了才铺（参考端 `.ns-gen-open-dir`，动作本体在 lib/result-actions.ts） */
+  onOpenDir?: () => void;
+  /** 「删掉这张」：给了才铺 —— 删的是产物根里那张文件，卡随文件一起收 */
+  onDelete?: () => void;
+  /** 「点开大图」：给了才让画面可点（出图页吃通用灯箱那一套：滚轮缩放 + 平移 + F 全屏）。
+   *  出片页不吃这一发 —— 播放器自带控件与全屏，那一发点下去是要播、要拖进度条。 */
+  onOpenDetail?: () => void;
+}): HTMLElement {
+  const media = o.kind === "video"
+    ? el("video", {
+      class: "ns-gen-player",
+      attrs: { src: o.url, controls: "true", autoplay: "true", playsinline: "true" },
+    })
+    : el("img", {
+      class: o.onOpenDetail ? "ns-gen-artifact ns-gen-artifact-open" : "ns-gen-artifact",
+      attrs: {
+        src: o.url, alt: o.name,
+        // 光标与 title 先说出这一发点下去是什么（zoom-in = 点开看大图）
+        ...(o.onOpenDetail ? { title: t("点开大图预览 · 滚轮缩放") } : {}),
+      },
+      on: o.onOpenDetail ? { click: () => o.onOpenDetail?.() } : {},
+    });
+  return el("div", { class: "ns-gen-clip" }, [
+    media,
+    el("div", { class: "ns-gen-clip-meta" }, [
+      el("span", { class: "ns-gen-clip-name", text: o.name }),
+      o.meta ? el("span", { class: "ns-gen-clip-tags", text: o.meta }) : null,
+      el("a", { class: "ns-gen-open", attrs: { href: o.url, target: "_blank", rel: "noreferrer" }, text: t("打开") }),
+      // 打开所在目录：成片落点固定是产物根，这一枚不问是哪张卡
+      o.onOpenDir
+        ? el("button", {
+          class: "ns-gen-open-dir",
+          attrs: { type: "button", title: t("打开所在目录") },
+          on: { click: () => o.onOpenDir?.() },
+        }, [icon("folder", 12)])
+        : null,
+      // 删掉这张成片：文件真出根（后端连画布引用一起摘），删成了调用方收卡
+      o.onDelete
+        ? el("button", {
+          class: "ns-gen-del",
+          attrs: { type: "button", title: t("删掉这张成片") },
+          on: { click: () => o.onDelete?.() },
+        }, [icon("trash", 12)])
+        : null,
+      // 摆到画布：这一张落进画布（一次几十张的那一发在页脚的批量钮上）
+      o.onPlace
+        ? el("button", {
+          class: "ns-gen-place",
+          attrs: { type: "button", title: t("把这一张摆进画布") },
+          text: t("摆到画布"),
+          on: { click: () => o.onPlace?.() },
+        })
+        : null,
+    ]),
+  ]);
+}
+
+
+/* ---------------- 模型家族弹窗（内核自定义：家族 + 各角色权重 + LoRA） ---------------- */
+
+const ROLE_LABEL: Record<string, string> = {
+  dit: t("DiT 权重"),
+  te: t("文本编码器"),
+  vae: "VAE",
+  video_vae: t("视频 VAE"),
+  audio_vae: t("音频 VAE"),
+  tae: t("TAE 解码"),
+  upscaler: t("潜空间放大器"),
+  llm: "LLM",
+};
+
+/** 家族 RoleSpec 角色 -> 模型索引里的角色（TE / VAE / 视频 / 音频 VAE 走 `componentCandidates`，
+ *  自己带一份 `COMPONENT_INDEX_ROLES`；这里只为 DiT / TAE / 放大器 / LLM 兜底） */
+const INDEX_ROLE: Record<string, string> = {
+  dit: "dit", tae: "tae", upscaler: "upscaler",
+};
+
+/** 家族匹配（`familyMatch`）在 lib/models-view.ts：**只吃引擎签名**。
+ *  手动规则（目录 / 名称）整层删除后没有第二条腿 —— TAE / 放大器这类没有签名的附属位
+ *  从此不参与家族过滤，走家族 RoleSpec 的出厂默认（`roleCandidates` 给空候选 + 明说）。 */
+
+/** DiT 变体（引擎口径：文件名含 fl2va / ref2va，两者都有 = hybrid） */
+export function variantOf(name: string): "fl2va" | "ref2va" | "hybrid" | "unknown" {
+  const n = (name || "").toLowerCase();
+  const fl = n.includes("fl2va");
+  const ref = n.includes("ref2va");
+  if (fl && ref) return "hybrid";
+  if (fl) return "fl2va";
+  if (ref) return "ref2va";
+  return "unknown";
+}
+
+function sizeTag(gb: number): string {
+  return Number.isFinite(gb) && gb > 0 ? `${gb.toFixed(gb >= 1 ? 1 : 2)}GB` : "";
+}
+
+/** 某一角色的候选权重：默认只看本家族，「显示全部模型」回到该角色目录的全表。
+ *  TE / VAE（图像 / 视频 / 音频）走 `componentCandidates`：只吃引擎形状签名（家族）+
+ *  VAE 的形状 kind（视频 / 音频分），不吃目录 / 名称规则；视频 / 音频按 kind 区分，
+ *  不靠文件名猜。其余角色（DiT / TAE / 放大器）走 `familyMatch`。 */
+function roleCandidates(rows: ModelLibraryRow[], role: string, fam: string, showAll: boolean): ModelLibraryRow[] {
+  if (role === "te" || role === "vae" || role === "video_vae" || role === "audio_vae")
+    return componentCandidates(rows, role, fam, showAll);
+  const indexRole = INDEX_ROLE[role] ?? role;
+  let list = rows.filter((r) => (r.role ?? "") === indexRole);
+  if (role === "tae") list = rows.filter((r) => r.role === "tae" || /tae/i.test(r.name ?? ""));
+  if (showAll) return list;
+  list = list.filter((r) => familyMatch(r, fam));
+  return list;
+}
+
+export interface ModelPanelHandle {
+  el: HTMLElement;
+  panel: HTMLElement;
+  family: () => string;
+  /** 只发用户真改过的那几格（空 = 用家族出厂权重，内核自己定） */
+  models: () => Record<string, string>;
+  /** 引擎要绝对路径：lora = [{path, strength}] */
+  loras: () => { path: string; strength: number }[];
+  /** 当前生效的 DiT 文件名（「自动」= 家族默认） */
+  dit: () => string;
+  /** 程序侧换家族（编辑页 LoRA 三发钉死那一家）：照参考端 `skillSel.value = …; skillChip.sync()`
+   *  那条线 —— 不触发 change 事件，自己把角色行与 chip 标签重铺，并回灌一次 onFamily */
+  setFamily: (fam: string) => void;
+  setRoleFilter: (role: string, fn: ((r: ModelRow) => boolean) | null) => void;
+  refresh: () => void;
+  /** 节点存过的那一份钉回面板（画布节点重铺时用） */
+  applySeed: (seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[] }) => void;
+  /** 收掉这颗 chip 的浮层与 document 监听（画布节点重画 / 卸节点时用） */
+  dispose: () => void;
+}
+
+
+
+/**
+ * 第一个 chip = 模型家族弹窗：家族 + 各角色权重 + LoRA（版式照原桌面端的模型区）。
+ * 角色行按 manifest 的 roles 铺（图像家族三行、视频家族六行），LoRA 行只在家族验收过注入能力时出现。
+ */
+export function modelPanel(o: {
+  label: string;
+  families: string[];
+  manifest: Manifest;
+  value: string;
+  title?: string;
+  onFamily?: (fam: string) => void;
+  onLoaded?: () => void;
+  /** 画布节点存过的那一份（内核自定义 + LoRA）：面板铺完家族出厂档之后把它钉回去，
+   *  认不出签名的那发也照样列在栏里 —— 节点存的主模型不能因为模型清单没扫到就悄悄丢 */
+  seed?: { models?: Record<string, string>; loras?: { path: string; strength: number }[] };
+  /** 面板里任何一格改动都通知一次（换家族 / 换角色 / LoRA 进出）：画布靠这一位把参数写回节点 */
+  onChanged?: () => void;
+  /** 已读到手（或**在飞**）的模型清单：给了就不另扫一发 —— 首页卡片弹窗开局就要铺面板，
+   *  不该等清单到手才铺家族与参数那几格。给数组是已经在手；给 Promise 是"面板先开、候选随后到"
+   *  （行一到就重铺角色行与 LoRA 行，并回一次 `onLoaded`）。
+   *  不给照旧自己扫（走 `lib/model-cache` 的共用缓存）—— 生成页与画布那两处的时序一点不动。 */
+  modelRows?: ModelLibraryRow[] | Promise<ModelLibraryRow[]>;
+}): ModelPanelHandle {
+  /** 面板走 chipPanel 那副 fixed 浮层（chip 行是滚动容器，行内浮层会被裁掉），
+   *  chip 壳上多挂两枚 span：当前家族名 + 自定义条数角标。 */
+  const body = el("div", { class: "ns-model-body" });
+  const host = chipPanel({
+    label: o.label,
+    title: o.title ?? t("生成家族 + 各角色权重 + LoRA（内核自定义）"),
+    body,
+    // 每次点开都按现值重铺候选：模型清单是扫出来的（一发几秒），扫之前点开的那一格不能一直
+    // 停在空下拉上 —— LoRA 那一格在首页卡片弹窗里最先撞上这一发
+    onPanelOpen: () => {
+      for (const role of Object.keys(roleSelect)) fillRole(role);
+      fillLoraRows();
+    },
+  });
+  host.panel.classList.add("ns-model-panel");
+  const btn = host.el.querySelector(".ns-chip-btn") as HTMLElement;
+  const caret = btn.querySelector(".ns-chip-caret") as HTMLElement;
+  const chipValue = el("span", { class: "ns-chip-value", text: o.manifest.families[o.value]?.display ?? o.value });
+  const chipBadge = el("span", { class: "ns-chip-badge", text: "" });
+  btn.insertBefore(chipValue, caret);
+  btn.insertBefore(chipBadge, caret);
+  const panel = body;
+
+  let fam = o.value;
+  // 预载好的清单（首页卡片弹窗）从第一眼就是「已加载」：LoRA 候选开局就在，不等那一发扫描。
+  // 给的是 Promise 时第一眼是「未加载」，面板照铺（家族 / 尺寸 / 参数只吃 manifest），行一到就重铺
+  const rowsSeed = Array.isArray(o.modelRows) ? o.modelRows : [];
+  let rows: ModelLibraryRow[] = rowsSeed;
+  let loaded = Array.isArray(o.modelRows);
+  let disposed = false;
+  let scanNote = t("模型列表扫描中…");
+  let showAll = false;
+  const roleSelect: Record<string, HTMLSelectElement> = {};
+  const roleHint: Record<string, HTMLElement> = {};
+  const roleFilter: Record<string, ((r: ModelRow) => boolean) | null> = {};
+
+  /** 家族显示名（家族卡的 display，认不到落家族 id） */
+  const displayOf = (f: string): string => o.manifest.families[f]?.display ?? f;
+
+  const famSel = select(o.families.map((f) => ({ value: f, label: o.manifest.families[f].display })));
+  famSel.value = fam;
+  panel.appendChild(el("div", { class: "ns-panel-title", text: t("生成家族") }));
+  panel.appendChild(famSel);
+
+  const rolesHost = el("div", { class: "ns-model-rows" });
+  panel.appendChild(rolesHost);
+
+  const loraBlock = el("div", { class: "ns-lora-block" });
+  loraBlock.appendChild(el("div", { class: "ns-panel-title", text: t("LoRA（注入 DiT）") }));
+  const loraList = el("div", { class: "ns-lora-list" });
+  const loraHint = el("p", { class: "ns-lora-hint", text: "" });
+  const loraAdd = el("button", { class: "ns-lora-add", text: t("+ 添加 LoRA"), attrs: { type: "button" } });
+  loraBlock.append(loraList, loraAdd, loraHint);
+  panel.appendChild(loraBlock);
+
+  /* 「显示全部模型」= 打开该角色目录里的全部文件（权重签名不是本家族时内核显式报错，不静默换家族）。
+   *  日常用不到：弱化成一行小勾，不给它胶囊按钮的份量，说明收进 title 悬浮。 */
+  const scopeRow = el("label", { class: "ns-model-scope-row" });
+  const scopeBtn = el("input", {
+    class: "ns-model-scope",
+    attrs: {
+      type: "checkbox",
+      title: t("下拉默认只列本家族权重；打开后列出该角色目录里的全部文件（权重签名不是本家族时内核会显式报错）"),
+    },
+  }) as HTMLInputElement;
+  const scopeLabel = el("span", { class: "ns-model-scope-label", text: t("显示全部模型") });
+  scopeRow.append(scopeBtn, scopeLabel);
+  panel.appendChild(scopeRow);
+  const panelHint = el("p", { class: "ns-panel-hint", text: "" });
+  panel.appendChild(panelHint);
+
+  /** 家族出厂那一发（manifest 的 RoleSpec.default）：「自动」到底吃哪一发，要在脸上说清 */
+  function defaultOf(role: string): string {
+    return (o.manifest.families[fam]?.roles ?? []).find((r) => r.role === role)?.default ?? "";
+  }
+
+  /** 「自动」那一栏带上具体模型名：只写「家族默认」四个字时，用户没法确认默认是哪一发 */
+  function autoLabel(role: string): string {
+    const def = defaultOf(role);
+    return def ? tf("自动（家族默认 · {0}）", def) : t("自动（家族默认）");
+  }
+
+  function updateBadge(): void {
+    chipValue.textContent = o.manifest.families[fam]?.display ?? fam;
+    const overrides = Object.values(roleSelect).filter((s) => s.value).length;
+    const loraN = loraList.querySelectorAll(".ns-lora-row").length;
+    chipBadge.textContent = overrides || loraN ? `+${overrides + loraN}` : "";
+    // 底部那行把主模型默认点名到文件名：换家族（applyFamily → buildRoles → fillRole）自动跟着改
+    const ditModel = defaultOf("dit");
+    panelHint.textContent = ditModel
+      ? tf("「自动」= 家族出厂权重（{0}）；只发你改过的那几格，其余由内核决定", ditModel)
+      : t("「自动」= 家族出厂权重；只发你改过的那几格，其余由内核决定");
+  }
+
+  function fillRole(role: string): void {
+    const sel = roleSelect[role];
+    const hint = roleHint[role];
+    if (!sel) return;
+    const base = roleCandidates(rows, role, fam, showAll);
+    const flt = roleFilter[role];
+    let shown = flt ? base.filter(flt) : base;
+    // 已选 LoRA 限定那一发的那一家：主模型跟着收窄（LoRA 选错家族 = 内核显式 lora_family_unsupported）
+    const scope = role === "dit" ? loraScope() : [];
+    if (scope.length) shown = shown.filter((r) => inLoraScope(r, scope));
+    const keep = sel.value;
+    const def = defaultOf(role);
+    clear(sel);
+    sel.appendChild(el("option", { text: autoLabel(role), attrs: { value: "" } }));
+    for (const r of shown) {
+      const tags = [r.quant && r.quant !== "plain" ? r.quant : "", sizeTag(Number(r.size_gb))].filter(Boolean);
+      // 出厂那一发在候选里也要认得出来：靠它核对「自动」吃的就是这一发
+      if (def && r.name === def) tags.push(t("家族默认"));
+      sel.appendChild(el("option", {
+        text: `${r.name}${tags.length ? ` · ${tags.join(" · ")}` : ""}`,
+        attrs: { value: r.name },
+      }));
+    }
+    sel.value = shown.some((r) => r.name === keep) ? keep
+      // 模式收窄后当前那发不在候选里：直接落到第一发能吃的，别把「自动」那发家族默认留给用户踩
+      : (flt && shown.length ? shown[0].name : "");
+    if (hint) {
+      // 没候选不铺「去配规则」那条引导 —— 规则层已删。TAE / 放大器这两格从此没有签名可认
+      // （引擎只给 DiT / TE / VAE / LoRA 跑签名），空候选是事实而不是故障：说清它走家族出厂默认，
+      // 要挑别的走「显示全部模型」那一勾。
+      hint.textContent = !loaded ? scanNote
+        // 已选 LoRA 把家族钉死了，这一家却没有能吃的 DiT：说清是谁限定的
+        : scope.length && !shown.length
+          ? tf("已选 LoRA 限定 {0} · 这一家没有能吃的 DiT", scope.map(displayOf).join(" · "))
+          : !shown.length && (role === "tae" || role === "upscaler")
+            ? t("这一格没有签名可认（引擎不给 TAE / 放大器判族）· 走家族出厂默认，挑别的勾「显示全部模型」")
+            : role === "dit" && sel.value ? variantOf(sel.value) : "";
+    }
+    updateBadge();
+  }
+
+  /** 角色一格（标签 + 下拉 + hint）：三档共用同一件，`fillRole` 的候选/「自动」点名逻辑不分支 */
+  function roleRow(r: RoleSpecInfo, cls = ""): HTMLElement {
+    const row = el("div", { class: cls ? `ns-model-row ${cls}` : "ns-model-row" });
+    row.appendChild(el("label", { class: "ns-model-label", text: ROLE_LABEL[r.role] ?? r.role }));
+    const sel = select([{ value: "", label: autoLabel(r.role) }]);
+    sel.value = "";
+    sel.title = r.default ? tf("家族默认：{0}", r.default) : t("家族出厂权重");
+    roleSelect[r.role] = sel;
+    const hint = el("span", { class: "ns-model-hint", text: loaded ? "" : t("扫描中…") });
+    roleHint[r.role] = hint;
+    sel.addEventListener("change", () => o.onChanged?.());
+    row.append(sel, hint);
+    fillRole(r.role);
+    return row;
+  }
+
+  /* 角色分三档 —— 视频家族六行下拉铺成一堵墙是这一屏的由来：
+     核心 = 每一发都要认的（DiT / 文本编码器）；
+     附属 = VAE 一族，极少换（家族出厂那发就够）→ 两格并一行，不各占整行；
+     扩展 = 家族 RoleSpec.required=false 的那几发（TAE 解码 / 潜空间放大器）→ 默认收起，
+           一行入口点开才摆。收起只是不铺这一屏，值与「只发你改过的那几格」的语义不变。 */
+  function roleBuckets(spec: Manifest["families"][string] | undefined): {
+    core: RoleSpecInfo[]; aux: RoleSpecInfo[]; ext: RoleSpecInfo[];
+  } {
+    const core: RoleSpecInfo[] = [];
+    const aux: RoleSpecInfo[] = [];
+    const ext: RoleSpecInfo[] = [];
+    for (const r of spec?.roles ?? []) {
+      if (r.role === "lora") continue;   // LoRA 是多行列表，不做单选格
+      if (!r.required) ext.push(r);
+      else if (r.role.includes("vae")) aux.push(r);
+      else core.push(r);
+    }
+    return { core, aux, ext };
+  }
+
+  function buildRoles(): void {
+    clear(rolesHost);
+    for (const k of Object.keys(roleSelect)) { delete roleSelect[k]; delete roleHint[k]; }
+    const spec = o.manifest.families[fam];
+    const { core, aux, ext } = roleBuckets(spec);
+    for (const r of core) rolesHost.appendChild(roleRow(r));
+    if (aux.length) {
+      rolesHost.appendChild(el("div", {
+        class: "ns-model-aux-title",
+        text: t("VAE（很少换 · 家族出厂那发就够）"),
+        attrs: { title: t("附属权重极少需要换：这一档摆在这里是为了能点名换，日常落「自动」") },
+      }));
+      const pair = el("div", { class: "ns-model-pair" });
+      for (const r of aux) pair.appendChild(roleRow(r, "ns-model-row-aux"));
+      rolesHost.appendChild(pair);
+    }
+    if (ext.length) {
+      const adv = el("div", { class: "ns-model-adv", attrs: { hidden: "" } });
+      for (const r of ext) adv.appendChild(roleRow(r));
+      const toggle = el("button", {
+        class: "ns-model-adv-toggle",
+        attrs: {
+          type: "button",
+          "aria-expanded": "false",
+          title: t("TAE 预览解码与潜空间放大是可选扩展：默认吃家族出厂那一发，不占这一屏"),
+        },
+      }, [
+        el("span", { class: "ns-model-adv-label", text: t("扩展（TAE / 放大权重）") }),
+        el("span", { class: "ns-chip-caret", text: "▾" }),
+      ]) as HTMLButtonElement;
+      toggle.addEventListener("click", () => {
+        adv.hidden = !adv.hidden;
+        toggle.setAttribute("aria-expanded", adv.hidden ? "false" : "true");
+      });
+      rolesHost.append(toggle, adv);
+    }
+    loraBlock.hidden = !(spec?.capabilities ?? {}).lora;
+    fillLoraRows();
+    updateBadge();
+  }
+
+  /* ---------- LoRA 下拉：按家族自动过滤（引擎 header 键签名那一发） ----------
+   *  LoRA 选错家族 = 内核显式 `lora_family_unsupported`，所以候选只吃引擎签名认出来的那一家，
+   *  不吃目录 / 名称规则认出的展示分组。「显示全部模型」回到 lora 全表，标签上写清每一发
+   *  被判成哪一家 / 判不出来 —— 选了判不出的那一发，内核照旧显式拒。 */
+
+  function loraPaths(): string[] {
+    return Array.from(loraList.querySelectorAll(".ns-lora-row"))
+      .map((line) => (line as HTMLElement).querySelector("select")?.value ?? "")
+      .filter(Boolean);
+  }
+
+  /** 已选 LoRA 钉死的家族集合（空 = 没限定；两发分属两家 = 冲突） */
+  function loraScope(): string[] {
+    return loraFamilySet(rows, loraPaths());
+  }
+
+  function loraOption(r: ModelLibraryRow): { value: string; label: string } {
+    const tag = sizeTag(Number(r.size_gb));
+    const famTag = showAll ? (loraFamilyOf(r) ? displayOf(loraFamilyOf(r)) : t("引擎认不出")) : "";
+    return { value: r.path, label: [r.name, tag, famTag].filter(Boolean).join(" · ") };
+  }
+
+  function loraHintText(): string {
+    if (loraBlock.hidden) return "";
+    if (!loaded) return scanNote;
+    const scope = loraScope();
+    if (scope.length > 1) {
+      return tf("已选 LoRA 分属 {0}：内核会显式拒，去掉一发", scope.map(displayOf).join(" · "));
+    }
+    if (!rows.some((r) => r.role === "lora")) return t("本机没有 LoRA 文件（放进模型根的 loras 里）");
+    const list = loraCandidates(rows, fam, showAll);
+    if (!list.length) {
+      return tf("本机无 {0} 的 LoRA · 引擎按 header 键判族（LoRA 目录里那几发不是这一家）", displayOf(fam));
+    }
+    if (scope.length === 1 && scope[0] !== fam) {
+      return tf("已选 LoRA 限定 {0} · 主模型只列这一家", displayOf(scope[0]));
+    }
+    return showAll
+      ? t("已列出全部 LoRA：引擎判不出的那几发内核会显式拒")
+      : tf("只列 {0} 这一家的 LoRA（引擎签名）· 共 {1} 发", displayOf(fam), list.length);
+  }
+
+  function fillLoraRow(line: HTMLElement): void {
+    const sel = line.querySelector("select") as HTMLSelectElement | null;
+    if (!sel) return;
+    const keep = sel.value;
+    const list = loraCandidates(rows, fam, showAll);
+    clear(sel);
+    for (const r of list) {
+      sel.appendChild(el("option", { text: loraOption(r).label, attrs: { value: r.path } }));
+    }
+    if (keep) {
+      // 存过的那一发不在候选里（模型清单没扫到、文件挪了家）：把存的这一个也列出来 ——
+      // 胶囊上不能看着是空的，请求照发，内核认不出显式报错（源端画布控件同一口径）
+      if (!list.some((r) => r.path === keep)) {
+        sel.appendChild(el("option", {
+          text: `${t("已存 · 不在候选")} · ${keep.replace(/\\/g, "/").split("/").pop() || keep}`,
+          attrs: { value: keep },
+        }));
+      }
+      sel.value = keep;
+    } else {
+      sel.value = list.length ? list[0].path : "";
+    }
+  }
+
+  function fillLoraRows(): void {
+    for (const line of Array.from(loraList.querySelectorAll(".ns-lora-row"))) fillLoraRow(line as HTMLElement);
+    loraHint.textContent = loraHintText();
+    // LoRA 下拉重铺后选中项可能换了家族（换家族 / 切「显示全部」）：主模型候选跟着重算一次
+    fillRole("dit");
+    updateBadge();
+  }
+
+  function applyFamily(next: string): void {
+    fam = next;
+    famSel.value = next;
+    buildRoles();   // 内部重铺角色行 + LoRA 下拉
+    o.onFamily?.(fam);
+  }
+
+  /** 换了一发 LoRA：它只属于另一家时主模型跟着切过去（文件名不算理由，引擎签名才算）。
+   *  切家族走的是 famSel 同一条线（buildRoles + onFamily），不额外铺第二套状态。 */
+  function onLoraChange(): void {
+    const scope = loraScope();
+    if (scope.length === 1 && scope[0] !== fam && o.families.includes(scope[0])) {
+      applyFamily(scope[0]);
+      o.onChanged?.();
+      toast(tf("已选 LoRA 限定 {0} · 主模型已切到这一家", displayOf(scope[0])));
+      return;
+    }
+    fillLoraRows();   // 内部重算主模型候选（已选 LoRA 的家族限定）
+    o.onChanged?.();
+  }
+
+  function addLoraRow(seedPath = "", strength = 1): void {
+    const line = el("div", { class: "ns-lora-row" });
+    const sel = select(loraCandidates(rows, fam, showAll).map(loraOption));
+    if (seedPath) sel.value = seedPath;
+    const strengthInput = numberInput(strength, { min: "-10", max: "10", step: "0.05" });
+    strengthInput.className = "input ns-lora-strength";
+    const del = el("button", {
+      class: "ns-lora-del", text: "✕",
+      attrs: { type: "button", title: t("移除此 LoRA") },
+    });
+    sel.addEventListener("change", () => onLoraChange());
+    del.addEventListener("click", () => { line.remove(); onLoraChange(); });
+    line.append(sel, strengthInput, del);
+    loraList.appendChild(line);
+    updateBadge();
+  }
+
+  /** 节点存过的那一份钉回面板（画布生成节点）：主模型认不到候选也要列在栏里，LoRA 逐条补行。
+   *  家族出厂档已经铺完，这一发只改用户真改过的那几格 —— 没存过的格保持「自动」。 */
+  function applySeed(seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[] }): void {
+    for (const [role, name] of Object.entries(seed.models || {})) {
+      const sel = roleSelect[role];
+      if (!sel || !name) continue;
+      if (!Array.from(sel.options).some((op) => op.value === name)) {
+        sel.appendChild(el("option", { text: `${t("已存 · 不在候选")} · ${name}`, attrs: { value: name } }));
+      }
+      sel.value = name;
+    }
+    updateBadge();
+    for (const row of seed.loras ?? []) addLoraRow(row.path, Number(row.strength) || 1);
+    fillLoraRows();
+  }
+
+  loraAdd.addEventListener("click", () => { addLoraRow(); onLoraChange(); });
+  scopeBtn.addEventListener("change", () => {
+    showAll = scopeBtn.checked;
+    scopeLabel.textContent = showAll ? t("只看本家族") : t("显示全部模型");
+    for (const role of Object.keys(roleSelect)) fillRole(role);
+    fillLoraRows();
+    o.onChanged?.();
+  });
+  famSel.addEventListener("change", () => { applyFamily(famSel.value); o.onChanged?.(); });
+
+  buildRoles();
+  if (o.seed) applySeed(o.seed);
+  /** 清单到手就重铺角色行与 LoRA 行（面板不等它才铺：家族 / 尺寸 / 参数只吃 manifest）。 */
+  function adoptRows(list: ModelLibraryRow[]): void {
+    if (disposed) return;
+    rows = list ?? [];
+    loaded = true;
+    for (const role of Object.keys(roleSelect)) fillRole(role);
+    fillLoraRows();
+    o.onLoaded?.();
+  }
+  function adoptRowsFailure(exc: unknown): void {
+    if (disposed) return;
+    loaded = true;
+    scanNote = exc instanceof EngineError ? tf("模型列表读取失败：{0}", exc.code) : t("模型列表读取失败");
+    for (const role of Object.keys(roleSelect)) fillRole(role);
+    fillLoraRows();
+  }
+  if (Array.isArray(o.modelRows)) {
+    // 清单已经在手（首页卡片弹窗开局铺好了 LoRA 候选）：回调照发一次，页面按「已加载」重铺自己的显隐
+    adoptRows(o.modelRows);
+  } else if (o.modelRows) {
+    // 在飞的那一发（首页卡片弹窗开局就发了，不等它）：行一到就重铺，扫描期间面板照铺照用
+    o.modelRows.then(adoptRows).catch(adoptRowsFailure);
+  } else {
+    // 生成页 / 画布节点：吃共用缓存那一发（并发开多颗面板只打一次后端）
+    libraryRows(true).then(adoptRows).catch(adoptRowsFailure);
+  }
+
+  return {
+    el: host.el,
+    panel,
+    family: () => fam,
+    models: () => {
+      const out: Record<string, string> = {};
+      for (const [role, sel] of Object.entries(roleSelect)) {
+        if (sel.value) out[role] = sel.value;
+      }
+      return out;
+    },
+    loras: () => {
+      const out: { path: string; strength: number }[] = [];
+      for (const line of Array.from(loraList.querySelectorAll(".ns-lora-row"))) {
+        const path = line.querySelector("select")?.value ?? "";
+        const st = line.querySelector(".ns-lora-strength") as HTMLInputElement | null;
+        if (!path) continue;
+        out.push({ path, strength: Number(st?.value ?? "1") || 1 });
+      }
+      return out;
+    },
+    dit: () => roleSelect.dit?.value
+      ?? (o.manifest.families[fam]?.roles ?? []).find((r) => r.role === "dit")?.default ?? "",
+    setFamily: (next: string) => {
+      // 程序侧换家族：认家族表里的名字，认不到就当没这回事（不铺一个内核不认的家族进请求体）
+      if (!next || next === fam || !o.families.includes(next)) return;
+      applyFamily(next);
+    },
+    setRoleFilter: (role, fn) => {
+      if (fn) roleFilter[role] = fn; else delete roleFilter[role];
+      fillRole(role);
+    },
+    refresh: () => { for (const role of Object.keys(roleSelect)) fillRole(role); },
+    applySeed,
+    dispose: () => { disposed = true; host.dispose(); },
+  };
+}
+
+/* ---------------- 生成参数胶囊组：出图页 / 出片页 / 画布生成节点共用这一件 ----------------
+ *
+ * 三枚胶囊（模型家族 + 尺寸 + 参数，出片多一枚时长）与参数面板全部从这一处出：
+ * 绘画页 / 出视频页 / 画布上的生成节点吃的是同一副控件，档位、家族出厂档与请求体键一份实现。
+ * 页面只交这一发的上下文（家族表、manifest、存过的参数、换家族之后要重铺的东西）。
+ */
+
+export type GenChipKind = "image" | "video";
+
+/** 胶囊组里的行（出片页按生成模式控显隐：锚点噪声 / TAE / 放大 / 音轨） */
+export interface GenParamRows {
+  quant: HTMLElement;
+  attn: HTMLElement;
+  negative: HTMLElement;
+  keyframeNoise: HTMLElement;
+  tae: HTMLElement;
+  upscale: HTMLElement;
+  audio: HTMLElement;
+}
+
+/** 面板里的控件本体（页面的 metaText 与显隐逻辑都读这一份现值） */
+export interface GenParamControls {
+  width: HTMLInputElement;
+  height: HTMLInputElement;
+  steps: HTMLInputElement;
+  cfg: HTMLInputElement;
+  seed: HTMLInputElement;
+  shift: HTMLInputElement;
+  sampler: HTMLSelectElement;
+  scheduler: HTMLSelectElement;
+  attn: HTMLSelectElement;
+  quant: HTMLSelectElement;
+  negative: HTMLTextAreaElement;
+  fps: HTMLInputElement;
+  tae: HTMLSelectElement;
+  upscale: HTMLInputElement;
+  audio: HTMLSelectElement;
+  keyframeNoise: HTMLInputElement;
+  /** 时长 chip 的现值就是帧数（秒数只上壳，帧数进请求） */
+  duration: HTMLSelectElement;
+}
+
+/** 递给页面 onFamily 的那一份（工厂还在建，页面拿不到返回值 —— 显隐重铺要的东西由这里交） */
+export interface GenParamHost {
+  rows: GenParamRows;
+  controls: GenParamControls;
+  family: () => string;
+  frames: () => number;
+  seconds: () => number;
+}
+
+export interface GenParamChips extends GenParamHost {
+  /** chip 行的三枚（出片的时长 chip 排在尺寸之后）：画布按两行铺，页面按序 append */
+  chips: { model: HTMLElement; size: HTMLElement; duration: HTMLElement | null; param: HTMLElement };
+  model: ModelPanelHandle;
+  /** 这一发的权威值：写进画布节点 metadata.params 的就是这一份 */
+  values: () => GenParamSeed;
+  /** 引擎请求体的那几键（不含 prompt / refs / 素材）：页面与画布运行链都吃这一份 */
+  payload: () => Record<string, unknown>;
+  /** 家族出厂档写进面板之后回填壳上的关键值（壳不能停在代码里那一格） */
+  sync: () => void;
+  /** 换家族 = 把面板铺成这一家能吃的那一套（页面建完就发一次） */
+  applyFamily: () => void;
+  dispose: () => void;
+}
+
+/** 一档数字钉回面板：认不出数就不动这一格；有界（面板attrs / 引擎契约）的夹进界内，
+ *  比发一个引擎要拒的值好（`size_not_aligned` / `steps_invalid` 那几条是引擎显式拒的）。 */
+function pinNumber(input: HTMLInputElement, raw: unknown, min?: number, max?: number): boolean {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return false;
+  const bound = (v: string): number | undefined => {
+    const s = String(v ?? "").trim();
+    if (!s) return undefined;
+    const b = Number(s);
+    return Number.isFinite(b) ? b : undefined;
+  };
+  const lo = min ?? bound(input.min);
+  const hi = max ?? bound(input.max);
+  let val = n;
+  if (lo !== undefined && val < lo) val = lo;
+  if (hi !== undefined && val > hi) val = hi;
+  input.value = String(val);
+  return true;
+}
+
+/** 一档选择钉回面板：**只认这一家此刻列得出来的那一格**（家族出厂档在 applyFamily 里重铺过
+ *  采样核 / 调度器 / DiT 档的可选值），存过的档不在表里（换家族了、词表变了）就不动 ——
+ *  落出厂档比发一个 `sampler_not_allowed` 强。 */
+function pinSelect(sel: HTMLSelectElement, raw: unknown): boolean {
+  const v = String(raw ?? "");
+  if (!v) return false;
+  if (!Array.from(sel.options).some((op) => op.value === v)) return false;
+  sel.value = v;
+  return true;
+}
+
+/** 把存过的这一发钉回面板（家族出厂档铺完**之后**跑）：
+ *  `genParamChips({seed})` 在构造里按 seed 铺宽高 / 步数 / 种子 / 帧数 / LoRA，末尾那一发
+ *  `applyFamily()` 会把 shift、采样核、调度器、DiT 档、fps、锚点噪声按家族声明**重铺**掉，
+ *  负向提示与 TAE / 放大 / 音轨也不从 seed 走 —— 少这一发，「记住最近用的参数」就只剩一半
+ *  （画布节点存过的那一份同样吃这一发，三处一起补齐）。
+ *  交回钉上了哪几格（调用方要说「接上次的参数」钉到哪一步）。 */
+export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed }): string[] {
+  const s = o.seed || {};
+  const c = o.chips.controls;
+  const rows = o.chips.rows;
+  const pinned: string[] = [];
+  if (pinNumber(c.width, s.width, 64, 2048)) pinned.push("width");
+  if (pinNumber(c.height, s.height, 64, 2048)) pinned.push("height");
+  if (pinNumber(c.steps, s.steps, 1, 150)) pinned.push("steps");
+  if (pinNumber(c.cfg, s.cfg)) pinned.push("cfg");
+  if (pinNumber(c.seed, s.seed, 0)) pinned.push("seed");
+  if (pinNumber(c.shift, s.shift, 0)) pinned.push("shift");
+  if (pinSelect(c.sampler, s.sampler)) pinned.push("sampler");
+  if (pinSelect(c.scheduler, s.scheduler)) pinned.push("scheduler");
+  if (pinSelect(c.attn, s.attn)) pinned.push("attn");
+  if (!rows.quant.hidden && pinSelect(c.quant, s.quant)) pinned.push("quant");
+  if (!rows.negative.hidden && typeof s.negative === "string") {
+    c.negative.value = s.negative;
+    pinned.push("negative");
+  }
+  if (pinNumber(c.fps, s.fps, 1, 240)) pinned.push("fps");
+  if (!rows.tae.hidden && pinSelect(c.tae, s.tae === undefined ? "" : s.tae ? "true" : "false")) pinned.push("tae");
+  if (!rows.upscale.hidden && pinNumber(c.upscale, s.upscale, 0)) pinned.push("upscale");
+  if (!rows.audio.hidden && pinSelect(c.audio, s.audio === undefined ? "" : s.audio ? "true" : "false")) pinned.push("audio");
+  if (!rows.keyframeNoise.hidden && pinNumber(c.keyframeNoise, s.keyframe_noise, 0.001, 1)) {
+    pinned.push("keyframe_noise");
+  }
+  // 壳上的关键值（步数 / CFG / 种子 / 尺寸 / 时长）跟着钉回去的那几格重铺一遍
+  o.chips.sync();
+  return pinned;
+}
+
+/** 预设落到生成页的那一发（首页卡 → `#/<page>?preset=<id>` → 页面起手）：
+ *  家族 / 角色权重 / LoRA / 尺寸 / 步数 / 种子由 `genParamChips({seed})` 铺好（画布生成节点同一件），
+ *  这里补三件事——存过的那几格钉回面板（DiT 档 / 采样核 / 调度器 / shift / 注意力，家族声明
+ *  铺完才钉得对）、预填提示词落进框里、说一句「已应用」。
+ *  档位认不出（家族换了 quant_formats、老预设写了个别档）就不动这一格：落出厂档比发一个引擎要拒的值好。 */
+export function applyGenPreset(o: {
+  chips: GenParamChips;
+  seed?: GenParamSeed;
+  prompt?: string;
+  promptField: HTMLTextAreaElement;
+  label: string;
+  /** 哪一面的预设（出图 / 出片）：首页卡的标题就叫「出图预设 / 出片预设」，这一句别重复一遍 */
+  kindLabel: string;
+}): void {
+  applyStoredValues({ chips: o.chips, seed: o.seed });
+  if (String(o.prompt ?? "").trim()) o.promptField.value = o.prompt as string;
+  toast(tf("已应用{0}预设「{1}」", o.kindLabel, o.label));
+}
+
+export function genParamChips(o: {
+  kind: GenChipKind;
+  families: string[];
+  manifest: Manifest;
+  /** 存过的这一发（画布节点从 metadata 还原）：空 = 落家族出厂与引擎契约默认 */
+  seed?: GenParamSeed;
+  /** 家族胶囊的悬浮（出片页要说清「DiT 按模式的变体在下方提示」） */
+  title?: string;
+  /** 换家族之后页面还要重铺的东西（出片页的生成模式档） */
+  onFamily?: (host: GenParamHost) => void;
+  /** 模型清单到手（出片页要按模式重收窄 DiT 候选） */
+  onLoaded?: () => void;
+  /** 任何一格参数动了都通知一次（画布把这一发写回节点 metadata.params） */
+  onChanged?: () => void;
+  /** 已读到手（或在飞）的模型清单：家族面板开局就铺得出 LoRA 候选（首页卡片弹窗） */
+  modelRows?: ModelLibraryRow[] | Promise<ModelLibraryRow[]>;
+}): GenParamChips {
+  const isVideo = o.kind === "video";
+  const sizeChoices = isVideo ? VIDEO_SIZE_CHOICES : IMAGE_SIZE_CHOICES;
+  const seedIn: GenParamSeed = o.seed || {};
+  /* 出厂档（宽高 / 步数）只有 kind 级的一份（lib/gen-params）：家族声明随后会覆盖步数与 shift，
+     画布卡面摘要读的也是同一份 —— 这里写死一份，卡面与胶囊就会显两个数。 */
+  const def = isVideo ? GEN_KIND_DEFAULTS.video : GEN_KIND_DEFAULTS.image;
+
+  const width = numberInput(seedIn.width && seedIn.width > 0 ? seedIn.width : def.width, { min: "64", step: "32" });
+  const height = numberInput(seedIn.height && seedIn.height > 0 ? seedIn.height : def.height, { min: "64", step: "32" });
+  /* 步数的出厂档住在家族声明里（sampling.default_steps，Krea2 Turbo 8 步 / Q21 25 步）：
+     少步蒸馏档与常规家族的出厂档不是一回事，写死在这一件里就是每个家族一张卡。
+     手改过、或节点里存过这一格就不再跟随换家族 —— 换家族不该把用户调好的步数顶掉。 */
+  const steps = numberInput(seedIn.steps && seedIn.steps >= 1 ? seedIn.steps : def.steps, { min: "1", max: "150" });
+  let stepsTouched = Number(seedIn.steps ?? 0) >= 1;
+  steps.addEventListener("input", () => { stepsTouched = true; });
+  /* 家族把 CFG 钉死一个值（Krea2 Turbo 恒 1.0）时这一格不可调 —— 壳上铺「CFG 1」没有信息量，
+     铺它占的是这一行最贵的一格（seed 同理：0 = 不固定，铺它也是白铺）。 */
+  let cfgFixed = false;
+  const cfg = numberInput(seedIn.cfg && seedIn.cfg > 0 ? seedIn.cfg : 1, { min: "1", step: "0.1" });
+  const seed = numberInput(seedIn.seed && seedIn.seed > 0 ? seedIn.seed : 0);
+  const shift = numberInput(seedIn.shift && seedIn.shift > 0 ? seedIn.shift : (isVideo ? 12 : 1),
+    { step: isVideo ? "0.5" : "0.1" });
+  const sampler = select([{ value: "euler", label: "euler" }]);
+  const scheduler = select([{ value: "simple", label: "simple" }]);
+  const attn = select([
+    { value: "flex", label: t("flex（全分辨率防注意力矩阵爆显存）") },
+    { value: "segmented", label: "segmented" },
+  ]);
+  /* DiT 档：词表住在家族 quant_formats 里（核心不写词表），一档 = 一条装载路：
+     int8/fp8/nvfp4 = 对应码制直挂 GEMM（要对应码制的文件），bf16 = 反量化后前向。 */
+  const quant = select([
+    { value: "int8", label: QUANT_LABEL.int8 },
+    { value: "bf16", label: "bf16" },
+  ]);
+  const quantRow = paramRow(t("DiT 档"), quant);
+  const attnRow = paramRow(t("注意力"), attn);
+  const negative = textarea(seedIn.negative ?? "", 2);
+  const negativeRow = paramRow(t("负向提示"), negative);
+  /* 出片专属的四格：锚点噪声与音轨按家族能力位给，TAE / 放大是扩展权重在不在本机的事 */
+  const fps = numberInput(seedIn.fps && seedIn.fps > 0 ? seedIn.fps : 24);
+  const tae = select([
+    { value: "false", label: t("关（视频 VAE 解码）") },
+    { value: "true", label: t("开（taeh3 预览解码）") },
+  ]);
+  tae.value = seedIn.tae ? "true" : "false";
+  const taeRow = paramRow(t("TAE 预览"), tae);
+  const upscale = numberInput(seedIn.upscale && seedIn.upscale > 0 ? seedIn.upscale : 0, { min: "0", step: "0.5" });
+  const upscaleRow = paramRow(t("潜空间放大"), upscale);
+  const audio = select([
+    { value: "true", label: t("出音轨") },
+    { value: "false", label: t("静音") },
+  ]);
+  audio.value = seedIn.audio === false ? "false" : "true";
+  const audioRow = paramRow(t("音轨"), audio);
+  const keyframeNoise = numberInput(seedIn.keyframe_noise ?? 0.999, { step: "0.001" });
+  const keyframeNoiseRow = paramRow(t("锚点噪声"), keyframeNoise);
+  /* 家族声明的默认锚点噪声（manifest.families[].video_sampling.keyframe_noise，H3 = 0.999）：
+     这一发要留的就是「锚点那一帧的加噪强度」，默认值不该由前端猜 —— 清空了这一格就落回出厂那发。 */
+  keyframeNoise.addEventListener("input", () => { if (!(Number(keyframeNoise.value) > 0)) keyframeNoise.value = "0.999"; });
+  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, tae: taeRow, upscale: upscaleRow, audio: audioRow };
+  const controls: GenParamControls = {
+    width, height, steps, cfg, seed, shift, sampler, scheduler, attn, quant, negative, fps, tae, upscale, audio, keyframeNoise,
+    duration: null as unknown as HTMLSelectElement,
+  };
+
+  const host: GenParamHost = {
+    rows,
+    controls,
+    family: () => model.family(),
+    frames: () => Number(controls.duration.value) || 0,
+    seconds: () => Number(secondsOfFrames(Number(controls.duration.value), Number(fps.value))) || 0,
+  };
+
+  const fams = o.families.length ? o.families : [""];
+  const startFam = seedIn.family && fams.includes(seedIn.family) && o.manifest.families[seedIn.family]
+    ? seedIn.family : fams[0];
+  const model = modelPanel({
+    label: t("模型家族"),
+    families: fams,
+    manifest: o.manifest,
+    value: startFam,
+    title: o.title ?? (isVideo
+      ? t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格；DiT 按模式的变体在下方提示）")
+      : t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）")),
+    seed: { models: seedIn.models, loras: seedIn.loras },
+    modelRows: o.modelRows,
+    onChanged: () => o.onChanged?.(),
+    onLoaded: () => o.onLoaded?.(),
+    // 出厂档（家族步数 / CFG 区间 / 采样档 / DiT 档）要在壳上同步可见：applyFamily 写的是
+    // .value（不吃事件），壳上的关键值必须自己回填，否则初始显代码里的 25 步、点开面板才见 8 步
+    onFamily: () => { applyFamily(); paramChip.setValue(paramChipText()); },
+  });
+
+  const sizeChip = chipSelect({
+    label: t("尺寸"),
+    /* 壳上只铺像素（关键值就是尺寸），比例名进悬浮 —— 「1024×1024 · 方 1:1」「480×256 · 横 16:9」
+       这种长标签顶开整行 */
+    options: [
+      ...sizeChoices.map(([w, h]) => ({ value: `${w},${h}`, label: `${w}×${h}` })),
+      { value: "custom", label: t("自定义") },
+    ],
+    value: `${width.value},${height.value}`,
+    title: isVideo
+      ? t("出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），全部 32 对齐 · 选「自定义」弹窗填宽高")
+      : t("出图尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高"),
+    onChange: (v) => {
+      // 「自定义」走弹窗（宽高不在参数面板里铺行了）：填完写回权威值，chip 落回「自定义」
+      if (v === "custom") {
+        void promptCustomSize({
+          title: t("自定义尺寸（64~2048，全部 32 对齐）"),
+          width: Number(width.value),
+          height: Number(height.value),
+        }).then((box) => {
+          if (!box) return;
+          width.value = String(box.w);
+          height.value = String(box.h);
+          syncSizeChip();
+          o.onChanged?.();
+        });
+        return;
+      }
+      const [w, h] = v.split(",").map(Number);
+      width.value = String(w);
+      height.value = String(h);
+      o.onChanged?.();
+    },
+  });
+  /** 宽高是权威值：手改之后 chip 落回「自定义」，chip 与参数面板不打架。 */
+  function syncSizeChip(): void {
+    const hit = sizeChoices.find(([w, h]) => w === Number(width.value) && h === Number(height.value));
+    sizeChip.select.value = hit ? `${hit[0]},${hit[1]}` : "custom";
+  }
+  width.addEventListener("change", () => { syncSizeChip(); o.onChanged?.(); });
+  height.addEventListener("change", () => { syncSizeChip(); o.onChanged?.(); });
+  // 比例名落在悬浮上（chipSelect 的 option 不吃 title，这里按值补进 DOM）
+  const sizeTitle = new Map(sizeChoices.map(([w, h, label]) =>
+    [`${w},${h}`, isVideo
+      ? tf("{0} · 比例 {1} · 短边 {2}", `${w}×${h}`, label, String(Math.min(w, h)))
+      : tf("{0} · 比例 {1} · 长边 {2}", `${w}×${h}`, label, String(Math.max(w, h)))]));
+  for (const opt of Array.from(sizeChip.select.options)) {
+    const tip = sizeTitle.get(opt.value);
+    if (tip) opt.title = tip;
+  }
+
+  /* 时长档 = 秒数（5/8/10/12/15）：帧数不在这一行填 —— 家族声明的 frames_rule 网格上算出
+     最接近 秒数 × fps 的合法值，壳上只显秒数，帧数进悬浮，越界由引擎 frames_invalid 显式拒。 */
+  const gridOf = (): number[] => frameGridOf(o.manifest.families[model.family()]?.video_sampling).values;
+  const durItems = (): { value: string; label: string; title: string }[] => {
+    const grid = gridOf();
+    return SECOND_CHOICES.map((sec) => {
+      const frames = framesForSeconds(sec, Number(fps.value), grid);
+      return {
+        value: String(frames),
+        label: tf("{0} 秒", sec),
+        title: tf("{0} 秒 × {1} fps → 网格取 {2} 帧（{3}s）", String(sec), fps.value, String(frames),
+          secondsOfFrames(frames, Number(fps.value))),
+      };
+    });
+  };
+  const durChip = chipSelect({
+    label: t("时长"),
+    options: [{ value: "0", label: "" }],
+    value: "0",
+    title: t("时长只列秒数：帧数按家族的 frames_rule 网格取最近合法值，越界由引擎 frames_invalid 显式拒绝"),
+  });
+  controls.duration = durChip.select;   // 面板与时长档都读这一位，先接上再铺档
+  /** 网格与帧率重铺一遍时长档：存过的帧数还在格上就留着，认不出格才落第一档 */
+  function fillDuration(): void {
+    const items = durItems();
+    const keep = Number(controls.duration.value) || 0;
+    controls.duration.replaceChildren(...items.map((it) => {
+      const opt = el("option", { text: it.label, attrs: { value: it.value } });
+      opt.title = it.title;
+      return opt;
+    }));
+    const hit = items.find((it) => Number(it.value) === keep);
+    controls.duration.value = hit ? hit.value : items[0].value;
+  }
+  controls.duration.value = String(seedIn.frames && seedIn.frames > 0
+    ? seedIn.frames
+    : framesForSeconds(seedIn.duration && seedIn.duration > 0 ? seedIn.duration
+      : defaultDurationSec(o.manifest.families[startFam]?.video_sampling), Number(fps.value), gridOf()));
+  fillDuration();
+  durChip.el.hidden = !isVideo;
+  controls.duration.addEventListener("change", () => o.onChanged?.());
+  fps.addEventListener("change", () => { fillDuration(); o.onChanged?.(); });
+
+  const paramBody = el("div", { class: "ns-param-body" }, [
+    // 宽高不在参数面板里铺行 —— 尺寸那一档（含「自定义」弹窗）全在「尺寸」chip 里，面板不重复一份
+    el("div", { class: "ns-param-pair" }, isVideo
+      ? [paramRow("fps", fps), paramRow(t("步数"), steps)]
+      : [paramRow(t("步数"), steps), paramRow("CFG", cfg)]),
+    el("div", { class: "ns-param-pair" }, isVideo
+      ? [paramRow("CFG", cfg), paramRow(t("种子"), seed)]
+      : [paramRow(t("种子"), seed), paramRow("shift", shift)]),
+    ...(isVideo ? [el("div", { class: "ns-param-pair" }, [paramRow("shift", shift), keyframeNoiseRow])] : []),
+    paramRow(t("采样核"), sampler),
+    paramRow(t("调度器"), scheduler),
+    ...(isVideo ? [] : [attnRow]),
+    quantRow,
+    ...(isVideo ? [taeRow, upscaleRow, audioRow] : []),
+    negativeRow,
+    el("div", {
+      class: "ns-param-foot",
+      text: isVideo
+        ? t("时长在「时长」chip 里选秒数，帧数按 17n+5 网格自动取；锚点与参考素材按家族能力位给，越界由引擎显式报错")
+        : t("尺寸需 32 对齐；CFG 区间与负向提示按家族能力位给"),
+    }),
+  ]);
+  /* 壳上只铺关键值（步数 / CFG / 种子），名字在 title 与面板标题里 —— 同一排胶囊把「参数 / 尺寸」这类
+   *  名字全铺出来，占的是这一行最宽的位置，读到的还是同一件事。面板里的输入一动，壳上的值跟着动。
+   *  CFG 被家族钉死（恒 1.0）与种子 0（= 不固定）都不铺：铺它是白占这一行最贵的一格。 */
+  const paramChipText = (): string => {
+    if (isVideo && Number(seed.value) > 0) return tf("{0} 步 · 种子 {1}", steps.value, seed.value);
+    return cfgFixed ? tf("{0} 步", steps.value) : tf("{0} 步 · CFG {1}", steps.value, cfg.value);
+  };
+  const paramChip = chipPanel({
+    label: t("参数"),
+    value: paramChipText(),
+    title: isVideo
+      ? t("宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / DiT 档 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示")
+      : t("宽 / 高 / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提示"),
+    body: paramBody,
+    onPanelOpen: () => paramChip.setValue(paramChipText()),
+  });
+  const onParamEdit = (): void => {
+    paramChip.setValue(paramChipText());
+    o.onChanged?.();
+  };
+  for (const ctl of Array.from(paramBody.querySelectorAll("input, select, textarea"))) {
+    ctl.addEventListener("input", onParamEdit);
+    ctl.addEventListener("change", onParamEdit);
+  }
+
+  /** 换家族 = 把参数面板铺成该家族能吃的那一套：CFG 区间、采样核/调度器档、shift 默认值、
+   *  出厂步数、DiT 档的可选值、负向提示与音轨的显隐（能力位没有的控件不摆，摆了也是引擎显式拒）。
+   *  出片还要重铺时长档（每一家的帧网格不一样长），页面那一侧的模式档由 onFamily 交回页面铺。 */
+  function applyFamily(): void {
+    const fam = o.manifest.families[model.family()];
+    const s = (fam?.sampling || {}) as Record<string, unknown>;
+    const caps = (fam?.capabilities || {}) as Record<string, unknown>;
+    const cfgMin = Number(s.cfg_min ?? 1);
+    const cfgMax = Number(s.cfg_max ?? 1);
+    cfg.min = String(cfgMin);
+    cfg.max = String(cfgMax);
+    const cur = Number(cfg.value);
+    cfg.value = String(Math.min(Math.max(Number.isFinite(cur) ? cur : cfgMax, cfgMin), cfgMax));
+    // 家族把 CFG 钉死一个值（Krea2 Turbo 恒 1.0）：这一格收掉，不给用户填一个引擎要拒的值
+    cfg.disabled = cfgMax <= cfgMin;
+    cfgFixed = cfgMax <= cfgMin;
+
+    sampler.replaceChildren(...((s.kernels as string[] | undefined) ?? ["euler"])
+      .map((k) => el("option", { text: k, attrs: { value: k } })));
+    scheduler.replaceChildren(...((s.schedulers as string[] | undefined) ?? ["simple"])
+      .map((k) => el("option", { text: k, attrs: { value: k } })));
+    shift.value = String(s.shift ?? 1);
+
+    /* 出厂步数 = 家族声明（manifest.families[].sampling.default_steps）：家族没给（0）就不动
+       这一格，落请求契约的默认。 */
+    const defSteps = Number(s.default_steps ?? 0);
+    if (defSteps >= 1) {
+      steps.title = tf("家族默认 {0} 步", defSteps);
+      if (!stepsTouched) steps.value = String(defSteps);
+    }
+
+    /* 档的可选值 = 家族声明（manifest.families[].quant_formats）：只有一档就不摆这一格。
+       出厂值 = manifest.families[].default_quant（引擎按出厂 DiT 文件的 header 码制事实说的），
+       不是 quant_formats[0] —— 各家词表第一档都写 int8，Z-Image 的出厂件是 plain bf16，
+       拿词表第一项当出厂值就是首发一张 `quant_file_mismatch` 红卡（档与文件码制不吻合）。 */
+    const quants = fam?.quant_formats ?? [];
+    quant.replaceChildren(...quants
+      .map((q) => el("option", { text: QUANT_LABEL[q] ?? q, attrs: { value: q } })));
+    quantRow.hidden = quants.length <= 1;
+    quant.value = defaultQuantOf(fam);
+
+    negativeRow.hidden = !caps.negative_cfg;
+    if (isVideo) {
+      /* 出片这一发另有家族声明：帧率、shift 与锚点噪声的出厂值都住在 video_sampling 里
+         （H3 是 24fps / shift 12 / 0.999），落这一发的默认就按这一家的声明走。 */
+      const v = (fam?.video_sampling || {}) as Record<string, unknown>;
+      fps.value = String(v.fps ?? 24);
+      shift.value = String(v.shift_video ?? s.shift ?? 1);
+      keyframeNoise.value = String(v.keyframe_noise ?? 0.999);
+      // 音轨档位只列这一家吃得下的：双流家族（H3）恒定出声，静音是内核显式拒的
+      audio.value = caps.audio ? "true" : "false";
+      fillDuration();
+    }
+    o.onFamily?.(host);
+  }
+
+  function values(): GenParamSeed {
+    const v: GenParamSeed = {
+      family: model.family(),
+      width: Number(width.value),
+      height: Number(height.value),
+      steps: Number(steps.value),
+      cfg: Number(cfg.value),
+      seed: Number(seed.value),
+      shift: Number(shift.value),
+      sampler: sampler.value,
+      scheduler: scheduler.value,
+      negative: rows.negative.hidden ? "" : negative.value,
+    };
+    if (!rows.quant.hidden) v.quant = quant.value;
+    const models = model.models();
+    if (Object.keys(models).length) v.models = models;
+    const loras = model.loras();
+    if (loras.length) v.loras = loras;
+    if (isVideo) {
+      v.fps = Number(fps.value);
+      v.frames = host.frames();
+      v.duration = host.seconds();
+      v.tae = rows.tae.hidden ? false : tae.value === "true";
+      v.upscale = rows.upscale.hidden ? 0 : Number(upscale.value);
+      v.audio = rows.audio.hidden ? false : audio.value === "true";
+      v.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+    } else {
+      v.attn = attn.value;
+    }
+    return v;
+  }
+
+  /** 引擎请求体的参数键（键名与键集照引擎请求契约）：prompt / refs / 素材由调用方自己补 */
+  function payload(): Record<string, unknown> {
+    const caps = (o.manifest.families[model.family()]?.capabilities || {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = {
+      family: model.family(),
+      // 内核自定义：只发用户改过的角色（空 = 家族出厂权重）+ LoRA 列表（家族没验收注入能力时为空）
+      models: model.models(),
+      lora: model.loras(),
+      negative: rows.negative.hidden ? "" : negative.value,
+      width: Number(width.value),
+      height: Number(height.value),
+      steps: Number(steps.value),
+      cfg: Number(cfg.value),
+      // 种子 0 = 「不固定」：这一发掷一颗真种子（产物名带 seed，0 直发就是每一发覆盖同一张文件）
+      seed: rollSeed(seed.value),
+      sampler: sampler.value,
+      scheduler: scheduler.value,
+      shift: Number(shift.value),
+    };
+    if (isVideo) {
+      out.frames = host.frames();
+      out.fps = Number(fps.value);
+      out.quant = quant.value;
+      out.tae = rows.tae.hidden ? false : tae.value === "true";
+      out.upscale = rows.upscale.hidden ? 0 : Number(upscale.value);
+      out.audio = caps.audio ? true : audio.value === "true";
+      out.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+      return out;
+    }
+    out.attn = attn.value;
+    // DiT 档由请求给（家族 quant_formats 验收）：只有一档时这一格收掉，不发引擎没声明的值
+    if (!rows.quant.hidden) out.quant = quant.value;
+    return out;
+  }
+
+  // 建完就把家族出厂档铺进面板并回填壳上：初始那一格显的是家族出厂的 8 步，不是代码里的 25 步
+  applyFamily();
+  paramChip.setValue(paramChipText());
+  syncSizeChip();
+
+  return {
+    chips: { model: model.el, size: sizeChip.el, duration: isVideo ? durChip.el : null, param: paramChip.el },
+    rows,
+    controls,
+    model,
+    family: () => model.family(),
+    frames: host.frames,
+    seconds: host.seconds,
+    values,
+    payload,
+    sync: () => {
+      paramChip.setValue(paramChipText());
+      syncSizeChip();
+      if (isVideo) fillDuration();
+    },
+    applyFamily,
+    dispose: () => {
+      model.dispose();
+      paramChip.dispose();
+    },
+  };
+}

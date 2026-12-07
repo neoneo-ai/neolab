@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN" data-neo-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Neo Studio</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script>
+      // 第一帧就定深浅（源端 index.html 内联脚本同口径）：壳注入的 __NEO_THEME__ 是壳自己落好的
+      // （auto 已由壳按系统注册表定），浏览器直连没有这座桥就吃上次选择的缓存，都没有就深色基准。
+      (function () {
+        var pick = window.__NEO_THEME__;
+        if (pick !== "light" && pick !== "dark") {
+          var saved = null;
+          try { saved = localStorage.getItem("neo_studio_theme"); } catch (e) { saved = null; }
+          pick = saved === "light" ? "light"
+            : saved === "auto" && window.matchMedia
+              ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+              : "dark";
+        }
+        var root = document.documentElement;
+        root.dataset.neoTheme = pick;
+        root.dataset.neoThemeResolved = pick;
+      })();
+    </script>
+  </head>
+  <body>
+    <header id="topbar">
+      <span class="brand">Neo Studio</span>
+      <nav id="nav"></nav>
+      <span id="engine-state" class="state">连接中…</span>
+      <!-- 顶栏「队列」：一颗钮 + 挂在顶栏下方的弹出面板（参考端 studio/web/queue-panel.js 同形态）。
+           图标与徽标由 lib/queue-panel.ts 填；离线时整块 hidden（参考端 setQueueOnline 同口径）。 -->
+      <button id="ns-queue-toggle" class="ns-queue-toggle" type="button" hidden></button>
+      <!-- 顶栏「设置」图标位（参考端 index.html 的 #ns-settings-btn 同形态）：与队列同一档图标位，
+           不吃页签宽度；字形 15px 由 main.ts 的 initSettingsEntry 注入（与窗口控件同一轮，不等页模块图），
+           落在设置页时点亮 .ns-head-btn-on。入口是锚点：路由由 hashchange 接管。 -->
+      <a class="ns-head-btn" id="ns-settings-btn" href="#/settings" title="设置"></a>
+      <div id="win-controls"></div>
+    </header>
+    <main id="app"></main>
+    <div id="toasts"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+

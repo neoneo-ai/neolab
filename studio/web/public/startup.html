@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Neo Studio</title>
+    <style>
+      /* 底色与前端 --ns-bg 同源：浅色主题开机第一帧不闪白。深浅由壳注入的 __NEO_THEME__ 决定。 */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #17171b;
+        color: #9a9aa2;
+        font: 13px/1.6 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+      body.light {
+        background: #ffffff;
+        color: #55555f;
+      }
+      .wrap {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+      }
+      .brand {
+        font-size: 16px;
+        color: #e8e8ea;
+        letter-spacing: 0.04em;
+      }
+      body.light .brand {
+        color: #17171b;
+      }
+      .spin {
+        width: 26px;
+        height: 26px;
+        border: 2px solid #2a2a2e;
+        border-top-color: #7aa2ff;
+        border-radius: 50%;
+        animation: sp 0.9s linear infinite;
+      }
+      body.light .spin {
+        border-color: #e4e4e8;
+        border-top-color: #2f6fed;
+      }
+      @keyframes sp {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #msg {
+        max-width: 460px;
+        text-align: center;
+        padding: 0 20px;
+      }
+      /* 启动进度：引擎装配是 sidecar 里那条后台线程的事，页面把「装到哪一段」原样摆出来。
+         「引擎启动中」与「引擎未启动」是两件事——装配中绝不写成既成事实。 */
+      #engine {
+        font-size: 12px;
+        padding: 3px 12px;
+        border: 1px solid #2f2f36;
+        border-radius: 999px;
+        color: #9a9aa2;
+      }
+      body.light #engine {
+        border-color: #d8d8de;
+      }
+      #engine.ok {
+        color: #3fb950;
+        border-color: rgba(63, 185, 80, 0.5);
+      }
+      #engine.bad {
+        color: #ff7b72;
+        border-color: rgba(255, 123, 114, 0.5);
+      }
+      #detail {
+        font-size: 11px;
+        color: #6f6f78;
+      }
+      #stages {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        max-width: 460px;
+        text-align: center;
+        font-size: 11px;
+        color: #6f6f78;
+      }
+      #stages li {
+        padding: 1px 0;
+      }
+      /* 自绘标题栏：启动页也要拖得动、关得掉（无边框窗口没有别的出口）。
+         装回系统标题栏（body.native）时整条收起 —— 那四个钮在那边没有落点。 */
+      #chrome {
+        position: fixed;
+        top: 6px;
+        right: 8px;
+        display: flex;
+        gap: 2px;
+      }
+      body.native #chrome {
+        display: none;
+      }
+      #chrome button {
+        width: 34px;
+        height: 28px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: #b8b8c2;
+        font: 15px/1 system-ui, "Segoe UI", sans-serif;
+        cursor: pointer;
+      }
+      body.light #chrome button {
+        color: #55555f;
+      }
+      #chrome button:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+      }
+      body.light #chrome button:hover {
+        background: rgba(0, 0, 0, 0.07);
+        color: #17171b;
+      }
+      #chrome .close:hover {
+        background: #da3633;
+        color: #fff;
+      }
+      #chrome button.on {
+        color: #7aa2ff;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="chrome">
+      <button id="b-min" title="最小化">—</button>
+      <button id="b-max" title="最大化">□</button>
+      <button id="b-fs" title="全屏（F11）">⛶</button>
+      <button id="b-close" class="close" title="关闭（退出 Neo Studio）">×</button>
+    </div>
+    <div class="wrap">
+      <div class="brand">Neo Studio</div>
+      <div class="spin"></div>
+      <div id="msg">正在启动引擎…</div>
+      <div id="engine">引擎状态读取中</div>
+      <div id="detail"></div>
+      <ul id="stages"></ul>
+    </div>
+    <script>
+      // 壳在拉起引擎过程中通过事件回报一句话；结构化的「引擎装到哪一段」由 startup_status 轮询出来。
+      // 就绪后由壳直接 navigate 到服务地址（原地接上，不整页跳转）—— 引擎装配不挡窗口。
+      const el = document.getElementById("msg");
+      const engineEl = document.getElementById("engine");
+      const detailEl = document.getElementById("detail");
+      const stagesEl = document.getElementById("stages");
+      const spin = document.querySelector(".spin");
+
+      /* 启动页文案：与主界面同一口径（zh 系走中文，其余英文）。主界面的语言存在它自己那一侧的
+         localStorage，启动页与它不同源，读不到 —— 只能按系统语言判，壳注入 __NEO_LOCALE__ 时优先。
+         引擎「装到哪一段」那句话出自服务（engine_link 的阶段文案），语言跟随服务，页面只搬运。 */
+      const MESSAGES = {
+        zh: {
+          booting: "正在启动引擎…",
+          engine_reading: "引擎状态读取中",
+          engine_ready: "引擎就绪",
+          engine_starting: "引擎启动中",
+          engine_failed: "引擎装配失败",
+          service_reading: "服务已接上，正在读引擎状态",
+          launching: "正在拉起服务…",
+          port: "端口",
+          handoff_landed: "握手已落",
+          handoff_missing: "握手未落",
+          service_on: "服务已接上",
+          service_off: "服务未响应",
+          timeout: "启动超时：引擎还没就绪。请检查设置里的引擎解释器路径，或查看数据根 logs/ 下的日志。",
+          invoke_failed: "桌面壳调用失败",
+          minimize: "最小化",
+          maximize: "最大化",
+          restore: "还原",
+          fullscreen: "全屏（F11）",
+          unfullscreen: "退出全屏（F11）",
+          close: "关闭（退出 Neo Studio）",
+        },
+        en: {
+          booting: "Starting the engine…",
+          engine_reading: "Reading engine status",
+          engine_ready: "Engine ready",
+          engine_starting: "Engine starting",
+          engine_failed: "Engine build failed",
+          service_reading: "Service connected, reading engine status",
+          launching: "Launching the service…",
+          port: "port",
+          handoff_landed: "handoff written",
+          handoff_missing: "no handoff yet",
+          service_on: "service connected",
+          service_off: "service not answering",
+          timeout:
+            "Startup timed out: the engine is not ready. Check the engine interpreter path in Settings, or the logs under the data root logs/.",
+          invoke_failed: "Shell call failed",
+          minimize: "Minimize",
+          maximize: "Maximize",
+          restore: "Restore",
+          fullscreen: "Fullscreen (F11)",
+          unfullscreen: "Exit fullscreen (F11)",
+          close: "Close (quit Neo Studio)",
+        },
+      };
+      const LANG = /^zh/i.test(window.__NEO_LOCALE__ || navigator.language || "") ? "zh" : "en";
+      const L = (key) => (MESSAGES[LANG] && MESSAGES[LANG][key]) || MESSAGES.zh[key];
+      const t = window.__TAURI__;
+      let lastProgress = null;
+      let poll = 0;
+
+      function engineLabel(p) {
+        if (p.engine_ready) return L("engine_ready");
+        if (p.engine_starting) return L("engine_starting") + (p.engine_stage ? " · " + p.engine_stage : "");
+        if (p.engine_failed) return L("engine_failed") + (p.engine_message ? "：" + p.engine_message : "");
+        return p.version_ok ? L("service_reading") : L("launching");
+      }
+
+      function render(p) {
+        if (!p) return;
+        lastProgress = p;
+        engineEl.textContent = engineLabel(p);
+        engineEl.className = p.engine_ready ? "ok" : p.engine_failed ? "bad" : "";
+        spin.style.display = p.engine_failed ? "none" : "";
+        detailEl.textContent = [
+          L("port") + " " + (p.port || "—"),
+          p.handoff_ready ? L("handoff_landed") : L("handoff_missing"),
+          p.version_ok ? L("service_on") : L("service_off"),
+        ].join(" · ");
+        const stages = Array.isArray(p.stages) ? p.stages.slice(-3) : [];
+        stagesEl.replaceChildren(
+          ...stages.map((s) => {
+            const li = document.createElement("li");
+            li.textContent = `${s.text || ""} · ${((s.ms || 0) / 1000).toFixed(1)}s`;
+            return li;
+          }),
+        );
+      }
+
+      async function tick() {
+        try {
+          if (core) {
+            const p = await core.invoke("startup_status");
+            render(p);
+            if (p && p.engine_ready) clearInterval(poll);
+            return;
+          }
+          // 浏览器直开这一页（没有壳）：探同源的启动进度面（vite 代理 / 服务自己托管都通）
+          const version = await fetch("/studio/version", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          const st = await fetch("/studio/startup/status", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          render({
+            port: version ? 8765 : 0,
+            handoff_ready: true,
+            version_ok: !!version,
+            engine_ready: !!(st && st.engine_ready),
+            engine_starting: !!(st && st.state === "starting"),
+            engine_failed: !!(st && st.state === "failed"),
+            engine_stage: st ? st.stage : "",
+            engine_message: st && st.engine_unavailable ? st.engine_unavailable.message : "",
+            stages: st && st.stages ? st.stages : [],
+          });
+          if (st && st.state === "ready") clearInterval(poll);
+        } catch (exc) {
+          // 服务还没 bind：这一发读不到数，下一发再看 —— 页面不写「引擎未启动」那种既成事实。
+        }
+      }
+
+      poll = setInterval(tick, 200);
+      setTimeout(tick, 40);
+
+      if (t && t.event) {
+        t.event.listen("neo://startup-status", ({ payload }) => {
+          if (payload && payload.text) el.textContent = payload.text;
+          if (payload && payload.progress) render(payload.progress);
+        });
+      }
+      setTimeout(() => {
+        if (!lastProgress || !lastProgress.engine_ready) {
+          el.textContent = L("timeout");
+        }
+      }, 90000);
+
+      // 深浅由壳注入（建窗时从启动配置读）：窗口底色与这一页同一套，开机不闪。
+      document.body.classList.toggle("light", window.__NEO_THEME__ === "light");
+
+      // 文案落地：静态那一层（四个钮的提示与开场那句）按语言刷一遍。
+      el.textContent = L("booting");
+      engineEl.textContent = L("engine_reading");
+      document.getElementById("b-min").title = L("minimize");
+      document.getElementById("b-max").title = L("maximize");
+      document.getElementById("b-fs").title = L("fullscreen");
+      document.getElementById("b-close").title = L("close");
+
+      /* 窗口层：与主页面同一套口径（壳里的 win_* 命令）。调用失败必须看得见 —— 静默失败就是「点了没反应」。 */
+      const core = t && t.core && t.core.invoke ? t.core : null;
+      let state = null;
+      function invoke(cmd, args) {
+        if (!core) return Promise.resolve(null);
+        return core.invoke(cmd, args).catch((exc) => {
+          const msg = exc && exc.message ? exc.message : String(exc);
+          el.textContent = `${L("invoke_failed")} ${cmd}：${msg}`;
+          return null;
+        });
+      }
+      function applyState(got) {
+        const s = got;
+        if (!s || typeof s.frameless !== "boolean") return;
+        state = s;
+        document.body.classList.toggle("native", !s.frameless);
+        const max = document.getElementById("b-max");
+        max.textContent = s.maximized ? "❐" : "□";
+        max.title = s.maximized ? L("restore") : L("maximize");
+        document.getElementById("b-fs").classList.toggle("on", s.fullscreen);
+        document.getElementById("b-fs").title = s.fullscreen ? L("unfullscreen") : L("fullscreen");
+      }
+      if (core) {
+        document.getElementById("b-min").onclick = () => invoke("win_minimize");
+        document.getElementById("b-max").onclick = () => invoke("win_maximize").then(applyState);
+        document.getElementById("b-fs").onclick = () => invoke("win_fullscreen").then(applyState);
+        document.getElementById("b-close").onclick = () => invoke("quit");
+        invoke("win_state").then(applyState);
+        // 整页都是拖动手势（启动页没有顶栏）：控件与文字选中不抢手势。
+        document.addEventListener("mousedown", (e) => {
+          if (e.button !== 0) return;
+          if (e.target.closest("#chrome, button, input, select, textarea, a")) return;
+          invoke("win_start_drag")
+            .then(applyState)
+            .finally(() => document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 })));
+        });
+        document.addEventListener("dblclick", (e) => {
+          if (e.target.closest("#chrome, button, input, select, textarea, a")) return;
+          // 全屏时双击 = 退出全屏（源桌面端口径）；其余走最大化 / 还原。
+          invoke(state && state.fullscreen ? "win_fullscreen" : "win_maximize").then(applyState);
+        });
+        window.addEventListener("keydown", (e) => {
+          if (e.key !== "F11") return;
+          e.preventDefault();
+          invoke("win_fullscreen").then(applyState);
+        });
+      } else {
+        // 浏览器直开这一页：没有壳，四个钮没有落点，整条收起。
+        document.body.classList.add("native");
+      }
+    </script>
+  </body>
+</html>
+

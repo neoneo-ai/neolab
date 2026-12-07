@@ -1,0 +1,443 @@
+/**
+ * gen.ts — 画布上的生成链（源 studio/web/studio/pages/canvas/{gen,gen-image,gen-video,gen-state}.js 收窄移植）。
+ *
+ * M10 只建得出两条链：出图（含图像编辑）与出片，请求走新 app 的引擎口
+ * （engine.submitImage / submitVideo + openJobEvents 的 SSE），源端那套 /neo_gen/* 技能路由不在这一版里。
+ * enhance / reverse / storyboard 三条要等 M11 的 llm.py，recipe 车厢要等 M12 配方页 ——
+ * 注册表里那四行没有 run，卡面上不铺运行钮（见 lib/canvas-store.ts 的 runKind）。
+ *
+ * 三条口径写在最前面：
+ *  1) 只吃直接上游：素材与正文按连线顺序取，停用节点跳过；
+ *  2) 结果写回下游：先按连线顺序填连着的空落点（图片节点 / 视频节点），填不下才新建；
+ *  3) 切画布与卸页先停流：结果不写旧画布（ctx.detachRuns 走 stopAll）。
+ */
+import { el, toast } from "../../ui";
+import { setIconLabel } from "../../lib/icons";
+import { t, tf } from "../../lib/i18n";
+import { EngineError, engine, openJobEvents } from "../../engine";
+import type { Manifest } from "../../engine";
+import { applyStoredValues, genParamChips, type GenParamChips } from "../../composer";
+import {
+  RUN_LABELS, createCanvasNode, downstreamNodes, faceFor, genStatusText, isDisabled, metaNum, metaStr,
+  nodeContent, nodeParams, nodePath, runKind, runLabelFor, upstreamNodes,
+} from "../../lib/canvas-store";
+import { placeGrid } from "../../lib/canvas-geometry";
+import { GEN_KIND_DEFAULTS, familyShortName } from "../../lib/gen-params";
+import { queueTrack } from "../../lib/queue-panel";
+import type { CanvasNode } from "../../lib/canvas-store";
+import type { GenRunState, NodeHooks } from "./nodes";
+import type { CanvasCtx } from "./context";
+
+const TERMINAL = ["succeeded", "failed", "cancelled"];
+
+function codeOf(exc: unknown): string {
+  return exc instanceof EngineError ? exc.code : "unknown";
+}
+
+function textOf(exc: unknown): string {
+  return exc instanceof Error ? exc.message : String(exc);
+}
+
+/** 一次在跑的链：状态行、作业 id 与那条 SSE 的收流把手 */
+interface RunEntry extends GenRunState {
+  jobId: string | null;
+  stop: (() => void) | null;
+}
+
+/** 生成节点上的共用参数胶囊按节点存一份（签名 + 那一套控件）：画布每改一格参数就整层重画，
+ *  签名没变接同一块（下拉的焦点与滚动位置留着，挂在 body 上的面板不被重建）；家族换了、
+ *  manifest 到手、这一发开跑 —— 签名变了才换新的。 */
+interface ChipEntry {
+  key: string;
+  chips: GenParamChips;
+}
+
+export interface GenCtl extends NodeHooks {
+  run(node: CanvasNode): void;
+  stop(nodeId: string): void;
+  stopAll(): void;
+  /** 闸门：离线 / 这一链没有可用家族时说清缺哪一项 */
+  gateNote(node: CanvasNode): string;
+  /** manifest 到手就把画布上每台生成节点的控件建起来（参数弹窗一开就有东西，不等运行那一发） */
+  warm(): Promise<void>;
+  /** 节点没了（删节点、切画布）就把这台节点的控件与面板一起收掉 */
+  pruneNodes(): void;
+}
+
+/** 画布运行侧：状态表 + 三条回调 + 运行入口。页面把这一份交进节点卡面 */
+export function createGenCtl(ctx: CanvasCtx): GenCtl {
+  const runs = new Map<string, RunEntry>();
+  const chipCache = new Map<string, ChipEntry>();
+  let manifest: Manifest | null = null;
+
+  const entry = (nodeId: string): RunEntry => {
+    let got = runs.get(nodeId);
+    if (!got) {
+      got = { status: "", done: 0, total: 0, jobId: null, stop: null };
+      runs.set(nodeId, got);
+    }
+    return got;
+  };
+
+  async function ensureManifest(): Promise<Manifest | null> {
+    if (manifest) return manifest;
+    try {
+      manifest = await engine.manifest();
+    } catch {
+      manifest = null;   // 引擎没就位：家族档空着，运行侧照旧按闸门说话
+    }
+    return manifest;
+  }
+
+  /** 这一链可用的家族：出图看 image_families、出片看 video_families（caps 是后端算好的那份） */
+  function familiesFor(kind: string): { value: string; label: string }[] {
+    const caps = ctx.caps;
+    const table = kind === "video" ? caps?.video_families : caps?.image_families;
+    return Object.entries(table || {}).map(([id, fam]) => ({ value: id, label: familyShortName(fam.display) || id }));
+  }
+
+  function gateNote(node: CanvasNode): string {
+    const kind = runKind(node);
+    if (!kind) return "";
+    const labels = RUN_LABELS[kind];
+    if (ctx.locked) return labels.gateNote;
+    if (!familiesFor(kind).length) {
+      return tf("这一链没有可用家族：{0}", kind === "video" ? t("出片") : t("出图"));
+    }
+    return "";
+  }
+
+  /** 卡上的控件两行（形态照参考端 canvas gen-controls.js）：第一行是模型家族胶囊，
+   *  第二行是尺寸 /（出片多一枚时长）/ 参数胶囊 + 运行钮（跑着时多一枚取消）。
+   *  胶囊本体按节点签名存一份（chipCache）—— 画布每改一格参数就整层重画，签名没变接同一块，
+   *  下拉的焦点与滚动位置留着；挂在 body 上的参数面板不被重建。 */
+  function controls(node: CanvasNode): HTMLElement[] {
+    const kind = runKind(node);
+    if (!kind) return [];
+    const labels = RUN_LABELS[kind];
+    const kept = chipsEntry(node, kind);
+    if (!kept) {
+      // manifest / 家族表没到手（引擎没起来、刚进页）：卡上不铺空壳控件，缺什么由这一行说清
+      return [el("div", { class: "ns-canvas-gen-ctl" }, [
+        el("span", { class: "ns-canvas-gen-note", text: gateNote(node) || t("生成参数读取中…") }),
+      ])];
+    }
+    const st = entry(node.id);
+    const busy = st.status === "queued" || st.status === "running";
+    const runBtn = el("button", {
+      class: "ns-canvas-gen-btn ns-canvas-gen-go",
+      attrs: { type: "button", title: labels.tip, "aria-label": labels.tip, ...(busy ? { disabled: "" } : {}) },
+    });
+    setIconLabel(runBtn, kind === "video" ? "film" : "sparkles", runLabelFor(node));
+    runBtn.addEventListener("click", () => run(node));
+    const tail: HTMLElement[] = [runBtn];
+    if (busy) {
+      tail.push(el("button", {
+        class: "ns-canvas-gen-btn ns-canvas-gen-stop",
+        text: t("取消"), attrs: { type: "button", title: t("取消这一发任务") },
+        on: { click: () => stop(node.id) },
+      }));
+    }
+    return [el("div", { class: "ns-canvas-gen-ctl" }, [
+      el("div", { class: "ns-canvas-gen-skill" }, [kept.chips.chips.model]),
+      el("div", { class: "ns-canvas-gen-params" }, [
+        kept.chips.chips.size,
+        ...(kept.chips.chips.duration ? [kept.chips.chips.duration] : []),
+        kept.chips.chips.param,
+        ...tail,
+      ]),
+    ])];
+  }
+
+  /** 这一发存着的参数整份写回节点（随画布落盘、复制节点跟着走）：家族与尺寸另外镜像在 metadata
+   *  的散字段上 —— 卡面那一行主模型摘要、旧版页面与运行侧都读那两位。 */
+  function writeParams(node: CanvasNode): void {
+    const live = ctx.state.nodes.find((n) => n.id === node.id);
+    const kept = chipCache.get(node.id);
+    if (!live || !kept) return;
+    const v = kept.chips.values();
+    live.metadata.params = { ...v };
+    live.metadata.family = String(v.family ?? "");
+    live.metadata.width = Number(v.width);
+    live.metadata.height = Number(v.height);
+    if (runKind(live) === "video") {
+      live.metadata.fps = Number(v.fps ?? 24);
+      live.metadata.duration = Number(v.duration ?? 5);
+    }
+    ctx.markDirty();
+  }
+
+  /** 一台节点一套胶囊：签名（档 + 家族 + 家族表长度 + 这一发跑没跑）没变就接同一块 */
+  function chipsEntry(node: CanvasNode, kind: string): ChipEntry | null {
+    if (!manifest) return null;
+    const fams = familiesFor(kind).map((f) => f.value);
+    if (!fams.length) return null;
+    const saved = nodeParams(node);
+    const st = entry(node.id);
+    const busy = st.status === "queued" || st.status === "running";
+    const key = `${kind}|${saved.family}|${fams.length}|${busy ? 1 : 0}`;
+    const kept = chipCache.get(node.id);
+    if (kept && kept.key === key) {
+      kept.chips.sync();
+      return kept;
+    }
+    if (kept) kept.chips.dispose();
+    const made: ChipEntry = {
+      key,
+      chips: genParamChips({
+        kind: kind === "video" ? "video" : "image",
+        families: fams,
+        manifest,
+        seed: saved,
+        // 改一格参数 = 写回节点 + 整层重画（签名没变，接回的是同一块控件与同一副面板）
+        onChanged: () => { writeParams(node); ctx.renderNodes(); },
+      }),
+    };
+    // 家族出厂档在构造末尾按家族重铺过 shift / 采样核 / 调度器 / DiT 档 / fps：
+    // 节点存过的这几格要在它之后钉回去，否则「参数随画布落盘」只落得住一半
+    applyStoredValues({ chips: made.chips, seed: saved });
+    chipCache.set(node.id, made);
+    return made;
+  }
+
+  /** 节点没了（删节点、切画布）：控件与挂在 body 上的面板一起收掉 —— 那一层里没有节点认得它了 */
+  function pruneNodes(): void {
+    for (const [id, kept] of Array.from(chipCache.entries())) {
+      if (ctx.state.nodes.some((n) => n.id === id)) continue;
+      kept.chips.dispose();
+      chipCache.delete(id);
+    }
+  }
+
+  /** manifest 到手就把每台生成节点的胶囊建起来：参数弹窗一开就有内容，不等运行那一发 */
+  async function warm(): Promise<void> {
+    await ensureManifest();
+    let made = false;
+    for (const node of ctx.state.nodes) {
+      const kind = runKind(node);
+      if (kind && chipsEntry(node, kind)) made = true;
+    }
+    // 首层卡面是在 manifest 到手之前画的（那一行「生成参数读取中…」）：控件建起来就把节点层重画一次
+    if (made) ctx.renderNodes();
+  }
+
+  /** 节点上那行主模型摘要（参考端 modelText 的口径：「家族 X · 1024×1024」）：胶囊建起来了就读现值 */
+  function model(node: CanvasNode): string {
+    const kind = runKind(node);
+    if (!kind) return "";
+    const kept = chipCache.get(node.id);
+    const fam = kept ? kept.chips.family() : metaStr(node, "family");
+    const caps = ctx.caps;
+    const table = kind === "video" ? caps?.video_families : caps?.image_families;
+    const display = fam ? (familyShortName(table?.[fam]?.display) || fam) : t("未选家族");
+    // 尺寸没存过就落出厂那一档（与共用胶囊同一份 GEN_KIND_DEFAULTS）：出片短边 768，卡面别写 1024
+    const def = kind === "video" ? GEN_KIND_DEFAULTS.video : GEN_KIND_DEFAULTS.image;
+    const w = metaNum(node, "width", def.width), h = metaNum(node, "height", def.height);
+    return tf("家族 {0} · {1}×{2}", display, w, h);
+  }
+
+  /** 直接上游分三桶（源 genInputs 的口径）：正文进提示词，图 / 视频 / 音频进参考。
+   *  停用节点跳过；编辑链的第一张图就是要被改的那一张。
+   *  参考一律换成磁盘路径再交引擎 —— 节点里存的是媒体坐标（`input/x.png`），
+   *  而 `docs/engine_gaps.md` 第 17 行写明 `refs` / `ref_images` 只吃磁盘路径 */
+  function inputs(node: CanvasNode) {
+    const ups = upstreamNodes(ctx.state, node.id, { includeDisabled: true });
+    const skipped = ups.filter(isDisabled).length;
+    const live = ups.filter((n) => !isDisabled(n));
+    const prompts: string[] = [];
+    const images: string[] = [];
+    const videos: string[] = [];
+    const audios: string[] = [];
+    for (const up of live) {
+      const path = nodePath(up);
+      if (up.type === "text" || faceFor(up.type).bodyText) {
+        const text = nodeContent(up);
+        if (text.trim()) prompts.push(text.trim());
+        continue;
+      }
+      if (up.type === "image") {
+        const hero = metaStr(up, "hero") || nodePath(up);
+        const disk = hero ? ctx.resolveDisk(hero) : "";
+        if (disk) images.push(disk);
+        continue;
+      }
+      const disk = path ? ctx.resolveDisk(path) : "";
+      if (up.type === "video_in" && disk) { videos.push(disk); continue; }
+      if (up.type === "audio_in" && disk) audios.push(disk);
+    }
+    const own = metaStr(node, "prompt").trim();
+    const prompt = own || prompts.join("\n");
+    return { prompt, images, videos, audios, skipped };
+  }
+
+  /** 结果写回下游（源 applyGenResult）：先按连线顺序填连着的空落点，填不下才在下游方向新建。
+   *  图片节点把整批写进 metadata.images（主图位清掉，第一张自然当主图）；视频节点一段片一个落点 */
+  function applyResult(node: CanvasNode, kind: string, names: string[]): void {
+    const outType = RUN_LABELS[kind].out;
+    const paths = names.map((name) => `output/${name}`);
+    ctx.pushHistory();
+    const targets = downstreamNodes(ctx.state, node.id).filter((n) => n.type === outType && !nodePath(n));
+    let at = 0;
+    for (const path of paths) {
+      const target = targets[at];
+      if (target) {
+        if (outType === "image") {
+          target.metadata.images = [path];
+          target.metadata.hero = "";
+        } else {
+          target.metadata.path = path;
+        }
+        at += 1;
+        continue;
+      }
+      const box = { width: 340, height: outType === "image" ? 360 : 240 };
+      const spot = placeGrid(ctx.state.nodes, box, {
+        x: node.position.x + node.width + 40, y: node.position.y,
+      });
+      const created = createCanvasNode(outType, spot, outType === "image" ? { images: [path] } : { path });
+      ctx.state.nodes.push(created);
+      ctx.state.connections.push({
+        id: `conn-${node.id}-${created.id}`, fromNodeId: node.id, toNodeId: created.id,
+      });
+      at += 1;
+    }
+    ctx.commit();
+  }
+
+  function track(node: CanvasNode, kind: string, jobId: string): void {
+    const st = entry(node.id);
+    const labels = RUN_LABELS[kind];
+    st.status = "queued"; st.jobId = jobId; st.done = 0; st.total = 0; st.error = undefined;
+    queueTrack(jobId, "canvas");   // 顶栏「队列」的落点：面板里点「到该页」回到画布这一页
+    ctx.renderNodes();
+    st.stop = openJobEvents(jobId, (_kind, snap) => {
+      const status = String(snap.status ?? "");
+      st.done = Number(snap.step ?? 0);
+      st.total = Number(snap.steps ?? 0);
+      if (status === "running" || status === "queued") st.status = status;
+      if (!TERMINAL.includes(status)) {
+        // 进度每来一格只改卡面那一行状态文字：整层重画会把节点里的胶囊焦点与滚动位置全扫掉
+        ctx.updateGenStatus(node.id);
+        return;
+      }
+      st.stop?.();
+      st.stop = null;
+      st.jobId = null;
+      if (status === "succeeded") {
+        const names = (snap.artifacts as string[] | undefined) ?? [];
+        st.status = "succeeded";
+        st.done = names.length;
+        st.total = 0;
+        applyResult(node, kind, names);
+        ctx.setStatus(genStatusText(labels, "succeeded", { done: names.length, total: 0 }));
+        return;
+      }
+      st.status = status === "failed" ? "failed" : "cancelled";
+      st.error = status === "failed"
+        ? `${String(snap.code ?? "unknown")} · ${String(snap.error ?? labels.fail)}`
+        : labels.cancelled;
+      ctx.renderNodes();
+      ctx.setStatus(st.error);
+      if (status === "failed") toast(labels.failToast);
+    }, (msg) => {
+      st.stop = null;
+      st.jobId = null;
+      st.status = "failed";
+      st.error = msg;
+      ctx.renderNodes();
+      ctx.setStatus(msg);
+    });
+  }
+
+  async function run(node: CanvasNode): Promise<void> {
+    const kind = runKind(node);
+    if (!kind) return;
+    const note = gateNote(node);
+    if (note) { ctx.toast(note); ctx.setStatus(note); return; }
+    const st = entry(node.id);
+    if (st.status === "queued" || st.status === "running") return;
+    const fams = familiesFor(kind);
+    const family = metaStr(node, "family") || fams[0]?.value || "";
+    const { prompt, images, videos, audios, skipped } = inputs(node);
+    if (!prompt && !images.length && kind !== "video") {
+      const tip = t("连一张图或一段提示词进来再按");
+      ctx.toast(tip); ctx.setStatus(tip); return;
+    }
+    if (!prompt && kind === "video") {
+      const tip = t("出片要一段提示词：连一个提示词节点进来");
+      ctx.toast(tip); ctx.setStatus(tip); return;
+    }
+    await ensureManifest();
+    // 参数那一整份由卡上的共用胶囊出（composer.genParamChips，与绘画页 / 出视频页同一件）：
+    // 家族出厂档、内核自定义、LoRA、时长 → 帧数都在那一发里，节点不再各读散字段拼一份
+    const kept = chipCache.get(node.id);
+    const payload: Record<string, unknown> = {
+      prompt,
+      ...(kept ? kept.chips.payload() : { family, width: metaNum(node, "width", 1024), height: metaNum(node, "height", 1024) }),
+    };
+    if (kind === "video") {
+      payload.ref_images = images;
+      payload.ref_videos = videos;
+      payload.ref_audios = audios;
+    } else {
+      // 编辑链：连过来的第一张是要被改的那一张，后面的依次进参考（与绘画页编辑面板同一口径）
+      payload.refs = images;
+    }
+    if (skipped) ctx.setStatus(tf("已跳过 {0} 张停用节点", skipped));
+    try {
+      const job = kind === "video" ? await engine.submitVideo(payload) : await engine.submitImage(payload);
+      track(node, kind, job.id);
+    } catch (exc) {
+      // 引擎错误码原样上屏，不翻译成「生成失败」
+      const code = codeOf(exc), message = textOf(exc);
+      st.status = "failed";
+      st.error = `${code} · ${message}`;
+      ctx.renderNodes();
+      ctx.setStatus(st.error);
+      toast(RUN_LABELS[kind].failToast);
+    }
+  }
+
+  function stop(nodeId: string): void {
+    const st = runs.get(nodeId);
+    if (!st?.jobId) return;
+    engine.cancel(st.jobId).catch(() => { /* 作业已经收尾：取消晚到一步不算错 */ });
+    st.stop?.();
+    st.stop = null;
+    st.status = "cancelled";
+    st.error = t("已取消");
+    ctx.renderNodes();
+  }
+
+  /** 切画布与卸页：停掉在跑的结果流，结果不写旧画布 */
+  function stopAll(): void {
+    for (const st of runs.values()) st.stop?.();
+    runs.clear();
+  }
+
+  return {
+    genState: (node) => {
+      const st = runs.get(node.id);
+      return st ? { status: st.status, done: st.done, total: st.total, error: st.error } : null;
+    },
+    genControls: controls,
+    genModel: model,
+    run: (node) => { void run(node); },
+    stop,
+    stopAll,
+    gateNote,
+    warm,
+    pruneNodes,
+    // 节点卡面上与运行无关的三枚由页面自己接（取素材 / 设主图 / 提示词库 / 删除 / 复制 / 停用）
+    onText: () => undefined,
+    onPick: () => undefined,
+    onPickPrompt: () => undefined,
+    onHero: () => undefined,
+    onDelete: () => undefined,
+    onCopy: () => undefined,
+    onToggleDisabled: () => undefined,
+    onMediaSize: () => undefined,
+    // 坐标归一由页面拿着根表做，这一层只转交（GenCtl 认 NodeHooks 的完整形状）
+    resolveAsset: (raw: string) => ctx.resolveAsset(raw),
+  };
+}
