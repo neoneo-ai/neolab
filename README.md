@@ -25,6 +25,7 @@ stdout 恒为一份 JSON、进度走 stderr、成败看退出码（0 成功 / 2 
 Studio（在 `studio/` 下跑，细节见 [`studio/README.md`](studio/README.md)）：
 
 ```powershell
+cd studio
 pwsh -File scripts\dev-web.ps1                     # 构建 + 起服务 → http://127.0.0.1:8765/
 pwsh -File scripts\dev-web.ps1 -Dev                # 加 vite 热更新 → :5173
 npm run tauri:dev                                  # 桌面壳全链路

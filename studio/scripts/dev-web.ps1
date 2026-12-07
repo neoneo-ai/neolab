@@ -90,7 +90,8 @@ function Stop-All {
 function Build-Web {
   if ($NoBuild) { Note("-NoBuild：跳过前端构建（用现成 web/dist）"); return }
   Note("前端构建（npm --prefix web run build）…")
-  & npm --prefix web run build
+  # --prefix 相对 CWD 解析：不钉 $Root 的话，从仓库根跑这一发会找仓库根的 web/package.json（ENOENT）
+  & npm --prefix (Join-Path $Root "web") run build
   if ($LASTEXITCODE -ne 0) { throw "前端构建失败（exit $LASTEXITCODE）" }
 }
 

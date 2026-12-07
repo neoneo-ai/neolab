@@ -150,20 +150,44 @@ export async function renderSettings(host: HTMLElement, ctx?: PageContext): Prom
   // 主题与语言不在这一张表单里：参考端各成一档（界面主题 / 界面语言），选完即生效，见 buildTheme / buildLanguage。
 
   clear(form.body);
-  // 生效来源写进提示：用户钉的 / 环境变量钉的 / 探测出来的 / 纯默认兜底，四种情形在界面要分得开
-  form.body.appendChild(field(t("模型根"), modelRoot,
-    [t("引擎扫描的模型库根目录"), rootSourceLine(cur, "model_root")].filter(Boolean).join(" · ")));
-  form.body.appendChild(field(
-    t("数据目录"),
-    dataDir,
-    t("输入 / 输出 / 日志 / 配置 / 窗口位置全在这一个目录里；迁移就是挪这个目录。留空 = 安装目录默认（便携 exe 放哪个盘，数据就跟哪个盘）"),
-  ));
-  form.body.appendChild(dirButtons());
-  form.body.appendChild(field(t("引擎仓库根"), engineRepo,
-    [t("引擎仓库位置"), rootSourceLine(cur, "engine_repo"), engineSrcLine(cur)]
-      .filter(Boolean).join(" · ")));
-  form.body.appendChild(field(t("引擎解释器"), python,
-    t("填某个环境的 python.exe 绝对路径（其下要有引擎依赖 torch）；留空 = 桌面壳按 环境变量 → 设置 → .venv → PATH 探测")));
+  // 根类设置（模型根 / 数据目录 / 引擎仓库根 / 引擎解释器）默认收起：新机器上这四格全是自动探测
+  // 或默认兜底，摆四行路径框会让人以为设置页要先填路径才走得通。钉过值（来源 config/env，或
+  // 数据目录 / 解释器有值）就自动展开，并在摘要里点名是哪几格——用户钉过的东西必须看得见。
+  const pinnedRoots = (s: Record<string, unknown>): string[] => [
+    s.model_root_source === "config" || s.model_root_source === "env" ? t("模型根") : null,
+    String(s.config_data_dir ?? "") ? t("数据目录") : null,
+    s.engine_repo_source === "config" || s.engine_repo_source === "env" ? t("引擎仓库根") : null,
+    String(s.python ?? "") ? t("引擎解释器") : null,
+  ].filter((v): v is string => Boolean(v));
+  const advSummary = el("summary");
+  const paintAdvSummary = (s: Record<string, unknown>): void => {
+    const pinned = pinnedRoots(s);
+    advSummary.textContent = pinned.length
+      ? tf("路径与根目录 · 已自定义：{0}", pinned.join(" / "))
+      : t("路径与根目录 · 默认自动");
+  };
+  // 生效来源写进各格提示：用户钉的 / 环境变量钉的 / 探测出来的 / 纯默认兜底，四种情形在界面要分得开
+  const advanced = el("details", { class: "ns-settings-adv" }, [
+    advSummary,
+    el("div", { class: "ns-settings-adv-body" }, [
+      field(t("模型根"), modelRoot,
+        [t("引擎扫描的模型库根目录"), rootSourceLine(cur, "model_root")].filter(Boolean).join(" · ")),
+      field(
+        t("数据目录"),
+        dataDir,
+        t("输入 / 输出 / 日志 / 配置 / 窗口位置全在这一个目录里；迁移就是挪这个目录。留空 = 安装目录默认（便携 exe 放哪个盘，数据就跟哪个盘）"),
+      ),
+      dirButtons(),
+      field(t("引擎仓库根"), engineRepo,
+        [t("引擎仓库位置"), rootSourceLine(cur, "engine_repo"), engineSrcLine(cur)]
+          .filter(Boolean).join(" · ")),
+      field(t("引擎解释器"), python,
+        t("填某个环境的 python.exe 绝对路径（其下要有引擎依赖 torch）；留空 = 桌面壳按 环境变量 → 设置 → .venv → PATH 探测")),
+    ]),
+  ]) as HTMLDetailsElement;
+  paintAdvSummary(cur);
+  advanced.open = pinnedRoots(cur).length > 0;
+  form.body.appendChild(advanced);
   form.body.appendChild(row([field(t("端口"), port), field(t("监听"), listen)]));
   // 改了要重启的那几格：保存后由后端逐格点名（与启动快照比对），界面不假装当场生效
   const restartBar = el("p", { class: "ns-restart-bar" });
@@ -191,6 +215,7 @@ export async function renderSettings(host: HTMLElement, ctx?: PageContext): Prom
           ? tf("已保存 · {0} 需重启服务生效", need.map((k) => RESTART_LABEL[k] ?? k).join(" / "))
           : t("已保存"));
         paintRestartBar(res.settings.restart_required);
+        paintAdvSummary(res.settings);
         renderReadonly(res.settings, mountPanel);
         void renderPair(mountPanel);
       } catch (exc) {

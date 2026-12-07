@@ -548,6 +548,8 @@ export const EN: Record<string, string> = {
   "负向提示": "Negative prompt",
   "跟随窗口": "Follow the window",
   "路径": "Path",
+  "路径与根目录 · 已自定义：{0}": "Paths & roots · customized: {0}",
+  "路径与根目录 · 默认自动": "Paths & roots · automatic",
   "跳转目标": "Jump target",
   "跳转类型": "Jump type",
   "转角": "Yaw",

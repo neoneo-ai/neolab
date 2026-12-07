@@ -4245,6 +4245,18 @@ body.shell-native #win-controls {
   border-left: 2px solid var(--ns-warn-bd);
   background: var(--ns-warn-bg);
 }
+/* 根类设置默认收起（模型根 / 数据目录 / 引擎仓库根 / 引擎解释器）：新机器上四格全是自动探测 /
+ * 默认兜底，一行摘要就够；钉过值时摘要点名哪几格并自动展开（开合逻辑在 views/settings.ts）。
+ * ▸/▾ 那一对记号与 .rs-remote-advanced 同一套语言。 */
+.ns-settings-adv { display: flex; flex-direction: column; gap: 10px; }
+.ns-settings-adv > summary {
+  cursor: pointer; font-size: 12px; color: var(--ns-fg-6);
+  user-select: none; list-style: none; width: fit-content;
+}
+.ns-settings-adv > summary::-webkit-details-marker { display: none; }
+.ns-settings-adv > summary::before { content: "▸ "; color: var(--ns-faint); }
+.ns-settings-adv[open] > summary::before { content: "▾ "; }
+.ns-settings-adv-body { display: flex; flex-direction: column; gap: 10px; }
 .ns-settings-content > [hidden] { display: none; }
 /* 档名就是面板名：右侧那一份标题重复，藏掉，副标题留作说明行（参考端同口径）。 */
 .ns-settings-content .panel > .panel-head > .panel-title { display: none; }
