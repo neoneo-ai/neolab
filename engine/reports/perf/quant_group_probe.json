@@ -1,0 +1,32 @@
+{
+  "adaln_proj.linear.weight": {
+    "key": "blocks.0.adaln_proj.linear.weight",
+    "shape": [
+      96768,
+      2688
+    ],
+    "scale_shape": [
+      96768,
+      1
+    ],
+    "group": 64,
+    "rel_l2": 0.007797,
+    "max_abs": 0.1806,
+    "ref_absmax": 36.5054
+  },
+  "attn.qkv_proj.weight": {
+    "key": "blocks.0.attn.qkv_proj.weight",
+    "shape": [
+      21504,
+      5376
+    ],
+    "scale_shape": [
+      21504,
+      1
+    ],
+    "group": 256,
+    "rel_l2": 0.009463,
+    "max_abs": 0.218,
+    "ref_absmax": 23.6462
+  }
+}

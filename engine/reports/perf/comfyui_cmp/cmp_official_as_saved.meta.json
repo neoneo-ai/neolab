@@ -1,0 +1,65 @@
+{
+  "run": "comfyui_official_t2v_as_saved",
+  "date": "2026-12-07",
+  "server": "ComfyUI 0.44.0 @ 127.0.0.1:8188 (F:\\comfy\\Comfyui-WF-2026.8.8)",
+  "workflow": "user/default/workflows/MMH3/video_minimax_h3_t2v.json (official, as-saved)",
+  "driver": "scripts/perf/cmp_official_run.py",
+  "prompt_id": "d73dd19e-1ac5-4389-ab34-3c1f76f93758",
+  "status": "success",
+  "shim_actions": [
+    "skip frontend-only MarkdownNote nodes 116/117/118",
+    "drop isolated EasyCache node 138 (missing required input 'model'; zero effect, fully disconnected)",
+    "keep node 139 PrimitiveStringMultiline (output link dangling to deleted 136; never executed, unused)"
+  ],
+  "prompt_source": {
+    "node": "142 NeoPromptAgent",
+    "mode": "passthrough (disable_text_input=true, auto_generate=false)",
+    "content": "25s Ming-dynasty rapeseed-field wuxia dialogue script (two characters)",
+    "note": "node 139 dining-table prompt NOT used (dangling link)"
+  },
+  "geometry": {
+    "width": 1056,
+    "height": 608,
+    "frames": 362,
+    "fps": 24,
+    "duration_s": 15.0833,
+    "frames_rule": "max(5, round(15*24)) + (5 - x%17)%17 -> 362",
+    "resolution_source": "ResolutionSelector 16:9 / 0.6MP / multiple 32"
+  },
+  "sampling": {
+    "sampler": "res_multistep",
+    "scheduler": "simple",
+    "steps": 6,
+    "denoise": 1.0,
+    "guider": "BasicGuider",
+    "seed": 476685197865289,
+    "lora": "MMH3\\pika_h3_flex_fl2va_v1_bf16.safetensors @ strength 1.0 (LoraLoaderModelOnly)"
+  },
+  "models": {
+    "unet": "MiniMaxH3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors (int8 convrot, pruned)",
+    "clip": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors (type=minimax, nvfp4 AWQ)",
+    "video_vae": "minimax_h3_video_vae_fp16.safetensors",
+    "audio_vae": "minimax_h3_audio_vae_fp32.safetensors"
+  },
+  "timing": {
+    "execution_start_ms": 1796642605883,
+    "execution_success_ms": 1796642929601,
+    "wall_seconds": 323.7,
+    "note": "whole-graph wall incl. model load, 6-step sampling, video+audio VAE decode, mp4 encode"
+  },
+  "vram_gib": {
+    "total": 23.9,
+    "free_during_run": 20.4,
+    "free_after_unload": 22.3
+  },
+  "artifact": {
+    "comfyui_output": "video/MiniMax_H3_00304_.mp4",
+    "saved_as": "cmp_official_as_saved.mp4",
+    "bytes": 11732662
+  },
+  "engine_counterpart": {
+    "artifact": "cmp_h3_engine_default.mp4 (2.334s video, engine-side, provenance not pinned)",
+    "timing_source": "reports/perf/smoke/timings.jsonl",
+    "note": "engine numbers on file are 480x256 geometry; same-geometry (1056x608x362) engine run not yet done"
+  }
+}

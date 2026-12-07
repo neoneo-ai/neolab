@@ -1,0 +1,158 @@
+{
+  "n": 250,
+  "flag_threshold": 0.05,
+  "n_flagged": 0,
+  "worst10": [
+    {
+      "key": "blocks.47.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009519,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009519
+        }
+      ]
+    },
+    {
+      "key": "blocks.34.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009488,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009488
+        }
+      ]
+    },
+    {
+      "key": "blocks.33.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009473,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009473
+        }
+      ]
+    },
+    {
+      "key": "blocks.24.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009425,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009425
+        }
+      ]
+    },
+    {
+      "key": "blocks.14.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009401,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009401
+        }
+      ]
+    },
+    {
+      "key": "blocks.39.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.00938,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.00938
+        }
+      ]
+    },
+    {
+      "key": "blocks.48.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009376,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009376
+        }
+      ]
+    },
+    {
+      "key": "blocks.12.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009368,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009368
+        }
+      ]
+    },
+    {
+      "key": "blocks.11.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009345,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009345
+        }
+      ]
+    },
+    {
+      "key": "blocks.27.mlp.fc2.weight",
+      "shape": [
+        5376,
+        14336
+      ],
+      "group": 256,
+      "worst_rel_l2": 0.009345,
+      "parts": [
+        {
+          "part": "full",
+          "rel_l2": 0.009345
+        }
+      ]
+    }
+  ],
+  "flagged": []
+}

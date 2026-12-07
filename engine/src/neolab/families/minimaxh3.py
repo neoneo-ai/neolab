@@ -214,17 +214,23 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
     if "te" in roles:
         tok = load_tokenizer()
         # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
-        # 视觉塔只 ~0.9GB，常驻开销相对 50GB 文本塔可忽略，所以无条件装。
-        te = load_te_full(str(paths["te"]), device="cpu", dtype=dtype)
+        # 视觉塔只 ~0.9GB，常驻开销相对文本塔可忽略，所以无条件装。
+        # 装载档默认 int8 码直挂：常驻 ~24 GiB（bf16 反量化档是 ~48 GiB），且装载免掉
+        # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（sidecar 自证）。
+        te_quant = str(options.get("te_quant", "int8"))
+        te, te_stats = load_te_full(str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
         attach_te_streaming(te, device=device, buffer_device="cpu")
         assets.update({"tokenizer": tok, "te": te,
                        "te_vision": vision_cfg_from_path(str(paths["te"])),
-                       # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 第几层）：三者任一变了，
-                       # 缓存里的 hidden 就不是本次能用的东西，键里必须带
+                       # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 什么装载档 / 第几层）：
+                       # 任一变了，缓存里的 hidden 就不是本次能用的东西，键里必须带
                        "te_path": str(paths["te"]), "te_dtype": str(dtype),
+                       "te_quant": te_stats["quant"],
                        "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])})
         stats["te"] = {"resident_bytes": resident_bytes(te),
-                       "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1}
+                       "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1,
+                       "te_quant": te_stats["quant"],
+                       "te_int8_weights": te_stats["int8_weights"]}
     if "video_vae" in roles:
         vae = load_video_vae(str(paths["video_vae"]), device=device)
         assets["video_vae"] = vae
@@ -312,13 +318,15 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
 # ---------------- 条件（G3 门：只读参照公式，prompt -> 第 50 层未归一化 hidden + 打包布局） --------
 
 def _te_fingerprint(assets):
-    """embeds 缓存的 TE 身份段：哪份 TE 权重、什么 dtype、取第几层 hidden。
+    """embeds 缓存的 TE 身份段：哪份 TE 权重、什么 dtype、什么装载档、取第几层 hidden。
 
     缓存命中会**完全跳过 TE**（省 32B 装载），所以键里必须带 TE 身份：换了 TE 文件、
-    换了 dtype、换了取层，hidden 的生产者就变了，复用旧 embeds = 静默错条件。
+    换了 dtype、换了装载档（int8 码直挂 vs bf16 反量化）、换了取层，hidden 的生产者就变了，
+    复用旧 embeds = 静默错条件。
     """
     return (f"|te={Path(str(assets.get('te_path', '?'))).name}"
             f"|dt={assets.get('te_dtype', '?')}"
+            f"|q={assets.get('te_quant', '?')}"
             f"|layer={assets.get('te_layer', '?')}")
 
 
@@ -987,7 +995,10 @@ MINIMAXH3 = register(FamilySpec(
     id="minimax_h3",
     display="MiniMaxH3（双流 t2va + 首尾帧锚点，Qwen3-VL-32B TE + 视频/音频 VAE）",
     media="video",
-    roles=(RoleSpec("dit", True, "minimax_h3_ref2va_int8_convrot.safetensors",
+    # 出厂 DiT = fl2va（与视频冒烟 / 性能探针同一发）：t2va 走无参考腿、首尾帧锚点都吃它；
+    # 全参考（ref2va）是另一条训练目标的腿，UI 切到全参考模式时按变体过滤另选一发，
+    # CLI 要 ref2va 显式给 models.dit（参考 + fl2va 权重 = 内核显式拒，不静默换）。
+    roles=(RoleSpec("dit", True, "minimax_h3_fl2va_int8_convrot.safetensors",
                     ("int8_convrot", "fp8_scaled", "nvfp4", "int4_convrot", "w4a8_int8")),
            RoleSpec("te", True, "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
                     ("int8_convrot", "nvfp4", "int4_convrot")),
@@ -1001,8 +1012,9 @@ MINIMAXH3 = register(FamilySpec(
     sampling=SamplingSpec(shift=12.0, kernels=("euler",), schedulers=("simple",),
                           sigmas=lambda steps, tokens, shift: simple_sigmas(steps, shift),
                           cfg_min=1.0, cfg_max=1.0,
-                          # 出厂 8 步 = 出片口径（VideoRequest.steps 默认 8，M3/M4 的实测跑法就是 8 步）
-                          default_steps=8),
+                           # 出厂 20 步：H3 不是少步蒸馏档，8 步只对 turbo 权重或加 LoRA 成立；
+                           # 常规权重的出片口径 = 20 步（krea2 是 turbo，仍 8 步）
+                           default_steps=20),
     video_sampling={"shift_video": 12.0, "shift_audio": 3.0, "fps": 24,
                     # 帧网格 = 出厂视频 VAE 的 encode/decode 几何（`clip_length=17`, `tokens_chunk_size=5`,
                     # `token_drop=3`）：17n+5 像素帧 <-> 5n+2 latent 帧。n=0（latent 2）在 `_decode`

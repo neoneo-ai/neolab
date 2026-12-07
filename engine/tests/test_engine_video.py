@@ -185,11 +185,17 @@ def test_stream_rows_match_packed_indices(tmp_path, monkeypatch):
     assert len(cond["layout"]["audio_indices"]) == prep["streams"][1].shape[0] == 74
     # 打包序列长度 = text + 条件视频行 + 音频行 + 目标视频行
     assert len(cond["layout"]["position_ids"]) == 7 + 74 + 840
-    # TE 身份进键：换 TE 文件 / dtype / 取层，缓存必须失效（命中会完全跳过 TE）
+    # TE 身份进键：换 TE 文件 / dtype / 装载档 / 取层，缓存必须失效（命中会完全跳过 TE）
     other = {"te_path": "F:\\models\\text_encoders\\other_te.safetensors",
              "te_dtype": "torch.float16", "te_layer": 64}
     assert m7._embeds_cache_path(other, req.prompt, (), req.height, req.width) != cache
-    assert m7._te_fingerprint({}) == "|te=?|dt=?|layer=?"
+    # 装载档单独一例：同一份 TE 文件、同一 dtype，int8 码直挂与 bf16 反量化的 hidden 不同，
+    # 键里少了这一位就会拿旧档的 embeds 喂新档（静默错条件）
+    quant_only = {"te_path": "F:\\models\\text_encoders\\other_te.safetensors",
+                  "te_dtype": "torch.float16", "te_layer": 64, "te_quant": "bf16"}
+    assert m7._embeds_cache_path(quant_only, req.prompt, (), req.height, req.width) != cache
+    assert m7._te_fingerprint({}) == "|te=?|dt=?|q=?|layer=?"
+    assert m7._te_fingerprint({"te_quant": "int8"}) == "|te=?|dt=?|q=int8|layer=?"
 
 
 def test_sample_streams_is_family_agnostic():

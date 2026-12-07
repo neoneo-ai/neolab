@@ -1,0 +1,24 @@
+{
+  "tag": "ISO_te8",
+  "dit": "ref2va",
+  "vae": "fp16",
+  "te_quant": "int8",
+  "wall_seconds": 128.53,
+  "latents": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\isolate\\ISO_te8_minimax_h3_latents.pt",
+  "rows": {
+    "video_rows": {
+      "cos": 0.368418,
+      "maxabs": 4.5346,
+      "meanabs": 0.9644,
+      "rel_l2": 1.10739,
+      "bitwise": false
+    },
+    "audio_rows": {
+      "cos": 0.792575,
+      "maxabs": 1.4829,
+      "meanabs": 0.2342,
+      "rel_l2": 0.648273,
+      "bitwise": false
+    }
+  }
+}

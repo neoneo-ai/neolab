@@ -1,0 +1,16 @@
+{
+  "frames": 22,
+  "steps": 20,
+  "rows": {
+    "video_rows": {
+      "cos": 0.962392,
+      "rel_l2": 0.273855,
+      "meanabs": 0.1879
+    },
+    "audio_rows": {
+      "cos": 0.958882,
+      "rel_l2": 0.285833,
+      "meanabs": 0.1181
+    }
+  }
+}

@@ -137,7 +137,7 @@ neolab job <job_id>
 | `negative`         | string  | `""`     | 需要家族 `negative_cfg=True`                      |
 | `width` / `height` | int     | 1024/576 | 需满足家族 latent 对齐（否则 `size_not_aligned`） |
 | `seed`             | int     | 0        |                                                   |
-| `steps`            | int     | 25       | 1..150；UI 的出厂档看家族 `sampling.default_steps`（krea2 8 / qwen21 25 / minimax_h3 8） |
+| `steps`            | int     | 25       | 1..150；UI 的出厂档看家族 `sampling.default_steps`（krea2 8 / qwen21 25 / minimax_h3 20） |
 | `cfg`              | float   | 1.0      | 家族 `cfg_min..cfg_max` 内                        |
 | `sampler`          | string  | `"euler"`| 必须在家族 `sampling.kernels` 内                  |
 | `scheduler`        | string  | `"simple"`| 必须在家族 `sampling.schedulers` 内               |
@@ -605,7 +605,7 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 **`sampling.default_steps` 是家族声明的出厂步数**（`SamplingSpec.default_steps`，随 manifest 的
 `families[].sampling` 透出）：少步蒸馏档与常规家族的出厂档不是一回事 —— Krea2 Turbo 实测 8 步出片
 （`scripts/m5_b12.py` 与 `m6_engine_smoke --family=krea2 --steps=8` 同一口径），Qwen21 走 25 步，
-出片家族 8 步。前端照这一格铺「步数」的出厂值，写死在前端就是每个家族一张卡。请求契约的
+出片家族 20 步（8 步只对 turbo 权重或加 LoRA 成立）。前端照这一格铺「步数」的出厂值，写死在前端就是每个家族一张卡。请求契约的
 `steps=25` 是**不填步数时**的默认，与这一格是两份口径：前者管请求，后者管 UI 开局给什么。
 0 = 家族没声明（前端落请求契约的默认，不猜）。
 
@@ -637,7 +637,7 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 | `frames`           | int    | 22        | 解码帧数，`17n+5` 网格；越出家族时长窗 = `frames_invalid`  |
 | `fps`              | int    | 24        | 只写进容器，不改采样（1..240）                             |
 | `seed`             | int    | 0         |                                                            |
-| `steps`            | int    | 8         | 1..150                                                     |
+| `steps`            | int    | 20        | 1..150；8 步只对 turbo 权重或加 LoRA 成立                    |
 | `cfg`              | float  | 1.0       | H3 窗口 `[1.0, 1.0]`，越界 = `cfg_out_of_range`            |
 | `sampler`          | string | `"euler"` | 必须在家族 `sampling.kernels` 内                           |
 | `scheduler`        | string | `"simple"`| 必须在家族 `sampling.schedulers` 内                        |

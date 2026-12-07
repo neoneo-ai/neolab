@@ -1,0 +1,453 @@
+{
+  "request": {
+    "prompt": "a portrait of an elderly woman with silver hair, warm window light, shot on 85mm",
+    "family": "minimax_h3",
+    "negative": "",
+    "width": 480,
+    "height": 256,
+    "frames": 22,
+    "fps": 24,
+    "seed": 0,
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "shift": null,
+    "models": {},
+    "lora": [],
+    "out_prefix": "engine",
+    "check_determinism": false,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0,
+    "audio": true,
+    "first_frame": "",
+    "last_frame": "",
+    "keyframe_noise": 0.999,
+    "ref_images": [],
+    "ref_videos": [],
+    "ref_audios": []
+  },
+  "metrics": {
+    "family": "minimax_h3",
+    "media": "video",
+    "grid": [
+      7,
+      16,
+      30
+    ],
+    "tokens": 840,
+    "shift": 12.0,
+    "shift_audio": 3.0,
+    "sigmas_video": [
+      1.0,
+      0.988235,
+      0.972973,
+      0.952381,
+      0.923077,
+      0.878049,
+      0.8,
+      0.631579,
+      0.0
+    ],
+    "sigmas_audio": [
+      1.0,
+      0.954545,
+      0.9,
+      0.833333,
+      0.75,
+      0.642857,
+      0.5,
+      0.3,
+      0.0
+    ],
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "seed": 0,
+    "frames": 22,
+    "fps": 24,
+    "decoded_frames": 22,
+    "frames_rule": "17n+5",
+    "anchors": [],
+    "keyframe_noise": 0.999,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0.0,
+    "audio": true,
+    "variant": "fl2va",
+    "lora": {
+      "targets": 0,
+      "baked": 0,
+      "bypass": 0,
+      "unmapped": [],
+      "forms": {},
+      "entries": []
+    },
+    "streams_shape": [
+      [
+        840,
+        96
+      ],
+      [
+        74,
+        32
+      ]
+    ],
+    "trajectory": [
+      [
+        [
+          -0.001445,
+          0.987863,
+          1.402544
+        ],
+        [
+          0.002314,
+          0.968168,
+          0.963835
+        ]
+      ],
+      [
+        [
+          -0.000413,
+          0.972903,
+          1.405647
+        ],
+        [
+          0.003504,
+          0.913766,
+          1.015012
+        ]
+      ],
+      [
+        [
+          0.001886,
+          0.953202,
+          1.401585
+        ],
+        [
+          0.004171,
+          0.848278,
+          1.009461
+        ]
+      ],
+      [
+        [
+          0.00563,
+          0.92618,
+          1.398683
+        ],
+        [
+          0.004099,
+          0.77009,
+          1.013139
+        ]
+      ],
+      [
+        [
+          0.011258,
+          0.887335,
+          1.412079
+        ],
+        [
+          0.005552,
+          0.678819,
+          1.021006
+        ]
+      ],
+      [
+        [
+          0.020255,
+          0.82821,
+          1.419917
+        ],
+        [
+          0.009155,
+          0.574599,
+          1.010527
+        ]
+      ],
+      [
+        [
+          0.039119,
+          0.744921,
+          1.403436
+        ],
+        [
+          0.012207,
+          0.484978,
+          0.968047
+        ]
+      ],
+      [
+        [
+          0.11427,
+          1.055357,
+          1.402758
+        ],
+        [
+          0.019115,
+          0.518193,
+          0.925417
+        ]
+      ]
+    ],
+    "step_seconds": [
+      20.017,
+      3.355,
+      2.703,
+      2.728,
+      2.693,
+      2.684,
+      2.773,
+      2.909
+    ],
+    "mean_step_seconds": 4.982,
+    "first_step_bitwise": null,
+    "peak_bytes": 8017358848,
+    "condition_seconds": 6.054,
+    "stage_seconds": {
+      "dit_load": 41.659,
+      "condition_load": 53.485,
+      "condition": 6.056,
+      "streams": 1.993,
+      "step0": 20.021,
+      "step5": 14.163,
+      "sampling": 5.684,
+      "decode_load": 2.238,
+      "decode": 0.951
+    },
+    "spans": [
+      {
+        "name": "load.dit_load",
+        "seconds": 41.659
+      },
+      {
+        "name": "load.condition_load",
+        "seconds": 53.487
+      },
+      {
+        "name": "condition",
+        "seconds": 6.054
+      },
+      {
+        "name": "release.te",
+        "seconds": 1.987
+      },
+      {
+        "name": "sampling",
+        "seconds": 39.873
+      },
+      {
+        "name": "release.dit",
+        "seconds": 2.237
+      },
+      {
+        "name": "trim.pool",
+        "seconds": 0.0
+      },
+      {
+        "name": "load.decode_load",
+        "seconds": 0.0
+      },
+      {
+        "name": "decode",
+        "seconds": 0.951
+      }
+    ],
+    "load_counts": {
+      "dit": 1,
+      "te": 1,
+      "video_vae": 1,
+      "audio_vae": 1
+    },
+    "promote_counts": {},
+    "residency": {},
+    "te_freed_bytes": 27126810080,
+    "te_residency": "off",
+    "dit_freed_bytes": 34007226880,
+    "dit_residency": "off",
+    "dit_pinned": false,
+    "embeds_source": "encode",
+    "video": {
+      "shape": [
+        3,
+        22,
+        256,
+        480
+      ],
+      "nan": 0,
+      "inf": 0,
+      "rms": 0.369662,
+      "channel_stats": [
+        {
+          "mean": 0.34842,
+          "std": 0.16748,
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "mean": 0.366689,
+          "std": 0.160772,
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "mean": 0.271545,
+          "std": 0.16266,
+          "min": 0.0,
+          "max": 1.0
+        }
+      ],
+      "flat": false,
+      "static": false,
+      "motion": 0.784668,
+      "audio_shape": [
+        2,
+        29600
+      ],
+      "audio_rms": 0.120193,
+      "audio_peak": 0.898971,
+      "audio_silent": false
+    },
+    "decode_meta": {
+      "latent_shape": [
+        1,
+        24,
+        7,
+        16,
+        30
+      ],
+      "latent_frames": 7,
+      "video_rows": 840,
+      "audio_rows": 74,
+      "n_cond_v": 0,
+      "n_cond_a": 0,
+      "upscaled": false,
+      "tae": false,
+      "vae_sampling_rate": 32000
+    },
+    "mp4": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\smoke\\engine_minimax_h3_480x256x22_0.mp4",
+    "mp4_bytes": 152645,
+    "latents_pt": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\smoke\\engine_minimax_h3_latents.pt",
+    "session": {
+      "family": "minimax_h3",
+      "models": {
+        "dit": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_int8_convrot.safetensors",
+        "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+        "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+        "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+      },
+      "resident_bytes": {
+        "dit": 34007226880,
+        "te": 27126810080,
+        "video_vae": 5207737968,
+        "audio_vae": 605128640
+      },
+      "file_bytes": {
+        "dit": 34038892334,
+        "te": 27141342152,
+        "video_vae": 3171670912,
+        "audio_vae": 605254808
+      },
+      "quantized": {
+        "dit": 1,
+        "te": 1,
+        "video_vae": 0,
+        "audio_vae": 0
+      },
+      "peak_bytes": 8017358848,
+      "load_counts": {
+        "dit": 1,
+        "te": 1,
+        "video_vae": 1,
+        "audio_vae": 1
+      },
+      "promote_counts": {},
+      "residency": {},
+      "budget_probe": {
+        "cuda": true,
+        "driver_free_mib": 22717,
+        "total_mib": 24427,
+        "allocated_mib": 118,
+        "reserved_mib": 122,
+        "cache_blocks_mib": 3,
+        "usable_mib": 22720
+      },
+      "budget_advised": true,
+      "stages": [
+        {
+          "stage": "dit_load",
+          "allocated": 123950592,
+          "reserved": 127926272,
+          "free": 23820500992,
+          "t": 41.659
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5937061888,
+          "reserved": 6077546496,
+          "free": 17868783616,
+          "t": 95.144
+        },
+        {
+          "stage": "condition",
+          "allocated": 5937231872,
+          "reserved": 8053063680,
+          "free": 15689842688,
+          "t": 101.2
+        },
+        {
+          "stage": "streams",
+          "allocated": 5937552896,
+          "reserved": 8053063680,
+          "free": 15689842688,
+          "t": 103.193
+        },
+        {
+          "stage": "step0",
+          "allocated": 5938238464,
+          "reserved": 8053063680,
+          "free": 0,
+          "t": 123.214
+        },
+        {
+          "stage": "step5",
+          "allocated": 5938253824,
+          "reserved": 8053063680,
+          "free": 0,
+          "t": 137.377
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5937561088,
+          "reserved": 8053063680,
+          "free": 15687745536,
+          "t": 143.061
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 5813610496,
+          "reserved": 8053063680,
+          "free": 15687745536,
+          "t": 145.299
+        },
+        {
+          "stage": "decode",
+          "allocated": 5846287872,
+          "reserved": 8055160832,
+          "free": 15685648384,
+          "t": 146.25
+        }
+      ],
+      "released": [
+        "te",
+        "dit"
+      ]
+    },
+    "timing_log": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\smoke\\timings.jsonl"
+  }
+}

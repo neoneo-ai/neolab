@@ -15,8 +15,26 @@
  */
 import { mediaArtifacts } from "./media-kind";
 import { jobFamilyLabel } from "./tasks-view";
-import { tf } from "./i18n";
+import { t, tf } from "./i18n";
 import type { StudioTaskRow } from "../engine";
+
+/** 引擎阶段名 -> 状态行文案（出图 / 出片页共用）：状态行不再把 `load` / `condition`
+ *  这类英文阶段名直接甩给用户 —— 出片的首发要装载几十 GB 权重 + 首编码条件，
+ *  那几分钟里状态行是唯一的进度交代（2026-12-07 实机：用户对着「load · 0/0」以为卡死）。
+ *  字典在函数里建（不在模块级）：`t()` 吃启动时解析的语言，模块求值早于 `initLang()` 就会冻成中文。 */
+function stageLabels(): Record<string, string> {
+  return {
+    queued: t("排队中"), load: t("装载"), condition: t("条件编码"),
+    denoise: t("采样"), decode: t("解码"), done: t("完成"),
+  };
+}
+
+/** 状态行文案：阶段名 + 步数（`denoise` / `decode` 才有步数账；没有步数的阶段只显阶段名）。 */
+export function stageStatus(stage: unknown, step: number, total: number): string {
+  const key = String(stage ?? "");
+  const label = stageLabels()[key] ?? (key || t("采样"));
+  return total > 0 && step > 0 ? tf("{0} {1}/{2}", label, step, total) : label;
+}
 
 /** 引擎的终态集合（`jobs.py:TERMINAL`，前端这一份只认这三个字）。 */
 export const TERMINAL_STATUSES = ["succeeded", "failed", "cancelled"];

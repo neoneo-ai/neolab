@@ -1,0 +1,649 @@
+{
+  "request": {
+    "prompt": "古装美女在烛光下比心，浅景深，电影感",
+    "family": "minimax_h3",
+    "negative": "",
+    "width": 480,
+    "height": 256,
+    "frames": 56,
+    "fps": 24,
+    "seed": 0,
+    "steps": 20,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "shift": null,
+    "models": {},
+    "lora": [],
+    "out_prefix": "H3TE_int8",
+    "check_determinism": false,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0,
+    "audio": true,
+    "first_frame": "",
+    "last_frame": "",
+    "keyframe_noise": 0.999,
+    "ref_images": [],
+    "ref_videos": [],
+    "ref_audios": []
+  },
+  "metrics": {
+    "family": "minimax_h3",
+    "media": "video",
+    "grid": [
+      17,
+      16,
+      30
+    ],
+    "tokens": 2040,
+    "shift": 12.0,
+    "shift_audio": 3.0,
+    "sigmas_video": [
+      1.0,
+      0.995633,
+      0.990826,
+      0.985507,
+      0.979592,
+      0.972973,
+      0.965517,
+      0.957055,
+      0.947368,
+      0.93617,
+      0.923077,
+      0.907563,
+      0.888889,
+      0.865979,
+      0.837209,
+      0.8,
+      0.75,
+      0.679245,
+      0.571429,
+      0.387097,
+      0.0
+    ],
+    "sigmas_audio": [
+      1.0,
+      0.982759,
+      0.964286,
+      0.944444,
+      0.923077,
+      0.9,
+      0.875,
+      0.847826,
+      0.818182,
+      0.785714,
+      0.75,
+      0.710526,
+      0.666667,
+      0.617647,
+      0.5625,
+      0.5,
+      0.428571,
+      0.346154,
+      0.25,
+      0.136364,
+      0.0
+    ],
+    "steps": 20,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "seed": 0,
+    "frames": 56,
+    "fps": 24,
+    "decoded_frames": 56,
+    "frames_rule": "17n+5",
+    "anchors": [],
+    "keyframe_noise": 0.999,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0.0,
+    "audio": true,
+    "variant": "fl2va",
+    "lora": {
+      "targets": 0,
+      "baked": 0,
+      "bypass": 0,
+      "unmapped": [],
+      "forms": {},
+      "entries": []
+    },
+    "streams_shape": [
+      [
+        2040,
+        96
+      ],
+      [
+        186,
+        32
+      ]
+    ],
+    "trajectory": [
+      [
+        [
+          -0.003346,
+          0.995767,
+          1.295441
+        ],
+        [
+          0.000851,
+          0.983222,
+          0.968911
+        ]
+      ],
+      [
+        [
+          -0.003425,
+          0.990948,
+          1.289758
+        ],
+        [
+          0.001367,
+          0.965133,
+          0.992485
+        ]
+      ],
+      [
+        [
+          -0.003736,
+          0.98566,
+          1.298074
+        ],
+        [
+          0.001944,
+          0.945367,
+          1.01606
+        ]
+      ],
+      [
+        [
+          -0.004125,
+          0.979828,
+          1.347183
+        ],
+        [
+          0.002664,
+          0.923902,
+          1.033879
+        ]
+      ],
+      [
+        [
+          -0.004529,
+          0.97336,
+          1.3392
+        ],
+        [
+          0.0036,
+          0.900862,
+          1.034788
+        ]
+      ],
+      [
+        [
+          -0.005107,
+          0.966147,
+          1.399105
+        ],
+        [
+          0.004667,
+          0.876232,
+          1.020406
+        ]
+      ],
+      [
+        [
+          -0.00574,
+          0.958077,
+          1.397185
+        ],
+        [
+          0.005992,
+          0.849838,
+          1.010398
+        ]
+      ],
+      [
+        [
+          -0.006529,
+          0.94895,
+          1.388816
+        ],
+        [
+          0.007351,
+          0.821403,
+          1.003312
+        ]
+      ],
+      [
+        [
+          -0.007446,
+          0.93857,
+          1.397338
+        ],
+        [
+          0.008481,
+          0.790715,
+          0.984678
+        ]
+      ],
+      [
+        [
+          -0.008553,
+          0.926656,
+          1.393133
+        ],
+        [
+          0.009578,
+          0.757477,
+          0.973194
+        ]
+      ],
+      [
+        [
+          -0.009911,
+          0.912856,
+          1.397673
+        ],
+        [
+          0.010447,
+          0.721671,
+          0.96043
+        ]
+      ],
+      [
+        [
+          -0.011527,
+          0.896679,
+          1.394748
+        ],
+        [
+          0.011524,
+          0.682869,
+          0.948294
+        ]
+      ],
+      [
+        [
+          -0.013448,
+          0.877616,
+          1.392048
+        ],
+        [
+          0.013107,
+          0.641034,
+          0.931511
+        ]
+      ],
+      [
+        [
+          -0.015802,
+          0.854897,
+          1.393478
+        ],
+        [
+          0.014827,
+          0.595911,
+          0.913961
+        ]
+      ],
+      [
+        [
+          -0.018846,
+          0.827667,
+          1.394974
+        ],
+        [
+          0.01666,
+          0.547372,
+          0.89865
+        ]
+      ],
+      [
+        [
+          -0.02286,
+          0.795389,
+          1.395302
+        ],
+        [
+          0.018524,
+          0.496773,
+          0.876111
+        ]
+      ],
+      [
+        [
+          -0.028527,
+          0.75902,
+          1.396283
+        ],
+        [
+          0.020628,
+          0.446882,
+          0.851284
+        ]
+      ],
+      [
+        [
+          -0.037079,
+          0.727941,
+          1.397893
+        ],
+        [
+          0.022977,
+          0.404112,
+          0.832456
+        ]
+      ],
+      [
+        [
+          -0.051846,
+          0.750734,
+          1.396702
+        ],
+        [
+          0.025175,
+          0.382012,
+          0.812615
+        ]
+      ],
+      [
+        [
+          -0.083426,
+          1.042639,
+          1.386693
+        ],
+        [
+          0.02783,
+          0.401629,
+          0.790976
+        ]
+      ]
+    ],
+    "step_seconds": [
+      21.397,
+      3.547,
+      3.137,
+      3.121,
+      3.08,
+      3.123,
+      3.056,
+      3.072,
+      3.191,
+      3.147,
+      3.089,
+      3.07,
+      3.08,
+      3.04,
+      3.07,
+      3.054,
+      3.095,
+      3.029,
+      3.072,
+      3.123
+    ],
+    "mean_step_seconds": 4.03,
+    "first_step_bitwise": null,
+    "peak_bytes": 7566034432,
+    "condition_seconds": 0.078,
+    "stage_seconds": {
+      "dit_load": 43.333,
+      "condition_load": 52.328,
+      "condition": 0.078,
+      "streams": 2.719,
+      "step0": 21.468,
+      "step5": 16.01,
+      "step10": 15.557,
+      "step15": 15.316,
+      "sampling": 12.321,
+      "decode_load": 2.031,
+      "decode": 1.356
+    },
+    "spans": [
+      {
+        "name": "load.dit_load",
+        "seconds": 43.333
+      },
+      {
+        "name": "load.condition_load",
+        "seconds": 52.328
+      },
+      {
+        "name": "condition",
+        "seconds": 0.078
+      },
+      {
+        "name": "release.te",
+        "seconds": 2.709
+      },
+      {
+        "name": "sampling",
+        "seconds": 80.682
+      },
+      {
+        "name": "release.dit",
+        "seconds": 2.03
+      },
+      {
+        "name": "trim.pool",
+        "seconds": 0.0
+      },
+      {
+        "name": "load.decode_load",
+        "seconds": 0.0
+      },
+      {
+        "name": "decode",
+        "seconds": 1.356
+      }
+    ],
+    "load_counts": {
+      "dit": 1,
+      "te": 1,
+      "video_vae": 1,
+      "audio_vae": 1
+    },
+    "promote_counts": {},
+    "residency": {},
+    "te_freed_bytes": 27126810080,
+    "te_residency": "off",
+    "dit_freed_bytes": 34007226880,
+    "dit_residency": "off",
+    "dit_pinned": false,
+    "embeds_source": "cache",
+    "video": {
+      "shape": [
+        3,
+        56,
+        256,
+        480
+      ],
+      "nan": 0,
+      "inf": 0,
+      "rms": 0.381371,
+      "channel_stats": [
+        {
+          "mean": 0.320012,
+          "std": 0.204471,
+          "min": 0.0,
+          "max": 0.830513
+        },
+        {
+          "mean": 0.318284,
+          "std": 0.212277,
+          "min": 0.0,
+          "max": 0.866156
+        },
+        {
+          "mean": 0.299777,
+          "std": 0.236396,
+          "min": 0.0,
+          "max": 0.926752
+        }
+      ],
+      "flat": false,
+      "static": false,
+      "motion": 0.705103,
+      "audio_shape": [
+        2,
+        74400
+      ],
+      "audio_rms": 0.033758,
+      "audio_peak": 0.259307,
+      "audio_silent": false
+    },
+    "decode_meta": {
+      "latent_shape": [
+        1,
+        24,
+        17,
+        16,
+        30
+      ],
+      "latent_frames": 17,
+      "video_rows": 2040,
+      "audio_rows": 186,
+      "n_cond_v": 0,
+      "n_cond_a": 0,
+      "upscaled": false,
+      "tae": false,
+      "vae_sampling_rate": 32000
+    },
+    "mp4": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\smoke\\H3TE_int8_minimax_h3_480x256x56_0.mp4",
+    "mp4_bytes": 103104,
+    "latents_pt": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\smoke\\H3TE_int8_minimax_h3_latents.pt",
+    "session": {
+      "family": "minimax_h3",
+      "models": {
+        "dit": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_int8_convrot.safetensors",
+        "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+        "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+        "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+      },
+      "resident_bytes": {
+        "dit": 34007226880,
+        "te": 27126810080,
+        "video_vae": 5207737968,
+        "audio_vae": 605128640
+      },
+      "file_bytes": {
+        "dit": 34038892334,
+        "te": 27141342152,
+        "video_vae": 3171670912,
+        "audio_vae": 605254808
+      },
+      "quantized": {
+        "dit": 1,
+        "te": 1,
+        "video_vae": 0,
+        "audio_vae": 0
+      },
+      "peak_bytes": 7566034432,
+      "load_counts": {
+        "dit": 1,
+        "te": 1,
+        "video_vae": 1,
+        "audio_vae": 1
+      },
+      "promote_counts": {},
+      "residency": {},
+      "budget_probe": {
+        "cuda": true,
+        "driver_free_mib": 22717,
+        "total_mib": 24427,
+        "allocated_mib": 118,
+        "reserved_mib": 122,
+        "cache_blocks_mib": 3,
+        "usable_mib": 22720
+      },
+      "budget_advised": true,
+      "stages": [
+        {
+          "stage": "dit_load",
+          "allocated": 123950592,
+          "reserved": 127926272,
+          "free": 23820500992,
+          "t": 43.333
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5937061888,
+          "reserved": 6077546496,
+          "free": 17868783616,
+          "t": 95.661
+        },
+        {
+          "stage": "condition",
+          "allocated": 5937125888,
+          "reserved": 6077546496,
+          "free": 17868783616,
+          "t": 95.739
+        },
+        {
+          "stage": "streams",
+          "allocated": 5937933312,
+          "reserved": 6079643648,
+          "free": 17866686464,
+          "t": 98.458
+        },
+        {
+          "stage": "step0",
+          "allocated": 5939583488,
+          "reserved": 7614758912,
+          "free": 0,
+          "t": 119.926
+        },
+        {
+          "stage": "step5",
+          "allocated": 5939598848,
+          "reserved": 7616856064,
+          "free": 0,
+          "t": 135.936
+        },
+        {
+          "stage": "step10",
+          "allocated": 5939614208,
+          "reserved": 7616856064,
+          "free": 0,
+          "t": 151.493
+        },
+        {
+          "stage": "step15",
+          "allocated": 5939629568,
+          "reserved": 7616856064,
+          "free": 0,
+          "t": 166.809
+        },
+        {
+          "stage": "sampling",
+          "allocated": 5937941504,
+          "reserved": 7616856064,
+          "free": 16126050304,
+          "t": 179.13
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 5813990912,
+          "reserved": 7616856064,
+          "free": 16126050304,
+          "t": 181.161
+        },
+        {
+          "stage": "decode",
+          "allocated": 5897161728,
+          "reserved": 7616856064,
+          "free": 16123953152,
+          "t": 182.517
+        }
+      ],
+      "released": [
+        "te",
+        "dit"
+      ]
+    },
+    "timing_log": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\smoke\\timings.jsonl"
+  }
+}

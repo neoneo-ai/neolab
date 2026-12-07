@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "stamp": "2026-12-07T14:37:31+08:00",
+    "python": "3.13.15",
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "dit_path": "F:/models/diffusion_models/MiniMaxH3/minimax_h3_fl2va_int8_convrot.safetensors",
+    "layers": 50,
+    "injected": 639,
+    "resident_bytes": 34007226880,
+    "video_tokens": 4940,
+    "cap_tokens": 5,
+    "pinned": false,
+    "resident_blocks": 0,
+    "load_seconds": 37.835,
+    "gpu_free_mib": 20707,
+    "gpu_total_mib": 24428,
+    "peak_allocated_mib": 1539,
+    "peak_reserved_mib": 1936
+  },
+  "leg": "dit_step_streaming",
+  "wall_s": 3.1131,
+  "transfer_s": 2.2736,
+  "compute_s": 0.8396,
+  "transfer_share": 0.7303,
+  "transfer_gib_per_step": 180.341,
+  "transfer_calls": 306
+}

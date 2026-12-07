@@ -42,4 +42,10 @@ reports/perf/m21_*.png
 reports/perf/m21_*.json
 reports/perf/_*.log
 reports/perf/_*.err
+# ComfyUI 官方 t2v 对照跑的基线视频（11.7MB，仓库内视频件最大 0.34MB，大件留本机）；
+# 证据账 cmp_official_as_saved.meta.json 与驱动脚本 cmp_official_run.py 入库
+reports/perf/comfyui_cmp/*.mp4
+# 冒烟跑的计时账（运行时 append 的机器账本，与 reports/engine/timings.jsonl 同源不同落点；
+# sidecar json 是验收证据照旧入库，这一份不进）
+reports/perf/smoke/timings.jsonl
 

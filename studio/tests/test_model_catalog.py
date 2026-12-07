@@ -125,7 +125,7 @@ def test_engine_catalog_covers_engine_defaults(engine_catalog):
         ("moss", "dit"): "moss_image_sft_int8_convrot.safetensors",
         ("moss", "te"): "qwen3.5_9b_int8_convrot.safetensors",
         ("moss", "vae"): "flux2-vae_small.safetensors",
-        ("minimax_h3", "dit"): "minimax_h3_ref2va_int8_convrot.safetensors",
+        ("minimax_h3", "dit"): "minimax_h3_fl2va_int8_convrot.safetensors",
         ("minimax_h3", "te"): "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
         ("minimax_h3", "video_vae"): "minimax_h3_video_vae_int8_convrot.safetensors",
         ("minimax_h3", "audio_vae"): "minimax_h3_audio_vae_fp32.safetensors",
@@ -156,7 +156,7 @@ def test_engine_catalog_urls_match_live_repos(engine_catalog):
         ("z_image", "vae"): ("Comfy-Org/z_image", "split_files/vae/ae.safetensors"),
         ("moss", "te"): ("Comfy-Org/Qwen3.5", "text_encoders/qwen3.5_9b_int8_convrot.safetensors"),
         ("minimax_h3", "dit"): ("Comfy-Org/MiniMax-H3",
-                                     "diffusion_models/minimax_h3_ref2va_int8_convrot.safetensors"),
+                                     "diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors"),
         ("minimax_h3", "video_vae"): ("Comfy-Org/MiniMax-H3",
                                       "vae/minimax_h3_video_vae_int8_convrot.safetensors"),
     }

@@ -1,0 +1,19 @@
+{
+  "question": "同环境 A/B：int8 TE 码直挂 vs bf16 反量化 TE，对成片 latent 的实际扰动有多大？（与 M7 基线的 divergence 已定性为 torch 2.13->2.15 环境漂移：ISO_ctrl 对基线 cos 0.368，且基线自身 t2va_0 vs t2va_rep bitwise=True）",
+  "legs": {
+    "ctrl": {"tag": "ISO_ctrl", "dit": "ref2va", "video_vae": "fp16", "te_quant": "bf16", "wall_seconds": 310.98},
+    "te8": {"tag": "ISO_te8", "dit": "ref2va", "video_vae": "fp16", "te_quant": "int8", "wall_seconds": 128.53}
+  },
+  "common": {"frames": 22, "steps": 8, "seed": 0, "size": "480x256", "fps": 24,
+             "prompt": "a portrait of an elderly woman with silver hair, warm window light, shot on 85mm"},
+  "te8_vs_ctrl": {
+    "video_rows": {"cos": 0.99759, "rel_l2": 0.069404, "maxabs": 1.0619, "meanabs": 0.0469, "bitwise": false},
+    "audio_rows": {"cos": 0.998459, "rel_l2": 0.055569, "maxabs": 0.1776, "meanabs": 0.0186, "bitwise": false}
+  },
+  "vs_baseline": {
+    "ctrl": {"video_cos": 0.368052, "video_rel_l2": 1.108264, "audio_cos": 0.796444},
+    "te8": {"video_cos": 0.368418, "video_rel_l2": 1.10739, "audio_cos": 0.792575}
+  },
+  "verdict": "int8 TE 是同环境内的轻度扰动（video cos 0.9976）；两腿对基线的 divergence 几乎相同（0.3681 vs 0.3684），证明 divergence 来自环境而非 TE 档。整跑墙钟 310.98s -> 128.53s（bf16 TE 反量化装载 172s / 47.97GiB 常驻 -> int8 码直挂 34.6s / 25.26GiB）。用户已决策接受 parity 基线变动。",
+  "evidence": ["ISO_ctrl_isolate.json", "ISO_te8_isolate.json", "../h3_te_quant_probe.json"]
+}

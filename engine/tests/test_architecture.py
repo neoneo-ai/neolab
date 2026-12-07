@@ -29,6 +29,7 @@ PRIVATE_IMPORT = re.compile(r"from\s+(neolab[\w\.]*)\s+import\s+(?P<names>\([^)]
 PRIVATE_WHITELIST = {
     ("tests/test_engine_video.py", "_ref_layout"),
     ("tests/test_engine_video.py", "_ref_audio_rows"),
+    ("tests/test_model_minimaxh3_units.py", "_inject_quant"),
 }
 
 # ---- 基线（立宪时点实测，S1-S4 逐步清零）----

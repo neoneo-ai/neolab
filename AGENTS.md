@@ -33,6 +33,9 @@ neolab：自研图像/视频生成引擎（`engine/` 子树，包 `neolab`）+ �
 
 - 解释器：仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，不依赖别的应用的环境）
 - 引擎 fast lane（editable 指 `engine/src`）：`cd engine && ..\.venv\Scripts\python -m pytest`
+- 引擎 pytest **不要再叠 `-q`**：`engine/pytest.ini` 的 addopts 已含 `-q -m "not gpu" --durations=15 -ra`，
+  命令行再给一个 `-q` 合成 `-qq`，会吞掉末尾计数行（`N passed, M skipped` 消失，只剩 durations 与
+  short summary，成败账只能靠退出码读）。Studio 侧无 addopts，命令里的 `-q` 保留无妨。
 - Studio（basetemp 必须钉 D:）：`cd studio && ..\.venv\Scripts\python -m pytest -q --basetemp=D:\tmp\np-studio-basetemp`
 - 依赖同步：`python scripts/check_deps_sync.py`（exit 0 = 三处一致）
 - Studio 冒烟：`studio/scripts/p0_smoke.ps1`；Web 三条冒烟 `dev-web.ps1 -Smoke`（pair 那条要 `-Listen lan`）

@@ -20,7 +20,7 @@ import { queueTrack } from "../lib/queue-panel";
 import { deleteOutputFile, openOutputDir } from "../lib/result-actions";
 import {
   RESULT_BATCH_LIMIT, dropFromBatches, flattenBatches, mediaNamesOf, pushBatch,
-  restoreBatches, runOutcome, type ResultBatch,
+  restoreBatches, runOutcome, stageStatus, type ResultBatch,
 } from "../lib/job-stream";
 import type { HandoffItem } from "../lib/canvas-handoff";
 import type { PageContext } from "../lib/registry";
@@ -345,7 +345,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       const total = Number(snap.steps ?? 0);
       if (status === "queued") page.setStatus(t("排队中…"));
       if (status === "running") {
-        page.setStatus(`${String(snap.stage ?? t("采样"))} · ${step}/${total}`);
+        page.setStatus(stageStatus(snap.stage, step, total));
         page.setProgress(total ? step / total : null);
       }
       const outcome = runOutcome(kind, status, mediaNamesOf(snap.artifacts));

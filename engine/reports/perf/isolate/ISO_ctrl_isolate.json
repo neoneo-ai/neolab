@@ -1,0 +1,24 @@
+{
+  "tag": "ISO_ctrl",
+  "dit": "ref2va",
+  "vae": "fp16",
+  "te_quant": "bf16",
+  "wall_seconds": 310.98,
+  "latents": "D:\\Work\\projects\\neolab\\engine\\reports\\perf\\isolate\\ISO_ctrl_minimax_h3_latents.pt",
+  "rows": {
+    "video_rows": {
+      "cos": 0.368052,
+      "maxabs": 4.551,
+      "meanabs": 0.965,
+      "rel_l2": 1.108264,
+      "bitwise": false
+    },
+    "audio_rows": {
+      "cos": 0.796444,
+      "maxabs": 1.4831,
+      "meanabs": 0.2334,
+      "rel_l2": 0.643774,
+      "bitwise": false
+    }
+  }
+}

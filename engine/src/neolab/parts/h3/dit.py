@@ -208,7 +208,10 @@ def _inject_quant(model, path, dtype, keep_int4=False, keep_nvfp4=False):
                         injected.add(target)
                     continue
                 raise KeyError(f"{kind} key {key} mapped to {len(targets)} targets")
-            set_param(model, targets[0], entry[2])
+            if key.endswith(".mlp.fc1.weight"):
+                set_param(model, targets[0], swiglu_fused(entry[2]))
+            else:
+                set_param(model, targets[0], entry[2])
             injected.add(targets[0])
             continue
         maker = _qt_maker(entry, dtype)

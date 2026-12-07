@@ -43,4 +43,7 @@ reports/*.log
 # reports/ 只留人读的里程碑笔记（M0-M3.md / M4-M5.md）。引擎侧的机器 dump（模型家族扫描那份）
 # 没有任何代码读它，跑一次就重生一份 —— 不进仓库，免得把「看这一版做到哪」的笔记淹在产物里。
 reports/*.json
+# TE embeds 缓存（运行时落点，与 engine/.gitignore 的 reports/embeds/ 同口径）：
+# 缓存命中省 32B TE 装载，未命中自动重生，不进仓库
+reports/embeds/
 .clinerules

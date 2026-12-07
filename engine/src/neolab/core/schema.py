@@ -132,7 +132,10 @@ class VideoRequest:
     frames: int = 22              # 解码帧数（帧网格口径见 LatentSpec.video_grid）
     fps: int = 24                 # 出厂帧率由家族声明给；核心只写进容器，不改采样
     seed: int = 0
-    steps: int = 8
+    # 视频出厂步数默认 20：8 步只对少步蒸馏档（turbo 权重）或加 LoRA 的跑法成立，
+    # 常规权重 8 步会明显欠步（画面与提示词对不上）。家族声明的 sampling.default_steps
+    # 是 UI 出厂档（随 manifest 透出）；这一格管的是请求不填步数时的引擎默认。
+    steps: int = 20
     cfg: float = 1.0              # guidance 蒸馏权重：官方无负向分支，cfg 必须落在家族窗口
     sampler: str = "euler"
     scheduler: str = "simple"

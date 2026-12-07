@@ -13,10 +13,10 @@
 
 import torch
 
-from neolab.quant.mount import build_empty, set_param
+from neolab.quant.mount import attach_qt, build_empty, put_param, qt_from
 from neolab.parts.h3.te import TE_PATH, TEXT_CONFIG, te_meta
 from neolab.quant.header import read_header
-from neolab.quant.dequant import iter_weights
+from neolab.quant.dequant import iter_entries, iter_weights
 
 # 官方 Qwen3-VL-32B vision_config 里反解不出的两项
 DEEPSTACK_INDEXES = (8, 16, 24)
@@ -122,17 +122,38 @@ def te_full_config(path=TE_PATH):
     return cfg
 
 
-def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16):
-    """装配 visual + 50 层 language_model（CPU 常驻 bf16）。lm_head 直接删：文件无该权重，
-    MiniMax-H3 只读 hidden_states[50]，永远不走 vocab 投影（省 1.5GB 常驻）。"""
+def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16, quant="int8"):
+    """装配 visual + 50 层 language_model。lm_head 直接删：文件无该权重，
+    MiniMax-H3 只读 hidden_states[50]，永远不走 vocab 投影（省 1.5GB 常驻）。
+
+    `quant` 是装载档（与 DiT 同一套词表口径），返回 `(model, stats)`：
+      `"int8"`（出厂）= 文本塔的 Linear 保 int8 码直挂（`attach_qt`），**骨架走 meta 不实体化** ——
+        常驻 ~24 GiB，且免掉 24.4B 参数的 CPU 反量化（bf16 档实测装载 172 s / 常驻 48 GiB，
+        int8 档装载是磁盘读主导）。码制事实由 `iter_entries` 按 header 执法，不嗅探文件名。
+      `"bf16"` = 全量反量化后常驻（旧口径，parity 参照与回退用）。
+    视觉塔与全部 norm / embedding 在检查点里本来就是 fp（实测 552 条 fp / 350 条 int8），
+    两档同路；int8 档一条码都没接到 = 文件不是这一档，显式失败不静默跑成 bf16。
+    """
+    from pathlib import Path
+
     from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLForConditionalGeneration
 
+    quant = str(quant or "bf16").lower()
+    if quant not in ("int8", "bf16"):
+        raise ValueError(f"TE 装载档只认 int8 / bf16，收到 {quant!r}")
+    keep_codes = quant != "bf16"
     model = build_empty(lambda: Qwen3VLForConditionalGeneration(te_full_config(path)),
-                        device=device, dtype=dtype)
+                        device=device, dtype=dtype,
+                        param_device="meta" if keep_codes else None)
     del model.lm_head
     model_keys = set(model.state_dict())
-    seen = set()
-    for key, tensor in iter_weights(path, out_dtype=dtype):
+    seen, codes = set(), 0
+    if keep_codes:
+        entries = iter_entries(path, dtype, keep_nvfp4=False, keep_int4=False)
+    else:
+        entries = (("fp", k, t) for k, t in iter_weights(path, out_dtype=dtype))
+    for entry in entries:
+        kind, key = entry[0], entry[1]
         if key.startswith("visual."):
             target = "model." + key
         elif key.startswith("model."):
@@ -141,31 +162,62 @@ def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16):
             continue  # lm_head / mtp.* 与 MiniMax-H3 的条件出口无关
         if target not in model_keys:
             raise KeyError(f"te key {key} -> {target} not in Qwen3VL full model")
-        set_param(model, target, tensor)
+        if kind == "fp":
+            put_param(model, target, entry[2], dtype=dtype)
+        elif kind == "int8":
+            _, _, qdata, scale, convrot, group = entry
+            attach_qt(model, target, qt_from(qdata, scale, dtype, convrot, group))
+            codes += 1
+        else:
+            raise KeyError(f"TE 检查点出现未接的量化条目 {kind}：{key}"
+                           f"（本装载器只接 int8 码与 fp 张量，换码制要显式支持）")
         seen.add(target)
     missing = sorted(model_keys - seen - {"model.language_model.norm.weight"})
     if missing:
         raise KeyError(f"TE(full): {len(missing)} params not filled, e.g. {missing[:4]}")
+    if keep_codes and not codes:
+        raise KeyError(f"TE(full): quant=int8 但 {Path(str(path)).name} 里一条 int8 码都没接到"
+                       f"（{len(seen)} 条全是 fp）—— 这份文件不是 int8 档，显式拒绝，"
+                       f"要跑它请显式传 quant=bf16")
+    norm = model.get_submodule("model.language_model.norm")
     with torch.no_grad():
-        model.model.language_model.norm.weight.data.fill_(1.0)  # 占位；conditioning 取 norm 之前的层输出
+        # 文件无 final norm：conditioning 取 norm 之前的层输出，占位值不进数值路径。
+        # meta 骨架上它是未实体化参数（`fill_` 在 meta 上静默无效），必须走 put_param 落地。
+        put_param(model, "model.language_model.norm.weight",
+                  torch.ones(tuple(norm.weight.shape), dtype=dtype, device="cpu"))
     model.eval()
-    return model
+    return model, {"quant": quant, "int8_weights": codes, "params": len(seen)}
 
 
 def attach_te_streaming(model, device="cuda", buffer_device="cpu"):
-    """视觉塔整块 + 文本逐层上卡前向，算完回 CPU（与纯文本腿同一套 hook 口径）。"""
+    """视觉塔整块 + 文本逐层上卡前向，算完回 CPU（与纯文本腿同一套 hook 口径）。
+
+    int8 档的 Linear.weight 是 QuantizedTensor（非 Parameter），`module.to()` 搬不动它 ——
+    与 DiT 的 `attach_qt_streaming`（`parts/h3/dit.py`）同一套显式搬运口径：上卡时逐条
+    `qt.to(device)`，回 CPU 时重新指回宿主那份（卡上副本交给分配器回收）。
+    """
+    from comfy_kitchen.tensor.base import QuantizedTensor
+
+    groups = [model.model.visual, *model.model.language_model.layers]
+    per_group = {}
+    for group in groups:
+        per_group[id(group)] = [(m, m.__dict__["weight"]) for m in group.modules()
+                                if isinstance(m.__dict__.get("weight"), QuantizedTensor)]
 
     def pre(mod, inputs):
         mod.to(device)
+        for m, qt in per_group[id(mod)]:
+            m.weight = qt.to(device)
 
     def post(mod, inputs, output):
         mod.to(buffer_device)
+        for m, qt in per_group[id(mod)]:
+            m.weight = qt
 
-    handles = [model.model.visual.register_forward_pre_hook(pre),
-               model.model.visual.register_forward_hook(post)]
-    for layer in model.model.language_model.layers:
-        handles.append(layer.register_forward_pre_hook(pre))
-        handles.append(layer.register_forward_hook(post))
+    handles = []
+    for group in groups:
+        handles.append(group.register_forward_pre_hook(pre))
+        handles.append(group.register_forward_hook(post))
     return handles
 
 

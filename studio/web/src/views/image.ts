@@ -6,7 +6,7 @@ import {
 } from "../engine";
 import {
   RESULT_BATCH_LIMIT, dropFromBatches, flattenBatches, mediaNamesOf, pushBatch,
-  restoreBatches, runOutcome, type ResultBatch,
+  restoreBatches, runOutcome, stageStatus, type ResultBatch,
 } from "../lib/job-stream";
 import {
   applyGenPreset, applyStoredValues, chipGroup, errText, genPage, genParamChips, resultCard,
@@ -286,7 +286,7 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
       const total = Number(snap.steps ?? 0);
       if (status === "queued") page.setStatus(t("排队中…"));
       if (status === "running") {
-        page.setStatus(`${String(snap.stage ?? t("采样"))} · ${step}/${total}`);
+        page.setStatus(stageStatus(snap.stage, step, total));
         page.setProgress(total ? step / total : null);
       }
       const outcome = runOutcome(kind, status, mediaNamesOf(snap.artifacts));

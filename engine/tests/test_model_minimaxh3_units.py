@@ -212,6 +212,41 @@ def test_layer_table_int8_dequant_uses_int8_path(tmp_path):
     assert torch.allclose(out2, w.float() * 0.5, atol=1e-6)
 
 
+def test_fp_entries_get_row_permutations(tmp_path):
+    """fp 条目与量化条目走同一套行重排：fc1 半行交换（ComfyUI [gate; up] ->
+    diffusers SwiGLU [main; gate]）、qkv 连续三分。int8 直挂的 fp 早分支曾丢 fc1
+    交换（源 1f390bb）：token_refiner 文本流被搅乱，出片与提示词无关。"""
+    from neolab.parts.h3.dit import _inject_quant
+
+    fc1 = torch.arange(32, dtype=torch.float32).reshape(8, 4).to(torch.bfloat16)
+    qkv = (torch.arange(36, dtype=torch.float32).reshape(9, 4) + 100).to(torch.bfloat16)
+    p = write_safetensors(tmp_path / "plain.safetensors", {
+        "token_refiner.blocks.0.mlp.fc1.weight": fc1,
+        "token_refiner.blocks.0.attn.qkv_proj.weight": qkv,
+    })
+
+    model = torch.nn.Module()
+    model.token_refiner = torch.nn.Module()
+    model.token_refiner.refiner_blocks = torch.nn.ModuleList([torch.nn.Module()])
+    blk = model.token_refiner.refiner_blocks[0]
+    blk.ff = torch.nn.Module()
+    blk.ff.net = torch.nn.ModuleList([torch.nn.Module()])
+    blk.ff.net[0].proj = torch.nn.Linear(4, 8, bias=False, dtype=torch.bfloat16)
+    blk.attn = torch.nn.Module()
+    blk.attn.to_q = torch.nn.Linear(4, 3, bias=False, dtype=torch.bfloat16)
+    blk.attn.to_k = torch.nn.Linear(4, 3, bias=False, dtype=torch.bfloat16)
+    blk.attn.to_v = torch.nn.Linear(4, 3, bias=False, dtype=torch.bfloat16)
+
+    injected, pruned = _inject_quant(model, p, torch.bfloat16)
+    assert pruned == [] and len(injected) == 4
+    w = blk.ff.net[0].proj.weight.data
+    assert torch.equal(w[:4], fc1[4:])
+    assert torch.equal(w[4:], fc1[:4])
+    assert torch.equal(blk.attn.to_q.weight.data, qkv[:3])
+    assert torch.equal(blk.attn.to_k.weight.data, qkv[3:6])
+    assert torch.equal(blk.attn.to_v.weight.data, qkv[6:9])
+
+
 def test_quantfunc_rejected_explicitly(tmp_path):
     """quantfunc 容器：装载侧显式抛，不许静默产出 bf16 垃圾。"""
     tensors = {"blocks.0.attn.out_proj.qweight": torch.zeros(4, 4, dtype=torch.int8),

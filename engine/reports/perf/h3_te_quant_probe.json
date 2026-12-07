@@ -1,0 +1,49 @@
+{
+  "meta": {
+    "stamp": "2026-12-07T14:58:43+08:00",
+    "python": "3.13.15",
+    "torch": "2.15.0+cu132",
+    "device": "NVIDIA GeForce RTX 5090 D v2",
+    "te_path": "F:/models/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "prompt": "古装美女在烛光下比心，浅景深，电影感",
+    "dtype": "torch.bfloat16"
+  },
+  "legs": [
+    {
+      "quant": "int8",
+      "load_seconds": 34.592,
+      "encode_seconds": 2.8958,
+      "resident_gib": 25.26,
+      "peak_allocated_mib": 1987,
+      "ram_avail_before_gib": 64.41,
+      "ram_avail_after_gib": 63.25,
+      "int8_weights": 350,
+      "params": 902,
+      "tokens": 16
+    },
+    {
+      "quant": "bf16",
+      "load_seconds": 110.801,
+      "encode_seconds": 17.3239,
+      "resident_gib": 47.97,
+      "peak_allocated_mib": 2449,
+      "ram_avail_before_gib": 63.23,
+      "ram_avail_after_gib": 71.84,
+      "int8_weights": 0,
+      "params": 902,
+      "tokens": 16
+    }
+  ],
+  "parity": {
+    "shape": [
+      1,
+      16,
+      5120
+    ],
+    "cos": 1.00001574,
+    "maxabs": 256.0,
+    "meanabs": 0.11553869,
+    "maxrel": 152343.75,
+    "rel_l2": 0.01759502
+  }
+}
