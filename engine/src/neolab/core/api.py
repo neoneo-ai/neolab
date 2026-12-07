@@ -10,17 +10,17 @@ from pathlib import Path
 
 import torch
 
-import neolab.engine.families  # noqa: F401  import 即注册家族插件
-from neolab.engine import registry
-from neolab.engine.families.base import FAMILIES, EngineError, default_quant_for
-from neolab.engine.image import generate, write_sidecar
-from neolab.engine.jobs import Job, JobStore
-from neolab.engine.manifest import manifest
-from neolab.engine.schema import (GenerateRequest, PreloadRequest, VideoRequest, validate,
+import neolab.families  # noqa: F401  import 即注册家族插件
+from neolab.core import registry
+from neolab.families.base import FAMILIES, EngineError, default_quant_for
+from neolab.core.image import generate, write_sidecar
+from neolab.core.jobs import Job, JobStore
+from neolab.core.manifest import manifest
+from neolab.core.schema import (GenerateRequest, PreloadRequest, VideoRequest, validate,
                                   validate_video)
-from neolab.engine.session import EngineSession
-from neolab.engine.timing_log import append_job_timing
-from neolab.engine.video import generate_video, write_video_sidecar
+from neolab.core.session import EngineSession
+from neolab.core.timing_log import append_job_timing
+from neolab.core.video import generate_video, write_video_sidecar
 
 
 # 产物根可配（与 registry 的 MODEL_ROOT 同一口径：import 期读 env，不设环境变量时逐位保持现状）。

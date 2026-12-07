@@ -24,9 +24,9 @@ sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
 import m10_probe_families as probe  # 靶子清单的单一来源（与家族探针同一条口径）
 
-import neolab.engine.families  # noqa: F401  import 即注册
-from neolab.engine import registry
-from neolab.engine.families import moss as moss_family
+import neolab.families  # noqa: F401  import 即注册
+from neolab.core import registry
+from neolab.families import moss as moss_family
 from neolab.parts.moss import lora as mlora
 
 LORA_DIR = probe.ROOT / "loras" / "MOSS"
@@ -115,9 +115,9 @@ def inject():
 def sample(steps=10, size=64):
     """出图影响：同 seed 同潜变量，LoRA 开/关的图差 + 无 LoRA 复跑逐位复现（链路不塌）。"""
     print("### LoRA 注入 · 出图影响（er_sde 10 步，零条件）")
-    from neolab.engine.image import image_stats, to_uint8
-    from neolab.engine.sampler import sample as run_sample
-    from neolab.engine.schema import GenerateRequest
+    from neolab.core.image import image_stats, to_uint8
+    from neolab.core.sampler import sample as run_sample
+    from neolab.core.schema import GenerateRequest
 
     if not VAE.is_file() or not (LORA_DIR / SPLIT_LORA).is_file():
         print(f"    缺件（vae={VAE.is_file()} lora={(LORA_DIR / SPLIT_LORA).is_file()}）")

@@ -121,7 +121,7 @@ def main(argv=None):
     models = {k: v for k, v in (("dit", args.dit), ("clip", args.clip),
                                 ("vae", args.vae)) if v}
 
-    from neolab.engine.api import EngineAPI
+    from neolab.core.api import EngineAPI
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)

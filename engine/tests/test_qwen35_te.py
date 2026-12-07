@@ -20,8 +20,8 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-import neolab.engine.families  # noqa: E402 F401  import 即注册
-from neolab.engine.families import moss as moss_family  # noqa: E402
+import neolab.families  # noqa: E402 F401  import 即注册
+from neolab.families import moss as moss_family  # noqa: E402
 from neolab.errors import EngineError  # noqa: E402
 from neolab.parts.moss import qwen35 as q35  # noqa: E402
 from neolab.parts.moss import te as moss_te  # noqa: E402

@@ -106,7 +106,7 @@ def main():
     ok &= out.shape == (1, 3, 128, 96) and bool(torch.isfinite(out).all())
 
     print("=== 5) 家族 latent 格与 AE 格互锁 ===")
-    from neolab.engine.families.z_image import ZIMAGE
+    from neolab.families.z_image import ZIMAGE
     lh, lw = ZIMAGE.latent.grid(832, 1216)
     print(f"  family grid(832,1216)={(lh, lw)} tokens={ZIMAGE.latent.tokens(832, 1216)}")
     print(f"  ae latent_shape(832,1216)={zvae.latent_shape(832, 1216)}")

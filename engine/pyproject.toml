@@ -9,12 +9,12 @@ dependencies = []
 [project.scripts]
 # 命令行入口（agent 工具口径，docs/engine_api.md 的「命令行入口」节）：
 #   neolab = CLI 子命令面（image/video/models/manifest/health/jobs/job/cancel/unload/serve/download）
-#   neolab-server = 独立 GPU 服务入口（与 python -m neolab.engine.server 逐位同源）
-neolab = "neolab.engine.cli:main"
-neolab-server = "neolab.engine.server:main"
+#   neolab-server = 独立 GPU 服务入口（与 python -m neolab.core.server 逐位同源）
+neolab = "neolab.core.cli:main"
+neolab-server = "neolab.core.server:main"
 #   neolab-wizard = 终端开机向导（独立交互脚本：健康→缺口→取件→探针→放行；判据与 CLI 同源，
-#                   也可 `python -m neolab.engine.wizard` 直接跑，无需重装）
-neolab-wizard = "neolab.engine.wizard:main"
+#                   也可 `python -m neolab.core.wizard` 直接跑，无需重装）
+neolab-wizard = "neolab.core.wizard:main"
 
 [project.optional-dependencies]
 gpu = [
@@ -30,6 +30,6 @@ gpu = [
 test = ["pytest>=8"]
 
 # 引擎包内的非 .py 资产（模型缺口清单 v2 = 引擎侧唯一真源，桌面端也读这份）：
-# 非 editable 安装时要显式带上，不然 `neolab.engine.catalog` 找不到数据文件。
+# 非 editable 安装时要显式带上，不然 `neolab.core.catalog` 找不到数据文件。
 [tool.setuptools.package-data]
-"neolab.engine" = ["catalog/*.json"]
+"neolab.core" = ["catalog/*.json"]

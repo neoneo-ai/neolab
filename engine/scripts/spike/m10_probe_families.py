@@ -17,9 +17,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from neolab.engine import registry
-from neolab.engine.families import moss as moss_family
-from neolab.engine.families.base import FAMILIES
+from neolab.core import registry
+from neolab.families import moss as moss_family
+from neolab.families.base import FAMILIES
 from neolab.errors import EngineError
 from neolab.parts.moss import dit as moss_dit
 from neolab.parts.moss import keymap
@@ -491,7 +491,7 @@ def verify_registry():
         fam_id = fam_of(path)
         spec = FAMILIES.get(fam_id)
         # `fam_of` 对未注册族返回 "unsupported(原因)" 这种标记串，不是族 id —— 只在真族 id 上取模块
-        fam_mod = importlib.import_module(f"neolab.engine.families.{fam_id}") \
+        fam_mod = importlib.import_module(f"neolab.families.{fam_id}") \
             if fam_id in FAMILIES else None
         cfg = spec.cfg_from_header(registry.header_shapes(path)) if spec else {}
         print(f"{label}: family={fam_id} quant={registry.quant_form_of(path)} "
@@ -589,7 +589,7 @@ def sample_smoke(sub="", steps=10):
 
     import torch
 
-    from neolab.engine.sampler import sample, simple_sigmas
+    from neolab.core.sampler import sample, simple_sigmas
 
     files = [p for p in sorted((ROOT / "diffusion_models/MOSS").rglob("*.safetensors"))
              if sub in p.name]
@@ -670,9 +670,9 @@ def image_smoke(sub="", steps=10, size=64):
 
     import torch
 
-    from neolab.engine.image import image_stats, to_uint8
-    from neolab.engine.sampler import sample
-    from neolab.engine.schema import GenerateRequest
+    from neolab.core.image import image_stats, to_uint8
+    from neolab.core.sampler import sample
+    from neolab.core.schema import GenerateRequest
 
     files = [p for p in sorted((ROOT / "diffusion_models/MOSS").rglob("*.safetensors"))
              if sub in p.name]
@@ -768,7 +768,7 @@ def verify_sampling():
     print("\n### 采样口径 · 官方模板 / 官方配置 / sigma 表")
     import json
 
-    from neolab.engine.sampler import STEP_KERNELS
+    from neolab.core.sampler import STEP_KERNELS
 
     src = Path(__file__).resolve().parents[2] / "reports/spike/upstream/supported_models.py"
     text = src.read_text(encoding="utf-8") if src.is_file() else ""
@@ -827,7 +827,7 @@ def verify_sampling():
           f"er_sde_implemented={'er_sde' in STEP_KERNELS}")
     import torch as _torch
 
-    from neolab.engine.sampler import sample as _sample
+    from neolab.core.sampler import sample as _sample
 
     _torch.manual_seed(0)
     toy = _torch.randn(1, 8, 2, 2)

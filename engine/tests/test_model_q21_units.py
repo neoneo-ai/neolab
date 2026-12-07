@@ -97,8 +97,8 @@ def test_all_q21_dits_reconcile_with_template():
 
 def test_request_quant_is_enforced_on_header_form():
     """请求档执法：plain 文件要 int8 必须显式失败；int8_convrot 与 GGUF 过。"""
-    from neolab.engine import registry
-    from neolab.engine.families.qwen21 import QWEN21
+    from neolab.core import registry
+    from neolab.families.qwen21 import QWEN21
     from neolab.errors import EngineError
 
     den = QWEN21.roles[0]
@@ -118,7 +118,7 @@ def test_gguf_is_a_dit_not_an_llm():
     """G2/G3：GGUF 在 diffusion_models 下按 DiT 解析，家族签名认成 qwen21。"""
     if not GGUF.exists():
         pytest.skip(f"权重文件不在本机：{GGUF}")
-    from neolab.engine import registry
+    from neolab.core import registry
 
     assert registry.resolve_model("dit", GGUF.name) == GGUF
     assert registry.family_of(GGUF, cache=False) == "qwen21"

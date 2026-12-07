@@ -21,7 +21,7 @@ import time
 
 import torch
 
-from neolab.engine.families.base import EngineError
+from neolab.families.base import EngineError
 
 # 驻留档（家族声明 `FamilySpec.te_residency` 的词表，会话按余量自动降级）
 RESIDENCY_VRAM = "vram"

@@ -1,6 +1,6 @@
 """Z-Image（Lumina-NextDiT）家族插件（M-Z1）：DiT-only。
 
-契约口径 = `engine/families/base.py` 的 `FamilySpec` 面（与 MOSS 同一条形状）：
+契约口径 = `families/base.py` 的 `FamilySpec` 面（与 MOSS 同一条形状）：
 `roles / latent / sampling / capabilities` 声明 + `detect / cfg_from_header / load_assets /
 condition / prepare_latent / predict / decode / lora_detect` 回调。**M-Z1 只接 DiT**：
 TE（Qwen3-4B 双向塔 + 模板）与 AE（Flux.1 系 16 通道）不在本里程碑，
@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import torch
 
-from neolab.engine.families.base import (
+from neolab.families.base import (
     Capabilities,
     EngineError,
     FamilySpec,
@@ -59,7 +59,7 @@ from neolab.engine.families.base import (
     SamplingSpec,
     register,
 )
-from neolab.engine.sampler import simple_sigmas
+from neolab.core.sampler import simple_sigmas
 from neolab.parts.z_image import dit as zimage_dit
 from neolab.parts.z_image import keymap as zimage_keymap
 from neolab.parts.z_image import lora as zimage_lora

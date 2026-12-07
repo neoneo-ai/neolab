@@ -34,7 +34,7 @@ export function acceptsKind(kind: MediaKind | null, accept?: "image" | "video" |
 }
 
 /** 一批产物里只留媒体：引擎交回的 `artifacts` 是 `[png, sidecar.json]` 这样一对
- *  （`engine/src/neolab/engine/api.py:103` 图链与 `:117` 片链都这么交回），
+ *  （`engine/src/neolab/core/api.py:103` 图链与 `:117` 片链都这么交回），
  *  出片目录里那个 `video.json` 就是它。认不出类型的不是成片：计数、结果板、上画布都不吃它。
  *
  * 必须吃 strict 那一档：`mediaKindOf` 默认口径是「认不出扩展名照样当图片处理」（产物直链要这么活），

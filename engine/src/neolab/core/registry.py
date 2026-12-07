@@ -17,7 +17,7 @@ import os
 import threading
 from pathlib import Path
 
-from neolab.engine.families.base import FAMILIES, detect_family
+from neolab.families.base import FAMILIES, detect_family
 from neolab.errors import EngineError
 from neolab.quant.model_index import scan
 from neolab.quant.sidecar import is_sidecar   # 通用量化附属键判定（不再借道家族键映射件）
@@ -360,7 +360,7 @@ def family_default_file(spec):
     子目录里 —— 解析必须走 `resolve_model` 的同一发口径（角色目录 + 目录递归兜底），
     按目录硬拼会全部落空。CI 机器 / 换模型根 / 家族无默认件时返回 None，由调用侧自己退档。
     """
-    from neolab.engine.families.base import EngineError
+    from neolab.families.base import EngineError
     role = next((r for r in spec.roles if r.role == "dit"), None)
     if role is None or not role.default:
         return None
@@ -373,7 +373,7 @@ def family_default_file(spec):
 def _catalog_hints(family, role=""):
     """取件指引（尽力而为）：清单可查才给 dict；查不到 / 清单坏了给空 —— 报错增强不能炸报错本身。"""
     try:
-        from neolab.engine import catalog
+        from neolab.core import catalog
         return catalog.hint_for(family, role)
     except Exception:
         return {}
@@ -421,8 +421,8 @@ def family_of_request(req, registry_roles=ROLE_DIRS):
 
     角色名只准出现在这里与家族声明里（`tests/test_engine_pipeline.py` 的角色字面量守卫口径）。
     """
-    from neolab.engine.families.base import EngineError, get_family
-    from neolab.engine.schema import resolve_family
+    from neolab.families.base import EngineError, get_family
+    from neolab.core.schema import resolve_family
     if req.models.get("dit"):
         return resolve_family(req, weight_keys(resolve_model("dit", req.models["dit"])))
     if req.family != "auto":

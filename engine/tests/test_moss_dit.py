@@ -21,8 +21,8 @@ sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
 import m10_probe_families as probe  # noqa: E402  控制族靶子清单的单一来源
 
-import neolab.engine.families  # noqa: E402 F401  import 即注册
-from neolab.engine.families import moss as moss_family  # noqa: E402
+import neolab.families  # noqa: E402 F401  import 即注册
+from neolab.families import moss as moss_family  # noqa: E402
 from neolab.errors import EngineError  # noqa: E402
 from neolab.parts.moss import dit as moss_dit  # noqa: E402
 from neolab.parts.moss import keymap  # noqa: E402

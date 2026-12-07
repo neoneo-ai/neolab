@@ -15,8 +15,8 @@ import pytest  # noqa: E402
 aiohttp = pytest.importorskip("aiohttp")
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from neolab.engine.families.base import EngineError  # noqa: E402
-from neolab.engine.server import create_app  # noqa: E402
+from neolab.families.base import EngineError  # noqa: E402
+from neolab.core.server import create_app  # noqa: E402
 
 
 class StubAPI:

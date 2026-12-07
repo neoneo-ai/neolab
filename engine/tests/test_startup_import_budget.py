@@ -1,7 +1,7 @@
 """启动期 import 预算与根落点单测（桌面壳「窗口先出」那条口径的锚点）。
 
 两条口径：
-  · 引擎门面 `neolab.engine.api` 的**导入期不许拖官方 `diffusers.modular_pipelines.minimax_h3.*`**：
+  · 引擎门面 `neolab.core.api` 的**导入期不许拖官方 `diffusers.modular_pipelines.minimax_h3.*`**：
     `-X importtime` 本机实测这条累计 3.77s（modular_pipeline 2.87s + modeling_utils / quantizers
     1.43s + transformers 0.63s），挂在模块顶部就让桌面壳的窗口与握手多等 3.7s。官方件只在
     `condition` / `prepare_streams` / `predict_streams` / `decode_video` 真要用的那一发才取
@@ -38,14 +38,14 @@ import json, os, sys, time
 
 sys.path.insert(0, os.environ["NEO_PROBE_SRC"])
 t0 = time.perf_counter()
-import neolab.engine.api as api
+import neolab.core.api as api
 api_import_ms = int((time.perf_counter() - t0) * 1000)
 
 preloaded = {m: (m in sys.modules) for m in json.loads(os.environ["NEO_PROBE_OFFICIAL"])}
 diffusers_preloaded = "diffusers" in sys.modules
 
-from neolab.engine import registry
-from neolab.engine.families import minimaxh3
+from neolab.core import registry
+from neolab.families import minimaxh3
 
 module_level_official = [n for n in json.loads(os.environ["NEO_PROBE_NAMES"])
                          if hasattr(minimaxh3, n)]

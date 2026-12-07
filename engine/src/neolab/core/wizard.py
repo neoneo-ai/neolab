@@ -15,7 +15,7 @@
 对齐：缺省只取必填（阻塞）条目，`--all` 连可选条目一起；已落位的发跳过（断点续传），
 整仓条目（`repo_only`）不是错，给指引后跳过。
 
-入口：`python -m neolab.engine.wizard`（或 console script `neolab-wizard`）。
+入口：`python -m neolab.core.wizard`（或 console script `neolab-wizard`）。
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from neolab.engine import acquire, catalog as model_catalog, registry
+from neolab.core import acquire, catalog as model_catalog, registry
 from neolab.errors import EngineError
 
 # 退出码与 `cli.py` 同词表（脚本消费侧不必记两套）。
@@ -221,7 +221,7 @@ class TerminalWizard:
     def step_health(self) -> dict:
         self._header("① 引擎健康")
         import torch
-        from neolab.engine.families.base import FAMILIES
+        from neolab.families.base import FAMILIES
 
         cat = model_catalog.load_catalog()
         self.catalog = cat
@@ -444,7 +444,7 @@ class TerminalWizard:
         缺件 = `model_required` / `model_not_found`，显存不足 = `vram_oom`，
         家族认不出 = `family_unsupported` —— 一律原样冒出来，不吞码、不兜底。
         """
-        from neolab.engine.api import EngineAPI
+        from neolab.core.api import EngineAPI
         try:
             api = EngineAPI(device=self.cfg.device)
             out = api.run_preload({"family": family})
@@ -555,7 +555,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None, *, stdin=None, stdout=None, stderr=None) -> int:
-    """向导入口：返回进程退出码（`python -m neolab.engine.wizard` 与 console script 共用）。
+    """向导入口：返回进程退出码（`python -m neolab.core.wizard` 与 console script 共用）。
 
     测试接缝与 CLI 同款：`stdin/stdout/stderr` 换掉流；`catalog/registry/acquire` 由测试
     monkeypatch；步④ 探针可经 `TerminalWizard(probe_fn=...)` 注入（`main` 不直接暴露，

@@ -340,11 +340,11 @@ def test_clear_family_cache_keeps_identified(tmp_path, monkeypatch):
         r"G:/other/c.safetensors": "unsupported(family_unsupported)",
     }), encoding="utf-8")
     stub = types.SimpleNamespace(FAMILY_CACHE=cache)
-    pkg = types.ModuleType("neolab.engine")
+    pkg = types.ModuleType("neolab.core")
     pkg.registry = stub
     monkeypatch.setitem(sys.modules, "neolab", types.ModuleType("neolab"))
-    monkeypatch.setitem(sys.modules, "neolab.engine", pkg)
-    monkeypatch.setitem(sys.modules, "neolab.engine.registry", stub)
+    monkeypatch.setitem(sys.modules, "neolab.core", pkg)
+    monkeypatch.setitem(sys.modules, "neolab.core.registry", stub)
     monkeypatch.setattr(paths, "model_root", lambda: Path(r"F:/models"))
     monkeypatch.setattr(mf, "_cache_candidates", lambda: [cache])
 
@@ -383,11 +383,11 @@ def test_clear_family_cache_covers_every_root(tmp_path, monkeypatch):
         (base / "reports").mkdir(parents=True)
         (base / "reports" / "engine_model_families.json").write_text(payload, encoding="utf-8")
     stub = types.SimpleNamespace(FAMILY_CACHE=cwd_root / "reports" / "engine_model_families.json")
-    pkg = types.ModuleType("neolab.engine")
+    pkg = types.ModuleType("neolab.core")
     pkg.registry = stub
     monkeypatch.setitem(sys.modules, "neolab", types.ModuleType("neolab"))
-    monkeypatch.setitem(sys.modules, "neolab.engine", pkg)
-    monkeypatch.setitem(sys.modules, "neolab.engine.registry", stub)
+    monkeypatch.setitem(sys.modules, "neolab.core", pkg)
+    monkeypatch.setitem(sys.modules, "neolab.core.registry", stub)
     monkeypatch.setattr(paths, "model_root", lambda: Path(r"F:/models"))
     monkeypatch.setattr(paths, "data_dir", lambda: data_root)
     monkeypatch.setattr(paths, "install_root", lambda: install_root)

@@ -16,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine import registry
-from neolab.engine.families.base import FAMILIES
+from neolab.core import registry
+from neolab.families.base import FAMILIES
 from neolab.errors import EngineError
 
 READS = {"header": 0, "qform": 0}

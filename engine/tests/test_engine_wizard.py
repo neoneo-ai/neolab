@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from neolab.engine import acquire, catalog as model_catalog, registry, wizard
+from neolab.core import acquire, catalog as model_catalog, registry, wizard
 from neolab.errors import EngineError
 
 

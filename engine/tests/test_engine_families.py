@@ -14,21 +14,21 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.families import moss as moss_mod
-from neolab.engine.families.base import (
+from neolab.families import moss as moss_mod
+from neolab.families.base import (
     FAMILIES,
     EngineError,
     capability_matrix,
     detect_family,
 )
-from neolab.engine.families.krea2 import KREA2
-from neolab.engine.families.minimaxh3 import (
+from neolab.families.krea2 import KREA2
+from neolab.families.minimaxh3 import (
     MINIMAXH3,
     VIDEO_VAE_DEFAULT,
     VIDEO_VAE_FILE,
 )
-from neolab.engine.families.qwen21 import QWEN21
-from neolab.engine.registry import header_shapes, resolve_model
+from neolab.families.qwen21 import QWEN21
+from neolab.core.registry import header_shapes, resolve_model
 
 KREA2_FILE = Path(r"F:\models\diffusion_models\Krea2\krea2_turbo_int8_convrot.safetensors")
 Q21_FILE = Path(r"F:\models\diffusion_models\QwenImage2.1\qwen_image_2.1_int8_convrot.safetensors")
@@ -207,9 +207,8 @@ def test_video_family_declares_video_contract():
 
 
 def test_core_modules_have_no_family_names():
-    """核心（除 families/）不得出现家族名：加家族只能加插件文件。"""
-    core = [p for p in (ROOT / "src" / "neolab" / "engine").rglob("*.py")
-            if "families" not in p.parts]
+    """core/ 不得出现家族名（家族声明住 families/，天然不在扫描面）：加家族只能加插件文件。"""
+    core = (ROOT / "src" / "neolab" / "core").rglob("*.py")
     names = re.compile(r"krea2|qwen21|qwen2\.1|moss|minimax", re.IGNORECASE)
     offenders = []
     for p in core:
@@ -276,7 +275,7 @@ def test_prefix_normalization_does_not_invent_families():
 
 def test_quant_form_is_read_from_header():
     """码制形态从 header 判：文件名写着 fp8/int8conv 都不算数。"""
-    from neolab.engine.registry import quant_form_of
+    from neolab.core.registry import quant_form_of
 
     _need(KREA2_FILE, KREA2_NVFP4, KREA2_MOODY_NVFP4, KREA2_NAME_FP8_HEADER_PLAIN,
           KREA2_PREFIXED_LAYER_TABLE_INT8)
@@ -291,7 +290,7 @@ def test_quant_form_is_read_from_header():
 
 def test_check_role_quant_enforces_header_form():
     """档与码制对账按 header 执法：文件名标记只在 header 判不出时才说话。"""
-    from neolab.engine.registry import check_role_quant
+    from neolab.core.registry import check_role_quant
 
     _need(KREA2_NVFP4, KREA2_NAME_FP8_HEADER_PLAIN, KREA2_PREFIXED_LAYER_TABLE_INT8)
     role = KREA2.role("dit")
@@ -320,7 +319,7 @@ def test_nvfp4_request_on_non_blackwell_is_explicit(monkeypatch):
     本机是 Blackwell，真硬件那一发跑不到，就把闸门钉在装载入口：`nvfp4_supported()` 判假时
     `load_assets` 必须在碰权重文件之前抛 `quant_unsupported`（抛在装载前 = 不占显存、不落半截会话）。
     """
-    from neolab.engine.families import krea2 as krea2_mod
+    from neolab.families import krea2 as krea2_mod
 
     monkeypatch.setattr(krea2_mod, "nvfp4_supported", lambda: False)
     with pytest.raises(EngineError) as exc:
@@ -337,7 +336,7 @@ def test_nvfp4_load_enables_w4a4(monkeypatch):
     装载本体打桩：这一条判的是「家族装载侧在 nvfp4 档装了快路 + 统计里带出快路在位」，
     不该为此把 12.1B 权重搬上卡。
     """
-    from neolab.engine.families import krea2 as krea2_mod
+    from neolab.families import krea2 as krea2_mod
 
     seen = []
     monkeypatch.setattr(krea2_mod, "enable_nvfp4_activation_quant",
@@ -368,8 +367,8 @@ def test_load_assets_stores_models_under_role_names(monkeypatch):
     WDDM 溢到系统内存、步时劣化 8 倍；krea2/qwen21 历史上真踩过）。装载本体打桩，
     这一条只判键名契约：键漂了 `assets["dit"]` 直接 KeyError。
     """
-    from neolab.engine.families import krea2 as krea2_mod
-    from neolab.engine.families import qwen21 as qwen21_mod
+    from neolab.families import krea2 as krea2_mod
+    from neolab.families import qwen21 as qwen21_mod
 
     monkeypatch.setattr(krea2_mod, "load_krea2_dit",
                         lambda path, **kw: (object(), {}, {"resident_bytes": 1}))
@@ -455,8 +454,8 @@ def test_manifest_declares_factory_quant_for_every_family():
     Z-Image（出厂件 plain bf16）首发就撞 `quant_file_mismatch`。出厂值的事实来源只有一个：
     出厂 DiT 文件的 header 码制形态。
     """
-    from neolab.engine.families.base import default_quant_for
-    from neolab.engine.manifest import manifest
+    from neolab.families.base import default_quant_for
+    from neolab.core.manifest import manifest
 
     fams = manifest()["families"]
     assert fams, "manifest 没有家族"
@@ -477,8 +476,8 @@ def test_factory_quant_follows_the_factory_file_form():
     MOSS 出厂件是 int8_convrot -> int8 档（与旧行为逐位一致）；Z-Image 出厂件是 plain -> bf16 档
     （旧行为给 int8 = 引擎显式拒的那一发）。出厂件不在盘上时落词表第一项（不猜）。
     """
-    from neolab.engine.families.base import PLAIN_STAGE_ORDER, default_quant_for
-    from neolab.engine.registry import family_default_file, quant_form_of
+    from neolab.families.base import PLAIN_STAGE_ORDER, default_quant_for
+    from neolab.core.registry import family_default_file, quant_form_of
     from neolab.quant.header import FORM_QUANT
 
     seen = 0

@@ -1,7 +1,7 @@
 # 引擎 HTTP API
 
-服务入口：`python -m neolab.engine.server --host=127.0.0.1 --port=8765 --device=cuda --out=reports/engine`。
-`neolab.engine.api.EngineAPI` 是同一门面的进程内入口（冒烟脚本与测试直调 `api.run(payload)`）。
+服务入口：`python -m neolab.core.server --host=127.0.0.1 --port=8765 --device=cuda --out=reports/engine`。
+`neolab.core.api.EngineAPI` 是同一门面的进程内入口（冒烟脚本与测试直调 `api.run(payload)`）。
 
 约定三条：
 
@@ -28,15 +28,15 @@
 
 同一条契约的第二张脸：命令行**不新增能力**，只做参数装配、传输选择、作业轮询、退出码。
 生成逻辑照旧经 `EngineAPI` 门面 / `/engine/*` 路由 —— 命令行出的一发与进程内直调、桌面端出的一样。
-实现：`src/neolab/engine/cli.py`（家族中立：不写家族名、不写角色词表，R1 守卫扫得到它）。
+实现：`src/neolab/core/cli.py`（家族中立：不写家族名、不写角色词表，R1 守卫扫得到它）。
 
 三种叫法（同一份 `cli.main`）：
 
 | 形态 | 命令 | 前提 |
 | --- | --- | --- |
 | console script | `neolab image --prompt ...` | 装过包（`pip install -e .[gpu,test]`；`pyproject.toml` 新加 `[project.scripts]` 后要**重装一次**才出 exe） |
-| 模块入口 | `python -m neolab.engine image --prompt ...` | 包在 `sys.path` 上（editable 安装，或 `$env:PYTHONPATH='src'`） |
-| 直跑文件 | `python src\neolab\engine\cli.py image ...` | 同上（`python -m neolab.engine.cli` 的平替） |
+| 模块入口 | `python -m neolab.core image --prompt ...` | 包在 `sys.path` 上（editable 安装，或 `$env:PYTHONPATH='src'`） |
+| 直跑文件 | `python src\neolab\core\cli.py image ...` | 同上（`python -m neolab.core.cli` 的平替） |
 
 ### 子命令
 
@@ -223,13 +223,13 @@ neolab job <job_id>
   无 LoRA 时为全零空表（由阶段机的 `lora_stats_empty()` 给出，媒体侧不自己造空表）。
   MOSS 侧的 `forms` 是**写者档名**（`diffusers` / `kohya` —— MOSS 骨架没有 LoKr 目标），并额外给
   `segmented`（走行切片落进融合权重的条目数）与 `sources`（这一发的 LoRA 文件名清单）两条明细。
-- **备图不在引擎契约里**：扩图的 pad/scale 是调用方工具（`engine/image_prep.py` 的
+- **备图不在引擎契约里**：扩图的 pad/scale 是调用方工具（`core/image_prep.py` 的
   `pad_for_outpaint` / `scale_to_total_pixels` / `outpaint_canvas`），产出当第 1 张参考图传进 `refs`。
 
 ## LoRA 家族识别（`registry.lora_family`）
 
 LoRA 文件没有基模键（键 = `<基模权重键> + LoRA 尾巴`），所以它不能走 `family_of` 的根键签名。
-引擎给家族加了一个契约位 `FamilySpec.lora_detect(keys) -> bool`（`engine/families/base.py`），
+引擎给家族加了一个契约位 `FamilySpec.lora_detect(keys) -> bool`（`src/neolab/families/base.py`），
 实现住在各族零件里（`parts/q21/lora.py`、`parts/h3/lora.py`、`parts/krea2/lora.py`、
 `parts/moss/lora.py`、`parts/z_image/lora.py`）：
 
@@ -274,7 +274,7 @@ LoRA 文件没有基模键（键 = `<基模权重键> + LoRA 尾巴`），所以
 ## TE / VAE 家族识别（`registry.te_family` / `vae_family`）
 
 TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形状**：判族走家族声明的
-`te_detect(shapes) -> bool` / `vae_detect(shapes) -> bool`（`engine/families/base.py` 契约位），
+`te_detect(shapes) -> bool` / `vae_detect(shapes) -> bool`（`src/neolab/families/base.py` 契约位），
 实现住在零件里（`parts/qwen3vl/te.py`、`parts/h3/te.py`、`parts/q21/vae.py`、`parts/h3/vae.py`
 的 `te_signature` / `vae_signature`）：
 
@@ -349,7 +349,7 @@ TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形�
 
 ## 模型取件（`neolab download`）与缺口清单
 
-模型缺口清单的唯一真源 = `src/neolab/engine/catalog/models.json`（v2，`engine/catalog.py`
+模型缺口清单的唯一真源 = `src/neolab/core/catalog/models.json`（v2，`core/catalog.py`
  读取；Studio 经 `engine_link` 引导解析后读同一份，不再各存副本）。清单条目声明：
 家族 id（与 `families.base.FAMILIES` 逐位一致）、角色、模型根相对目录 `category`、
 正选/备选文件名 `files`/`alt_files`、双源 `sources`（ModelScope `resolve/master` +
@@ -564,7 +564,7 @@ LoRA 只在采样期注入（`apply_loras` / `release_loras` 成对，由阶段�
 
 ## 阶段机与角色契约（出图 / 出片同一份）
 
-出图与出片共用 `engine/pipeline.py:StageRunner` 的同一份生命周期阶段机。快照 `stages` 是固定
+出图与出片共用 `core/pipeline.py:StageRunner` 的同一份生命周期阶段机。快照 `stages` 是固定
 阶段名序列（无 LoRA 时不含 `lora_apply`）：
 
 ```

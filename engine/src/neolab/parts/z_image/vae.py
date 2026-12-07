@@ -40,7 +40,7 @@ FLUX1_AE_NORM_GROUPS = 32
 FLUX1_AE_SCALE_FACTOR = 0.3611        # latent_formats.Flux.scale_factor
 FLUX1_AE_SHIFT_FACTOR = 0.1159        # latent_formats.Flux.shift_factor
 
-# 资产路径不在零件层落地（体系闸 R6：唯一真源 = `engine/registry.py`）：装载一律要调用方给路径。
+# 资产路径不在零件层落地（体系闸 R6：唯一真源 = `core/registry.py`）：装载一律要调用方给路径。
 
 _SIDECAR_SUFFIX = (".comfy_quant", ".weight_scale", ".weight_scale_2")
 _SIDE = re.compile(r"^(encoder|decoder)\.")
@@ -421,7 +421,7 @@ def load_flux1_ae(path, device="cpu", dtype=torch.float32, strict=True):
 
     if path is None:
         raise EngineError("vae_path_required",
-                          "Flux.1 AE 装载要显式路径（资产路径唯一真源 = engine/registry.py，"
+                          "Flux.1 AE 装载要显式路径（资产路径唯一真源 = core/registry.py，"
                           "零件层不带默认件）")
     p = Path(path)
     if not p.is_file():

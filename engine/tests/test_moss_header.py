@@ -25,13 +25,13 @@ sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
 import m10_probe_families as probe
 
-import neolab.engine.families  # noqa: F401  import 即注册
-from neolab.engine import pipeline, registry
-from neolab.engine.families import moss as moss_family
-from neolab.engine.families.base import FAMILIES
-from neolab.engine.manifest import manifest
-from neolab.engine.sampler import STEP_KERNELS
-from neolab.engine.schema import GenerateRequest
+import neolab.families  # noqa: F401  import 即注册
+from neolab.core import pipeline, registry
+from neolab.families import moss as moss_family
+from neolab.families.base import FAMILIES
+from neolab.core.manifest import manifest
+from neolab.core.sampler import STEP_KERNELS
+from neolab.core.schema import GenerateRequest
 from neolab.errors import EngineError
 from neolab.parts.moss import dit as moss_dit
 from neolab.parts.moss import keymap

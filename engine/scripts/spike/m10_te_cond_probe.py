@@ -20,8 +20,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-import neolab.engine.families  # noqa: E402 F401  import 即注册
-from neolab.engine.families import moss as moss_family  # noqa: E402
+import neolab.families  # noqa: E402 F401  import 即注册
+from neolab.families import moss as moss_family  # noqa: E402
 
 TE = Path(r"F:\models\text_encoders\qwen3.5_9b_int8_convrot.safetensors")
 DIT = Path(r"F:\models\diffusion_models\MOSS\moss_image_sft_int8_convrot.safetensors")

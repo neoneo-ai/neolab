@@ -6,10 +6,10 @@
 都写 int8），Z-Image 的出厂件是整权重 bf16 —— 首发就撞 `quant_file_mismatch`（引擎显式拒，
 拒得对，是 UI 填错值）。家族名/角色码制名都不进核心文件（R1 与角色字面量守卫执法）。
 """
-from neolab.engine.families.base import FAMILIES, capability_matrix, default_quant_for
-from neolab.engine.registry import ROLE_DIRS
-from neolab.engine.sampler import STEP_KERNELS
-from neolab.engine.schema import (UNSUPPORTED_NODES, REF_LIMITS, GenerateRequest,
+from neolab.families.base import FAMILIES, capability_matrix, default_quant_for
+from neolab.core.registry import ROLE_DIRS
+from neolab.core.sampler import STEP_KERNELS
+from neolab.core.schema import (UNSUPPORTED_NODES, REF_LIMITS, GenerateRequest,
                                   VideoRequest)
 
 ENGINE_VERSION = "1.2"

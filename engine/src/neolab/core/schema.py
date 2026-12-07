@@ -5,7 +5,7 @@
 """
 from dataclasses import dataclass, field
 
-from neolab.engine.families.base import EngineError, get_family
+from neolab.families.base import EngineError, get_family
 
 # Neo-Studio 里存在、引擎 v1 明确不接的 ComfyUI 节点。翻译表命中即报 node_unsupported，
 # 不做"悄悄丢掉这个节点"的降级（v1 能力矩阵是唯一真值）。
@@ -265,7 +265,7 @@ def validate(req, spec):
 def resolve_family(req, header_keys):
     """`family="auto"`：用权重 header 的根键签名认家族；显式指定则直接取 spec。"""
     if req.family == "auto":
-        from neolab.engine.families.base import detect_family
+        from neolab.families.base import detect_family
         return detect_family(header_keys)
     return get_family(req.family)
 

@@ -1,7 +1,7 @@
 """任务中心的持久历史：引擎队列是进程内存的，重启即空 —— 历史落这一份 SQLite。
 
 口径逐字照参考端 `studio/task_center.py`（MAX_TASKS / TTL 裁剪 / 进行中优先 / 重启收失败态）：
-1. 引擎侧不带回调 —— `engine/src/neolab/engine/jobs.py` 的 `JobStore` 是一个进程内
+1. 引擎侧不带回调 —— `engine/src/neolab/core/jobs.py` 的 `JobStore` 是一个进程内
    dict，`progress()` 没有钩子。落库点全在 Neo-Studio 这一层：提交时落一条、
    `GET /engine/jobs` 读侧逐条落、SSE 收尾落终态。**读侧落库 = 引擎契约与引擎仓库都不动。**
 2. 只留 `MAX_TASKS` 条：终态过 `TTL_SECONDS` 裁掉，进行中（queued/running）一律不砍。

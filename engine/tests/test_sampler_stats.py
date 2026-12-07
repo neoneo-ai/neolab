@@ -12,7 +12,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.sampler import (
+from neolab.core.sampler import (
     euler_step,
     sample,
     sample_streams,

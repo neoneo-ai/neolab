@@ -15,8 +15,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine import registry
-from neolab.engine.families.base import (
+from neolab.core import registry
+from neolab.families.base import (
     FAMILIES,
     Capabilities,
     FamilySpec,
@@ -24,10 +24,10 @@ from neolab.engine.families.base import (
     SamplingSpec,
     register,
 )
-from neolab.engine.families.krea2 import KREA2
-from neolab.engine.families.minimaxh3 import MINIMAXH3
-from neolab.engine.families.qwen21 import QWEN21
-from neolab.engine.registry import (
+from neolab.families.krea2 import KREA2
+from neolab.families.minimaxh3 import MINIMAXH3
+from neolab.families.qwen21 import QWEN21
+from neolab.core.registry import (
     list_models,
     resolve_model,
     resolve_models,
@@ -35,7 +35,7 @@ from neolab.engine.registry import (
     vae_family,
     vae_kind_of,
 )
-from neolab.engine.schema import GenerateRequest, VideoRequest
+from neolab.core.schema import GenerateRequest, VideoRequest
 from neolab.errors import EngineError
 
 MODELS = Path(r"F:\models")
@@ -232,7 +232,7 @@ def test_list_models_reports_component_family(tmp_path, monkeypatch):
 
 def test_vae_kind_of_reports_real_files(tmp_path, monkeypatch):
     """`vae_kind_of` 直接验真机文件：q1/q21 图像解剖 = image，H3 双 VAE = video/audio，认不出 = 空串。"""
-    from neolab.engine.registry import vae_kind_of
+    from neolab.core.registry import vae_kind_of
 
     _need(VAE_Q1, VAE_Q21, VAE_H3_VIDEO, VAE_H3_AUDIO, VAE_WAN22)
     assert vae_kind_of(VAE_Q1, cache=False) == "image"

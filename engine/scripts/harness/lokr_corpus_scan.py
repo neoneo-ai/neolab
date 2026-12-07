@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from neolab.engine.registry import lora_family            # noqa: E402
+from neolab.core.registry import lora_family            # noqa: E402
 from neolab.parts.krea2.lora import read_krea2_lora_header  # noqa: E402
 
 

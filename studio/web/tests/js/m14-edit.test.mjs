@@ -385,7 +385,7 @@ ok("没有签名就没有这条根据：旧版后端缺 family / 引擎认不出
 ok("签名从后端透到闸门：caps 的 LoRA 行带 family，前端类型与闸门函数都认这一键", () => {
   const py = srcOf("../../../app/neostudio/caps.py");
   assert.ok(py.includes("def engine_lora_family"), "后端要有问引擎 LoRA 签名那一发（registry.lora_family）");
-  assert.ok(py.includes("from neolab.engine import registry"), "签名吃引擎，后端不自己写族名");
+  assert.ok(py.includes("from neolab.core import registry"), "签名吃引擎，后端不自己写族名");
   assert.ok(py.includes('"family": engine_lora_family('), "探测行要带 family");
   const ts = srcOf("../../src/engine.ts");
   assert.ok(/export interface CapsLora \{[^}]*family\?: string/.test(ts), "前端 CapsLora 要认 family（旧版后端缺键按空串）");

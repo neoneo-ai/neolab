@@ -314,7 +314,7 @@ def test_architecture_variant_is_rejected():
     剪枝版的 `adaln_t_table`（时间嵌入 MLP 换成 rank-8 查表，前向走 `blocks.*.adaln_proj`）
     是已验口径，走白名单放行。
     """
-    from neolab.engine.families.minimaxh3 import PRUNED_ALLOWED, unmapped_variant_keys
+    from neolab.families.minimaxh3 import PRUNED_ALLOWED, unmapped_variant_keys
 
     assert PRUNED_ALLOWED == {"adaln_t_table"}
     assert unmapped_variant_keys(["adaln_t_table"]) == []
@@ -331,8 +331,8 @@ def test_real_family_gate():
     """家族闸门：int4 文件走 int4 档、int8 文件走 int8 档、int4 文件不许混进 int8 档。"""
     if not H3_DIR.is_dir():
         pytest.skip(f"模型目录不在本机：{H3_DIR}")
-    from neolab.engine import registry
-    from neolab.engine.families import FAMILIES
+    from neolab.core import registry
+    from neolab.families import FAMILIES
     from neolab.errors import EngineError
 
     role = {r.role: r for r in FAMILIES["minimax_h3"].roles}["dit"]

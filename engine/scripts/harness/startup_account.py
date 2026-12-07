@@ -12,7 +12,7 @@
 对照基线用 `git worktree add D:\\tmp\\before-wt --detach HEAD` 取改动前那一份源码。
 
 量什么：
-  · `import` 探针：`import neolab.engine.api` 那一眼的耗时 + 官方
+  · `import` 探针：`import neolab.core.api` 那一眼的耗时 + 官方
     `diffusers.modular_pipelines.minimax_h3.*` 进没进 `sys.modules` + 模块级还挂着几个官方名
     + 函数内那一发晚取的真实价
   · `build` 探针：`engine_link.build()` 全程（引擎 import + EngineAPI 初始化，逐段落进
@@ -38,7 +38,7 @@ NAMES = ("patchify_video_latents", "MiniMaxH3PrepareLayoutStep",
 
 def _module_level_official() -> list:
     """`minimaxh3` 模块级还挂着官方名吗（挂着 = 官方件又在 import 期被拖起来）。"""
-    mod = sys.modules.get("neolab.engine.families.minimaxh3")
+    mod = sys.modules.get("neolab.families.minimaxh3")
     return [] if mod is None else [n for n in NAMES if hasattr(mod, n)]
 
 
@@ -48,7 +48,7 @@ ap.add_argument("--label", default="当前")
 ap.add_argument("--data", default=r"D:\tmp\startup-account-data")
 ap.add_argument("--models", default=r"F:\models")
 ap.add_argument("--probe", choices=("import", "build"), default="import",
-                help="import = 量 `import neolab.engine.api` 那一眼；build = 量 engine_link.build 全程"
+                help="import = 量 `import neolab.core.api` 那一眼；build = 量 engine_link.build 全程"
                      "（两条必须分进程跑，同进程里 import 过一遍 build 就是缓存命中）")
 a = ap.parse_args()
 
@@ -69,7 +69,7 @@ print(f"label={a.label} probe={a.probe} src={src}")
 
 if a.probe == "import":
     t0 = time.perf_counter()
-    import neolab.engine.api as api_mod  # noqa: E402
+    import neolab.core.api as api_mod  # noqa: E402
 
     payload = {
         "label": a.label,
@@ -77,9 +77,9 @@ if a.probe == "import":
         "api_import_ms": int((time.perf_counter() - t0) * 1000),
         "official_preloaded_at_api_import": {m: (m in sys.modules) for m in OFFICIAL},
         "diffusers_preloaded_at_api_import": "diffusers" in sys.modules,
-        "minimaxh3_loaded_at_api_import": "neolab.engine.families.minimaxh3" in sys.modules,
+        "minimaxh3_loaded_at_api_import": "neolab.families.minimaxh3" in sys.modules,
     }
-    from neolab.engine.families import minimaxh3  # noqa: E402
+    from neolab.families import minimaxh3  # noqa: E402
 
     payload["module_level_official_names"] = [n for n in NAMES if hasattr(minimaxh3, n)]
     t1 = time.perf_counter()

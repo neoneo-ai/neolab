@@ -12,9 +12,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.api import EngineAPI
-from neolab.engine.families import KREA2, MINIMAXH3, QWEN21
-from neolab.engine.families.base import (
+from neolab.core.api import EngineAPI
+from neolab.families import KREA2, MINIMAXH3, QWEN21
+from neolab.families.base import (
     FAMILIES,
     Capabilities,
     EngineError,
@@ -24,8 +24,8 @@ from neolab.engine.families.base import (
     SamplingSpec,
     register,
 )
-from neolab.engine.jobs import JobStore
-from neolab.engine.schema import (
+from neolab.core.jobs import JobStore
+from neolab.core.schema import (
     GenerateRequest,
     VideoRequest,
     validate,
@@ -311,7 +311,7 @@ def test_attn_is_only_accepted_when_the_family_declares_it():
 
 def test_quant_file_format_is_enforced_per_role():
     """RoleSpec.quant_ok 真执法：int8 档配 fp8 文件 = quant_file_mismatch，不静默换路。"""
-    from neolab.engine.registry import check_role_quant
+    from neolab.core.registry import check_role_quant
 
     role = KREA2.role("dit")
     check_role_quant(role, "F:\\models\\diffusion_models\\krea2_turbo_int8_convrot.safetensors",

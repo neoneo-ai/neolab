@@ -48,7 +48,7 @@ def spawn_fallback():
     import os
     env = dict(os.environ, PYTHONPATH=LAB + r"\src")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "neolab.engine.server", "--host=127.0.0.1", "--port=8766",
+        [sys.executable, "-m", "neolab.core.server", "--host=127.0.0.1", "--port=8766",
          "--device=cuda", "--out=reports/engine"],
         cwd=LAB, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(90):

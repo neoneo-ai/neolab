@@ -10,10 +10,10 @@ from pathlib import Path
 
 import torch
 
-from neolab.engine.families.base import EngineError
-from neolab.engine.pipeline import StageRunner, step_trace
-from neolab.engine.sampler import sample
-from neolab.engine.schema import validate
+from neolab.families.base import EngineError
+from neolab.core.pipeline import StageRunner, step_trace
+from neolab.core.sampler import sample
+from neolab.core.schema import validate
 
 
 def image_stats(img):

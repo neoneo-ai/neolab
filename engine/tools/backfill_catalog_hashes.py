@@ -10,7 +10,7 @@
   （safetensors 都是 LFS 件；非 LFS 没有 lfs.sha256 -> 留空，校验退字节数）。
 - ModelScope：GET {MS_BASE}/api/v1/models/{repo}/repo/files?Revision=master -> Data.Files[]
   按 Path 匹配取 Size / Sha256（字段名大小写防御；没有 sha 字段 -> 留空）。
-- 回填目标 = `src/neolab/engine/catalog/models.json`（唯一真源）；写回 = 临时文件 + 原子替换，
+- 回填目标 = `src/neolab/core/catalog/models.json`（唯一真源）；写回 = 临时文件 + 原子替换，
   `--dry-run` 只打对账报告不落盘。
 - 纯 stdlib（urllib/json）；每发查询之间歇 0.3s，别把源站打疼。
 """
@@ -28,7 +28,7 @@ ENGINE_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(ENGINE_SRC) not in sys.path:
     sys.path.insert(0, str(ENGINE_SRC))
 
-from neolab.engine import catalog as model_catalog   # noqa: E402  清单唯一真源在引擎侧
+from neolab.core import catalog as model_catalog   # noqa: E402  清单唯一真源在引擎侧
 
 CATALOG_PATH = model_catalog.catalog_path()
 MS_BASE = "https://modelscope.cn"

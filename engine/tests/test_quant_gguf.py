@@ -215,7 +215,7 @@ def test_real_gguf_container_meta():
     """真机容器：297 张量 = 293 Q8_0 + 4 bf16，形态 gguf_q8，家族 qwen21，重量化 229/直通 68。"""
     if not REAL_GGUF.exists():
         pytest.skip(f"权重文件不在本机：{REAL_GGUF}")
-    from neolab.engine import registry
+    from neolab.core import registry
 
     infos, base = read_gguf_index(REAL_GGUF)
     assert len(infos) == 297

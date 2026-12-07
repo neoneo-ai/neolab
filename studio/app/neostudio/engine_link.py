@@ -96,7 +96,7 @@ def _build_into(handle: EngineHandle, device: str) -> EngineHandle:
     try:
         import torch  # noqa: F401  引擎依赖，缺了就是显式失败
         handle.stage("torch", f"引擎依赖就绪（torch {torch.__version__.split('+')[0]}）")
-        from neolab.engine.api import EngineAPI
+        from neolab.core.api import EngineAPI
         handle.stage("api", "引擎模块就绪")
     except Exception as exc:  # 依赖缺失/版本不符：明细原样上报，不猜
         handle.unavailable = {

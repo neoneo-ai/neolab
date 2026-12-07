@@ -230,9 +230,9 @@ def _cache_candidates() -> list:
              paths.install_root() / "reports" / "engine_model_families.json",
              paths.engine_lab_root() / "reports" / "engine_model_families.json"]
     try:
-        from neolab.engine import registry
+        from neolab.core import registry
         cands.append(Path(str(registry.FAMILY_CACHE)))
-        # 引擎子树自己那份（`<lab>/src/neolab/engine/registry.py` 往上三级 = 引擎子树根）
+        # 引擎子树自己那份（`<lab>/src/neolab/core/registry.py` 往上三级 = 引擎子树根）
         cands.append(Path(str(registry.__file__)).resolve().parents[3]
                      / "reports" / "engine_model_families.json")
     except Exception:
@@ -269,7 +269,7 @@ def clear_family_cache(root=None, all_entries: bool = False) -> dict:
     """
     root = Path(str(root)) if root else paths.model_root()
     try:
-        from neolab.engine import registry  # noqa: F401  引擎没就绪 = 显式报码
+        from neolab.core import registry  # noqa: F401  引擎没就绪 = 显式报码
     except Exception as exc:
         return {"cleared": 0, "kept": 0, "code": "engine_import_failed",
                 "message": f"{type(exc).__name__}: {exc}"}
@@ -382,7 +382,7 @@ async def scan_route(request: web.Request) -> web.Response:
     """清家族签名 + 重扫：默认只清认不出的那些（全清要显式 `all=true`，全清会让已认出的签名重跑）。
 
     这一发是全平台**唯一**能改变「引擎认不认这些权重」的入口 —— 手动家族规则整层已删，
-    要让引擎认得新的权重得在引擎侧补家族签名（`neolab/engine/families/*.py`），改规则这条路不再存在。
+    要让引擎认得新的权重得在引擎侧补家族签名（`neolab/families/*.py`），改规则这条路不再存在。
     """
     raw = await request.text()
     try:

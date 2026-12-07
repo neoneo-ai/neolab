@@ -32,8 +32,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from neolab.engine import catalog as model_catalog
-from neolab.engine import registry
+from neolab.core import catalog as model_catalog
+from neolab.core import registry
 from neolab.errors import EngineError
 
 PART_SUFFIX = ".part"

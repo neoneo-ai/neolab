@@ -7,7 +7,7 @@ import torch
 from pathlib import Path
 from PIL import Image
 
-from neolab.engine.families.base import (Capabilities, FamilySpec, LatentSpec, RoleSpec,
+from neolab.families.base import (Capabilities, FamilySpec, LatentSpec, RoleSpec,
                                           SamplingSpec, register)
 from neolab.errors import EngineError
 from neolab.parts.q21.dit import resident_bytes

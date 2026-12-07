@@ -27,9 +27,9 @@ import numpy as np
 import torch
 from PIL import Image
 
-from neolab.engine.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
+from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
                                           RoleSpec, SamplingSpec, register)
-from neolab.engine.sampler import simple_sigmas
+from neolab.core.sampler import simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)

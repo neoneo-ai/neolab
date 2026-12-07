@@ -4,7 +4,7 @@ header 读取本身住在 neolab.quant.header（全库唯一一份），这里�
 CLI 外壳在 `tools/inspect_files.py`（docs/architecture.md §2：tools 不是库，不被 import）。
 
 注意：`family()` 返回的是**解剖标签**（`h3_dit` / `tae` / `text_encoder` ...），
-用于模型库清点；它不是引擎家族 id —— 引擎的家族识别走 `engine.families.base.detect_family`。
+用于模型库清点；它不是引擎家族 id —— 引擎的家族识别走 `neolab.families.base.detect_family`。
 """
 import json
 from collections import Counter

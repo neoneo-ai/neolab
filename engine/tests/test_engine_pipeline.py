@@ -15,14 +15,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.families import FAMILIES
-from neolab.engine.families.base import EngineError
-from neolab.engine.pipeline import (
+from neolab.families import FAMILIES
+from neolab.families.base import EngineError
+from neolab.core.pipeline import (
     StageRunner,
     lora_stats_empty,
     require_media_hooks,
 )
-from neolab.engine.schema import GenerateRequest, VideoRequest
+from neolab.core.schema import GenerateRequest, VideoRequest
 
 STAGE_NAMES = ["dit_load", "condition_load", "condition", "sampling", "decode_load",
                "decode"]
@@ -160,7 +160,7 @@ def test_post_condition_guard_covers_the_sampling_boundary():
 def test_stage_skeleton_is_shared_by_image_and_video():
     """出图与出片必须走同一个阶段机：自己排阶段 = 第二份生命周期实现。"""
     for media in ("image.py", "video.py"):
-        src = (ROOT / f"src/neolab/engine/{media}").read_text(encoding="utf-8")
+        src = (ROOT / f"src/neolab/core/{media}").read_text(encoding="utf-8")
         assert "StageRunner" in src and "step_trace" in src
         for call in ("runner.load_dit(", "runner.condition(", "runner.sampling(",
                      "runner.decode("):
@@ -376,7 +376,7 @@ def test_core_has_zero_role_literals():
     core = ["image.py", "video.py", "pipeline.py", "sampler.py", "session.py", "jobs.py",
             "schema.py", "server.py", "manifest.py"]
     for name in core:
-        p = ROOT / "src/neolab/engine" / name
+        p = ROOT / "src/neolab/core" / name
         if not p.is_file():
             continue
         hits = pattern.findall(p.read_text(encoding="utf-8"))

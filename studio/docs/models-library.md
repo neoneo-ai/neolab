@@ -23,7 +23,7 @@
 | `container_unreadable` | 6 | K-quant 码制 GGUF（`quant/gguf.py` 显式拒绝） |
 | 认出 | 429 | `krea2` 194 · `z_image` 118 · `minimax_h3` 77 · `qwen21` 28 · `moss` 12 |
 
-引擎只登记 5 家（`<lab>/src/neolab/engine/families/`：`krea2 / minimaxh3 / moss / qwen21 / z_image`，
+引擎只登记 5 家（`<lab>/src/neolab/families/`：`krea2 / minimaxh3 / moss / qwen21 / z_image`，
 LoRA 钩子在 `src/neolab/parts/<资产>/lora.py`）。**认不出 = 引擎没有这一家的签名，不是识别算法坏了**；
 配任何规则都改不动这件事，于是分组与可用性出现两套口径 —— 删。
 
@@ -60,7 +60,7 @@ LoRA 钩子在 `src/neolab/parts/<资产>/lora.py`）。**认不出 = 引擎没�
 
 ## 要让引擎认得新的权重，只有一条路
 
-在引擎仓库补这一家的签名：`<lab>/src/neolab/engine/families/<家>.py`（基模根键 + `te_detect` /
+在引擎仓库补这一家的签名：`<lab>/src/neolab/families/<家>.py`（基模根键 + `te_detect` /
 `vae_detect`）与 `<lab>/src/neolab/parts/<资产>/lora.py`（`lora_detect` 钩子）。
 Neo-Studio 侧没有任何"配一条规则就认得"的入口 —— 有的话就是又一次分组与可用性两张皮。
 
@@ -70,5 +70,5 @@ Neo-Studio 侧没有任何"配一条规则就认得"的入口 —— 有的话�
 - `GET /studio/models` 交回的字段变了：`rules` / `dirs` / `tags` 没了，新增
   `fail_codes` / `identified` / `unrecognized`；旧 `POST /studio/models/rules` 显式不认（404/405）。
 - 缺口清单（loader `app/neostudio/model_catalog.py`；数据真源在引擎侧
-  `src/neolab/engine/catalog/models.json`，经 `paths.engine_src_root()` 解析，不再随包副本）的
+  `src/neolab/core/catalog/models.json`，经 `paths.engine_src_root()` 解析，不再随包副本）的
   家族闸门吃 `family` 或 `engine_family` 任一对上 —— 两者自 2026-12-03 起同源，语义不变。

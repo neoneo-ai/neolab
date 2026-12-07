@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from neolab.engine import acquire, catalog as model_catalog, cli, registry
+from neolab.core import acquire, catalog as model_catalog, cli, registry
 from neolab.errors import EngineError
 
 
@@ -173,7 +173,7 @@ def test_hint_for_unknown_family():
 
 def test_registry_errors_carry_catalog_hints(tmp_path, monkeypatch):
     """`resolve_models` 的找不到/缺必填报错带清单指引 —— 不再只有一句「找不到文件」。"""
-    from neolab.engine.families.base import FAMILIES, get_family
+    from neolab.families.base import FAMILIES, get_family
     cat = model_catalog.load_catalog()
     family = next(f for f in cat["families"] if f in FAMILIES)
     spec = get_family(family)

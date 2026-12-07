@@ -17,7 +17,7 @@ import torch
 from pathlib import Path
 from PIL import Image
 
-from neolab.engine.families.base import (Capabilities, FamilySpec, LatentSpec, RoleSpec,
+from neolab.families.base import (Capabilities, FamilySpec, LatentSpec, RoleSpec,
                                           SamplingSpec, register)
 from neolab.parts.q21.dit import (append_target_slots, load_q21_dit, pack_latents,
                                    resident_bytes, unpack_latents)

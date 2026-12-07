@@ -31,7 +31,7 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def catalog_path() -> Path:
-    """随包只读清单的落点（引擎仓库内，随 `neolab.engine` 包走）。"""
+    """随包只读清单的落点（引擎仓库内，随 `neolab.core` 包走）。"""
     return CATALOG_PATH
 
 
@@ -180,8 +180,8 @@ def gaps(listing, catalog: dict | None = None, model_root=None) -> dict:
     （数据判定，不读 header）—— 清单里有文件而内核不认这一家，缺口面板要说
     「内核不认这一家」，不能让用户去下载跑不起来的东西。
     """
-    from neolab.engine import registry          # 惰性：模型根常量只有扫描时才需要
-    from neolab.engine.families.base import FAMILIES
+    from neolab.core import registry          # 惰性：模型根常量只有扫描时才需要
+    from neolab.families.base import FAMILIES
     cat = catalog if catalog is not None else load_catalog()
     rows = list((listing or {}).get("models") or []) if isinstance(listing, dict) \
         else list(listing or [])

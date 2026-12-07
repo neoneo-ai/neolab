@@ -16,11 +16,11 @@ import torch.nn as nn
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.families import KREA2, MINIMAXH3  # noqa: E402
-from neolab.engine.families.base import EngineError  # noqa: E402
-from neolab.engine.jobs import JobStore  # noqa: E402
-from neolab.engine.schema import GenerateRequest  # noqa: E402
-from neolab.engine.session import EngineSession  # noqa: E402
+from neolab.families import KREA2, MINIMAXH3  # noqa: E402
+from neolab.families.base import EngineError  # noqa: E402
+from neolab.core.jobs import JobStore  # noqa: E402
+from neolab.core.schema import GenerateRequest  # noqa: E402
+from neolab.core.session import EngineSession  # noqa: E402
 
 
 def req(**kw):
@@ -73,19 +73,19 @@ def test_vram_budget_is_advisory_not_a_gate(monkeypatch):
 
 def test_h3_lora_is_not_injected_at_load_time():
     """装载期注入 = LoRA 随会话缓存跨请求残留。注入只准发生在 apply_loras（P2 硬口径）。"""
-    src = (ROOT / "src/neolab/engine/families/minimaxh3.py").read_text(encoding="utf-8")
+    src = (ROOT / "src/neolab/families/minimaxh3.py").read_text(encoding="utf-8")
     load_body = src.split("def load_assets")[1].split("\ndef ")[0]
     assert "apply_lora(" not in load_body and "bake_lora(" not in load_body
     assert callable(MINIMAXH3.apply_loras) and callable(MINIMAXH3.release_loras)
     # 引擎路径不认 bake（永久改权重与会话缓存冲突）；bake 只准住在零件/脚本里
     engine_src = "".join(p.read_text(encoding="utf-8")
-                         for p in (ROOT / "src/neolab/engine").rglob("*.py"))
+                         for p in (ROOT / "src/neolab/core").rglob("*.py"))
     assert "bake_lora" not in engine_src
     # LoRA 生命周期住在共享阶段机里（出图/出片共用）：媒体侧只准通过 StageRunner 走采样
-    pipe = (ROOT / "src/neolab/engine/pipeline.py").read_text(encoding="utf-8")
+    pipe = (ROOT / "src/neolab/core/pipeline.py").read_text(encoding="utf-8")
     assert "spec.apply_loras" in pipe and "spec.release_loras" in pipe
     for media in ("image.py", "video.py"):
-        src = (ROOT / f"src/neolab/engine/{media}").read_text(encoding="utf-8")
+        src = (ROOT / f"src/neolab/core/{media}").read_text(encoding="utf-8")
         assert "StageRunner" in src and "runner.sampling(" in src
         assert "spec.apply_loras" not in src and "spec.release_loras" not in src
 

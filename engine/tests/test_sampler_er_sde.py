@@ -16,7 +16,7 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.sampler import (  # noqa: E402
+from neolab.core.sampler import (  # noqa: E402
     ER_SDE_INTEGRATION_POINTS,
     make_er_sde_stepper,
     sample,

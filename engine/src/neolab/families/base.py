@@ -338,7 +338,7 @@ def default_quant_for(spec):
     什么码制"是家族自己的事（核心侧连角色名都不该出现，见 `tests/test_engine_pipeline.py`
     的 `test_core_has_zero_role_literals`）。registry 只借两步：出厂件定位 + 形态事实。
     """
-    from neolab.engine import registry
+    from neolab.core import registry
     stages = tuple(spec.quant_formats or ())
     if not stages:
         return ""

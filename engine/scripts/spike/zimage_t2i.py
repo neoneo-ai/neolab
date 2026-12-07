@@ -19,7 +19,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.api import EngineAPI
+from neolab.core.api import EngineAPI
 
 OUT = ROOT / "reports" / "spike" / "zimage_t2i"
 

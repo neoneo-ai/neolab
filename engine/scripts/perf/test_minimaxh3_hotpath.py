@@ -11,7 +11,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.api import EngineAPI
+from neolab.core.api import EngineAPI
 
 # Simple test: run one inference with and without hot path
 device = "cuda"
@@ -88,7 +88,7 @@ os.environ['NEOLAB_MINIMAX_HOT_PATH'] = '0'
 
 # Need to reload the module to pick up the env var
 import importlib
-import neolab.engine.families.minimaxh3 as mh3
+import neolab.families.minimaxh3 as mh3
 importlib.reload(mh3)
 
 # Create new API instance

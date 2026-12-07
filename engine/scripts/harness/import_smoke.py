@@ -46,7 +46,7 @@ def main():
 
     # 家族注册：import 即注册，取不到就是 families/__init__.py 断了
     # id 从注册表动态取（不硬编码：加家族不用改这个冒烟）
-    import neolab.engine.families as fam
+    import neolab.families as fam
     assert fam.FAMILIES, "家族注册表为空：families/__init__.py 的 import 即注册断了"
     registry = {n: fam.get_family(n) for n in sorted(fam.FAMILIES)}
     for name, spec in registry.items():
@@ -54,14 +54,14 @@ def main():
         assert spec.roles, f"家族声明缺 roles：{name}"
 
     # manifest：家族 × 能力矩阵 × 契约字段（Neo-Studio 技能开关的数据源）
-    from neolab.engine.manifest import manifest
+    from neolab.core.manifest import manifest
     man = manifest()
     assert man["families"], "manifest 没探测到任何家族"
 
     # 契约：LoRA 正例 + 已删字段负例 + 越界负例（validate 失败口径是抛 EngineError）
-    from neolab.engine.families import get_family
-    from neolab.engine.families.base import EngineError
-    from neolab.engine.schema import GenerateRequest, validate
+    from neolab.families import get_family
+    from neolab.families.base import EngineError
+    from neolab.core.schema import GenerateRequest, validate
 
     spec = get_family("qwen21")
     base = dict(family="qwen21", prompt="x", width=1024, height=576)

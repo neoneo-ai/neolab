@@ -7,7 +7,7 @@
 3. 引擎能力位（`manifest.families[].capabilities`）是**权威来源**，本项目只在其上叠加
    「这条腿在 Neo-Studio 里到底做没做」的落地开关（`FEATURES`），不覆盖引擎的 False。
 
-引擎侧的拒绝口径（`engine/src/neolab/engine/schema.py`）：带 `refs` 而家族无
+引擎侧的拒绝口径（`engine/src/neolab/core/schema.py`）：带 `refs` 而家族无
 `edit_multi_ref`、带 `lora` 而无 `lora`、带 `negative`/`cfg>1` 而无 `negative_cfg`、带锚点
 或参考而家族无对应位 —— 全是 `capability_unsupported` 显式拒绝。闸门的作用就是让这几种
 请求**在前端根本发不出去**。
@@ -97,14 +97,14 @@ def probe_loras(model_root) -> dict:
 def engine_lora_family(abs_path: str) -> str:
     """问引擎这颗 LoRA 属于哪一族（header 键签名，缓存走引擎自己的家族缓存）。
 
-    引擎侧口径（`neolab/engine/registry.py:111 lora_family`）：零命中 = `lora_family_unsupported`、
+    引擎侧口径（`neolab/core/registry.py:111 lora_family`）：零命中 = `lora_family_unsupported`、
     多命中 = `lora_family_ambiguous`，两种都照空串给 —— 这一枚是"没有根据"，不是"某一族"。
     引擎没装（sys.path 里没有 neolab）同样给空串：能力表在离线档也要能答（caps 的既有口径）。
     """
     if not abs_path:
         return ""
     try:
-        from neolab.engine import registry
+        from neolab.core import registry
         return str(registry.lora_family(abs_path))
     except Exception:
         return ""

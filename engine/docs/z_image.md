@@ -5,7 +5,7 @@
 （`scripts/spike/zimage_t2i.py`，开窗验收），LoRA 注入刀同批落地（§5）。未接面（img2img/hi_res/inpaint/refiner、
 视频/音频/TAE）一律显式 `component_not_ready` / `capability_unsupported`，绝不静默降级。
 
-## 1. 家族面（`src/neolab/engine/families/z_image.py`）
+## 1. 家族面（`src/neolab/families/z_image.py`）
 
 - 注册：`z_image`（`status="preview"`），`media="image"`，manifest / capability_matrix 可见。
 - 角色（M-Z2 起）：`dit` / `te` / `vae` **三件必填**，`lora` 可选（探测可见 + 注入已接，§5）。

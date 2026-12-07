@@ -14,11 +14,11 @@ from safetensors.torch import load_file, save_file
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-import neolab.engine.families  # noqa: E402  import 即注册
-from neolab.engine.families.base import EngineError
-from neolab.engine.families.qwen21 import QWEN21
-from neolab.engine.image_prep import outpaint_canvas, pad_for_outpaint, scale_to_total_pixels
-from neolab.engine.schema import GenerateRequest, validate
+import neolab.families  # noqa: E402  import 即注册
+from neolab.families.base import EngineError
+from neolab.families.qwen21 import QWEN21
+from neolab.core.image_prep import outpaint_canvas, pad_for_outpaint, scale_to_total_pixels
+from neolab.core.schema import GenerateRequest, validate
 from neolab.parts.q21.lora import (  # noqa: E402
     GATE_UP_TARGETS, Q21_LORA_TARGETS, apply_q21_loras, load_q21_loras, lora_signature,
     lora_tail_ok, q21_lora_stats, q21_lora_targets, read_q21_lora_header, release_q21_loras,
@@ -150,7 +150,7 @@ def test_gate_up_fused_split_matches_fused_delta(tmp_path):
 
 def test_lora_entry_field_validation():
     """核心侧只校验条目形状（未知字段/空 path/强度窗口），注入数学在家族件里。"""
-    from neolab.engine.schema import lora_entries
+    from neolab.core.schema import lora_entries
 
     assert lora_entries([{"path": "a.safetensors"}]) == [{"path": "a.safetensors", "strength": 1.0}]
     for item, code in (({"path": "a.safetensors", "mode": 1}, "lora_field_unknown"),
@@ -385,7 +385,7 @@ def test_qwen21_declares_lora_hook():
     assert "mode" not in GenerateRequest(prompt="p", family="qwen21").to_dict()
     from dataclasses import replace
 
-    from neolab.engine.families.krea2 import KREA2
+    from neolab.families.krea2 import KREA2
 
     # 未验收 LoRA 的家族 = 显式失败，绝不静默丢 LoRA（krea2 已验收注入，用关掉能力位的副本执法）
     no_lora = replace(KREA2, capabilities=replace(KREA2.capabilities, lora=False))

@@ -313,7 +313,7 @@ export const OUTPAINT_REF_MP = 1.0;
 /** 拖框边长上限（×原图显示尺寸）：换算随缩放指数增长，封顶防失控与显存爆炸（源端同值）。 */
 export const OUTPAINT_MAX_EXTEND = 4;
 /** 补边填充色：`ImagePadForOutpaint(feathering=0)` 补的是 **0.5 中灰**（引擎侧读实见
- *  `engine/src/neolab/engine/image_prep.py:18` —— `torch.ones*0.5` 在 uint8 上是 128）。
+ *  `engine/src/neolab/core/image_prep.py:18` —— `torch.ones*0.5` 在 uint8 上是 128）。
  *  触发词说的「solid gray areas」就是这一片：颜色换了，模型就不认那句，补出来的边也不接。 */
 export const OUTPAINT_PAD_RGB = 128;
 

@@ -18,11 +18,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import pytest  # noqa: E402
 
-from neolab.engine import registry
-from neolab.engine.api import EngineAPI
-from neolab.engine.families.base import EngineError
-from neolab.engine.jobs import Job
-from neolab.engine.schema import PreloadRequest
+from neolab.core import registry
+from neolab.core.api import EngineAPI
+from neolab.families.base import EngineError
+from neolab.core.jobs import Job
+from neolab.core.schema import PreloadRequest
 
 
 class StubSpec:
@@ -96,7 +96,7 @@ def make_api(monkeypatch, session=None, store=None, resolve_error=None):
         return dict(FAKE_PATHS)
 
     monkeypatch.setattr(registry, "resolve_models", _resolve)
-    import neolab.engine.api as api_mod
+    import neolab.core.api as api_mod
     monkeypatch.setattr(api_mod, "default_quant_for", lambda spec: "int8")
     return EngineAPI(device="cpu", session=session or RecordingSession(),
                      store=store or FakeStore())
@@ -121,7 +121,7 @@ def test_preload_request_contract():
 def test_preload_roles_union_and_filters(monkeypatch):
     """角色集 = 三段声明 ∩ paths，ref/开关角色不预载，视频家族走 video_* 声明。
     经执行体驱动（不 import 私有函数名 —— R4 架构守卫口径）。"""
-    import neolab.engine.api as api_mod
+    import neolab.core.api as api_mod
     monkeypatch.setattr(api_mod, "default_quant_for", lambda spec: "int8")
     api = EngineAPI(device="cpu", session=RecordingSession(), store=FakeStore())
 
@@ -224,7 +224,7 @@ def test_session_load_route():
     aiohttp = pytest.importorskip("aiohttp")
     from aiohttp.test_utils import TestClient, TestServer
 
-    from neolab.engine.server import create_app
+    from neolab.core.server import create_app
 
     class StubAPI:
         def submit_preload(self, payload):
@@ -278,7 +278,7 @@ class PreloadStubApi:
 
 
 def run_cli(stub, argv):
-    from neolab.engine.cli import main
+    from neolab.core.cli import main
     out, err = io.StringIO(), io.StringIO()
     code = main(argv, api_factory=lambda args, ctx: stub, stdout=out, stderr=err)
     return code, out.getvalue(), err.getvalue()

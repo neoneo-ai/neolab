@@ -33,10 +33,10 @@
 | 真发图 / 真出片（`image` / `video`） | 首选 GPU 解释器（上面的 unsloth venv） | 本地模式 = 进程内 `EngineAPI`，要 torch/diffusers 全套 |
 | 查询与干跑（`health` / `models` / `manifest` / `--dry-run`） | 装了引擎依赖的解释器 | 引擎包 import 期就拖 torch/diffusers 级重件（家族注册表随包走） |
 | 客户端模式（给了 `--base-url`） | 同上，**本机不需要有 GPU** | HTTP 腿是 stdlib `urllib.request`，不引第三方 HTTP 依赖；产物路径看 `health` 的 `out_root` |
-| 起服务（`serve`） | GPU 解释器 | 转接 `neolab.engine.server.main`，与独立入口逐位同源 |
+| 起服务（`serve`） | GPU 解释器 | 转接 `neolab.core.server.main`，与独立入口逐位同源 |
 
 - console script（`neolab.exe` / `.cmd`）要 `pyproject.toml` 的 `[project.scripts]` 生效后
-  **重装一次包**才出：`python -m pip install -e .[gpu,test]`。装不装都不影响 `python -m neolab.engine`
+  **重装一次包**才出：`python -m pip install -e .[gpu,test]`。装不装都不影响 `python -m neolab.core`
   （两者同一份 `cli.main`）。
 - 根照旧吃环境变量（`NEO_MODEL_ROOT` / `NEO_OUT_ROOT`，import 期读一次）；CLI 侧的显式位是
   本地模式 `--out` 与 `serve` 的 `--out`。给了 `--base-url` 时产物落在**服务端那台**的根里 ——
@@ -47,10 +47,10 @@
 
 ## 启动期 import 预算（桌面壳「窗口先出」口径）
 
-引擎门面 `neolab.engine.api` 的导入期**不拖**官方 `diffusers.modular_pipelines.minimax_h3.*`：
+引擎门面 `neolab.core.api` 的导入期**不拖**官方 `diffusers.modular_pipelines.minimax_h3.*`：
 官方件在 `condition` / `prepare_streams` / `predict_streams` / `decode_video` 真要用的那一发才取
-（`src/neolab/engine/families/minimaxh3.py` 函数内惰性 import）。同机、同解释器、同模型根、
-`git worktree` 取 HEAD 逐位对照：`import neolab.engine.api` **5840 → 1697 ms**，
+（`src/neolab/families/minimaxh3.py` 函数内惰性 import）。同机、同解释器、同模型根、
+`git worktree` 取 HEAD 逐位对照：`import neolab.core.api` **5840 → 1697 ms**，
 `engine_link.build()` 全程 **5480 → 1627 ms**（官方件那 ~3.9s 税挪到出片路径上付）。
 
 - 常驻判据：`tests/test_startup_import_budget.py`（子进程探针 —— `sys.modules` 是进程级共享的，

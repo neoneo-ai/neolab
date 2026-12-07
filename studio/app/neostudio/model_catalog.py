@@ -1,6 +1,6 @@
 """缺口清单：内核认得出的那几家要哪些文件、落在模型根哪一级、缺了去哪取。
 
-数据真源在引擎侧（monorepo `engine/src/neolab/engine/catalog/models.json`，v2）：`catalog_path()`
+数据真源在引擎侧（monorepo `engine/src/neolab/core/catalog/models.json`，v2）：`catalog_path()`
 经 `paths.engine_src_root()` 解析（环境变量 > 设置键 > 随包探测 > 本机默认），Studio 不再
 随包副本 —— 两份副本必然漂移（仓库 / 路径 / 校验和谁真谁旧）。引擎仓库不在位时
 `load_catalog` 显式报 `catalog_missing`，缺口面板说「清单不可用」，不拿旧数据糊弄。
@@ -17,7 +17,7 @@
 - 命中判据吃**文件名 + 目录**两条，家族闸门吃 `family` 或 `engine_family` 任一对上 —— 2026-12-03
   手动规则层删除后两者同源（`family` 就是签名那份），这一条留着是为了「清单认的落点 + 引擎认这一家」
   两条都过。缺口面板讲的是「有没有能跑的件」，不是签名验收。
-- **清洗与引擎 `neolab.engine.catalog` 同源**：source 条目的 `sha256`（64 位小写十六进制，
+- **清洗与引擎 `neolab.core.catalog` 同源**：source 条目的 `sha256`（64 位小写十六进制，
   形状不对置空）与 `size_bytes` 照引擎口径透传 —— hub 的完整性判前只吃字节数，字段先随
   清单走，日后换校验不用再动 loader。
 """
@@ -37,14 +37,14 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def catalog_path() -> Path:
-    """只读缺口清单 = 引擎侧随包件（真源）：`<引擎仓库>/src/neolab/engine/catalog/models.json`。
+    """只读缺口清单 = 引擎侧随包件（真源）：`<引擎仓库>/src/neolab/core/catalog/models.json`。
 
     引擎仓库根按 环境变量 > 设置键 > 随包探测（`<安装目录>/engine`）> 本机默认 解析
     （`paths.engine_src_root()`，与 engine_link 引导同一份）。仓库不在位时返回这条解析
     路径（文件不存在 → `load_catalog` 显式报 `catalog_missing`）—— 不回落随包副本：
     副本会漂移，缺口面板宁可说「清单不可用」，也不给过期的仓库 / 路径 / 校验和。
     """
-    return paths.engine_src_root() / "neolab" / "engine" / "catalog" / CATALOG_FILENAME
+    return paths.engine_src_root() / "neolab" / "core" / "catalog" / CATALOG_FILENAME
 
 
 def _norm(value) -> str:

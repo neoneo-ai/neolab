@@ -42,8 +42,8 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine import sampler as sp
-from neolab.engine.families import z_image as zf
+from neolab.core import sampler as sp
+from neolab.families import z_image as zf
 from neolab.parts.z_image import dit as zdit
 from neolab.parts.z_image import keymap as zk
 

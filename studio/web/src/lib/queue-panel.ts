@@ -10,7 +10,7 @@
  * 顶栏一颗钮就够——参考端从来没有第二张任务页。
  *
  * 数据吃目标端 `GET /engine/jobs`（实时）+ `GET /studio/tasks`（持久历史，M16）：
- * 引擎的队列是进程内存的（`engine/src/neolab/engine/jobs.py:41` 一个 dict），重启就空，
+ * 引擎的队列是进程内存的（`engine/src/neolab/core/jobs.py:41` 一个 dict），重启就空，
  * 历史由 Neo-Studio 落一份 SQLite（`app/neostudio/task_center.py`，照参考端同名模块）。
  * 展开时两条腿一起播种（历史先铺、实时覆盖同 id），收起全停表；离线只要还有历史可读就留着入口。
  * 标签 / 进度 / 耗时 / 筛选 / 读数阈值口径全在 lib/tasks-view.ts —— 这一层只管 DOM 与进出，不写第二份算法。

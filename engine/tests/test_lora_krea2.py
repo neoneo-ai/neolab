@@ -16,11 +16,11 @@ from safetensors.torch import load_file, save_file
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-import neolab.engine.families  # noqa: E402  import 即注册
-from neolab.engine.families.base import EngineError
-from neolab.engine.families.krea2 import KREA2
-from neolab.engine.registry import lora_family
-from neolab.engine.schema import GenerateRequest, validate
+import neolab.families  # noqa: E402  import 即注册
+from neolab.families.base import EngineError
+from neolab.families.krea2 import KREA2
+from neolab.core.registry import lora_family
+from neolab.core.schema import GenerateRequest, validate
 from neolab.parts.krea2.lora import (  # noqa: E402
     KREA2_BLOCK_TAILS, KREA2_WHOLE_TARGETS, apply_krea2_loras, attach_bypass, attach_lokr_bypass,
     krea2_lokr_pairs, krea2_lora_stats, krea2_lora_targets, load_krea2_loras, lokr_rejected,

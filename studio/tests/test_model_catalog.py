@@ -22,7 +22,7 @@ from neostudio import paths, service
 from neostudio.engine_link import EngineHandle
 
 TOKEN = "0" * 64
-# 内核 `families:ids()` 那一形（`neolab.engine.families/__init__.py` 注册的五家）
+# 内核 `families:ids()` 那一形（`neolab.families/__init__.py` 注册的五家）
 KERNEL_FAMILIES = ["krea2", "minimax_h3", "moss", "qwen21", "z_image"]
 
 

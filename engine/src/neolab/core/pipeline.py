@@ -20,8 +20,8 @@ DiT 卸载政策也各自实现了一遍——两份实现漂移只是时间问�
 """
 import time
 
-from neolab.engine import timing
-from neolab.engine.families.base import EngineError
+from neolab.core import timing
+from neolab.families.base import EngineError
 
 
 def step_trace(session):

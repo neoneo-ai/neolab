@@ -30,8 +30,8 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-from neolab.engine.api import EngineAPI  # noqa: E402
-from neolab.engine.families.minimaxh3 import PIXEL_MEAN, PIXEL_STD, anchor_pixels, anchor_raw_pixels  # noqa: E402
+from neolab.core.api import EngineAPI  # noqa: E402
+from neolab.families.minimaxh3 import PIXEL_MEAN, PIXEL_STD, anchor_pixels, anchor_raw_pixels  # noqa: E402
 
 OUT_ROOT = ROOT / "reports" / "samples"
 # 锚点条件行（首尾帧）只在 fl2va 权重里训练过；冒烟脚本的锚点腿默认走它。

@@ -9,7 +9,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from neolab.engine.families.base import EngineError
+from neolab.families.base import EngineError
 
 
 @dataclass

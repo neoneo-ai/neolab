@@ -28,7 +28,7 @@ import torch.nn.functional as F
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.families import minimaxh3 as mh3
+from neolab.families import minimaxh3 as mh3
 from neolab.parts.h3.dit import load_transformer
 from neolab.quant.mount import resident_bytes
 

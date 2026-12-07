@@ -12,7 +12,7 @@ import json
 
 from aiohttp import web
 
-from neolab.engine.families.base import EngineError
+from neolab.families.base import EngineError
 
 
 def _json(payload, status=200):
@@ -112,7 +112,7 @@ def main(argv=None):
     p.add_argument("--out", default=None,
                    help="产物目录；缺省 = 环境变量 NEO_OUT_ROOT，再缺省 reports/engine")
     a = p.parse_args(argv)
-    from neolab.engine.api import DEFAULT_OUT_ROOT, EngineAPI
+    from neolab.core.api import DEFAULT_OUT_ROOT, EngineAPI
     web.run_app(create_app(EngineAPI(device=a.device, out_root=a.out or DEFAULT_OUT_ROOT)),
                 host=a.host, port=a.port)
 

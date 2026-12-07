@@ -37,9 +37,9 @@ reports/
 | 模块 | 代码 | 证据 |
 |---|---|---|
 | 量化基座 | `src/neolab/quant/` | `quant/anatomy.md` |
-| H3 视频家族 | `engine/families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `h3/{heartbeat,text-encoder,vram-quality,ecosystem,video-engine,ref2va,validation}.md` |
-| 图像引擎与家族 | `engine/{image,image_prep}.py` + `engine/families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity}.md` + `images/quant-tiers/` |
-| MOSS-Image 家族 | `engine/families/moss.py` + `parts/moss/` | `moss/acceptance.md`（家族验收明细）· `moss/lora.md` |
+| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `h3/{heartbeat,text-encoder,vram-quality,ecosystem,video-engine,ref2va,validation}.md` |
+| 图像引擎与家族 | `core/{image,image_prep}.py` + `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity}.md` + `images/quant-tiers/` |
+| MOSS-Image 家族 | `families/moss.py` + `parts/moss/` | `moss/acceptance.md`（家族验收明细）· `moss/lora.md` |
 | 引擎核心运行时 | `engine/{api,server,cli,registry,session,pipeline,sampler,manifest,jobs}.py` | `engine-core/{families-api,validation,startup-import-budget,comfyui-loading-comparison}.md` |
 | 叶子工具 | `src/neolab/{media,metrics}/` + `errors.py` | `media/review.md` |
 | 性能对标 | `scripts/perf/` + `tools/reference/` | `perf/`（保留原名） |
@@ -90,9 +90,9 @@ run 键与探针脚本名）；`docs/` 与 `README.md` 已不再使用，代码�
 两类东西留在 `reports/` 顶层或原目录，是有意为之：
 
 1. **运行时落点**——代码写死的路径，搬了要改代码或破坏跨项目契约：
-   `engine/`（`engine/api.py` 的 `DEFAULT_OUT_ROOT`）、`engine_model_families.json`
-   （`engine/registry.py` 的 `FAMILY_CACHE`，**Studio（studio/ 子树）按 CWD 相对读它**）、
-   `embeds/`（`engine/families/minimaxh3.py` 的 `EMBEDS_CACHE`）、`samples/`（harness 冒烟根）、
+   `engine/`（`core/api.py` 的 `DEFAULT_OUT_ROOT`）、`engine_model_families.json`
+   （`core/registry.py` 的 `FAMILY_CACHE`，**Studio（studio/ 子树）按 CWD 相对读它**）、
+   `embeds/`（`families/minimaxh3.py` 的 `EMBEDS_CACHE`）、`samples/`（harness 冒烟根）、
    `gpu_window*.json`（`scripts/harness/gpu_window.py`）。
 2. **未入库的逐发产物**——`*.pt` / `*.png` / `*.mp4` / `*.log` / `*.json`（约 200 件、~1.5 GB）。
    `.gitignore` 的模式是**顶层限定**的（`reports/*.json` 而非 `reports/**/*.json`），
@@ -120,5 +120,5 @@ skip 守卫 —— 缺文件就是 ERROR，不是 skip）。
 | `reports/_q21_mem.py` | `engine-core/families-api.md` ×3 | 未改（历史探针，未入库） |
 | `reports/zimage_dit_profile_*.json` | `perf/zimage_vs_comfyui.md` | 未改（`perf/` 保留原名，本轮不动） |
 | `reports/M5_findings.md`、`reports/M4a_findings.md` | `images/plan.md`、`h3/ecosystem.md` | 计划件从未落地，已就地标注 |
-| `reports/spike/upstream/*`（`ldm_moss_image_model.py`、`supported_models.py`、`ops.py`） | `parts/moss/{dit,te}.py`、`engine/families/moss.py`、`scripts/spike/{moss_ref_runner,m10_probe_families}.py`、`tests/test_moss_{dit_forward,ref_runner_parity}.py` | **本机只读参照源件，不入库**（`.gitignore` 有 `reports/spike/upstream/`）；本机当前不在盘上，缺它时 parity 测试按设计 skip / 显式 not_ready |
+| `reports/spike/upstream/*`（`ldm_moss_image_model.py`、`supported_models.py`、`ops.py`） | `parts/moss/{dit,te}.py`、`families/moss.py`、`scripts/spike/{moss_ref_runner,m10_probe_families}.py`、`tests/test_moss_{dit_forward,ref_runner_parity}.py` | **本机只读参照源件，不入库**（`.gitignore` 有 `reports/spike/upstream/`）；本机当前不在盘上，缺它时 parity 测试按设计 skip / 显式 not_ready |
 | `reports/perf/gpu_window.json` | `scripts/perf/_zimage_parity_ledger.py` | 已改指 `reports/gpu_window.json`（账本落在 `reports/` 顶层，不在 `perf/`） |

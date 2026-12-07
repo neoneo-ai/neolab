@@ -46,7 +46,7 @@ from neolab.quant.mount import (
 )
 from neolab.quant.sidecar import is_sidecar
 
-# 资产路径不在零件层落地（体系闸 R6：唯一真源 = `engine/registry.py`）：装载一律要调用方给路径。
+# 资产路径不在零件层落地（体系闸 R6：唯一真源 = `core/registry.py`）：装载一律要调用方给路径。
 # tokenizer 目录 = ComfyUI 随包带的那一份（与 MOSS 条件塔同一处口径，非模型资产）。
 TE_TOKENIZER_DIR = Path("F:/comfy/Comfyui-WF-2026.8.8/ComfyUI/comfy/text_encoders/qwen25_tokenizer")
 
@@ -267,7 +267,7 @@ def load_qwen3_te(path, device="cpu", dtype=torch.bfloat16, quant="bf16", strict
     """
     if path is None:
         raise EngineError("te_path_required",
-                          "Z-Image TE 装载要显式路径（资产路径唯一真源 = engine/registry.py，"
+                          "Z-Image TE 装载要显式路径（资产路径唯一真源 = core/registry.py，"
                           "零件层不带默认件）")
     p = Path(path)
     if not p.is_file():

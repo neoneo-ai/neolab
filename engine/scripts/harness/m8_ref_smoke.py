@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "src"))
 from m7_video_smoke import latents_equal, mean_abs_video_diff, read_mp4_frames  # noqa: E402
-from neolab.engine.api import EngineAPI  # noqa: E402
+from neolab.core.api import EngineAPI  # noqa: E402
 
 OUT_ROOT = ROOT / "reports" / "samples"
 REF2VA = "minimax_h3_ref2va_int8_convrot.safetensors"

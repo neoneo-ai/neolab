@@ -76,7 +76,7 @@ vae `flux2-vae_small`（模板的 Flux2 小号 AE）。家族不给默认时，`
 """
 import torch
 
-from neolab.engine.families.base import (
+from neolab.families.base import (
     Capabilities,
     EngineError,
     FamilySpec,
@@ -85,7 +85,7 @@ from neolab.engine.families.base import (
     SamplingSpec,
     register,
 )
-from neolab.engine.sampler import (
+from neolab.core.sampler import (
     simple_sigmas,  # 共用 sigma 表口径（与 minimax_h3 同一条）
 )
 from neolab.parts.moss import dit as moss_dit

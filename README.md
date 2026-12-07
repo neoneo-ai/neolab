@@ -15,9 +15,9 @@
 引擎（详细参数面见 [`engine/docs/engine_api.md`](engine/docs/engine_api.md)）：
 
 ```powershell
-python -m neolab.engine manifest --pretty          # 或 console script：neolab
-python -m neolab.engine image --prompt "…" --size 1024x1024 --steps 8 --brief
-python -m neolab.engine serve --port 8765          # 常驻服务；客户端模式加 --base-url
+python -m neolab.core manifest --pretty          # 或 console script：neolab
+python -m neolab.core image --prompt "…" --size 1024x1024 --steps 8 --brief
+python -m neolab.core serve --port 8765          # 常驻服务；客户端模式加 --base-url
 ```
 
 stdout 恒为一份 JSON、进度走 stderr、成败看退出码（0 成功 / 2 入队前被拒 / 3 作业失败 / 4 超时 / 5 连不上 / 130 Ctrl-C）。

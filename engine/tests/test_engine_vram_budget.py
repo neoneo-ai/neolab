@@ -21,8 +21,8 @@ sys.path.insert(0, str(ROOT / "src"))
 import pytest  # noqa: E402
 import torch  # noqa: E402
 
-from neolab.engine.families.base import EngineError  # noqa: E402
-from neolab.engine.session import EngineSession  # noqa: E402
+from neolab.families.base import EngineError  # noqa: E402
+from neolab.core.session import EngineSession  # noqa: E402
 
 GiB = 2 ** 30
 

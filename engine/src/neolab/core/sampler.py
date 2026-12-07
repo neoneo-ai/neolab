@@ -9,7 +9,7 @@ import time
 
 import torch
 
-from neolab.engine.families.base import EngineError
+from neolab.families.base import EngineError
 
 
 def euler_step(x, v, sigma, sigma_next):

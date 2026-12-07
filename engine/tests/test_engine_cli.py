@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from neolab.engine import cli
-from neolab.engine.cli import (EXIT_INTERRUPTED, EXIT_INTERNAL, EXIT_JOB_FAILED, EXIT_OK,
+from neolab.core import cli
+from neolab.core.cli import (EXIT_INTERRUPTED, EXIT_INTERNAL, EXIT_JOB_FAILED, EXIT_OK,
                                EXIT_REJECTED, EXIT_TIMEOUT, EXIT_TRANSPORT, CliError, HttpEngine,
                                lora_entries, main, normalize_base_url, size_pair)
 from neolab.errors import EngineError
@@ -168,7 +168,7 @@ def test_image_flags_map_onto_generate_request_fields():
     assert payload["models"] == {"dit": "x.safetensors"}
     assert payload["lora"] == [{"path": "E:/lora/a.safetensors", "strength": 0.8}]
     assert payload["out_prefix"] == "cli" and payload["check_determinism"] is True
-    from neolab.engine.schema import GenerateRequest
+    from neolab.core.schema import GenerateRequest
     assert set(payload) <= set(GenerateRequest.__dataclass_fields__)
 
 
@@ -224,7 +224,7 @@ def test_video_flags_map_onto_video_request_fields():
     assert payload["tae"] is True and payload["upscale"] == 1.5
     assert payload["audio"] is False
     assert "attn" not in payload and "residency" not in payload   # VideoRequest 没这两字段
-    from neolab.engine.schema import VideoRequest
+    from neolab.core.schema import VideoRequest
     assert set(payload) <= set(VideoRequest.__dataclass_fields__)
 
 
@@ -307,7 +307,7 @@ def test_quant_default_failure_is_explicit(monkeypatch):
 
 def test_family_default_quant_client_mode_says_it_reads_local_disk(monkeypatch):
     """客户端模式的家族定位吃**本地**模型根：失败消息必须把这条说破，不让人猜。"""
-    from neolab.engine import registry
+    from neolab.core import registry
 
     def boom(req):
         raise EngineError("model_not_found", "本机找不到这发权重")
@@ -326,8 +326,8 @@ def test_family_of_request_is_the_same_resolution_as_enqueue(monkeypatch):
 
     桩掉 `resolve_models`（不碰盘），两条路径给出同一个 spec —— 执法只有一处落点。
     """
-    from neolab.engine import registry
-    from neolab.engine.schema import GenerateRequest
+    from neolab.core import registry
+    from neolab.core.schema import GenerateRequest
 
     monkeypatch.setattr(registry, "resolve_models", lambda req, spec: {})
     req = GenerateRequest(prompt="p", family="z_image")

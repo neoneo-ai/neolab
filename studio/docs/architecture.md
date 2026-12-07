@@ -93,7 +93,7 @@ Neo-Studio/
   `paths._resolve_data_dir`），`.gitignore` 按「目录名 + 文件名」两头兜（`configs/`、
   `**/model_hub.json`、`**/llm_config.json`、`**/*.local.json`、`.env*`）。判据
   `tests/test_git_hygiene.py` 用 `git check-ignore` 真查规则，并钉「跟踪清单里不许出现这些名字」。
-  缺口清单的真源已迁去引擎侧（`engine/src/neolab/engine/catalog/models.json`，Studio 经
+  缺口清单的真源已迁去引擎侧（`engine/src/neolab/core/catalog/models.json`，Studio 经
   `paths.engine_src_root()` 解析、不再随包副本），原先那条「目录资产不许被挡」的守卫随迁出退役。
 - **清除要显式**：保存口是 merged 语义（留空 = 不改），清除必须发显式空串（前端「清除 Token」按钮）。
 - **已知限制（当前接受）**：盘上那一份是明文，随数据根目录的权限走。落盘加密（DPAPI 一类）做过
@@ -156,7 +156,7 @@ Neo-Studio/
 
 | 层 | 件 | 口径 |
 |---|---|---|
-| 引擎 | `neolab.engine.registry.list_models` | 进程内 memo：同指纹不重判（模型根 + 全库文件 `(路径, mtime_ns, size)` + 签名缓存文件 `(mtime_ns, size)` + 家族集 + `detect` 位）；交出去的是行的浅拷贝。量化形态落进签名缓存（`qform:` 命名空间，含 `plain`；读不动的空串不落盘） |
+| 引擎 | `neolab.core.registry.list_models` | 进程内 memo：同指纹不重判（模型根 + 全库文件 `(路径, mtime_ns, size)` + 签名缓存文件 `(mtime_ns, size)` + 家族集 + `detect` 位）；交出去的是行的浅拷贝。量化形态落进签名缓存（`qform:` 命名空间，含 `plain`；读不动的空串不落盘） |
 | 后端 | `model_families.listing_cached` + 三条路由 | 整发扫描跑在 `asyncio.to_thread` 里（事件循环里跑同步扫盘 = 同一时刻的 `/engine/manifest` 与其余 UI 请求全排队）；缓存 TTL 30 s，键吃模型根 / 签名缓存文件指纹 / 引擎就绪位 / lite 位（**规则文件指纹随规则层删除一起退场**）；`?lite=1` 只出挑候选要用的字段（跳过家族汇总与计数）；写侧（清签名重扫、取件补齐落位 `_finish`）点名作废 |
 | 前端 | `web/src/lib/model-cache.ts` | 全工程**唯一一份**清单缓存：TTL 30 s 与后端同口气、在飞去重、lite 与全量各占一格、作废后在飞的那一发结果不落盘（`generation` 位）；引擎在线即预热（`main.ts`），进首页编辑态与开卡片弹窗也预热。**页面里不许写第二份清单缓存** |
 

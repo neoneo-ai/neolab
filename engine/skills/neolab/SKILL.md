@@ -1,6 +1,6 @@
 ---
 name: neolab
-description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.engine / 常驻 HTTP 服务）出图出片、查询（health/manifest/models）、模型取件（download）、预装载（preload）与 GPU 显存窗口纪律。检查引擎就绪、选家族/量化/注意力档、拼生成命令、驱动常驻服务、或跑 GPU 任务前腾显存时使用。
+description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.core / 常驻 HTTP 服务）出图出片、查询（health/manifest/models）、模型取件（download）、预装载（preload）与 GPU 显存窗口纪律。检查引擎就绪、选家族/量化/注意力档、拼生成命令、驱动常驻服务、或跑 GPU 任务前腾显存时使用。
 ---
 
 # neolab — 自研引擎 agent cookbook
@@ -14,8 +14,8 @@ description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.engine /
   `C:\Users\tony\.unsloth\studio\unsloth_studio\Scripts\python.exe`（py3.13、torch 2.10+cu130、diffusers 0.42.1）；
   查询/干跑/客户端模式 → 装了引擎依赖的解释器即可（客户端模式本机不需要 GPU）。
 - **安装**：`python -m pip install -e .[gpu,test]`（pyproject 新加 console script 后要重装一次才出 exe）。
-- **三种入口形态**（同一份 `cli.main`）：`neolab …` / `python -m neolab.engine …` /
-  `python src\neolab\engine\cli.py …`。服务另有 `neolab-server`；终端向导 `neolab-wizard`
+- **三种入口形态**（同一份 `cli.main`）：`neolab …` / `python -m neolab.core …` /
+  `python src\neolab\core\cli.py …`。服务另有 `neolab-server`；终端向导 `neolab-wizard`
   （健康→缺口→取件→探针→放行）。
 - **环境变量**（import 期读一次，改根要重启进程）：`NEO_MODEL_ROOT`（模型根，默认 `F:\models`）、
   `NEO_OUT_ROOT`（产物根，默认 `reports/engine`）、`NEO_ENGINE_CACHE`（家族签名缓存）。
@@ -63,7 +63,7 @@ neolab image --family=<族id> --prompt "…" --dry-run
   `nvfp4` 要 Blackwell（sm_100+），非 Blackwell 请求 = 显式拒（**不静默反量化**）。
 - `--lora 路径[:强度]` 可重复；强度按**最后一个**冒号切（Windows 盘符不碎）；`strength=0` = 跳过。
   量化权重走前向旁路、bf16 基座走 bake（采样后逐位还原，下一发 `lora=[]` 不会继承）。
-- 参考图 `--ref` 可重复（要家族 `edit_multi_ref=True`）；扩图备图 = 先用 `engine/image_prep.py`
+- 参考图 `--ref` 可重复（要家族 `edit_multi_ref=True`）；扩图备图 = 先用 `core/image_prep.py`
   （`pad_for_outpaint` / `scale_to_total_pixels`）产出画布，当第 1 张参考图传。
 - 产物落 `out_root`（`health` 里查）；每发出图 + sidecar + timings 账。
 
@@ -125,7 +125,7 @@ neolab download krea2 --all --source modelscope
 - 断点续传（`.part` + meta、ETag 对账）；带 sha256 的完成即校验（不吻合 = 改名 `.bad` 保留现场）；
   下载前磁盘对账（留 512 MB）；换源是显式决定（`--source` / `NEO_HF_ENDPOINT`），直连失败 = 退出码 5 + 镜像提示。
 - token：`--token`（不回显）或 `HF_TOKEN` / `MODELSCOPE_TOKEN`；`NEO_NO_ACQUIRE=1` = 取件总开关关。
-- 清单唯一真源 = `src/neolab/engine/catalog/models.json`（双源：ModelScope + HuggingFace）。
+- 清单唯一真源 = `src/neolab/core/catalog/models.json`（双源：ModelScope + HuggingFace）。
 
 ## 7. 任务六：GPU 显存窗口（GPU 任务先开窗，跑完必恢复）
 

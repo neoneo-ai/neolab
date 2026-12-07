@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine import registry  # noqa: E402
+from neolab.core import registry  # noqa: E402
 from neolab.parts.z_image import lora as zimage_lora  # noqa: E402
 from neolab.quant.header import read_header  # noqa: E402
 

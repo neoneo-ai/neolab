@@ -15,14 +15,14 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine.api import EngineAPI  # noqa: E402
-from neolab.engine.families import KREA2, MINIMAXH3, QWEN21  # noqa: E402
-from neolab.engine.families.base import EngineError  # noqa: E402
-from neolab.engine.families.minimaxh3 import anchor_pixels  # noqa: E402
-from neolab.engine.jobs import JobStore  # noqa: E402
-from neolab.engine.sampler import (sample, sample_streams, simple_sigmas, time_shift_sigma)  # noqa: E402
-from neolab.engine.schema import GenerateRequest, VideoRequest, validate, validate_video  # noqa: E402
-from neolab.engine.video import video_stats, write_mp4  # noqa: E402
+from neolab.core.api import EngineAPI  # noqa: E402
+from neolab.families import KREA2, MINIMAXH3, QWEN21  # noqa: E402
+from neolab.families.base import EngineError  # noqa: E402
+from neolab.families.minimaxh3 import anchor_pixels  # noqa: E402
+from neolab.core.jobs import JobStore  # noqa: E402
+from neolab.core.sampler import (sample, sample_streams, simple_sigmas, time_shift_sigma)  # noqa: E402
+from neolab.core.schema import GenerateRequest, VideoRequest, validate, validate_video  # noqa: E402
+from neolab.core.video import video_stats, write_mp4  # noqa: E402
 
 
 def vreq(**kw):
@@ -141,12 +141,12 @@ def test_variant_is_family_reported_not_filename_sniffed():
     核心侧零变体名、零文件名嗅探；家族侧是唯一生产者。三条来源里核心文件名嗅探与
     schema 的 `variant_hint` 死键都已删除 —— 变体名是家族知识，只准住在 families/。
     """
-    core = (ROOT / "src/neolab/engine/video.py").read_text(encoding="utf-8")
+    core = (ROOT / "src/neolab/core/video.py").read_text(encoding="utf-8")
     assert "fl2va" not in core and "ref2va" not in core
     assert '.get("variant")' in core
-    family = (ROOT / "src/neolab/engine/families/minimaxh3.py").read_text(encoding="utf-8")
+    family = (ROOT / "src/neolab/families/minimaxh3.py").read_text(encoding="utf-8")
     assert 'assets["variant"] = variant_of(' in family
-    schema = (ROOT / "src/neolab/engine/schema.py").read_text(encoding="utf-8")
+    schema = (ROOT / "src/neolab/core/schema.py").read_text(encoding="utf-8")
     assert "variant_hint" not in schema
 
 
@@ -166,7 +166,7 @@ def test_stream_rows_match_packed_indices(tmp_path, monkeypatch):
     """流行数必须等于打包索引长度：模型 forward 用 index_copy 把行散射进序列，两者不等直接崩。
     `build_packed_sequence` 的 audio_channels 是声道数（2），当 32 通道传会让 audio_indices 放大 16 倍。
     """
-    import neolab.engine.families.minimaxh3 as m7
+    import neolab.families.minimaxh3 as m7
 
     req = vreq()
     monkeypatch.setattr(m7, "EMBEDS_CACHE", tmp_path)
@@ -323,7 +323,7 @@ def test_ref_images_pass_validation_and_geometry(tmp_path):
     """图参考（M8a）：能力位分位校验、短边重采样几何、ref2va 布局行数。"""
     from PIL import Image
 
-    from neolab.engine.families.minimaxh3 import _ref_layout
+    from neolab.families.minimaxh3 import _ref_layout
     from neolab.parts.h3.visual import reference_pixels
 
     v = validate_video(vreq(ref_images=["a.png"]), MINIMAXH3)
@@ -350,7 +350,7 @@ def test_ref_images_pass_validation_and_geometry(tmp_path):
 
 def test_ref_media_normalization_contract(tmp_path):
     """M8b/c：24fps -> 17n+5、2fps 时间戳块、参考音频行数、mono 上混 stereo。"""
-    from neolab.engine.families.minimaxh3 import _ref_audio_rows
+    from neolab.families.minimaxh3 import _ref_audio_rows
     from neolab.media.refs import decode_audio, normalize_video_frames, sample_video_blocks
 
     frames = np.zeros((60, 64, 96, 3), dtype=np.uint8)
@@ -377,8 +377,8 @@ def test_ref_media_error_paths(tmp_path):
     """M8b/c：参考视频/音频的解码失败是显式错误（不静默丢参考）。"""
     from PIL import Image
 
-    import neolab.engine.families.minimaxh3 as mh3
-    from neolab.engine.video import write_mp4
+    import neolab.families.minimaxh3 as mh3
+    from neolab.core.video import write_mp4
     from neolab.media.refs import decode_audio, decode_video_frames, normalize_video_frames
 
     with pytest.raises(ValueError, match="ref_video_not_found"):
@@ -404,7 +404,7 @@ def test_pure_audio_reference_is_rejected(tmp_path):
     """M8c：纯音频参考必须伴随图/视频（官方校验）= capability_unsupported。"""
     import wave
 
-    import neolab.engine.families.minimaxh3 as mh3
+    import neolab.families.minimaxh3 as mh3
 
     wav = tmp_path / "ref.wav"
     with wave.open(str(wav), "wb") as f:

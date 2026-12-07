@@ -14,10 +14,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from neolab.engine.families.base import EngineError
-from neolab.engine.pipeline import StageRunner, require_media_hooks, step_trace
-from neolab.engine.sampler import sample_streams, time_shift_sigma
-from neolab.engine.schema import validate_video
+from neolab.families.base import EngineError
+from neolab.core.pipeline import StageRunner, require_media_hooks, step_trace
+from neolab.core.sampler import sample_streams, time_shift_sigma
+from neolab.core.schema import validate_video
 
 
 def video_stats(frames, waveform):

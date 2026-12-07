@@ -12,8 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from neolab.engine import timing as timing_mod
-from neolab.engine import timing_log
+from neolab.core import timing as timing_mod
+from neolab.core import timing_log
 
 
 def _job(**over):
@@ -113,7 +113,7 @@ def test_timing_log_honours_the_override_and_never_breaks_a_job(tmp_path, monkey
 
 def test_engine_side_guards_are_wired():
     """接线护栏：media 核心带 `spans`、api 里真的落了账、阶段机打了 span。"""
-    root = Path(__file__).resolve().parents[1] / "src" / "neolab" / "engine"
+    root = Path(__file__).resolve().parents[1] / "src" / "neolab" / "core"
     image_src = (root / "image.py").read_text(encoding="utf-8")
     video_src = (root / "video.py").read_text(encoding="utf-8")
     api_src = (root / "api.py").read_text(encoding="utf-8")
@@ -129,5 +129,5 @@ def test_engine_side_guards_are_wired():
 def test_collector_key_stays_out_of_the_request_schema():
     """collector 那把键是引擎内部账：名字与 schema 的请求字段不撞（撞了就是请求被污染）。"""
     assert timing_mod.TIMING_OPTION.startswith("_")
-    schema_src = Path(__file__).resolve().parents[1] / "src" / "neolab" / "engine" / "schema.py"
+    schema_src = Path(__file__).resolve().parents[1] / "src" / "neolab" / "core" / "schema.py"
     assert timing_mod.TIMING_OPTION not in schema_src.read_text(encoding="utf-8")

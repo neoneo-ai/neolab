@@ -2,7 +2,7 @@
 
 口径逐字照参考端 `studio/task_center.py`（`MAX_TASKS=200` / TTL 7 天 / 进行中优先 / 重启收 failed），
 差别只在落库点：参考端有 ComfyUI 的执行回调，目标端引擎的 `JobStore` 不带回调
-（`engine/src/neolab/engine/jobs.py:38`），落库由 Neo-Studio 读侧承担 —— 这一发判据钉的就是这条链。
+（`engine/src/neolab/core/jobs.py:38`），落库由 Neo-Studio 读侧承担 —— 这一发判据钉的就是这条链。
 """
 import asyncio
 import json

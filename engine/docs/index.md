@@ -29,12 +29,12 @@
 | 模块 | 代码 | 文档 | 证据 |
 |---|---|---|---|
 | 量化与挂载基座 | `src/neolab/quant/`（header · mount · sidecar · model_index · dequant · gguf · anatomy） | `architecture.md` §2 `quant/` | `reports/quant/` |
-| 引擎核心运行时 | `src/neolab/engine/`（api · schema · registry · manifest · sampler · image · video · image_prep · server · jobs · cli · session · pipeline · timing · catalog · acquire · wizard） | `architecture.md` §2 `engine/` + `engine_api.md` | `reports/engine-core/` |
-| 家族插件 | `src/neolab/engine/families/`（base · minimaxh3 · qwen21 · krea2 · moss · z_image） | `architecture.md` §4「加一个家族要动哪几个文件」+ `engine_api.md`「家族识别」 | 按家族分目录，见下 |
-| ├ H3 视频 | `engine/families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | — | `reports/h3/` |
-| ├ 图像（krea2 / q21 / flux2） | `engine/families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | — | `reports/images/` |
-| ├ MOSS-Image | `engine/families/moss.py` + `parts/moss/` | — | `reports/moss/` |
-| └ Z-Image | `engine/families/z_image.py` + `parts/z_image/` | `z_image.md` | `reports/spike/` + `reports/perf/` |
+| 引擎核心运行时 | `src/neolab/core/`（api · schema · registry · manifest · sampler · image · video · image_prep · server · jobs · cli · session · pipeline · timing · catalog · acquire · wizard） | `architecture.md` §2 `core/` + `engine_api.md` | `reports/engine-core/` |
+| 家族插件 | `src/neolab/families/`（base · minimaxh3 · qwen21 · krea2 · moss · z_image） | `architecture.md` §4「加一个家族要动哪几个文件」+ `engine_api.md`「家族识别」 | 按家族分目录，见下 |
+| ├ H3 视频 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | — | `reports/h3/` |
+| ├ 图像（krea2 / q21 / flux2） | `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | — | `reports/images/` |
+| ├ MOSS-Image | `families/moss.py` + `parts/moss/` | — | `reports/moss/` |
+| └ Z-Image | `families/z_image.py` + `parts/z_image/` | `z_image.md` | `reports/spike/` + `reports/perf/` |
 | 模型零件（按资产分组） | `src/neolab/parts/`（qwen3vl · q21 · krea2 · h3 · moss · z_image · flux2） | `architecture.md` §2 `parts/`（**为什么按资产而不按家族分组**） | 随家族 |
 | 叶子工具 | `src/neolab/{errors.py,media/,metrics/}` | `architecture.md` §2 | `reports/media/` |
 | 驱动与工具 | `scripts/{harness,spike,perf}/` · `tools/` | `architecture.md` §2「不是库，不被 import」+ §7 三层门禁 | `reports/{perf,spike}/` |
@@ -48,11 +48,11 @@ tokenizer / TE / 视觉塔 / VAE 被 h3 · q21 · krea2 交叉共用，按家族
 
 | 家族 | 引擎声明 | 零件 | 状态 |
 |---|---|---|---|
-| `minimax_h3` | `engine/families/minimaxh3.py` | `parts/h3/` · `parts/qwen3vl/` | **完成**：t2va 双流（`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样 |
-| `krea2` | `engine/families/krea2.py` | `parts/krea2/` · `parts/qwen3vl/` | **完成**：T2I、参考编辑、LoRA（`capabilities.lora=True`） |
-| `qwen21` | `engine/families/qwen21.py` | `parts/q21/` · `parts/qwen3vl/` | **完成**：T2I、参考编辑 |
-| `moss` | `engine/families/moss.py` | `parts/moss/` | **进行中·preview**：识别面 + DiT 骨架/装载 + T2I 主路前向 + `predict` + Qwen3.5 条件塔 + LoRA 注入本机验真；卡在参图条件面 |
-| `z_image` | `engine/families/z_image.py` | `parts/z_image/` · `parts/flux2/` | **完成**：DiT-only 一刀已验真；TE(Qwen3-4B) 与 AE(Flux.1 16ch) 已接 |
+| `minimax_h3` | `families/minimaxh3.py` | `parts/h3/` · `parts/qwen3vl/` | **完成**：t2va 双流（`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样 |
+| `krea2` | `families/krea2.py` | `parts/krea2/` · `parts/qwen3vl/` | **完成**：T2I、参考编辑、LoRA（`capabilities.lora=True`） |
+| `qwen21` | `families/qwen21.py` | `parts/q21/` · `parts/qwen3vl/` | **完成**：T2I、参考编辑 |
+| `moss` | `families/moss.py` | `parts/moss/` | **进行中·preview**：识别面 + DiT 骨架/装载 + T2I 主路前向 + `predict` + Qwen3.5 条件塔 + LoRA 注入本机验真；卡在参图条件面 |
+| `z_image` | `families/z_image.py` | `parts/z_image/` · `parts/flux2/` | **完成**：DiT-only 一刀已验真；TE(Qwen3-4B) 与 AE(Flux.1 16ch) 已接 |
 | `flux2` | 无家族声明 | `parts/flux2/ae.py` | **零件已备、家族未接**：只有 AE 件，被 `z_image` 借用 |
 
 ---

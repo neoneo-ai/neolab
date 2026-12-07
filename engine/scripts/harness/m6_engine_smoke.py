@@ -30,8 +30,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-from neolab.engine.api import EngineAPI  # noqa: E402
-from neolab.engine.image import mean_abs_pixel_diff  # noqa: E402
+from neolab.core.api import EngineAPI  # noqa: E402
+from neolab.core.image import mean_abs_pixel_diff  # noqa: E402
 
 OUT_ROOT = ROOT / "reports" / "samples"
 

@@ -20,11 +20,11 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-import neolab.engine.families  # noqa: F401  import 即注册
-from neolab.engine import registry
-from neolab.engine import sampler as sp
-from neolab.engine.families import z_image as zf
-from neolab.engine.schema import GenerateRequest
+import neolab.families  # noqa: F401  import 即注册
+from neolab.core import registry
+from neolab.core import sampler as sp
+from neolab.families import z_image as zf
+from neolab.core.schema import GenerateRequest
 from neolab.errors import EngineError
 from neolab.parts.z_image import dit as zdit
 from neolab.parts.z_image import keymap as zk

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "harness"))
 from m7_video_smoke import FL2VA_DEFAULT, read_mp4_frames  # noqa: E402  同一套帧解码口径
-from neolab.engine.api import EngineAPI  # noqa: E402
+from neolab.core.api import EngineAPI  # noqa: E402
 
 SAMPLES = ROOT / "reports" / "samples"
 PROMPTS = [l.strip() for l in (ROOT / "data" / "prompts.txt").read_text(encoding="utf-8-sig")

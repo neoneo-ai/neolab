@@ -24,8 +24,8 @@ sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
 import m10_probe_families as probe  # 靶子清单的单一来源（与探针同一条口径）
 
-import neolab.engine.families  # noqa: F401  import 即注册
-from neolab.engine.families import moss as moss_family
+import neolab.families  # noqa: F401  import 即注册
+from neolab.families import moss as moss_family
 from neolab.errors import EngineError
 from neolab.parts.moss import dit as moss_dit
 from neolab.parts.moss import keymap

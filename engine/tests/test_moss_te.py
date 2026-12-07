@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
 import m10_probe_families as probe  # noqa: E402  本机件清单的单一来源
 
-import neolab.engine.families  # noqa: E402,F401  import 即注册
-from neolab.engine.families import moss as moss_family  # noqa: E402
+import neolab.families  # noqa: E402,F401  import 即注册
+from neolab.families import moss as moss_family  # noqa: E402
 from neolab.parts.moss import qwen35 as q35  # noqa: E402
 from neolab.parts.moss import te as moss_te  # noqa: E402
 

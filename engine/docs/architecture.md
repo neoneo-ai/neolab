@@ -1,7 +1,7 @@
 # 架构宪法（neolab 引擎）
 
 > 这份文件是**分层与依赖方向的唯一权威**。改代码前先读这里；`tests/test_architecture.py` 按这份文件执法。
-> 立宪日期：2026-11-27（S0）。执法机制见 §6。
+> 立宪日期：2026-11-27（S0）。修订：2026-12-07（S5 目录形态对齐——`engine/`→`core/`、`families/` 提升根层）。执法机制见 §6。
 
 ---
 
@@ -12,12 +12,15 @@
 ```
         scripts/  tools/          驱动与工具（不是库，不被 import）
                     ↓
-        engine/                   通用运行时
+        core/                     通用运行时（家族中立）
                                   api · schema · registry · manifest · sampler
                                   image · video · image_prep · server
-                                  families/（插件挂载点）
                                   规则：不 import Comfy、不写家族名、不 import 上层零件
-                    ↓  只允许 engine → 下层
+                    ↓  插件契约：core 只 import families/base，不 import 具体家族
+        families/                 家族声明（插件挂载点，import 即注册）
+                                  base · minimaxh3 · qwen21 · krea2 · moss · z_image
+                                  插件层允许 import core 的工具件（sampler/registry）
+                    ↓
         parts/                    模型零件（按**模型资产**分组）
                                   qwen3vl/ · q21/ · krea2/ · h3/
                     ↓
@@ -31,12 +34,12 @@
 
 | # | 规则 | 执法 |
 |---|---|---|
-| R1 | `engine/` 核心（除 `engine/families/`）**不得出现家族名** | 守卫 1 |
-| R2 | `engine/` **不得 import Comfy**（`comfy*` / `custom_nodes`） | `test_no_comfy_import.py` |
-| R3 | 下层（`parts/ quant/ media/ metrics/` 与根模块）**不得 import `neolab.engine`** | 守卫 2 |
+| R1 | `core/` 运行时**不得出现家族名**（家族声明住 `families/`，不在扫描面） | 守卫 1 |
+| R2 | `core/` **不得 import Comfy**（`comfy*` / `custom_nodes`） | `test_no_comfy_import.py` |
+| R3 | 下层（`parts/ quant/ media/ metrics/` 与根模块）**不得 import `neolab.core`**；`families/` 是插件层，允许 import core 的工具件 | 守卫 2 |
 | R4 | 跨模块**不得 import 下划线私有名** | 守卫 3 |
 | R5 | `src/neolab/` 根层**不得平铺业务模块**（只允许 `__init__.py` 与包） | 守卫 4 |
-| R6 | 零件层/家族层**不得自带盘符资产路径**（资产路径唯一真源 = `engine/registry.py`） | `test_architecture.py` |
+| R6 | 零件层/家族层**不得自带盘符资产路径**（资产路径唯一真源 = `core/registry.py`） | `test_architecture.py` |
 | R7 | 零件**不得跨资产 import**（`parts/<A>` 不得 import `parts/<B>`；共享件住基座 quant/media/metrics） | `test_architecture.py` |
 | R8 | `src/neolab/**` **不得 import / 引用 `neostudio`**（monorepo 隔离：引擎是下层，不得知道桌面端存在；`scripts/`/`tools/` 驱动脚本豁免） | `test_architecture.py` |
 
@@ -46,14 +49,11 @@ R1 的理由：引擎里写家族名 = 引擎知道家族 = 加家族要改引�
 
 ## 2. 各层职责
 
-### `engine/` —— 通用运行时
+### `core/` —— 通用运行时
 契约、生命周期、注册表、产物、采样、服务。**只认「家族声明」这个数据结构，不认任何具体家族。**
 
 - `schema.py`：请求/校验/默认值。只做**类型与范围**校验；「这个家族能不能干这件事」在 `registry.py`。
 - `registry.py`：按 manifest 探测家族 → 校验能力 → 解析角色。**能力检查的唯一落点。**
-- `families/base.py`：家族声明的数据结构 + 注册表 + `EngineError`。
-- `families/<家族>.py`：家族声明 + 家族专属 hook（`ref_slots` / `ref_layout` / `ref_audio_rows`）。
-- `families/__init__.py`：**唯一允许写家族名的 engine 文件**（import 即注册）。
 - `image.py` / `video.py`：采样生命周期。家族专属逻辑一律经 `spec.hooks` 注入，**不得在生命周期里写家族名**。
 - `image_prep.py`：通用图像预处理。参考口径**从家族声明的 `latent.align` 读取**，不写家族名。
 - `api.py` / `server.py` / `jobs.py`：进程内门面、aiohttp 服务、串行作业表（同一门面的三张脸）。
@@ -61,6 +61,16 @@ R1 的理由：引擎里写家族名 = 引擎知道家族 = 加家族要改引�
   只做**参数装配、传输选择、作业轮询与退出码**，零数值路径：出图出片一律经 `EngineAPI` 门面或
   `/engine/*` 路由。家族中立同受 R1 执法（不写家族名，出厂码制档经 `registry.family_of_request`
   + `families.base.default_quant_for` 问家族侧）；客户端腿用 stdlib `urllib.request`，不引 HTTP 依赖。
+
+### `families/` —— 家族声明插件
+**家族名唯一允许出现的地方**（R1 的扫描面只剩 `core/`）。import 即注册：加一个家族 = 新增一个
+插件文件 + `__init__.py` 加一行 import，core 零改动。
+
+- `base.py`：家族声明的数据结构 + 注册表 + `EngineError`。
+- `<家族>.py`：家族声明 + 家族专属 hook（`ref_slots` / `ref_layout` / `ref_audio_rows`）。
+- `__init__.py`：注册面（import 即注册）。
+- 插件层允许 import `core` 的工具件（`sampler.simple_sigmas` 等；`base.py` 对 `registry` 的
+  import 保持函数内惰性）——这是依赖方向上唯一的「向上」边，R3 守卫对 `families/` 豁免。
 
 ### `parts/` —— 模型零件
 按**模型资产**分组，不按引擎家族分组。理由：普查发现真实共享结构与引擎家族不一致 ——
@@ -99,7 +109,7 @@ parity-critical 的 sigma 数学与口径常量，从心跳驱动里拆出（驱
 - `model_index.py`：模型库扫描与解析。
 
 ### `media/` `metrics/` —— 叶子工具
-参考素材解码（`media/refs.py`）、图像指标（`metrics/image.py`）。被 engine 与 parts 双向使用，自身无上层依赖。
+参考素材解码（`media/refs.py`）、图像指标（`metrics/image.py`）。被 core/families 与 parts 使用，自身无上层依赖。
 
 ### `errors.py` —— 叶子异常
 `EngineError` 的家。engine 与 parts 共用同一异常类型，**不产生依赖边**。
@@ -127,8 +137,8 @@ parity-critical 的 sigma 数学与口径常量，从心跳驱动里拆出（驱
 
 | # | 动作 | 文件 |
 |---|---|---|
-| 1 | 写家族声明（roles/latent/sampling/caps/hooks） | `engine/families/<新家族>.py` |
-| 2 | 注册 | `engine/families/__init__.py` 加一行 import |
+| 1 | 写家族声明（roles/latent/sampling/caps/hooks） | `families/<新家族>.py` |
+| 2 | 注册 | `families/__init__.py` 加一行 import |
 | 3 | 零件装载 | `parts/<新资产>/`（复用已有资产则不新建） |
 | 4 | 测试 | `tests/test_engine_families.py` 加断言 |
 | 5 | （可选）LoRA 签名 | `parts/<新资产>/lora.py` 的 `lora_signature(keys)`，接到 `FamilySpec.lora_detect` |
@@ -159,7 +169,7 @@ parity-critical 的 sigma 数学与口径常量，从心跳驱动里拆出（驱
 就是这条的执法。口径是**装载兼容**而不是"出处"：16 潜通道的 q1 解剖被 Wan2.1 / Qwen-Image 1.0 /
 Krea2 共用，判成 krea2 的含义是"这族吃得下"。
 
-**engine 核心（api/schema/registry/manifest/sampler/image/video/image_prep）零改动。** 做不到就是架构破了 —— 这条是 R1 的存在理由。
+**core（api/schema/registry/manifest/sampler/image/video/image_prep）零改动。** 做不到就是架构破了 —— 这条是 R1 的存在理由。
 
 ---
 
@@ -206,6 +216,8 @@ S2 后剩余的 6 处 R4 全是 LoRA 内部件（`_collect_entries`/`_is_block_d
 
 白名单（守卫 3）：`tests/test_engine_video.py` 的 `_ref_layout` / `_ref_audio_rows` —— 该测试**目的就是测家族内部实现**，允许跨模块取私有名，在测试里显式登记。
 
+S5（目录形态对齐）后守卫扫描面同步更新：R1 只扫 `core/`（`families/` 提升根层后天然出局）；R3 正则钉 `neolab.core`、对 `core/` 与 `families/` 豁免；R6 扫描目标 = `parts/` + `families/`、豁免键改 `core/registry.py`。各 BASELINE 计数不变。
+
 ---
 
 ## 7. 验证门禁（三层，GPU 感知）
@@ -233,6 +245,7 @@ Tier C 基线（`reports/engine-core/validation.md`）：**13.9GB / 10.9s**。�
 | **S2** | 拆隐形基座：`quant/mount.py` 公开化 6 原语，改 12 处私有 import | ✅ |
 | **S3** | 零件归位：`parts/*` + `media/` + `metrics/` + `tools/`；根层家族名清零 | ✅ |
 | **S4** | 清仓：scripts/tests 改新路径 → 删 shim；`tmp/` 清理；`logs/` 归档；`scripts/` 拆 harness/spike；基线清零 | ✅ |
+| **S5** | 目录形态对齐（参考 Strata engine/src）：`engine/`→`core/`、`families/` 提升根层；CLI 入口 `python -m neolab.core`；守卫与文档同步，无 shim | ✅ |
 
 迁移完成：`scripts/` 已拆成 `scripts/harness/`（进 CI 的冒烟：`import_smoke` · `m6_engine_smoke` ·
 `m7_video_smoke` · `m8_ref_smoke`）与 `scripts/spike/`（33 个一次性驱动，归档不进门禁）。21 个兼容 shim 全部删除，
@@ -247,4 +260,4 @@ Tier C 基线（`reports/engine-core/validation.md`）：**13.9GB / 10.9s**。�
 - **Neo-Studio 侧**（LoRA 选择器、outpaint 预处理入口、模式预设）：模式组合属于调用方，Studio 侧实现，不进引擎。
 - **GPU 端到端 LoRA 冒烟**：S0-S3 受显存门禁限制，最终确认推迟到 S4 的 Tier C。
 - **`minimaxh3.py`（793 行 / 44KB，视频生产验收在用）**：迁移只搬它 import 的东西，**不动本体**。
-- **`engine/__init__.py` 的 `PYTORCH_CUDA_ALLOC_CONF`**：在 torch 初始化 CUDA 前设环境变量，**import 顺序敏感**。下层包不得在 engine 之前触碰 CUDA；Tier B 的 import 遍历覆盖这条。
+- **`core/__init__.py` 的 `PYTORCH_CUDA_ALLOC_CONF`**：在 torch 初始化 CUDA 前设环境变量，**import 顺序敏感**。下层包不得在 core 之前触碰 CUDA；Tier B 的 import 遍历覆盖这条。

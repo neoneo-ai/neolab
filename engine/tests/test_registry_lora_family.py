@@ -16,8 +16,8 @@ from safetensors.torch import save_file
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from neolab.engine import registry
-from neolab.engine.families.base import (
+from neolab.core import registry
+from neolab.families.base import (
     FAMILIES,
     Capabilities,
     FamilySpec,
@@ -25,7 +25,7 @@ from neolab.engine.families.base import (
     SamplingSpec,
     register,
 )
-from neolab.engine.registry import list_models, lora_family, lora_keys, resolve_model
+from neolab.core.registry import list_models, lora_family, lora_keys, resolve_model
 from neolab.errors import EngineError
 from neolab.parts.h3.lora import lora_signature as h3_sig
 from neolab.parts.krea2.lora import lora_signature as krea2_sig
@@ -158,7 +158,7 @@ def test_list_models_reports_lora_family(tmp_path, monkeypatch):
 
 def test_dit_file_is_not_a_lora():
     """DiT 文件送进 `lora_family` = 零命中：LoRA 签名只认带 LoRA 尾巴的键，不认整权重。"""
-    from neolab.engine.families.qwen21 import QWEN21
+    from neolab.families.qwen21 import QWEN21
 
     path = resolve_model("dit", QWEN21.roles[0].default)
     if not path.is_file():

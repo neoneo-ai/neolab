@@ -28,7 +28,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-from neolab.engine.families.base import EngineError
+from neolab.families.base import EngineError
 
 EXIT_OK = 0
 EXIT_INTERNAL = 1
@@ -319,7 +319,7 @@ def request_from_payload(payload, kind):
     失败要绕一趟 HTTP 才回来。两条腿共用 `schema.from_dict` 这同一份执法（不复制校验逻辑），
     code 与逐字消息在两种模式下**完全一致**。
     """
-    from neolab.engine.schema import GenerateRequest, VideoRequest
+    from neolab.core.schema import GenerateRequest, VideoRequest
     return (VideoRequest if kind == "video" else GenerateRequest).from_dict(payload)
 
 
@@ -335,8 +335,8 @@ def family_default_quant(req, is_client):
     定位失败**不静默跳过**：跳过 = 替调用方猜一档（多半就撞上面那发拒）。显式要 `--quant`
     才是可诊断的失败。客户端模式下家族定位吃**本地**模型根，消息里把这条明说。
     """
-    from neolab.engine import registry
-    from neolab.engine.families.base import default_quant_for
+    from neolab.core import registry
+    from neolab.families.base import default_quant_for
 
     try:
         spec = registry.family_of_request(req)
@@ -539,7 +539,7 @@ def build_parser():
     _add_client_flags(preload)
     _add_output_flags(preload)
 
-    serve = sub.add_parser("serve", help="起引擎 HTTP 服务（转接 neolab.engine.server，口径不变）")
+    serve = sub.add_parser("serve", help="起引擎 HTTP 服务（转接 neolab.core.server，口径不变）")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
@@ -562,7 +562,7 @@ def default_api_factory(args, ctx):
     if getattr(args, "base_url", None):
         return HttpEngine(args.base_url, headers=header_pairs(getattr(args, "header", None)),
                           timeout=getattr(args, "http_timeout", 30.0))
-    from neolab.engine.api import DEFAULT_OUT_ROOT, EngineAPI
+    from neolab.core.api import DEFAULT_OUT_ROOT, EngineAPI
     return EngineAPI(device=ctx.get("device") or "cuda",
                      out_root=getattr(args, "out", None) or DEFAULT_OUT_ROOT)
 
@@ -731,7 +731,7 @@ def run_preload(api, args, ctx, err, t0):
 
 def run_gaps(rows):
     """`models --gaps`：清单 vs 本机文件列表。清单不可用显式报码 —— 不能装没缺口。"""
-    from neolab.engine import catalog as model_catalog
+    from neolab.core import catalog as model_catalog
     gaps = model_catalog.gaps(rows)
     if not gaps["success"]:
         raise CliError(gaps["code"] or "catalog_unavailable",
@@ -789,8 +789,8 @@ def run_query(api, args, command):
 
 
 def run_serve(args, ctx):
-    """转接 `neolab.engine.server.main`：服务侧的参数口径与独立入口**逐位不变**。"""
-    from neolab.engine import server
+    """转接 `neolab.core.server.main`：服务侧的参数口径与独立入口**逐位不变**。"""
+    from neolab.core import server
     argv = ["--host", str(args.host), "--port", str(args.port),
             "--device", ctx.get("device") or "cuda"]
     if getattr(args, "out", None):
@@ -805,7 +805,7 @@ def run_download(args, ctx, err):
     取件失败显式（fail-fast）：已下载的发是原子落位的，重跑断点续传；
     网络类码映射退出码 5（TransportError），其余退出码 2（CliError）。
     """
-    from neolab.engine import acquire
+    from neolab.core import acquire
     from neolab.errors import EngineError
     try:
         settings = acquire.resolve_settings(source=getattr(args, "source", None),
@@ -858,7 +858,7 @@ def dispatch(api, args, command, ctx, err, stdin, t0):
 
 
 def main(argv=None, api_factory=None, stdout=None, stderr=None, stdin=None):
-    """CLI 入口：返回进程退出码（console script 与 `python -m neolab.engine` 共用这一份）。
+    """CLI 入口：返回进程退出码（console script 与 `python -m neolab.core` 共用这一份）。
 
     测试接缝就是这四个注入位：`api_factory(args, ctx)` 换掉传输（无需 GPU/无需网络），
     `stdout/stderr/stdin` 换掉流。默认路径与手工调用 `EngineAPI` 逐位同源。

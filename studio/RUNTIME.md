@@ -70,7 +70,7 @@
 
 | 端口 | 用途 |
 | --- | --- |
-| 8765 | 引擎服务默认端口（`neolab.engine.server --port`），Web 端直连同一端口 |
+| 8765 | 引擎服务默认端口（`neolab.core.server --port`），Web 端直连同一端口 |
 | 动态 | 桌面 handoff 里下发的实际端口（8765 被占时顺延） |
 | 8188 / 8191 | **不碰** —— 原版 ComfyUI 与原版 Neo-Studio 桌面服务的端口 |
 

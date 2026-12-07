@@ -24,8 +24,8 @@ from safetensors.torch import save_file
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-import neolab.engine.families  # noqa: F401  import 即注册
-from neolab.engine.families import z_image as zf
+import neolab.families  # noqa: F401  import 即注册
+from neolab.families import z_image as zf
 from neolab.errors import EngineError
 from neolab.parts.z_image import dit as zdit
 from neolab.parts.z_image import keymap as zk
