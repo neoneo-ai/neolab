@@ -236,11 +236,24 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 
 ### P6 CI 迁移（0.5 天）
 
-- [ ] `studio/.github/workflows/build.yml` → 仓库根 `.github/workflows/build.yml`；三个 job 全部加 `defaults.run.working-directory: studio`（pytest / `npm --prefix web` / tauri workspace 路径随之收敛）
-- [ ] **顺带修 CI 暗病**（P2 发现）：`npm --prefix web exec -- tsc --noEmit` 改 `npm --prefix web run typecheck`（exec 不改 CWD，tsc 找不到 tsconfig 必红）
-- [ ] **引擎 lane：暂不加 CI**（引擎历史上无 CI，本机 Tier A/B 纪律不变）；可选的轻量守卫 workflow（architecture 守卫 + no_comfy_import，CPU torch）另立阶段、非阻塞
-- 验收：workflow YAML 语法有效；三个 job 的命令在本机按 studio/ 为 cwd 各跑一遍等价通过（数字记录进 §6 附录）
-- 提交
+- [x] `studio/.github/workflows/build.yml` → 仓库根 `.github/workflows/build.yml`（`git mv`，rename 跟踪保留）；
+      顶层 `defaults.run.working-directory: studio`（三个 job 统一生效）；两处路径口径随迁修正：
+      `upload-artifact` 的 `path` 与 rust-cache 的 `workspaces` 都**相对仓库根**解析（不吃 run 步骤的 defaults），
+      改 `studio/web/dist` / `studio/dist` / `studio/desktop/src-tauri`
+- [x] **顺带修 CI 暗病**（P2 发现）：typecheck 改 `npm --prefix web run typecheck`（exec 不改 CWD 必红的那发）；
+      另删掉紧随 `npm ci` 的冗余 `npm --prefix web install` 一行
+- [x] **引擎 lane：暂不加 CI**（决定维持，workflow 头部注释写明；本机 Tier A/B 纪律不变）
+- 验收：
+  - [x] workflow YAML 语法有效（pyyaml 解析：3 jobs + defaults 正确）
+  - [x] 三个 job 的本机等价跑（cwd = `studio/`）：
+    - service-tests → `python -m pytest -q`：**416 passed / 46s**（P4 实测；此后测试面无改动）
+    - web-build → `npm --prefix web run typecheck` **exit=0** · `run build` **exit=0（731ms）** ·
+      `run test:js` **exit=0（m24-wizard 16 passed 收尾）**
+    - desktop-windows → `npx tauri build -c desktop/src-tauri/tauri.conf.json --bundles nsis`：**成功** ——
+      beforeBuildCommand（vite build ✓ 998ms）→ release 编译 **1m43s** → NSIS 产物
+      `Neo Studio_0.1.0_x64-setup.exe`（2.02 MiB，hash 校验过）。**本机第一次真跑 release 构建**
+      （旧仓库 CI 从未跑过发布构建——typecheck 暗病就是这么一直没暴露的）
+- [x] 提交（见 §6 时间线）
 
 ### P7 全量验证与切换（0.5 天）
 
@@ -284,8 +297,8 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 | P2 Studio 迁入 | 0.5 天 | ☑ `684622f` |
 | P3 耦合切换 | 1–2 天 | ☑ `7f25043` |
 | P4 依赖 + R8 | 0.5 天 | ☑ `6a183f5` |
-| P5 文档合并 | 0.5 天 | ☐ |
-| P6 CI 迁移 | 0.5 天 | ☐ |
+| P5 文档合并 | 0.5 天 | ☑ `eb4b3eb` |
+| P6 CI 迁移 | 0.5 天 | ☑ 2026-12-07 |
 | P7 验证切换 | 0.5 天 | ☐ |
 | **合计** | **4–5 人日** | |
 
@@ -295,9 +308,10 @@ D:\Work\projects\neolab\            # 新仓库，git init -b main
 | --- | --- | --- |
 | 引擎 fast lane | 547 passed / 144 skipped / 51s（RAM window NO-GO 口径） | **771 passed / 1 skipped / 6 deselected / 350s**（window GO，heavy 全跑；1 skip = 缺 MOSS_ae 权重件） |
 | 引擎 Tier B import_smoke | PASS | **PASS**（78 模块 / 5 家族，系统 python 与 unsloth venv 各验一次） |
-| Studio pytest（tests + app/tests） | 314 passed（12-02 旧口径） | **415 passed / 43s，零失败** |
+| Studio pytest（tests + app/tests） | 314 passed（12-02 旧口径） | **415 passed / 43s，零失败**（P2 时点）；P4 后 **416 passed / 46s**（+deps 同步判据） |
 | tsc --noEmit / test:js / vite build | 零错 / 全绿 / 成功 | **零错 / 24 判据文件全绿 / 1.49s** |
 | cargo test --lib root_resolution | 3 passed | **全量 `cargo test --lib` 14 passed / 0 failed**（首编实测 ~4 分钟） |
-| p0_smoke.ps1 | 全链路过 | |
-| dev-web.ps1 -Smoke | 三条过 | |
+| p0_smoke.ps1 | 全链路过 | **PASS**（`engine_repo=D:\Work\projects\neolab\engine`、startup `ready`、路由全 200、400 拒绝与 `restart_required` 判据照旧） |
+| dev-web.ps1 -Smoke | 三条过 | **三条逐条过**：web exit=0 / m9 exit=0（GPU 8 条按闸跳过）/ pair exit=0（需 `-Listen lan`）；`-Dev` 链路通（build→服务→vite 5173→代理） |
 | Tier C（GPU window GO 时） | 13.9GB / 10.9s 同量级 | |
+| tauri build（NSIS release，P6 等价跑） | 从未跑过发布构建 | **成功**：release 编译 1m43s → `Neo Studio_0.1.0_x64-setup.exe` 2.02 MiB |

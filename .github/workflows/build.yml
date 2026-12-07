@@ -6,6 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# monorepo 口径：本 workflow 只管 studio/ 子树（引擎 lane 暂不进 CI，决定见 MERGE_PLAN P6；
+# 引擎侧本机纪律不变：fast lane + Tier B，门禁见 engine/RUNTIME.md）。
+# 三个 job 统一 working-directory: studio —— 子树内部相对布局与旧仓库一致，
+# 命令面逐条等价迁移；唯二的实改：typecheck 错调用修复（P2 发现）与 artifact 路径改仓库根相对。
+defaults:
+  run:
+    working-directory: studio
+
 jobs:
   service-tests:
     # 服务层单测不碰 GPU：引擎装不起来时服务照起，/engine/* 显式 503。
@@ -29,16 +37,17 @@ jobs:
           node-version: "22"
       - name: 装前端依赖
         run: npm --prefix web ci
+      # P2 发现的暗病修复：旧写法 `npm --prefix web exec -- tsc --noEmit` 里 npm exec 不改 CWD，
+      # tsc 在仓库根找不到 tsconfig、打 help 退出 1（旧 workflow 从未跑过发布构建，故未暴露）。
       - name: 类型检查
-        run: |
-          npm --prefix web install
-          npm --prefix web exec -- tsc --noEmit
+        run: npm --prefix web run typecheck
       - name: 构建前端
         run: npm --prefix web run build
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
-          path: web/dist
+          # upload-artifact 的 path 相对仓库根（不吃 job defaults 的 working-directory）
+          path: studio/web/dist
 
   desktop-windows:
     # 桌面壳只在 Windows 上打：WebView2 + NSIS 都是 Windows 侧的东西。
@@ -52,7 +61,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: desktop/src-tauri
+          # action 的路径相对仓库根解析（defaults 只作用于 run 步骤）
+          workspaces: studio/desktop/src-tauri
       - name: 装依赖
         run: npm install
       - name: 打 NSIS 安装器与便携 exe
@@ -65,5 +75,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: neo-studio-windows
-          path: dist
+          path: studio/dist
       # 未签名产物：SmartScreen 会拦「未知发布者」。要分发就得接代码签名。
