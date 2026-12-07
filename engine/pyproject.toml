@@ -1,7 +1,7 @@
 [project]
 name = "neolab"
 version = "0.1.0"
-description = "MiniMax-H3 self-engine validation lab (no ComfyUI runtime)"
+description = "Self-built image & video generation engine validation lab (no ComfyUI runtime)"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 dependencies = []

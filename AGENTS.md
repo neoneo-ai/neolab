@@ -1,6 +1,6 @@
 # AGENTS.md
 
-neolab：自研 H3 视频引擎（`engine/` 子树，包 `neolab`）+ 桌面与 Web 端（`studio/` 子树，包 `neostudio` + Tauri 2 壳），
+neolab：自研图像/视频生成引擎（`engine/` 子树，包 `neolab`）+ 桌面与 Web 端（`studio/` 子树，包 `neostudio` + Tauri 2 壳），
 一个仓库两个包。模型资产全在模型根（`NEO_MODEL_ROOT`，默认 `F:\models`），仓库只存路径索引、不复制大文件。
 
 ## 读顺序（权威源）

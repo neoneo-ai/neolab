@@ -1,6 +1,6 @@
 # neolab 引擎（engine 子树）
 
-自研 H3 视频引擎的验证实验室：不启动 ComfyUI，用公开 diffusers + comfy_kitchen 直接加载 `F:\models` 里现存的量化模型出片。结论校准"自研 vs Unsloth 集成 vs sd.cpp 子进程"的选型。
+自研图像/视频生成引擎的验证实验室：不启动 ComfyUI，用公开 diffusers + comfy_kitchen 直接加载 `F:\models` 里现存的量化模型出图/出片。结论校准"自研 vs Unsloth 集成 vs sd.cpp 子进程"的选型。
 
 文档导航在 [`docs/index.md`](docs/index.md)（分层 + 模块 → 代码 → 文档 → 证据）；
 验收证据按模块归档，索引在 [`reports/index.md`](reports/index.md)；

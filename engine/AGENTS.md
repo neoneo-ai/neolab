@@ -1,7 +1,7 @@
 # AGENTS.md
 
-neolab 引擎（monorepo `engine/` 子树）：自研 H3 视频引擎的验证实验室——不启动 ComfyUI，用公开 diffusers + comfy_kitchen
-直接加载 `F:\models` 里现存的量化模型出片；结论用于校准「自研 vs Unsloth 集成 vs sd.cpp 子进程」选型。
+neolab 引擎（monorepo `engine/` 子树）：自研图像/视频生成引擎的验证实验室——不启动 ComfyUI，用公开 diffusers + comfy_kitchen
+直接加载 `F:\models` 里现存的量化模型出图/出片；结论用于校准「自研 vs Unsloth 集成 vs sd.cpp 子进程」选型。
 
 ## 读顺序（权威源）
 
