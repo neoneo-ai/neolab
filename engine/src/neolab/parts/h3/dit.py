@@ -21,13 +21,19 @@ _qt_from = qt_from
 _module_and_name = module_and_name
 
 
-def _build_model(path, device, dtype):
+def _build_model(path, device, dtype, pruned_table=None):
     """默认 diffusers config 构图（meta config 的别名有坑：text_dim/timestep_input_dim 是
     TimestepEmbedding 内部维度，不能当 transformer 的 freq_dim/text_dim 用）。
-    权重注入按形状仲裁，config 不一致的派生值会在注入时报 shape 冲突。"""
+    权重注入按形状仲裁，config 不一致的派生值会在注入时报 shape 冲突。
+    `pruned_table` 非 None = pruned 档：标准骨架上原位换 rank-8 查表子模块
+    （`parts/h3/pruned.py:make_pruned`，不分叉 forward）。"""
     from diffusers.models.transformers.transformer_minimax_h3 import MiniMaxH3Transformer3DModel
 
-    return build_empty(MiniMaxH3Transformer3DModel, device=device, dtype=dtype)
+    model = build_empty(MiniMaxH3Transformer3DModel, device=device, dtype=dtype)
+    if pruned_table is not None:
+        from neolab.parts.h3.pruned import make_pruned
+        make_pruned(model, pruned_table)
+    return model
 
 
 def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int8=False,
@@ -40,8 +46,14 @@ def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int
       nvfp4 = nvfp4 码直挂 fp4 核（Blackwell）；
       bf16  = 全量反量化后前向（任何码制都跑得动，显存换正确性）。
     `int8=True` 是旧口径别名（等价 quant="int8"），保留给已验脚本。
+
+    pruned 档（header 有 `adaln_t_table` 且块内 adaln 入维 == 表秩）自动走 pruned 骨架：
+    查表按 fp32 单独落 buffer（主循环会 cast plain 张量，查表不行），其余键同一条注入路。
     """
-    model = _build_model(path, device, dtype)
+    from neolab.parts.h3.pruned import read_pruned_table
+
+    pruned_table = read_pruned_table(path)
+    model = _build_model(path, device, dtype, pruned_table=pruned_table)
     params = dict(model.named_parameters())
     mode = str(quant or ("int8" if int8 else "bf16")).lower()
 

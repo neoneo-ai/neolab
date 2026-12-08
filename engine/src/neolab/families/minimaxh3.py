@@ -29,11 +29,12 @@ from PIL import Image
 
 from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
                                           RoleSpec, SamplingSpec, register)
-from neolab.core.sampler import simple_sigmas
+from neolab.core.sampler import pi_flow_sigmas, simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
 from neolab.quant.mount import int4_supported, nvfp4_supported
+from neolab.parts.h3.adapter import load_adapter, release_adapter
 from neolab.parts.h3.tae import decode_video as tae_decode
 from neolab.parts.h3.tae import load_tae
 from neolab.parts.h3.te import load_tokenizer, te_meta
@@ -145,8 +146,10 @@ EMBEDS_CACHE = Path("reports") / "embeds"
 # 只挂 Linear.weight，VAE 是 conv 为主，引擎里没有 int8 卷积直算路。要 fp16 原文件在「视频 VAE」行显式选。
 VIDEO_VAE_FILE = "minimax_h3_video_vae_int8_convrot.safetensors"
 VIDEO_VAE_DEFAULT = rf"F:\models\vae\{VIDEO_VAE_FILE}"
-# 剪枝版把时间嵌入 MLP 换成了查表（`adaln_t_table`，前向走 `blocks.*.adaln_proj` 的 rank-8 表）：
-# 标准骨架没有这一支，装载侧按白名单放行（骨架侧 `time_embedder.*` 是死重，不参与前向）。
+# 剪枝版把时间嵌入 MLP 换成查表（`adaln_t_table` [table_size, rank-8]）：`dit.load_transformer`
+# 按 header 事实判定后走 pruned 骨架（parts/h3/pruned.py），查表按 fp32 单独落 buffer；
+# keymap 仍把它映射 None + 白名单放行（消费与跳过是两本账）。
+# 门压缩的 `to_gate_compress`（fasth3 一类）骨架无对应支，仍显式拒。
 PRUNED_ALLOWED = {"adaln_t_table"}
 
 
@@ -200,6 +203,82 @@ def variant_of(path):
     if ref:
         return "ref2va"
     return "unknown"
+
+
+# ---------------- 蒸馏 adapter 配对（pi-H3 一类；核心 validate_video 末尾调 validate_request） ----------------
+
+# pi-Flow 少步调度名：核心按 req.scheduler 透传，表形住家族声明（SamplingSpec.sigmas_by_scheduler）
+PI_FLOW = "pi_flow"
+# pi-H3 1.5 adapter 只验过的蒸馏步数（卡片口径 2/4 步）；其它步数 = 蒸馏轨迹外推，显式拒
+PI_FLOW_STEPS = (2, 4)
+
+
+def validate_request(req, v):
+    """pi-H3 蒸馏 adapter 的配对校验（装载前调用——拒绝不白装几十 GB 权重）。
+
+    配对纪律（全部显式 EngineError，不静默降级）：
+      1. `pi_flow` 调度只在带 adapter 时成立（少步格对基座模型没有依据）；
+      2. 带 adapter：scheduler 必须 pi_flow、steps ∈ {2, 4}、shift 必须出厂档
+         （adapter 在这张格上蒸馏，换格 = 口径外）；
+      3. 基座必须 pruned 档（header 事实：`adaln_t_table` + adaln 入维 == 表秩）——
+         标准骨架显式拒（adapter 的 adaln 覆盖是 rank-8 形状，装载侧也会形状仲裁，
+         这里是早失败：不等 TE/DiT 装完）；
+      4. ref2va 变体与全参考输入（refs）都拒——adapter 只训了文本/首帧/尾帧条件面
+         （卡片口径），全参考不在验收范围。
+    """
+    from neolab.core import registry
+    from neolab.parts.h3.pruned import is_pruned_header
+    from neolab.quant.header import read_header
+
+    models = dict(req.models or {})
+    adapter = str(models.get("adapter") or "").strip()
+    if req.scheduler == PI_FLOW and not adapter:
+        raise EngineError(
+            "request_invalid",
+            f"{PI_FLOW} 调度只在蒸馏 adapter 下成立（少步 sigma 表对基座模型没有依据）——"
+            f"带 --model adapter=<pi-H3 文件> 再用这个调度，或回 scheduler=simple")
+    if not adapter:
+        return
+    if req.scheduler != PI_FLOW:
+        raise EngineError(
+            "request_invalid",
+            f"蒸馏 adapter 只在 {PI_FLOW} 调度下成立（收到 scheduler={req.scheduler!r}）——"
+            f"加 --scheduler {PI_FLOW}（步数只收 {list(PI_FLOW_STEPS)}）")
+    if int(req.steps) not in PI_FLOW_STEPS:
+        raise EngineError(
+            "request_invalid",
+            f"pi-H3 adapter 只收 steps={list(PI_FLOW_STEPS)}（收到 {req.steps}）——"
+            f"蒸馏轨迹只在这两档校准，其它步数 = 口径外产物")
+    if req.shift is not None and float(req.shift) != float(v.get("shift", 12.0)):
+        raise EngineError(
+            "request_invalid",
+            f"adapter 在出厂 shift={v.get('shift')} 的格上蒸馏，收到 --shift {req.shift}")
+    used_refs = [k for k in ("ref_images", "ref_videos", "ref_audios")
+                 if list(getattr(req, k, None) or [])]
+    if used_refs:
+        raise EngineError(
+            "request_invalid",
+            f"pi-H3 adapter 只训了文本/首帧/尾帧条件面，全参考（{'+'.join(used_refs)}）"
+            f"不在验收范围——请用不带 adapter 的基座（scheduler=simple）跑参考")
+    dit_name = str(models.get("dit") or "").strip()
+    if not dit_name:
+        dit_name = next((r.default for r in MINIMAXH3.roles if r.role == "dit"), "")
+    try:
+        dit_path = registry.resolve_model("dit", dit_name)
+        header = read_header(str(dit_path))
+    except EngineError:
+        return                      # 解析失败由 resolve_models 稍后显式报，这里不抢跑
+    if not is_pruned_header(header):
+        raise EngineError(
+            "adapter_base_not_pruned",
+            f"{Path(str(dit_path)).name} 是标准骨架（无 adaln_t_table 查表，或 adaln 入维 ≠ 表秩）"
+            f"—— pi-H3 adapter 只配 pruned 档权重（minimax_h3_*_pruned_int8_convrot 一类）；"
+            f"显式 --model dit=<pruned 文件> 再试")
+    if variant_of(dit_path) == "ref2va":
+        raise EngineError(
+            "request_invalid",
+            "pi-H3 adapter 只训了文本/首帧/尾帧条件面，ref2va（全参考）变体不在验收范围——"
+            "请用 fl2va pruned 件")
 
 
 
@@ -267,8 +346,8 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                                   f"（{exc}）") from exc
             raise
         # 骨架无家可归的权重键 = 架构变体：显式失败，不许"装得上就跑"（跑了就是少一整支）。
-        # 白名单只有一条：剪枝版把时间嵌入 MLP 换成了 `adaln_t_table` 查表（前向走
-        # `blocks.*.adaln_proj`，标准骨架的 time_embedder 是死重），这是已验口径。
+        # 白名单只有一条：剪枝版的 `adaln_t_table` —— 它已被 pruned 骨架消费（fp32 查表
+        # buffer，parts/h3/pruned.py），keymap 仍走 None 映射，白名单保留（消费与跳过两本账）。
         extra = unmapped_variant_keys(pruned)
         if extra:
             raise EngineError(
@@ -964,6 +1043,31 @@ def release_loras(assets, state, device, dtype):
     return release_lora(model, (state or {}).get("state", []))
 
 
+def apply_adapters(assets, adapter_path, device, dtype):
+    """pi-H3 蒸馏 adapter 挂载（P2 生命周期与 LoRA 同：采样前挂，核心 finally 卸）。
+
+    adapter = rank-64 LoRA（前向旁路：基座 GEMM 逐位不变）+ 整权重覆盖（可还原 state 表），
+    键集/形状/格式全在 `parts/h3/adapter.py` 仲裁（两阶段：先全量校验后改动，
+    失败 = 显式 EngineError 且模型零改动）。配对校验（pruned 基座 / 步数 / 调度）在
+    `validate_request`，装载前就拒。
+    """
+    model = assets.get("dit")
+    if not model or not adapter_path:
+        return {"stats": {"file": "", "lora": 0, "overrides": 0, "scale": 1.0},
+                "state": []}
+    state = []
+    stats = load_adapter(str(adapter_path), model, device=device, state=state, scale=1.0)
+    return {"stats": stats, "state": state}
+
+
+def release_adapters(assets, state, device, dtype):
+    """卸前向旁路 + 回滚整权重覆盖（会话复用：下一发请求回到基座权重）。"""
+    model = assets.get("dit")
+    if not model:
+        return 0
+    return release_adapter(model, (state or {}).get("state", []))
+
+
 def te_detect(shapes):
     """TE 家族签名（H3 = Qwen3-VL-32B 截断 50 层 conditioner）：hidden 5120 档的截断解剖。
 
@@ -1004,13 +1108,18 @@ MINIMAXH3 = register(FamilySpec(
                     ("int8_convrot", "nvfp4", "int4_convrot")),
            RoleSpec("video_vae", True, VIDEO_VAE_FILE, ()),
            RoleSpec("audio_vae", True, "minimax_h3_audio_vae_fp32.safetensors", ()),
-           RoleSpec("tae", False, "taeh3.safetensors", ()),
-           RoleSpec("upscaler", False, "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors", ()),
-           RoleSpec("lora", False, "", ())),
+            RoleSpec("tae", False, "taeh3.safetensors", ()),
+            RoleSpec("upscaler", False, "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors", ()),
+            RoleSpec("lora", False, "", ()),
+            # pi-H3 蒸馏 adapter（LoRA + 整权重覆盖，配对校验在 validate_request）
+            RoleSpec("adapter", False, "", ())),
     latent=LatentSpec(latent_channels=VIDEO_CHANNELS, spatial_down=16, patch=2, align=32,
                       temporal_down=5, frames_chunk=17, frames_base=5),
-    sampling=SamplingSpec(shift=12.0, kernels=("euler",), schedulers=("simple",),
+    sampling=SamplingSpec(shift=12.0, kernels=("euler",), schedulers=("simple", "pi_flow"),
                           sigmas=lambda steps, tokens, shift: simple_sigmas(steps, shift),
+                          # pi-Flow 少步格（pi-H3 adapter 的蒸馏口径）：raw 均匀 + 末步收缩 +
+                          # shift；音频表沿用核心 time_shift_sigma(12→3) 链（与参照档逐位同）
+                          sigmas_by_scheduler={"pi_flow": lambda steps, tokens, shift: pi_flow_sigmas(steps, shift)},
                           cfg_min=1.0, cfg_max=1.0,
                            # 出厂 20 步：H3 不是少步蒸馏档，8 步只对 turbo 权重或加 LoRA 成立；
                            # 常规权重的出片口径 = 20 步（krea2 是 turbo，仍 8 步）
@@ -1028,6 +1137,7 @@ MINIMAXH3 = register(FamilySpec(
                               keyframe_anchors=True, references=True, ref_images=True, ref_videos=True, ref_audios=True,
                               negative_cfg=False,
                               lora=True, tae_preview=True, latent_upscale=True,
+                              distill_adapter=True,
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
     budget_peak_mib=16000,
@@ -1058,6 +1168,10 @@ MINIMAXH3 = register(FamilySpec(
     decode_video=decode_video,
     apply_loras=apply_loras,
     release_loras=release_loras,
+    apply_adapters=apply_adapters,
+    release_adapters=release_adapters,
+    adapter_role="adapter",
+    validate_request=validate_request,
     lora_detect=lora_signature,
     te_detect=te_detect,
     vae_detect=vae_detect,

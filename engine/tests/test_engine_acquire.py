@@ -239,13 +239,13 @@ def test_plan_family_source_selection_and_filters(tmp_path):
 
 
 def test_plan_family_hf_source_url(tmp_path):
-    """HF 源直链走 resolve/main，端点可换镜像（与 Studio hub 同口径）。"""
+    """HF 源直链走 resolve/main（不带 /models/ 前缀——该形态实测 404），端点可换镜像。"""
     item = fake_item(source="huggingface", path="vae/a.safetensors")
     settings = acquire.AcquireSettings(source="huggingface",
                                        hf_endpoint="https://hf-mirror.com")
     plan = acquire.plan_family("fam1", settings=settings, root=tmp_path,
                                catalog=fake_catalog(item))
-    assert plan[0]["url"] == ("https://hf-mirror.com/models/org/repo/resolve/main/"
+    assert plan[0]["url"] == ("https://hf-mirror.com/org/repo/resolve/main/"
                               "vae/a.safetensors")
 
 

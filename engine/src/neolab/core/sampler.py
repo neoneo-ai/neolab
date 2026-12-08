@@ -128,6 +128,28 @@ def simple_sigmas(steps, shift, table=1000):
     return out
 
 
+def pi_flow_sigmas(steps, shift, max_raw_t=1.0, final_scale=0.5):
+    """pi-Flow v2 少步 sigma 表（蒸馏 adapter 口径，2/4 步档）：raw 均匀格 + 末步收缩 + shift + 补 0。
+
+    逐位口径 = LakonLab `FlowEulerODEScheduler.set_timesteps`（Apache-2.0）：
+      endpoint = (max_raw_t - 0)·final_scale / (steps - 1 + final_scale)      （min_raw_t = 0）
+      raw = linspace(max_raw_t, endpoint, steps)（float64）
+      σ' = s·σ/(1+(s-1)σ)（与 simple_sigmas 表值同一变换），末端补 0。
+    与 simple 表的差别：simple 在 shift 域均匀取 1000 步表，这里在 raw 域均匀且末步按
+    final_scale 收缩——少步蒸馏轨迹按这张格校准。步数合法性（adapter 只验过的档）由
+    家族侧执法，这里只管表形。音频流沿用核心既有链：对视频表做 `time_shift_sigma`
+    平移 = 对同一条 raw 格单独 shift（数学恒等，黄金值测试执法）。
+    """
+    if steps < 1:
+        raise EngineError("steps_invalid", f"steps={steps} 必须 >= 1")
+    n = int(steps)
+    endpoint = max_raw_t * final_scale / (n - 1 + final_scale)
+    raw = torch.linspace(max_raw_t, endpoint, n, dtype=torch.float64).tolist()
+    out = [float(shift * r / (1.0 + (shift - 1.0) * r)) for r in raw]
+    out.append(0.0)
+    return out
+
+
 def time_shift_sigma(sigma, from_shift, to_shift):
     """ComfyUI 同款 sigma 平移：σ' = s2·b/(1+(s2-1)b)，b 为 s1 域的反演底。
 

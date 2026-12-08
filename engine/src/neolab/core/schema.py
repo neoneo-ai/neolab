@@ -365,8 +365,14 @@ def validate_video(req, spec):
         raise EngineError("capability_unsupported",
                           f"{spec.id} 是双流家族，音轨恒出（audio=False 无意义）")
     video_tokens = lt * lh * lw // spec.latent.patch ** 2
-    return {"req": req, "spec": spec, "shift": shift, "shift_audio": shift_audio,
-            "grid": (lt, lh, lw), "tokens": video_tokens,
-            "decoded_frames": spec.latent.video_frames(lt), "fps": int(req.fps),
-            "anchors": anchors, "keyframe_noise": float(req.keyframe_noise),
-            "refs": refs}
+    v = {"req": req, "spec": spec, "shift": shift, "shift_audio": shift_audio,
+         "grid": (lt, lh, lw), "tokens": video_tokens,
+         "decoded_frames": spec.latent.video_frames(lt), "fps": int(req.fps),
+         "anchors": anchors, "keyframe_noise": float(req.keyframe_noise),
+         "refs": refs}
+    # 家族级配对校验（adapter ⇔ scheduler ⇔ steps ⇔ 基座架构档）：规则住家族声明，
+    # 核心只保证在装载前调用——拒绝不白装权重。
+    validate = getattr(spec, "validate_request", None)
+    if validate is not None:
+        validate(req, v)
+    return v

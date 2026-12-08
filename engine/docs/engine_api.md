@@ -92,8 +92,9 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
   `--sampler` `--scheduler` `--shift` `--model 角色=名`（可重复）`--lora 路径[:强度]`（可重复，
   按**最后一个**冒号切强度，Windows 盘符不碎）`--out-prefix` `--quant` `--check-determinism`。
 - `--dit` `--te` `--vae` 是**公共角色简写位**，等价 `--model 角色=路径`；两处同写同一角色时
-  **简写位赢**。家族专有角色（`video_vae` `audio_vae` `tae` `upscaler` `first_frame_vae`）没有简写位，
-  一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 = 引擎侧显式拒（`model_role_unknown`）。
+  **简写位赢**。家族专有角色（`video_vae` `audio_vae` `tae` `upscaler` `first_frame_vae` `adapter`）
+  没有简写位，一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 = 引擎侧显式拒
+  （`model_role_unknown`）。
 - 出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--attn` `--residency`
   `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--no-audio`
   `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）。
@@ -225,6 +226,40 @@ neolab job <job_id>
   `segmented`（走行切片落进融合权重的条目数）与 `sources`（这一发的 LoRA 文件名清单）两条明细。
 - **备图不在引擎契约里**：扩图的 pad/scale 是调用方工具（`core/image_prep.py` 的
   `pad_for_outpaint` / `scale_to_total_pixels` / `outpaint_canvas`），产出当第 1 张参考图传进 `refs`。
+
+## 蒸馏 adapter（pi-H3，`pi_flow` 调度）
+
+MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5 非 DWD 档）——与 LoRA
+分开的注入面：adapter = rank-64 LoRA（前向旁路）+ 整权重覆盖（AdaLN/输出头），请求面是
+**角色** `adapter`（`models.adapter` / `--model adapter=<名>`），不是 `lora` 条目表。
+
+- **配对纪律（装载前执法，全部显式拒、不静默降级）**：
+  - `pi_flow` 调度只在带 adapter 时成立（少步 sigma 表对基座模型没有依据）；
+    带 adapter 时：`scheduler=pi_flow`、`steps ∈ {2, 4}`、`shift` 必须出厂档（12）——
+    adapter 在这张格上蒸馏，换格 = 口径外；
+  - 基座必须 **pruned 档**（header 事实：`adaln_t_table` 查表 + AdaLN 入维 == 表秩；
+    本机 `minimax_h3_fl2va_pruned_int8_convrot.safetensors` 一档）——标准骨架 =
+    `adapter_base_not_pruned`；
+  - ref2va 变体与全参考输入（refs）都拒——adapter 只训了文本/首帧/尾帧条件面。
+- **sigma 表**（`core/sampler.py:pi_flow_sigmas`，逐位口径 = LakonLab `FlowEulerODEScheduler`，
+  Apache-2.0）：raw `linspace(1.0, 0.5/(n-0.5), n)` → shift(12) → 末端补 0；音频表走核心
+  既有 `time_shift_sigma(12→3)` 链（与对同一 raw 格单独 shift3 数学恒等，黄金值测试执法）。
+- **装载**（`parts/h3/adapter.py`）：两阶段（先全量键集/形状/格式校验后改动，失败零残留）；
+  LoRA 走前向旁路（基座 GEMM 逐位不变，无 alpha 键 → 强度 = 1.0，与 peft `alpha=rank` 同语义），
+  覆盖 dtype 跟随目标参数 + 可还原 state 表；生命周期与 LoRA 同纪律
+  （`apply_adapters` → 采样 → `finally release_adapters`，会话复用：下一发不带 adapter
+  回到基座）。期望键集 = 357 键（300 LoRA + 57 覆盖），多键/缺键 = `adapter_keys_mismatch`。
+- **pruned 骨架**（`parts/h3/pruned.py`）：pruned 件在标准骨架上原位换子模块（查表 embedder +
+  rank-8 AdaLN，无 silu），不分叉 forward；`adaln_t_table` 按 fp32 单独落 buffer。
+  pruned 档不带 adapter 也能跑（骨架独立可用，`reuse` 验收腿执法）。
+- **`metrics.adapter`** = `{file, lora, overrides, scale}`；无 adapter 时空表
+  （阶段机 `adapter_stats_empty()`）。
+- **取件**：`neolab download minimax_h3 --role adapter`（双源 ModelScope/HuggingFace
+  `Lakonik/pi-H3`，落 `loras/pi_h3/pi_h3_1_5_{2,4}step_adapter.safetensors`，sha256 pin，
+  源条目 `dest_name` 解决 HF 子目录通用 basename 撞名）；许可 = MiniMax H3 Community
+  License（与 H3 权重同口径，本地运行 OK）。
+- **能力位**：`capabilities.distill_adapter`（manifest 透出）；`adapter` 角色住家族 roles 表。
+- 未接：DWD 档（像素头，另一刀）与 pi-H3 1.0 —— 验收证据与后续项见 `reports/h3/pi_h3.md`。
 
 ## LoRA 家族识别（`registry.lora_family`）
 
@@ -649,12 +684,12 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 | `frames`           | int    | 22        | 解码帧数，`17n+5` 网格；越出家族时长窗 = `frames_invalid`  |
 | `fps`              | int    | 24        | 只写进容器，不改采样（1..240）                             |
 | `seed`             | int    | 0         |                                                            |
-| `steps`            | int    | 20        | 1..150；8 步只对 turbo 权重或加 LoRA 成立                    |
+| `steps`            | int    | 20        | 1..150；8 步只对 turbo 权重或加 LoRA 成立；带蒸馏 adapter 只收 2/4（见「蒸馏 adapter」） |
 | `cfg`              | float  | 1.0       | H3 窗口 `[1.0, 1.0]`，越界 = `cfg_out_of_range`            |
 | `sampler`          | string | `"euler"` | 必须在家族 `sampling.kernels` 内                           |
-| `scheduler`        | string | `"simple"`| 必须在家族 `sampling.schedulers` 内                        |
+| `scheduler`        | string | `"simple"`| 必须在家族 `sampling.schedulers` 内（H3 另有 `pi_flow`：蒸馏 adapter 专用少步格） |
 | `shift`            | float  | null      | null = 家族 `video_sampling.shift_video`（H3 是 12.0）     |
-| `models`           | dict   | `{}`      | role -> 相对模型文件名（`dit/te/video_vae/audio_vae/tae/upscaler/lora`） |
+| `models`           | dict   | `{}`      | role -> 相对模型文件名（`dit/te/video_vae/audio_vae/tae/upscaler/lora/adapter`） |
 | `lora`             | list   | `[]`      | 需要 `lora=True`                                           |
 | `quant`            | string | `"int8"`  | DiT 装载档：合法值在家族 `quant_formats` 内（H3 = `int8`/`bf16`；`int8` = int8-GEMM 直算，`bf16` = 反量化后前向） |
 | `tae`              | bool   | false     | taeh3 预览解码（跳过视频 VAE），需要 `tae_preview=True`；`false` 时解码阶段不装 TAE 角色 |
@@ -740,7 +775,7 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 
 | code                      | 触发点                                   |
 | ------------------------- | ---------------------------------------- |
-| `request_invalid`         | prompt 空、steps 越界、参考路径为空      |
+| `request_invalid`         | prompt 空、steps 越界、参考路径为空、adapter 配对违规（steps/scheduler/shift/refs 任一） |
 | `request_field_unknown`   | 请求体出现契约外字段                     |
 | `family_unsupported`      | 请求家族与权重家族不一致、家族未注册     |
 | `family_ambiguous`        | `auto` 反解命中多个家族                  |
@@ -789,6 +824,10 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `lora_form_unsupported`   | LoKr 形态不在注入契约里（`lokr_t2` Tucker / `lokr_factor` / 部件不成对） |
 | `lora_family_unsupported` | LoRA 键签名无匹配家族（识别出口，见「LoRA 家族识别」） |
 | `lora_family_ambiguous`   | LoRA 键同时命中多个家族，需显式指定目标家族 |
+| `adapter_unsupported`     | adapter 文件不是 pi-H3 原生名形态（键集/格式校验，见「蒸馏 adapter」） |
+| `adapter_keys_mismatch`   | adapter 键集与期望不符（缺键 = 半截，多键 = 未验收形态如 DWD） |
+| `adapter_shape_mismatch`  | adapter 与骨架形状不吻合（典型 = 标准骨架配 pruned adapter） |
+| `adapter_base_not_pruned` | 带 adapter 的请求基座不是 pruned 档（需 `adaln_t_table` + rank-8 AdaLN） |
 | `te_family_unsupported`   | TE 形状签名无匹配家族（识别出口，见「TE / VAE 家族识别」） |
 | `te_family_ambiguous`     | TE 形状同时命中多个家族，需显式指定目标家族 |
 | `vae_family_unsupported`  | VAE 形状签名无匹配家族（识别出口） |

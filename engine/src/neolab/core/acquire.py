@@ -83,12 +83,14 @@ def clean_endpoint(endpoint: str) -> str:
 
 def source_url(source: str, repo: str, path: str,
                hf_endpoint: str = DEFAULT_HF_ENDPOINT) -> str:
-    """双源直链：MS 走 resolve/master，HF 走 resolve/main（端点可换镜像）—— 与 Studio hub 同口径。"""
+    """双源直链：MS 走 resolve/master；HF 走 resolve/main（**不带** /models/ 前缀——
+    2026-12 实测 huggingface.co/models/<repo>/resolve/... 一律 404，正确形态是
+    <endpoint>/<repo>/resolve/main/<path>，repo 大小写不敏感）。端点可换镜像。"""
     repo = str(repo).strip().strip("/")
     path = str(path).strip().strip("/")
     if source == "modelscope":
         return f"{MS_BASE}/models/{repo}/resolve/master/{quote(path)}"
-    return f"{clean_endpoint(hf_endpoint)}/models/{repo}/resolve/main/{quote(path)}"
+    return f"{clean_endpoint(hf_endpoint)}/{repo}/resolve/main/{quote(path)}"
 
 
 def source_headers(settings: AcquireSettings) -> dict:
@@ -403,6 +405,9 @@ def plan_family(family, role="", all_roles=False, settings=None, root=None,
     落点 = 模型根 / category / 源文件名（仓库名原样保留、不改名 —— 改名会让
     「这发文件在仓库里到底是哪一发」失去对账；与内核出厂名不同时出图显式传
     `--model 角色=<名>`，对账看条目的 `factory_file` 字段）。
+    例外：source 条目可带可选 `dest_name`（HF 子目录里 basename 是通用的
+    `diffusion_pytorch_model.safetensors`，同 category 多条目会撞名）——落位用它，
+    对账不变（repo/path/sha256 都还在条目里）。
     """
     _ensure_acquire_allowed()
     settings = settings or resolve_settings()
@@ -443,12 +448,13 @@ def plan_family(family, role="", all_roles=False, settings=None, root=None,
                                       "或从仓库取件后手动放进落点目录"})
             plan.append(entry)
             continue
+        landed = src.get("dest_name") or Path(src["path"]).name
         entry.update({"status": "planned",
-                      "name": Path(src["path"]).name,
+                      "name": landed,
                       "factory_file": item["files"][0],
                       "url": source_url(settings.source, src["repo"], src["path"],
                                         settings.hf_endpoint),
-                      "dest": str(root / item["category"] / Path(src["path"]).name)})
+                      "dest": str(root / item["category"] / landed)})
         _check_dest(Path(entry["dest"]), root, item)
         plan.append(entry)
     return plan

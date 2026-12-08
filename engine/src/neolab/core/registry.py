@@ -33,6 +33,8 @@ ROLE_DIRS = {
     "vae": ["vae", "vae_approx"],
     "tae": ["vae_approx"],
     "lora": ["loras"],
+    # 蒸馏 adapter（pi-Flow 一类：LoRA + 整权重覆盖，配对校验在家族侧）与 LoRA 同目录
+    "adapter": ["loras"],
     # 视频角色（M7）：视频/音频 VAE 与 latent upscaler 都在 vae 目录下
     "video_vae": ["vae", "vae_approx"],
     "audio_vae": ["vae"],

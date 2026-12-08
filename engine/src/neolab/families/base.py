@@ -118,6 +118,11 @@ class SamplingSpec:
     # 出厂档不是一回事，写死在前端就是每个家族一张卡。`GenerateRequest.steps` 是**请求契约**的
     # 默认（不填步数时的值），UI 的出厂档是**这一族的实测值**，两份口径不混用。
     default_steps: int = 0
+    # 按 scheduler 分表的 sigma 口径（家族声明）：核心按 `req.scheduler` 取表，取不到落
+    # 回 `sigmas`。用途 = 少步蒸馏格（pi-Flow 均匀 raw 格）与出厂格（simple 1000 步表）
+    # 共存于一族：kernel 不变（euler），变的只是表形。scheduler 名是通用词表（家族自报），
+    # 核心不写表内容也不写调度器语义。
+    sigmas_by_scheduler: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -141,6 +146,11 @@ class Capabilities:
     ref_videos: bool = False        # 视频参考（≤3）：24fps/17n+5 -> VAE 条件行 + 时间戳视觉块
     ref_audios: bool = False        # 音频参考（≤3）：audio VAE mode -> 音频条件行
     latent_upscale: bool = False    # latent 空间上采样后再解码
+    # 蒸馏 adapter（pi-H3 一类：rank LoRA + 整权重覆盖 + 配对校验）。与 `lora` 分开立位：
+    # adapter 带基座架构绑定（pruned 档）与调度/步数配对（家族 `validate_request` 执法），
+    # 不是"任意权重可挂"的通用注入。角色名住家族声明（`FamilySpec.adapter_role`），
+    # 核心只按声明取路径、调钩子。
+    distill_adapter: bool = False
 
     def to_dict(self):
         return {f: getattr(self, f) for f in self.__dataclass_fields__}
@@ -202,6 +212,23 @@ class FamilySpec:
     # 永久改权重（bake）与缓存复用天然冲突 —— 引擎路径不认 bake，bake 留在 tools/ 脚本。
     apply_loras: Callable | None = None
     release_loras: Callable | None = None
+    # ---- 蒸馏 adapter 钩子（pi-H3 一类）：生命周期与 LoRA 同纪律（apply → 采样 → finally release）----
+    #   apply_adapters(assets, adapter_path, device, dtype) -> {"stats": {...}, "state": [...]}
+    #   release_adapters(assets, state, device, dtype) -> None
+    # 与 LoRA 的差别在请求面：adapter 是**角色**（`adapter_role` 声明，`--model 角色=名` 进
+    # `req.models`，`resolve_models` 解析成路径），不是 `req.lora` 条目表——adapter 带基座
+    # 架构绑定与调度/步数配对（`validate_request` 执法），语义不是"任意权重可挂"。
+    # 注入数学全在家族件（`parts/h3/adapter.py`）：两阶段（先全量校验后改动，失败零残留）、
+    # 可还原 state 表、会话复用纪律同 LoRA。
+    adapter_role: str = ""
+    apply_adapters: Callable | None = None
+    release_adapters: Callable | None = None
+    # ---- 请求级配对校验钩子：核心在 `validate_video` 声明式检查之后、**装载之前**调用 ----
+    #   validate_request(req, v) -> None（不合 = 抛 EngineError）
+    # 配对规则是家族知识（哪个 scheduler 配哪种 adapter、步数收哪几档、基座须什么架构档、
+    # 哪些条件面没验收），核心不写规则、只保证调用时机——拒绝发生在装载前，不白装几十 GB
+    # 权重再拒。图像侧暂不接（媒体家族按需自接）。
+    validate_request: Callable | None = None
     # ---- LoRA 家族签名（只识别，不注入）：家族自己认自己的 LoRA 键形 ----
     #   lora_detect(keys) -> bool —— 前缀、尾巴、族间互斥的负标记全在家族件里
     #   （`parts/<资产>/lora.py`），核心侧只遍历已注册家族收集命中（`registry.lora_family`），

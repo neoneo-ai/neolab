@@ -68,7 +68,11 @@ def _sources(raw) -> list:
             size_bytes = 0
         out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
                     "sha256": digest if _SHA256_RE.match(digest) else "",
-                    "size_bytes": max(0, size_bytes)})
+                    "size_bytes": max(0, size_bytes),
+                    # 可选落位名：HF 仓库子目录里 basename 常是通用的
+                    # `diffusion_pytorch_model.safetensors`，同 category 多条目会撞名；
+                    # 缺省 = 远端 basename（既有条目行为逐位不变），对账仍看 repo/path/sha256
+                    "dest_name": _text(entry.get("dest_name"), 200)})
     return out
 
 

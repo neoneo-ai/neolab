@@ -64,6 +64,12 @@ class StageRunner:
         self.dit_residency = "off"
         self.dit_pinned = False
         self.lora_stats = lora_stats_empty()
+        # 蒸馏 adapter（pi-Flow 一类）：角色名由家族声明（`adapter_role`，空 = 这族没有 adapter
+        # 面），核心只按声明从解析结果取路径——角色词表不住核心（R1）。
+        self.adapter_role = str(getattr(self.spec, "adapter_role", "") or "")
+        self.adapter_path = (str((self.paths or {}).get(self.adapter_role) or "")
+                             if self.adapter_role else "")
+        self.adapter_stats = adapter_stats_empty()
 
         self.session.info["stages"] = []
         self.session.info["peak_bytes"] = 0
@@ -169,20 +175,32 @@ class StageRunner:
 
     def sampling(self, run):
         """采样阶段：`run(assets)` 由媒体侧给（出图 = prepare_latent + sample，出片 =
-        prepare_streams + sample_streams）。LoRA 只在这段生效，卸钩由 `finally` 保证。"""
+        prepare_streams + sample_streams）。LoRA 与蒸馏 adapter 只在这段生效，
+        卸钩由 `finally` 保证（adapter 先卸 = apply 的逆序）。"""
         state = None
         if self.loras and self.spec.apply_loras is not None:
             with self.timing.span("lora.apply"):
                 state = self.spec.apply_loras(self.assets, self.req, self.device, self.dtype)
             self.session.snapshot("lora_apply")
         self.lora_stats = state["stats"] if state is not None else lora_stats_empty()
+        adapter_state = None
+        if self.adapter_path and getattr(self.spec, "apply_adapters", None) is not None:
+            with self.timing.span("adapter.apply"):
+                adapter_state = self.spec.apply_adapters(self.assets, self.adapter_path,
+                                                         self.device, self.dtype)
+            self.session.snapshot("adapter_apply")
+        self.adapter_stats = dict((adapter_state or {}).get("stats") or adapter_stats_empty())
         try:
             with self.timing.span("sampling"):
                 # 运行期显存兜底：预门槛已降为预估提醒，采样期 OOM 由 run_guarded 落结构化
-                # 诊断（vram_oom）+ 完整卸载；非 OOM 异常原样穿透（LoRA 的 finally 照走）
+                # 诊断（vram_oom）+ 完整卸载；非 OOM 异常原样穿透（LoRA/adapter 的 finally 照走）
                 res = self.session.run_guarded(lambda: run(self.assets), "sampling",
                                                family=self.spec.id)
         finally:
+            if adapter_state is not None and self.spec.release_adapters is not None:
+                with self.timing.span("adapter.release"):
+                    self.spec.release_adapters(self.assets, adapter_state,
+                                               self.device, self.dtype)
             if state is not None and self.spec.release_loras is not None:
                 with self.timing.span("lora.release"):
                     self.spec.release_loras(self.assets, state, self.device, self.dtype)
@@ -231,3 +249,7 @@ def require_media_hooks(spec, *hooks):
 
 def lora_stats_empty():
     return {"targets": 0, "baked": 0, "bypass": 0, "unmapped": [], "forms": {}, "entries": []}
+
+
+def adapter_stats_empty():
+    return {"file": "", "lora": 0, "overrides": 0, "scale": 1.0}

@@ -129,7 +129,11 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
     def run(assets):
         prep = spec.prepare_streams(assets, req, cond, runner.device, runner.dtype)
         session.snapshot("streams")
-        sigmas_v = spec.sampling.sigmas(req.steps, v["tokens"], v["shift"])
+        # sigma 表按 req.scheduler 分派（家族 `sigmas_by_scheduler` 声明，取不到落回出厂表）：
+        # 少步蒸馏格与出厂格共存于一族时，kernel 不变（euler），变的只是表形。
+        sigmas_fn = ((spec.sampling.sigmas_by_scheduler or {}).get(req.scheduler)
+                     or spec.sampling.sigmas)
+        sigmas_v = sigmas_fn(req.steps, v["tokens"], v["shift"])
         sigmas_a = [time_shift_sigma(s, v["shift"], v["shift_audio"]) for s in sigmas_v]
         res = sample_streams(
             lambda i, sig, xs: spec.predict_streams(assets, xs, i, sig, cond, req,
@@ -199,6 +203,7 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "quant": req.quant, "tae": bool(req.tae), "upscale": float(req.upscale),
         "audio": bool(req.audio), "variant": variant,
         "lora": runner.lora_stats,
+        "adapter": runner.adapter_stats,
         "streams_shape": [list(x.shape) for x in res["x"]],
         "trajectory": res["trajectory"], "step_seconds": res["step_seconds"],
         "mean_step_seconds": res["mean_step_seconds"],

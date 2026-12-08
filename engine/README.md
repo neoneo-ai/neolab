@@ -15,7 +15,7 @@ agent 任务式 cookbook 在 [`skills/neolab/SKILL.md`](skills/neolab/SKILL.md)
 | --- | --- | --- | --- | --- |
 | 量化与挂载基座 | `src/neolab/quant/` | safetensors header 解剖、量化签名规则、挂载 4 原语、sidecar、model_index、dequant、gguf。**不含任何模型知识** | 完成（header 分类 + ComfyUI→diffusers keymap 覆盖率 100%） | `reports/quant/anatomy.md` |
 | 引擎核心运行时 | `src/neolab/core/` | 通用运行时：契约 / 注册表 / manifest / 采样生命周期 / 产物 / 串行作业 / aiohttp 服务 / CLI。**家族中立**（R1 执法：核心不写家族名） | 完成（7 条冒烟全 PASS） | `docs/engine_api.md` · `reports/engine-core/` |
-| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | t2va 双流（视频 + 音轨，`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样、运镜 LoRA bake | 完成（判定表 4 条全 PASS；24G 峰值 ≤10 GiB） | `reports/h3/` |
+| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | t2va 双流（视频 + 音轨，`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样、运镜 LoRA bake、pruned 骨架（rank-8 查表）+ pi-H3 蒸馏 adapter（pi_flow 2/4 步） | 完成（判定表 4 条全 PASS；24G 峰值 ≤10 GiB；pi-H3 验收见 `reports/h3/pi_h3.md`） | `reports/h3/` |
 | 图像引擎与家族（krea2 / q21） | `families/{krea2,qwen21}.py` + `parts/{krea2,q21}/` | 零 comfy import 出 Krea2 T2I 与 Qwen2.1 的 T2I / 参考编辑 / 扩图 / 局部编辑 / 控制图直连；对 diffusers 同权重参照逐步潜变量对账；LoRA 注入 | 完成（bf16 全步逐位同；int8 2304 token 达标） | `reports/images/` |
 | MOSS-Image 家族 | `families/moss.py` + `parts/moss/` | 识别面（签名 / cfg 反解 / LoRA 配对 / 解析期验宽）+ DiT 骨架与装载 + T2I 主路前向与 `predict` + Qwen3.5 条件塔接线 + LoRA 注入 + Flux2 AE builder | **进行中·preview**（本机全验真，卡在参图条件面 `ref_conditioning`） | `reports/moss/acceptance.md` · `reports/moss/lora.md` |
 | Z-Image 家族 | `families/z_image.py` + `parts/z_image/` | 识别面 + DiT 装载三档 + 主路前向与 9 步 Euler 采样链 + LoRA；TE(Qwen3-4B) 与 AE(Flux.1 16ch) 已接 | 完成（Tier A 528 passed / Tier B PASS；实测 832×1216/9 步 int8 常驻 5.86 GiB·0.367 s/步） | `docs/z_image.md` · `reports/perf/zimage_vs_comfyui.md` |
@@ -42,6 +42,8 @@ python -m neolab.core image --prompt "…" --size 1024x1024 --steps 8 --brief
 python -m neolab.core image --prompt "…" --family=<族id> --dry-run    # 只解析+校验，不占显存
 # 指定件与档（哪个槽放哪个文件）：--dit/--te/--vae 路径、--quant=nvfp4、--lora 路径[:强度]
 python -m neolab.core image --family=krea2 --quant=nvfp4 --dit=F:\models\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors --lora=F:\models\loras\krea2\Official\krea2_coolblue.safetensors:0.8 --steps 4
+# pi-H3 蒸馏 adapter（pruned 基座 + pi_flow 少步格，只收 2/4 步；配对违规显式拒）：
+python -m neolab.core video --model dit=minimax_h3_fl2va_pruned_int8_convrot.safetensors --model adapter=pi_h3_1_5_4step_adapter.safetensors --scheduler pi_flow --steps 4 --prompt "…"
 # 常驻服务上跑（会话复用 → 第二发起只走采样/解码段）：serve --port 8765，之后带 --base-url
 python -m neolab.core serve --port 8765
 python -m neolab.core image --base-url http://127.0.0.1:8765 --prompt "…" --progress --brief

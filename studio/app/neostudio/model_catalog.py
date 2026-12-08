@@ -81,7 +81,9 @@ def _sources(raw) -> list:
             size_bytes = 0
         out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
                     "sha256": digest if _SHA256_RE.match(digest) else "",
-                    "size_bytes": max(0, size_bytes)})
+                    "size_bytes": max(0, size_bytes),
+                    # 照引擎 `catalog._sources` 同口径透传可选落位名（缺省空 = 远端 basename）
+                    "dest_name": _text(entry.get("dest_name"), 200)})
     return out
 
 

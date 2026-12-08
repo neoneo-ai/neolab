@@ -19,6 +19,7 @@ from neolab.families import FAMILIES
 from neolab.families.base import EngineError
 from neolab.core.pipeline import (
     StageRunner,
+    adapter_stats_empty,
     lora_stats_empty,
     require_media_hooks,
 )
@@ -301,6 +302,65 @@ def test_no_lora_means_no_hooks_touched():
     runner, session, _ = run_skeleton(spec=spec)
     assert calls == [] and "lora_apply" not in session.info["stages"]
     assert runner.lora_stats == lora_stats_empty()
+
+
+# ---------------------------------------------------------------- 2b 蒸馏 adapter 生命周期
+ADAPTER_STAGE = "adapter_apply"    # 仅带 adapter 角色路径时出现（与 lora_apply 同纪律）
+
+
+def test_adapter_apply_and_release_pair_around_sampling():
+    calls = []
+    spec = make_spec(adapter_role="adapter",
+                     apply_adapters=lambda a, p, d, dt: calls.append(("apply", p)) or
+                     {"stats": {"file": "a.safetensors", "lora": 3, "overrides": 2,
+                                "scale": 1.0}},
+                     release_adapters=lambda a, s, d, dt: calls.append("release"))
+    paths = dict(PATHS, adapter="a.safetensors")
+    runner, session, _ = run_skeleton(spec=spec, req=make_req(), paths=paths)
+    assert calls == [("apply", "a.safetensors"), "release"]
+    assert runner.adapter_stats == {"file": "a.safetensors", "lora": 3, "overrides": 2,
+                                    "scale": 1.0}
+    assert ADAPTER_STAGE in session.info["stages"]
+
+
+def test_adapter_release_is_guaranteed_when_sampling_fails():
+    calls = []
+    spec = make_spec(adapter_role="adapter",
+                     apply_adapters=lambda a, p, d, dt: calls.append("apply") or {"stats": {}},
+                     release_adapters=lambda a, s, d, dt: calls.append("release"))
+    paths = dict(PATHS, adapter="a.safetensors")
+
+    def boom(assets):
+        raise EngineError("cuda_oom", "显存爆了")
+
+    with pytest.raises(EngineError) as exc:
+        run_skeleton(spec=spec, req=make_req(), run=boom, paths=paths)
+    assert exc.value.code == "cuda_oom"
+    assert calls == ["apply", "release"]              # 失败也必卸（会话复用前提）
+
+
+def test_no_adapter_path_means_hooks_untouched():
+    calls = []
+    spec = make_spec(adapter_role="adapter",
+                     apply_adapters=lambda a, p, d, dt: calls.append("apply"),
+                     release_adapters=lambda a, s, d, dt: calls.append("release"))
+    runner, session, _ = run_skeleton(spec=spec)      # PATHS 无 adapter 键
+    assert calls == [] and ADAPTER_STAGE not in session.info["stages"]
+    assert runner.adapter_stats == adapter_stats_empty()
+
+
+def test_lora_and_adapter_release_in_reverse_apply_order():
+    calls = []
+    spec = make_spec(adapter_role="adapter",
+                     apply_loras=lambda a, r, d, dt: calls.append("lora_apply") or {"stats": {}},
+                     release_loras=lambda a, s, d, dt: calls.append("lora_release"),
+                     apply_adapters=lambda a, p, d, dt: calls.append("adapter_apply") or
+                     {"stats": {}},
+                     release_adapters=lambda a, s, d, dt: calls.append("adapter_release"))
+    req = make_req(lora=[{"path": "l.safetensors", "strength": 1.0}])
+    paths = dict(PATHS, adapter="a.safetensors")
+    run_skeleton(spec=spec, req=req, paths=paths)
+    assert calls == ["lora_apply", "adapter_apply", "adapter_release", "lora_release"]
 
 
 # ---------------------------------------------------------------- 3 卸载政策
