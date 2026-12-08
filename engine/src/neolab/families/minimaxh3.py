@@ -35,7 +35,8 @@ from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
 from neolab.quant.mount import int4_supported, nvfp4_supported
-from neolab.parts.h3.adapter import load_adapter, release_adapter
+from neolab.parts.h3.adapter import adapter_signature, load_adapter, release_adapter
+from neolab.parts.h3.adapter import adapter_variant as h3_adapter_variant
 from neolab.parts.h3.tae import decode_video as tae_decode
 from neolab.parts.h3.tae import load_tae
 from neolab.parts.h3.te import load_tokenizer, te_meta
@@ -657,7 +658,7 @@ def condition(assets, req, device, dtype):
             "capability_unsupported",
             "首尾帧锚点走 fl2va 的条件行（video VAE 编码 + 0.999 噪声 + 前置行），"
             "当前 dit 是 ref2va 权重；"
-            "请用 models.dit=minimax_h3_fl2va_int8_convrot.safetensors")
+            "请用 models.dit=minimax_h3_fl2va_pruned_int8_convrot.safetensors")
     if ref_specs and variant == "fl2va":
         raise EngineError(
             "capability_unsupported",
@@ -1201,10 +1202,11 @@ MINIMAXH3 = register(FamilySpec(
     id="minimax_h3",
     display="MiniMaxH3（双流 t2va + 首尾帧锚点，Qwen3-VL-32B TE + 视频/音频 VAE）",
     media="video",
-    # 出厂 DiT = fl2va（与视频冒烟 / 性能探针同一发）：t2va 走无参考腿、首尾帧锚点都吃它；
+    # 出厂 DiT = fl2va pruned（19.5GB，12GB 卡可吃；pi-H3 adapter / DWD 配对本就要求 pruned）：
+    # t2va 走无参考腿、首尾帧锚点都吃它；全量 fl2va（31.7GB）显存门槛高，作备选不默认；
     # 全参考（ref2va）是另一条训练目标的腿，UI 切到全参考模式时按变体过滤另选一发，
     # CLI 要 ref2va 显式给 models.dit（参考 + fl2va 权重 = 内核显式拒，不静默换）。
-    roles=(RoleSpec("dit", True, "minimax_h3_fl2va_int8_convrot.safetensors",
+    roles=(RoleSpec("dit", True, "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
                     ("int8_convrot", "fp8_scaled", "nvfp4", "int4_convrot", "w4a8_int8")),
            RoleSpec("te", True, "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
                     ("int8_convrot", "nvfp4", "int4_convrot")),
@@ -1221,8 +1223,11 @@ MINIMAXH3 = register(FamilySpec(
                           sigmas=lambda steps, tokens, shift: simple_sigmas(steps, shift),
                           # pi-Flow 少步格（pi-H3 adapter 的蒸馏口径）：raw 均匀 + 末步收缩 +
                           # shift；音频表沿用核心 time_shift_sigma(12→3) 链（与参照档逐位同）
-                          sigmas_by_scheduler={"pi_flow": lambda steps, tokens, shift: pi_flow_sigmas(steps, shift)},
-                          cfg_min=1.0, cfg_max=1.0,
+                           sigmas_by_scheduler={"pi_flow": lambda steps, tokens, shift: pi_flow_sigmas(steps, shift)},
+                           # 步数白名单透出（manifest `sampling.steps_by_scheduler`）：执法权威在
+                           # validate_request（adapter 只收 {2,4}），前端据此预收步数格与调度器选项
+                           steps_by_scheduler={"pi_flow": list(PI_FLOW_STEPS)},
+                           cfg_min=1.0, cfg_max=1.0,
                            # 出厂 20 步：H3 不是少步蒸馏档，8 步只对 turbo 权重或加 LoRA 成立；
                            # 常规权重的出片口径 = 20 步（krea2 是 turbo，仍 8 步）
                            default_steps=20),
@@ -1275,6 +1280,8 @@ MINIMAXH3 = register(FamilySpec(
     adapter_role="adapter",
     validate_request=validate_request,
     lora_detect=lora_signature,
+    adapter_detect=adapter_signature,
+    adapter_variant=h3_adapter_variant,
     te_detect=te_detect,
     vae_detect=vae_detect,
     vae_kind=vae_kind,

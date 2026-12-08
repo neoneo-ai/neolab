@@ -6,6 +6,8 @@
 
 口径：
 - 只填「有 path 且缺 sha256」的 source 条目（幂等可重跑）；已有 sha256 的不动（--force 重算）。
+- `source` 兼容字符串与列表（同内容镜像合源）：合源条目逐源回填；两源远端 sha 分叉 =
+  显式报出（一枚 sha256 pin 不住两发，需拆成两条条目），不静默覆盖。
 - HF：GET {endpoint}/api/models/{repo}/tree/main/{父目录} -> entries[].lfs.sha256 + size
   （safetensors 都是 LFS 件；非 LFS 没有 lfs.sha256 -> 留空，校验退字节数）。
 - ModelScope：GET {MS_BASE}/api/v1/models/{repo}/repo/files?Revision=master -> Data.Files[]
@@ -109,45 +111,53 @@ def main(argv=None) -> int:
         for src in item.get("sources") or []:
             if not isinstance(src, dict):
                 continue
-            source = str(src.get("source") or "").lower()
-            if args.source != "both" and source != args.source:
-                continue
-            path = str(src.get("path") or "").strip().strip("/")
-            repo = str(src.get("repo") or "").strip().strip("/")
-            if not path or not repo:
-                skipped += 1                      # 整仓条目：没有文件可校验
-                continue
-            if _norm_sha(src.get("sha256")) and not args.force:
-                skipped += 1                      # 已有 hash：不动
-                continue
-            try:
-                if source == "modelscope":
-                    dirname = path.rsplit("/", 1)[0] if "/" in path else ""
-                    key = (repo, dirname)
-                    if key not in ms_cache:
-                        ms_cache[key] = ms_dir_index(repo, dirname)
-                    info = ms_cache[key].get(path.lower())
-                elif source == "huggingface":
-                    dirname = path.rsplit("/", 1)[0] if "/" in path else ""
-                    key = (repo, dirname)
-                    if key not in hf_cache:
-                        hf_cache[key] = hf_tree_index(args.hf_endpoint, repo, dirname)
-                    info = hf_cache[key].get(path.lower())
-                else:
-                    missing.append((ident, source, "未知源"))
+            names = src.get("source")
+            names = names if isinstance(names, list) else [names]
+            for source in (str(n or "").lower() for n in names):
+                if args.source != "both" and source != args.source:
                     continue
-            except Exception as exc:
-                missing.append((ident, source, f"{type(exc).__name__}: {exc}"))
-                continue
-            time.sleep(0.3)
-            if not info:
-                missing.append((ident, source, f"仓库文件树里没找到 {path}"))
-                continue
-            old_sha = _norm_sha(src.get("sha256"))
-            src["sha256"] = old_sha or info["sha256"]
-            src["size_bytes"] = _norm_int(src.get("size_bytes")) or info["size"]
-            filled.append((ident, source, src["sha256"] or "(无 LFS sha)",
-                           src["size_bytes"]))
+                path = str(src.get("path") or "").strip().strip("/")
+                repo = str(src.get("repo") or "").strip().strip("/")
+                if not path or not repo:
+                    skipped += 1                      # 整仓条目：没有文件可校验
+                    continue
+                if _norm_sha(src.get("sha256")) and not args.force:
+                    skipped += 1                      # 已有 hash：不动
+                    continue
+                try:
+                    if source == "modelscope":
+                        dirname = path.rsplit("/", 1)[0] if "/" in path else ""
+                        key = (repo, dirname)
+                        if key not in ms_cache:
+                            ms_cache[key] = ms_dir_index(repo, dirname)
+                        info = ms_cache[key].get(path.lower())
+                    elif source == "huggingface":
+                        dirname = path.rsplit("/", 1)[0] if "/" in path else ""
+                        key = (repo, dirname)
+                        if key not in hf_cache:
+                            hf_cache[key] = hf_tree_index(args.hf_endpoint, repo, dirname)
+                        info = hf_cache[key].get(path.lower())
+                    else:
+                        missing.append((ident, source, "未知源"))
+                        continue
+                except Exception as exc:
+                    missing.append((ident, source, f"{type(exc).__name__}: {exc}"))
+                    continue
+                time.sleep(0.3)
+                if not info:
+                    missing.append((ident, source, f"仓库文件树里没找到 {path}"))
+                    continue
+                old_sha = _norm_sha(src.get("sha256"))
+                if old_sha and info["sha256"] and old_sha != info["sha256"]:
+                    # 合源条目镜像分叉：一枚 sha256 pin 不住两发，显式报出（需拆成两条各 pin）
+                    missing.append((ident, source,
+                                    f"合源条目 sha 分叉：条目 {old_sha[:16]}… vs 远端 "
+                                    f"{info['sha256'][:16]}…，需拆成两条条目"))
+                    continue
+                src["sha256"] = old_sha or info["sha256"]
+                src["size_bytes"] = _norm_int(src.get("size_bytes")) or info["size"]
+                filled.append((ident, source, src["sha256"] or "(无 LFS sha)",
+                               src["size_bytes"]))
 
     for ident, source, sha, size in filled:
         print(f"[fill]  {ident} ({source}): sha256={sha[:16]}… size={size}")

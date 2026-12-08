@@ -123,6 +123,11 @@ class SamplingSpec:
     # 共存于一族：kernel 不变（euler），变的只是表形。scheduler 名是通用词表（家族自报），
     # 核心不写表内容也不写调度器语义。
     sigmas_by_scheduler: dict = field(default_factory=dict)
+    # 每 scheduler 的步数白名单（家族声明，manifest 透出）：scheduler -> 收的步数列表。
+    # 配对的执法权威在家族 `validate_request`（装载前显式拒越界步数）；这一枚只是把那条
+    # 规则透出到 manifest —— 前端（Neo-Studio）据此预收步数格与调度器选项，不发引擎要拒的
+    # 值。不声明 = 空 dict = 没有预收面（前端落引擎显式拒兜底）。
+    steps_by_scheduler: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -236,6 +241,21 @@ class FamilySpec:
     # 与 `capabilities.lora` 是两件事：能力位管"这族能不能注入 LoRA"，签名管"这发文件是哪族的"
     # —— 能力位关着的家族照样可以声明签名（识别用于筛选，不用于注入）。
     lora_detect: Callable | None = None
+    # ---- 蒸馏 adapter 家族签名（只识别，不注入）：家族自己认自己的 adapter 键形 ----
+    #   adapter_detect(keys) -> bool —— 判据是 header 键：家族原生块路径键（pi-H3 原生名
+    #   `transformer_blocks.N.<模块>.lora_A/B.weight` + adaln 覆盖）与 ComfyUI/kohya LoRA 键形
+    #   互斥（负标记住家族件）。实现住在 `parts/<资产>/adapter.py`（`adapter_signature`），
+    #   核心侧只遍历已注册家族收集命中（`registry.adapter_family`），零命中 =
+    #   adapter_family_unsupported、多命中 = adapter_family_ambiguous，都不猜。
+    #   adapter 文件与 LoRA 文件同目录（loras/）：`list_models` 对 LoRA 签名零命中的发再跑
+    #   这一枚，命中即把该行 role 改标成家族的 `adapter_role` 声明（前端 adapter 格靠它列候选），
+    #   否则 adapter 永远落「认不出的 LoRA」、家族的 adapter 格空着。
+    adapter_detect: Callable | None = None
+    # ---- 蒸馏 adapter 变体（只识别，不注入）：家族自己认自己的 adapter 形态档 ----
+    #   adapter_variant(keys) -> str —— 如 "phase1" / "dwd"（像素精修替代解码路径）；认不出 = 空串。
+    #   `list_models` 把它落进该行 `adapter_variant` 字段，前端据此预收显隐（D7：dwd 与
+    #   TAE/放大不兼容），执法权威仍在家族 `validate_request`（装载前读 header 判变体显式拒）。
+    adapter_variant: Callable | None = None
     # ---- TE / VAE 家族签名（识别 + 解析期执法）：家族自己认自己的条件件解剖 ----
     #   te_detect(shapes) -> bool / vae_detect(shapes) -> bool —— 判据是**形状档位**
     #   （hidden/ffn/层数/视觉塔在不在/conv 通道/嵌套档），不是键名尾巴：同一族的量化变体
@@ -311,6 +331,7 @@ class FamilySpec:
                 "latent": {k: getattr(self.latent, k) for k in self.latent.__dataclass_fields__},
                 "sampling": {"shift": self.sampling.shift, "kernels": list(self.sampling.kernels),
                              "schedulers": list(self.sampling.schedulers),
+                             "steps_by_scheduler": dict(self.sampling.steps_by_scheduler),
                              "cfg_min": self.sampling.cfg_min, "cfg_max": self.sampling.cfg_max,
                              "default_steps": self.sampling.default_steps},
                 "video_sampling": dict(self.video_sampling),

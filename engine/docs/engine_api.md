@@ -260,6 +260,18 @@ MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非
   源条目 `dest_name` 解决 HF 子目录通用 basename 撞名）；许可 = MiniMax H3 Community
   License（与 H3 权重同口径，本地运行 OK）。
 - **能力位**：`capabilities.distill_adapter`（manifest 透出）；`adapter` 角色住家族 roles 表。
+- **清单识别与改标**（`registry.adapter_family`，2026-12-08）：adapter 文件与 LoRA 文件同目录
+  （`loras/`），`list_models` 对 LoRA 签名（ComfyUI / kohya 键形）零命中的发再跑家族声明的
+  `adapter_detect` 签名（pi-H3 原生块路径键，与 LoRA 键形互斥），命中即把该行 `role` 改标成
+  `adapter`、`engine_family` 落家族 id —— 否则 adapter 永远落「认不出的 LoRA」、前端的 adapter
+  角色格空着。出口三条与 `lora_family` 同形：零命中 -> `adapter_family_unsupported`、
+  多命中 -> `adapter_family_ambiguous`；缓存键带 `adapter:` 命名空间。改标行另带
+  `adapter_variant` 字段（`phase1` / `dwd`，家族 `adapter_variant` 钩子判、只粘正判定）——
+  Studio 的 D7 预收显隐（dwd 与 TAE / 放大不兼容）吃这一枚，执法权威仍在 `validate_request`。
+- **manifest 透出配对档**：`families[].sampling.steps_by_scheduler`（家族 `SamplingSpec` 声明，
+  H3 = `{"pi_flow": [2, 4]}`）—— 住表里的调度器就是 adapter 配对档：前端选了 adapter 才摆它们、
+  步数收进白名单；没选 adapter 不摆（引擎对无 adapter 的少步调度显式拒）。执法权威仍是
+  `validate_request`，这一枚只是同一规则的 manifest 投影（两处同源 `PI_FLOW_STEPS`）。
 - 未接：pi-H3 1.0 变体（机制相同，将来只是 catalog 加条目）——验收证据见
   `reports/h3/pi_h3.md`（phase 1）与 `reports/dwd_accept.json`（phase 2 DWD）。
 
@@ -288,9 +300,9 @@ MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非
   catalog 不列条目（碰到 = `adapter_unsupported`）。
 - **账**：`metrics.adapter` = `{file, lora: 138, overrides: 73, scale, dwd: {module_keys: 107,
   capture_hooks: 1}}`（456 键全入账 = 276 LoRA A/B + 73 覆盖 + 107 新建模块键）。
-- **取件**：catalog `minimax_h3/adapter_dwd_{4,2}step`（HF `Lakonik/pi-H3`；落
-  `loras/pi_h3/`，sha256 pin）。ModelScope 镜像有同文件（size 对账一致），catalog 暂只挂
-  HF 源。许可 = MiniMax H3 Community License（权重）+ LakonLab Apache-2.0（代码逐式复刻）。
+- **取件**：catalog `minimax_h3/adapter_dwd_{4,2}step`（双源 `Lakonik/pi-H3`；落
+  `loras/pi_h3/`，sha256 pin —— ModelScope 镜像 sha256/size 逐发对账与 HF 一致）。
+  许可 = MiniMax H3 Community License（权重）+ LakonLab Apache-2.0（代码逐式复刻）。
 
 ## LoRA 家族识别（`registry.lora_family`）
 
@@ -328,6 +340,8 @@ LoRA 文件没有基模键（键 = `<基模权重键> + LoRA 尾巴`），所以
 - **`/engine/models` 的 LoRA 条目**：`role="lora"` 的条目 `engine_family` 现在是家族 id
   （`qwen21` / `minimax_h3` / `krea2` / `moss` / `z_image`）或 `unsupported(lora_family_unsupported)`，
   不再是 `n/a`；其余角色的口径不变（`engine_family` = 家族 id 或 `unsupported(code)`）。
+  例外一条：LoRA 签名零命中而 `adapter_detect` 签名命中的发（pi-H3 原生名蒸馏 adapter）
+  改标成 `role="adapter"`（见「蒸馏 adapter」一节），不再挂 `unsupported(...)`。
   **家族缓存是 CWD 相对的**（`reports/engine_model_families.json` 相对当前工作目录）：
   新家族签名落地后，各入口根（引擎根 / `studio` 根 / `studio/app`）的旧缓存里的
   `unsupported(...)` 条目要显式刷新，否则面板照旧报「认不出」。
@@ -418,8 +432,10 @@ TE（文本编码器）与 VAE 也没有基模键，但它们**有完整的形�
 模型缺口清单的唯一真源 = `src/neolab/core/catalog/models.json`（v2，`core/catalog.py`
  读取；Studio 经 `engine_link` 引导解析后读同一份，不再各存副本）。清单条目声明：
 家族 id（与 `families.base.FAMILIES` 逐位一致）、角色、模型根相对目录 `category`、
-正选/备选文件名 `files`/`alt_files`、双源 `sources`（ModelScope `resolve/master` +
-HuggingFace `resolve/main`，HF 端点可换镜像）；`path` 为空 = 只认到仓库（引擎专属
+ 正选/备选文件名 `files`/`alt_files`、`sources`（双源 ModelScope `resolve/master` +
+ HuggingFace `resolve/main`，HF 端点可换镜像；条目 `source` 兼容字符串 = 单源与列表 =
+ 同内容镜像合源 —— repo/path/sha256/size_bytes 各源共享、装载时展开成逐源条目，
+ 镜像分叉 = 分写两条各 pin 各的）；`path` 为空 = 只认到仓库（引擎专属
 重打包件），取件落 `repo_only` 状态并给仓库指引，不编造文件直链。v2 可选字段：
 source 条目可带 `sha256` / `size_bytes`（实测回填，`tools/backfill_catalog_hashes.py`）。
 
@@ -855,6 +871,8 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `lora_form_unsupported`   | LoKr 形态不在注入契约里（`lokr_t2` Tucker / `lokr_factor` / 部件不成对） |
 | `lora_family_unsupported` | LoRA 键签名无匹配家族（识别出口，见「LoRA 家族识别」） |
 | `lora_family_ambiguous`   | LoRA 键同时命中多个家族，需显式指定目标家族 |
+| `adapter_family_unsupported` | adapter 键签名无匹配家族（识别出口，见「蒸馏 adapter」） |
+| `adapter_family_ambiguous`   | adapter 键同时命中多个家族，需显式指定目标家族 |
 | `adapter_unsupported`     | adapter 文件不是 pi-H3 原生名形态（键集/格式校验，见「蒸馏 adapter」） |
 | `adapter_keys_mismatch`   | adapter 键集与期望不符（缺键 = 半截，多键 = 未验收形态；DWD 变体走 456 键固定集 + 块键正则） |
 | `adapter_shape_mismatch`  | adapter 与骨架/内置键形表不吻合（典型 = 标准骨架配 pruned adapter；DWD 新建模块键形不符） |

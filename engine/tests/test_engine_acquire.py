@@ -113,6 +113,31 @@ def test_catalog_bad_entries_skipped(tmp_path):
     assert len(cat["warnings"]) == 3        # 缺字段 / 非对象 / 重复 id
 
 
+def test_catalog_merged_source_list_expands(tmp_path):
+    """`source` 列表 = 同内容镜像合源：装载展开成逐源条目，与写两条逐字段一致；非法源名滤掉。"""
+    sha = "a" * 64
+    merged = {"id": "merged", "family": "fam1", "role": "vae", "kind": "vae",
+              "category": "vae", "files": ["a.safetensors"],
+              "sources": [{"source": ["modelscope", "bogus", "huggingface"],
+                           "repo": "Org/Repo", "path": "vae/a.safetensors",
+                           "sha256": sha, "size_bytes": 7}]}
+    split = {"id": "split", "family": "fam1", "role": "vae", "kind": "vae",
+             "category": "vae", "files": ["a.safetensors"],
+             "sources": [{"source": "modelscope", "repo": "org/repo",
+                          "path": "vae/a.safetensors", "sha256": sha, "size_bytes": 7},
+                         {"source": "huggingface", "repo": "org/repo",
+                          "path": "vae/a.safetensors", "sha256": sha, "size_bytes": 7}]}
+    file = tmp_path / "models.json"
+    file.write_text(json.dumps({"version": 2, "items": [merged, split]}), encoding="utf-8")
+    cat = model_catalog.load_catalog(file)
+    assert cat["success"] and cat["warnings"] == []
+    by_id = {i["id"]: i for i in cat["items"]}
+    assert by_id["merged"]["sources"] == by_id["split"]["sources"]
+    assert [s["source"] for s in by_id["merged"]["sources"]] == ["modelscope", "huggingface"]
+    assert all(s["repo"] == "org/repo" and s["sha256"] == sha and s["size_bytes"] == 7
+               for s in by_id["merged"]["sources"])
+
+
 def test_catalog_missing_and_unreadable(tmp_path):
     missing = model_catalog.load_catalog(tmp_path / "nope.json")
     assert missing["success"] is False and missing["code"] == "catalog_missing"

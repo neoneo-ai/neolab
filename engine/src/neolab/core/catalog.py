@@ -12,6 +12,9 @@
   —— 缺口面板要说「清单不可用」，不能装没缺口。
 引擎侧新增：source 条目可带可选 `sha256`（64 位小写十六进制）与 `size_bytes`（实测回填，
 见 `tools/backfill_catalog_hashes.py`）；没有 hash = 校验退字节数，有 hash = 下载完成即校验。
+`source` 兼容字符串（单源）与列表（同内容镜像合源）：合源条目共享 repo/path/sha256/
+size_bytes/dest_name，装载时展开成逐源条目（清洗形与写两条逐字段一致）；镜像分叉 =
+分写两条、各 pin 各的。
 
 本模块保持纯 stdlib（不 import torch 链）：取件 CLI（`neolab download`）与
 缺口扫描（`models --gaps`）只读文件名与目录，不碰模型权重。
@@ -52,27 +55,41 @@ def _names(raw) -> list:
     return out
 
 
+def _source_names(raw) -> list:
+    """`source` 兼容两形：字符串 = 单源；列表 = 同内容镜像合源（装载时展开成逐源条目，
+    清洗形与写两条逐字段一致；镜像分叉 = 分写两条、各 pin 各的）。非法名滤掉。"""
+    if isinstance(raw, str):
+        raw = [raw]
+    out = []
+    for value in (raw or []):
+        name = _text(value, 24).lower()
+        if name in SOURCES and name not in out:
+            out.append(name)
+    return out
+
+
 def _sources(raw) -> list:
     out = []
     for entry in (raw or []):
         if not isinstance(entry, dict):
             continue
-        source = _text(entry.get("source"), 24).lower()
+        names = _source_names(entry.get("source"))
         repo = _norm(entry.get("repo"))
-        if source not in SOURCES or not repo:
+        if not names or not repo:
             continue
         digest = _text(entry.get("sha256"), 64).lower()
         try:
             size_bytes = int(entry.get("size_bytes") or 0)
         except (TypeError, ValueError):
             size_bytes = 0
-        out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
-                    "sha256": digest if _SHA256_RE.match(digest) else "",
-                    "size_bytes": max(0, size_bytes),
-                    # 可选落位名：HF 仓库子目录里 basename 常是通用的
-                    # `diffusion_pytorch_model.safetensors`，同 category 多条目会撞名；
-                    # 缺省 = 远端 basename（既有条目行为逐位不变），对账仍看 repo/path/sha256
-                    "dest_name": _text(entry.get("dest_name"), 200)})
+        for source in names:
+            out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
+                        "sha256": digest if _SHA256_RE.match(digest) else "",
+                        "size_bytes": max(0, size_bytes),
+                        # 可选落位名：HF 仓库子目录里 basename 常是通用的
+                        # `diffusion_pytorch_model.safetensors`，同 category 多条目会撞名；
+                        # 缺省 = 远端 basename（既有条目行为逐位不变），对账仍看 repo/path/sha256
+                        "dest_name": _text(entry.get("dest_name"), 200)})
     return out
 
 

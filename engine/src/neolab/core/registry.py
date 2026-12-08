@@ -2,11 +2,14 @@
 
 核心侧不认家族名：家族识别走 `families.base.detect_family`（插件自己声明根键签名），
 LoRA 的识别走家族自声明的 `lora_detect` 签名（`lora_family`，LoRA 文件没有基模键），
+蒸馏 adapter 的识别走 `adapter_detect` 签名（`adapter_family`，与 loras/ 目录的 LoRA 键形
+互斥；LoRA 签名零命中再判 adapter，命中即把清单行 role 改标成 `adapter`），
 TE / VAE 的识别走 `te_detect` / `vae_detect` 形状签名（`te_family` / `vae_family`；
 条件件在解析期真执法：`component_family_mismatch`）。
 `list_models` 把 header 签名结果缓存在 `FAMILY_CACHE`（默认 `reports/engine_model_families.json`，
 落点由 `NEO_ENGINE_CACHE` 整份换走 —— 桌面端把它指到 `<数据根>/cache/`；
-条件件条目用 `te:` / `vae:` 命名空间，与基模/LoRA 同表不串），
+条件件 / adapter 条目用 `te:` / `vae:` / `adapter:` / `adapter_variant:` 命名空间，
+与基模/LoRA 同表不串），
 供 Neo-Studio 的 `/engine/models` 与能力矩阵用。缓存里的 `unsupported(...)` 是**可重判的**
 （读侧只吃正判定，见 `_cached_positive`）：负判定只代表"当时那份家族清单认不出"，
 新家族落地后必须认得回来 —— 清缓存不是必需品。
@@ -171,6 +174,41 @@ def lora_family(path, cache=True):
                           details={"file": Path(key).name, "hits": hits})
     if cache:
         fam[key] = hits[0]
+        _save_cache(fam)
+    return hits[0]
+
+
+def adapter_family(path, cache=True):
+    """按蒸馏 adapter 文件的键签名反解家族 id（零命中 = adapter_family_unsupported，多命中 = adapter_family_ambiguous）。
+
+    与 `lora_family` 同一纪律、键形互斥：LoRA 签名认 ComfyUI / kohya 键形，adapter 签名认
+    家族原生名块路径键（`transformer_blocks.N.<模块>.lora_A/B.weight` + adaln 覆盖；
+    负标记 = 别族 LoRA 形态）。adapter 文件与 LoRA 文件同目录（loras/），判族的唯一
+    事实来源是 header 里的键 —— 目录名与文件名是 hint。缓存与 `lora_family` 同表，但键加
+    `adapter:` 命名空间（同一个路径在 LoRA 与 adapter 两个维度上不互相污染）。
+    """
+    key = str(Path(path))
+    ck = f"adapter:{key}"
+    fam = _load_cache() if cache else {}
+    hit = _cached_positive(fam, ck)
+    if hit:
+        return hit
+    keys = lora_keys(key)
+    hits = sorted(spec.id for spec in FAMILIES.values()
+                  if spec.adapter_detect is not None and spec.adapter_detect(keys))
+    if not hits:
+        roots = sorted({k.split(".")[0] for k in keys})[:8]
+        raise EngineError("adapter_family_unsupported",
+                          f"adapter 键签名无匹配家族：{Path(key).name}（根键 {roots}）；"
+                          f"已注册：{sorted(FAMILIES)}",
+                          details={"file": Path(key).name, "keys": len(keys), "roots": roots,
+                                   "registered": sorted(FAMILIES)})
+    if len(hits) > 1:
+        raise EngineError("adapter_family_ambiguous",
+                          f"adapter 键同时命中 {hits}：{Path(key).name}，请显式指定目标家族",
+                          details={"file": Path(key).name, "hits": hits})
+    if cache:
+        fam[ck] = hits[0]
         _save_cache(fam)
     return hits[0]
 
@@ -476,6 +514,40 @@ def vae_kind_of(path, cache=True):
     return kind
 
 
+def _adapter_variant_of_path(path, cache=False):
+    """adapter 的形态档（phase1 / dwd 一类，词表住家族声明）；认不出 / 容器读不动 -> 空串（不炸清单）。
+
+    与 `adapter_family` 走同一条匹配路（家族签名先定家族，再由该家族的 `adapter_variant`
+    钩子定形态档）：header 键是唯一事实来源，文件名里的 `2step` / `dwd` 是 hint 不是事实。
+    """
+    try:
+        family = adapter_family(path, cache)
+        spec = FAMILIES.get(family)
+        if spec is None or spec.adapter_variant is None:
+            return ""
+        return str(spec.adapter_variant(lora_keys(path)) or "")
+    except (EngineError, OSError, ValueError, KeyError):
+        return ""
+
+
+def adapter_variant_of(path, cache=True):
+    """adapter 的形态档："phase1" / "dwd" 一类（家族词表）；认不出或容器读不动 -> 空串。
+
+    与 `adapter_family` 同表缓存（键带 `adapter_variant:` 命名空间，与基模/LoRA/条件件
+    维度互不污染）。前端 D7 预收显隐吃这一枚，执法权威仍在家族 `validate_request`。
+    """
+    key = str(Path(path))
+    ck = f"adapter_variant:{key}"
+    fam = _load_cache() if cache else {}
+    if ck in fam:
+        return fam[ck]
+    variant = _adapter_variant_of_path(key, cache=False)
+    if cache:
+        fam[ck] = variant
+        _save_cache(fam)
+    return variant
+
+
 def _component_cached(cache, kind, path, fn):
     """`list_models` 的条件件条目：缓存键带 `<kind>:` 命名空间（与基模/LoRA 同表不串）。"""
     ck = f"{kind}:{path}"
@@ -593,15 +665,34 @@ def _scan_models(root, files, detect=True):
             # LoRA 没有基模键，走家族自声明的 `lora_detect` 签名（`lora_family`）。
             # 目录名与文件名里的族名是 hint：签名只认 header 的键。实测有发文件名带 `2.1`
             # 而键形是双流（1.x）形 —— 按文件名分族会把 LoRA 分错家。
+            # LoRA 签名零命中 ≠ 终路：蒸馏 adapter（家族原生名键形）也住 loras/ 目录，
+            # `adapter_detect` 签名命中就把该行 role 改标成 `adapter`（前端的 adapter 格
+            # 靠这一枚列候选），否则 adapter 永远落「认不出的 LoRA」、家族 adapter 格空着。
             key = e["path"]
-            if _cached_positive(cache, key) is None:
+            akey = f"adapter:{key}"
+            if _cached_positive(cache, akey) is not None:
+                role = "adapter"          # 上一发已判成 adapter：直接改标，不重读 header
+                engine_family = cache[akey]
+            elif _cached_positive(cache, key) is not None:
+                engine_family = cache[key]
+            else:
                 try:
                     cache[key] = lora_family(key, cache=False)
+                    engine_family = cache[key]
                 except EngineError as exc:
-                    cache[key] = f"unsupported({exc.code})"
+                    try:
+                        cache[akey] = adapter_family(key, cache=False)
+                        role = "adapter"
+                        engine_family = cache[akey]
+                    except EngineError:
+                        cache[key] = f"unsupported({exc.code})"
+                        engine_family = cache[key]
+                    except (OSError, ValueError, KeyError):
+                        cache[key] = "unsupported(container_unreadable)"
+                        engine_family = cache[key]
                 except (OSError, ValueError, KeyError):
                     cache[key] = "unsupported(container_unreadable)"
-            engine_family = cache[key]
+                    engine_family = cache[key]
         quant_form = ""
         if role == "dit":
             # 量化形态落进签名缓存（`qform:` 命名空间，含 `plain`）：正判定跨进程复用，
@@ -612,8 +703,21 @@ def _scan_models(root, files, detect=True):
                 if form:
                     cache[qkey] = form
             quant_form = cache.get(qkey, "")
+        adapter_variant_val = ""
+        if role == "adapter":
+            # 形态档（phase1 / dwd 一类，词表住家族声明）落 `adapter_variant:` 命名空间：
+            # 只粘**正判定**，空串（认不出 / 家族没声明钩子）不落盘 —— 新家族或钩子落地后
+            # 必须能认回来（与 `_cached_positive` 同一口径）。前端的 D7 预收显隐吃这一枚。
+            vkey = f"adapter_variant:{e['path']}"
+            variant = str(cache.get(vkey) or "")
+            if not variant:
+                variant = _adapter_variant_of_path(e["path"], cache=False)
+                if variant:
+                    cache[vkey] = variant
+            adapter_variant_val = variant
         entries.append({"name": Path(e["path"]).name, "path": e["path"], "role": role,
                         "engine_family": engine_family, "vae_kind": vae_kind_val,
+                        "adapter_variant": adapter_variant_val,
                         "quant": e["format_hint"],
                         "quant_form": quant_form, "size_gb": e["size_gb"]})
     if detect:
