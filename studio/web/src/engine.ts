@@ -60,6 +60,10 @@ export interface ModelRow {
    *  认不出 / 非 VAE 角色 / 引擎没给 = 空串。视频 / 音频 VAE 的下拉候选与徽标都吃这一枚，
    *  文件名区分视频 / 音频 = hint 不是事实 */
   vae_kind: string;
+  /** 蒸馏 adapter 的形态档（引擎 `registry.adapter_variant_of` 那一发）：phase1 / dwd 一类
+   *  （词表住家族声明）；非 adapter 角色 / 认不出 / 老引擎没给 = 空串。dwd 变体替代 VAE
+   *  解码路径，与 TAE / 潜空间放大不兼容（D7，引擎 validate_request 执法），前端据此预收显隐 */
+  adapter_variant?: string;
   size_gb: number;
 }
 

@@ -7,7 +7,7 @@
  */
 import { EngineError, studio, type Caps, type Manifest, type ModelLibraryRow, type ModelRow, type RoleSpecInfo } from "./engine";
 import { libraryRows } from "./lib/model-cache";
-import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilyOf, loraFamilySet, componentCandidates } from "./lib/models-view";
+import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates } from "./lib/models-view";
 import { button, clear, el, modal, numberInput, select, textarea, toast } from "./ui";
 import {
   GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
@@ -700,20 +700,18 @@ const ROLE_LABEL: Record<string, string> = {
   vae: "VAE",
   video_vae: t("视频 VAE"),
   audio_vae: t("音频 VAE"),
-  tae: t("TAE 解码"),
-  upscaler: t("潜空间放大器"),
+  adapter: t("加速 Adapter"),
   llm: "LLM",
 };
 
 /** 家族 RoleSpec 角色 -> 模型索引里的角色（TE / VAE / 视频 / 音频 VAE 走 `componentCandidates`，
- *  自己带一份 `COMPONENT_INDEX_ROLES`；这里只为 DiT / TAE / 放大器 / LLM 兜底） */
+ *  自己带一份 `COMPONENT_INDEX_ROLES`；这里只为 DiT 兜底） */
 const INDEX_ROLE: Record<string, string> = {
-  dit: "dit", tae: "tae", upscaler: "upscaler",
+  dit: "dit",
 };
 
 /** 家族匹配（`familyMatch`）在 lib/models-view.ts：**只吃引擎签名**。
- *  手动规则（目录 / 名称）整层删除后没有第二条腿 —— TAE / 放大器这类没有签名的附属位
- *  从此不参与家族过滤，走家族 RoleSpec 的出厂默认（`roleCandidates` 给空候选 + 明说）。 */
+ *  手动规则（目录 / 名称）整层删除后没有第二条腿 —— 家族过滤只认引擎签名这一条。 */
 
 /** DiT 变体（引擎口径：文件名含 fl2va / ref2va，两者都有 = hybrid） */
 export function variantOf(name: string): "fl2va" | "ref2va" | "hybrid" | "unknown" {
@@ -730,19 +728,15 @@ function sizeTag(gb: number): string {
   return Number.isFinite(gb) && gb > 0 ? `${gb.toFixed(gb >= 1 ? 1 : 2)}GB` : "";
 }
 
-/** 某一角色的候选权重：默认只看本家族，「显示全部模型」回到该角色目录的全表。
- *  TE / VAE（图像 / 视频 / 音频）走 `componentCandidates`：只吃引擎形状签名（家族）+
- *  VAE 的形状 kind（视频 / 音频分），不吃目录 / 名称规则；视频 / 音频按 kind 区分，
- *  不靠文件名猜。其余角色（DiT / TAE / 放大器）走 `familyMatch`。 */
-function roleCandidates(rows: ModelLibraryRow[], role: string, fam: string, showAll: boolean): ModelLibraryRow[] {
+/** 某一角色的候选权重：只出引擎签名认进这一家的那几发（别家的权重 = 内核显式报错，
+ *  不静默换家族）。TE / VAE（图像 / 视频 / 音频）走 `componentCandidates`：只吃引擎形状
+ *  签名（家族）+ VAE 的形状 kind（视频 / 音频分），不吃目录 / 名称规则；视频 / 音频按
+ *  kind 区分，不靠文件名猜。其余角色（DiT）走 `familyMatch`。 */
+function roleCandidates(rows: ModelLibraryRow[], role: string, fam: string): ModelLibraryRow[] {
   if (role === "te" || role === "vae" || role === "video_vae" || role === "audio_vae")
-    return componentCandidates(rows, role, fam, showAll);
+    return componentCandidates(rows, role, fam);
   const indexRole = INDEX_ROLE[role] ?? role;
-  let list = rows.filter((r) => (r.role ?? "") === indexRole);
-  if (role === "tae") list = rows.filter((r) => r.role === "tae" || /tae/i.test(r.name ?? ""));
-  if (showAll) return list;
-  list = list.filter((r) => familyMatch(r, fam));
-  return list;
+  return rows.filter((r) => (r.role ?? "") === indexRole).filter((r) => familyMatch(r, fam));
 }
 
 export interface ModelPanelHandle {
@@ -755,6 +749,12 @@ export interface ModelPanelHandle {
   loras: () => { path: string; strength: number }[];
   /** 当前生效的 DiT 文件名（「自动」= 家族默认） */
   dit: () => string;
+  /** 加速 adapter 配对提示位（弹窗里那格）：syncAdapterPairing 重收 ——
+      弹窗开着的时候外头状态行看不见，这格是开着的唯一提示面 */
+  pairingNote: HTMLElement;
+  /** 当前选中的蒸馏 adapter 的形态档（引擎清单行的 `adapter_variant`：phase1 / dwd 一类）；
+   *  没选 adapter / 清单没扫到那一发 / 老引擎没给 = 空串。D7 预收显隐吃这一枚 */
+  adapterVariant: () => string;
   /** 程序侧换家族（编辑页 LoRA 三发钉死那一家）：照参考端 `skillSel.value = …; skillChip.sync()`
    *  那条线 —— 不触发 change 事件，自己把角色行与 chip 标签重铺，并回灌一次 onFamily */
   setFamily: (fam: string) => void;
@@ -822,7 +822,6 @@ export function modelPanel(o: {
   let loaded = Array.isArray(o.modelRows);
   let disposed = false;
   let scanNote = t("模型列表扫描中…");
-  let showAll = false;
   const roleSelect: Record<string, HTMLSelectElement> = {};
   const roleHint: Record<string, HTMLElement> = {};
   const roleFilter: Record<string, ((r: ModelRow) => boolean) | null> = {};
@@ -838,6 +837,12 @@ export function modelPanel(o: {
   const rolesHost = el("div", { class: "ns-model-rows" });
   panel.appendChild(rolesHost);
 
+  /* 加速 adapter 的配对提示位：模型面板是弹窗，开着的时候外头状态行看不见 ——
+     「DiT 下拉为甚变少」与未验档警告得摆弹窗里面；syncAdapterPairing 在
+     adapter 改动 / 家族落定 / 清单到手那几拍重收这一格。 */
+  const pairingNote = el("p", { class: "ns-panel-hint", text: "", attrs: { hidden: "" } });
+  panel.appendChild(pairingNote);
+
   const loraBlock = el("div", { class: "ns-lora-block" });
   loraBlock.appendChild(el("div", { class: "ns-panel-title", text: t("LoRA（注入 DiT）") }));
   const loraList = el("div", { class: "ns-lora-list" });
@@ -846,19 +851,6 @@ export function modelPanel(o: {
   loraBlock.append(loraList, loraAdd, loraHint);
   panel.appendChild(loraBlock);
 
-  /* 「显示全部模型」= 打开该角色目录里的全部文件（权重签名不是本家族时内核显式报错，不静默换家族）。
-   *  日常用不到：弱化成一行小勾，不给它胶囊按钮的份量，说明收进 title 悬浮。 */
-  const scopeRow = el("label", { class: "ns-model-scope-row" });
-  const scopeBtn = el("input", {
-    class: "ns-model-scope",
-    attrs: {
-      type: "checkbox",
-      title: t("下拉默认只列本家族权重；打开后列出该角色目录里的全部文件（权重签名不是本家族时内核会显式报错）"),
-    },
-  }) as HTMLInputElement;
-  const scopeLabel = el("span", { class: "ns-model-scope-label", text: t("显示全部模型") });
-  scopeRow.append(scopeBtn, scopeLabel);
-  panel.appendChild(scopeRow);
   const panelHint = el("p", { class: "ns-panel-hint", text: "" });
   panel.appendChild(panelHint);
 
@@ -867,8 +859,11 @@ export function modelPanel(o: {
     return (o.manifest.families[fam]?.roles ?? []).find((r) => r.role === role)?.default ?? "";
   }
 
-  /** 「自动」那一栏带上具体模型名：只写「家族默认」四个字时，用户没法确认默认是哪一发 */
+  /** 「自动」那一栏带上具体模型名：只写「家族默认」四个字时，用户没法确认默认是哪一发。
+   *  adapter 那一格的家族默认是「无」：写「自动（家族默认）」像内核会自己挑一发 adapter，
+   *  直说「无」（空 = 不带 adapter，基座直跑）。 */
   function autoLabel(role: string): string {
+    if (role === "adapter") return t("无");
     const def = defaultOf(role);
     return def ? tf("自动（家族默认 · {0}）", def) : t("自动（家族默认）");
   }
@@ -889,7 +884,7 @@ export function modelPanel(o: {
     const sel = roleSelect[role];
     const hint = roleHint[role];
     if (!sel) return;
-    const base = roleCandidates(rows, role, fam, showAll);
+    const base = roleCandidates(rows, role, fam);
     const flt = roleFilter[role];
     let shown = flt ? base.filter(flt) : base;
     // 已选 LoRA 限定那一发的那一家：主模型跟着收窄（LoRA 选错家族 = 内核显式 lora_family_unsupported）
@@ -909,19 +904,21 @@ export function modelPanel(o: {
       }));
     }
     sel.value = shown.some((r) => r.name === keep) ? keep
-      // 模式收窄后当前那发不在候选里：直接落到第一发能吃的，别把「自动」那发家族默认留给用户踩
-      : (flt && shown.length ? shown[0].name : "");
+      // 「自动」且出厂那一发还吃得下收窄（adapter 只收 pruned，出厂默认已是 pruned）：
+      // 不动它，别替用户做主
+      : keep === "" && shown.some((r) => r.name === def) ? ""
+        // 收窄后当前那发不在候选里：优先落还能吃的出厂那一发，再落第一发能吃的
+        : (flt && shown.length ? (shown.find((r) => r.name === def)?.name ?? shown[0].name) : "");
     if (hint) {
-      // 没候选不铺「去配规则」那条引导 —— 规则层已删。TAE / 放大器这两格从此没有签名可认
-      // （引擎只给 DiT / TE / VAE / LoRA 跑签名），空候选是事实而不是故障：说清它走家族出厂默认，
-      // 要挑别的走「显示全部模型」那一勾。
+      // 没候选不铺引导 —— 规则层已删、TAE / 放大器那两格也已撤下面板；
+      // 剩下几格空候选是事实（这一家本机就没有那一发），hint 空壳收起不占位。
       hint.textContent = !loaded ? scanNote
         // 已选 LoRA 把家族钉死了，这一家却没有能吃的 DiT：说清是谁限定的
         : scope.length && !shown.length
           ? tf("已选 LoRA 限定 {0} · 这一家没有能吃的 DiT", scope.map(displayOf).join(" · "))
-          : !shown.length && (role === "tae" || role === "upscaler")
-            ? t("这一格没有签名可认（引擎不给 TAE / 放大器判族）· 走家族出厂默认，挑别的勾「显示全部模型」")
-            : role === "dit" && sel.value ? variantOf(sel.value) : "";
+            : !shown.length && role === "adapter"
+              ? t("本机没有这一家的加速 adapter（loras/ 目录 · 引擎按 header 键判族）· 空着 = 基座直跑")
+              : role === "dit" && sel.value ? variantOf(sel.value) : "";
     }
     updateBadge();
   }
@@ -932,7 +929,9 @@ export function modelPanel(o: {
     row.appendChild(el("label", { class: "ns-model-label", text: ROLE_LABEL[r.role] ?? r.role }));
     const sel = select([{ value: "", label: autoLabel(r.role) }]);
     sel.value = "";
-    sel.title = r.default ? tf("家族默认：{0}", r.default) : t("家族出厂权重");
+    sel.title = r.role === "adapter"
+      ? t("不带 adapter = 基座直跑")
+      : (r.default ? tf("家族默认：{0}", r.default) : t("家族出厂权重"));
     roleSelect[r.role] = sel;
     const hint = el("span", { class: "ns-model-hint", text: loaded ? "" : t("扫描中…") });
     roleHint[r.role] = hint;
@@ -942,10 +941,14 @@ export function modelPanel(o: {
     return row;
   }
 
+  /* TAE / 潜空间放大器不在生成面板放出：没有签名 → 家族候选恒空，格子纯干扰；
+     引擎侧能力位 / CLI 入口 / 出厂默认兜底都还在（要跑得走命令行）。 */
+  const PANEL_HIDDEN_ROLES = new Set(["tae", "upscaler"]);
+
   /* 角色分三档 —— 视频家族六行下拉铺成一堵墙是这一屏的由来：
      核心 = 每一发都要认的（DiT / 文本编码器）；
      附属 = VAE 一族，极少换（家族出厂那发就够）→ 两格并一行，不各占整行；
-     扩展 = 家族 RoleSpec.required=false 的那几发（TAE 解码 / 潜空间放大器）→ 默认收起，
+     扩展 = 家族 RoleSpec.required=false 的那几发（加速 adapter 等）→ 默认收起，
            一行入口点开才摆。收起只是不铺这一屏，值与「只发你改过的那几格」的语义不变。 */
   function roleBuckets(spec: Manifest["families"][string] | undefined): {
     core: RoleSpecInfo[]; aux: RoleSpecInfo[]; ext: RoleSpecInfo[];
@@ -955,6 +958,7 @@ export function modelPanel(o: {
     const ext: RoleSpecInfo[] = [];
     for (const r of spec?.roles ?? []) {
       if (r.role === "lora") continue;   // LoRA 是多行列表，不做单选格
+      if (PANEL_HIDDEN_ROLES.has(r.role)) continue;   // TAE / 放大器：生成面板不放出
       if (!r.required) ext.push(r);
       else if (r.role.includes("vae")) aux.push(r);
       else core.push(r);
@@ -981,15 +985,22 @@ export function modelPanel(o: {
     if (ext.length) {
       const adv = el("div", { class: "ns-model-adv", attrs: { hidden: "" } });
       for (const r of ext) adv.appendChild(roleRow(r));
+      // 扩展档的标签跟着这一家真有的角色走（加速 adapter 在不在 ext 里，标签就不一样）
+      const hasAdapter = ext.some((r) => r.role === "adapter");
       const toggle = el("button", {
         class: "ns-model-adv-toggle",
         attrs: {
           type: "button",
           "aria-expanded": "false",
-          title: t("TAE 预览解码与潜空间放大是可选扩展：默认吃家族出厂那一发，不占这一屏"),
+          title: hasAdapter
+            ? t("加速 adapter 是可选扩展：默认不占这一屏；空着 = 基座直跑")
+            : t("可选扩展默认不占这一屏，点开才摆"),
         },
       }, [
-        el("span", { class: "ns-model-adv-label", text: t("扩展（TAE / 放大权重）") }),
+        el("span", {
+          class: "ns-model-adv-label",
+          text: hasAdapter ? t("扩展（加速 Adapter）") : t("扩展（可选档）"),
+        }),
         el("span", { class: "ns-chip-caret", text: "▾" }),
       ]) as HTMLButtonElement;
       toggle.addEventListener("click", () => {
@@ -1005,8 +1016,7 @@ export function modelPanel(o: {
 
   /* ---------- LoRA 下拉：按家族自动过滤（引擎 header 键签名那一发） ----------
    *  LoRA 选错家族 = 内核显式 `lora_family_unsupported`，所以候选只吃引擎签名认出来的那一家，
-   *  不吃目录 / 名称规则认出的展示分组。「显示全部模型」回到 lora 全表，标签上写清每一发
-   *  被判成哪一家 / 判不出来 —— 选了判不出的那一发，内核照旧显式拒。 */
+   *  不吃目录 / 名称规则认出的展示分组；引擎判不出的那几发压根不进候选。 */
 
   function loraPaths(): string[] {
     return Array.from(loraList.querySelectorAll(".ns-lora-row"))
@@ -1021,8 +1031,7 @@ export function modelPanel(o: {
 
   function loraOption(r: ModelLibraryRow): { value: string; label: string } {
     const tag = sizeTag(Number(r.size_gb));
-    const famTag = showAll ? (loraFamilyOf(r) ? displayOf(loraFamilyOf(r)) : t("引擎认不出")) : "";
-    return { value: r.path, label: [r.name, tag, famTag].filter(Boolean).join(" · ") };
+    return { value: r.path, label: [r.name, tag].filter(Boolean).join(" · ") };
   }
 
   function loraHintText(): string {
@@ -1033,23 +1042,21 @@ export function modelPanel(o: {
       return tf("已选 LoRA 分属 {0}：内核会显式拒，去掉一发", scope.map(displayOf).join(" · "));
     }
     if (!rows.some((r) => r.role === "lora")) return t("本机没有 LoRA 文件（放进模型根的 loras 里）");
-    const list = loraCandidates(rows, fam, showAll);
+    const list = loraCandidates(rows, fam);
     if (!list.length) {
       return tf("本机无 {0} 的 LoRA · 引擎按 header 键判族（LoRA 目录里那几发不是这一家）", displayOf(fam));
     }
     if (scope.length === 1 && scope[0] !== fam) {
       return tf("已选 LoRA 限定 {0} · 主模型只列这一家", displayOf(scope[0]));
     }
-    return showAll
-      ? t("已列出全部 LoRA：引擎判不出的那几发内核会显式拒")
-      : tf("只列 {0} 这一家的 LoRA（引擎签名）· 共 {1} 发", displayOf(fam), list.length);
+    return tf("只列 {0} 这一家的 LoRA（引擎签名）· 共 {1} 发", displayOf(fam), list.length);
   }
 
   function fillLoraRow(line: HTMLElement): void {
     const sel = line.querySelector("select") as HTMLSelectElement | null;
     if (!sel) return;
     const keep = sel.value;
-    const list = loraCandidates(rows, fam, showAll);
+    const list = loraCandidates(rows, fam);
     clear(sel);
     for (const r of list) {
       sel.appendChild(el("option", { text: loraOption(r).label, attrs: { value: r.path } }));
@@ -1100,7 +1107,7 @@ export function modelPanel(o: {
 
   function addLoraRow(seedPath = "", strength = 1): void {
     const line = el("div", { class: "ns-lora-row" });
-    const sel = select(loraCandidates(rows, fam, showAll).map(loraOption));
+    const sel = select(loraCandidates(rows, fam).map(loraOption));
     if (seedPath) sel.value = seedPath;
     const strengthInput = numberInput(strength, { min: "-10", max: "10", step: "0.05" });
     strengthInput.className = "input ns-lora-strength";
@@ -1132,13 +1139,6 @@ export function modelPanel(o: {
   }
 
   loraAdd.addEventListener("click", () => { addLoraRow(); onLoraChange(); });
-  scopeBtn.addEventListener("change", () => {
-    showAll = scopeBtn.checked;
-    scopeLabel.textContent = showAll ? t("只看本家族") : t("显示全部模型");
-    for (const role of Object.keys(roleSelect)) fillRole(role);
-    fillLoraRows();
-    o.onChanged?.();
-  });
   famSel.addEventListener("change", () => { applyFamily(famSel.value); o.onChanged?.(); });
 
   buildRoles();
@@ -1193,6 +1193,14 @@ export function modelPanel(o: {
     },
     dit: () => roleSelect.dit?.value
       ?? (o.manifest.families[fam]?.roles ?? []).find((r) => r.role === "dit")?.default ?? "",
+    pairingNote,
+    adapterVariant: () => {
+      const sel = roleSelect.adapter?.value ?? "";
+      if (!sel) return "";
+      // 选项值是文件名（fillRole 的口径）；存过的那一格可能是路径 —— 两条都认
+      const row = rows.find((r) => r.name === sel || r.path === sel);
+      return String(row?.adapter_variant ?? "");
+    },
     setFamily: (next: string) => {
       // 程序侧换家族：认家族表里的名字，认不到就当没这回事（不铺一个内核不认的家族进请求体）
       if (!next || next === fam || !o.families.includes(next)) return;
@@ -1223,8 +1231,6 @@ export interface GenParamRows {
   attn: HTMLElement;
   negative: HTMLElement;
   keyframeNoise: HTMLElement;
-  tae: HTMLElement;
-  upscale: HTMLElement;
   audio: HTMLElement;
 }
 
@@ -1242,8 +1248,6 @@ export interface GenParamControls {
   quant: HTMLSelectElement;
   negative: HTMLTextAreaElement;
   fps: HTMLInputElement;
-  tae: HTMLSelectElement;
-  upscale: HTMLInputElement;
   audio: HTMLSelectElement;
   keyframeNoise: HTMLInputElement;
   /** 时长 chip 的现值就是帧数（秒数只上壳，帧数进请求） */
@@ -1331,8 +1335,6 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
     pinned.push("negative");
   }
   if (pinNumber(c.fps, s.fps, 1, 240)) pinned.push("fps");
-  if (!rows.tae.hidden && pinSelect(c.tae, s.tae === undefined ? "" : s.tae ? "true" : "false")) pinned.push("tae");
-  if (!rows.upscale.hidden && pinNumber(c.upscale, s.upscale, 0)) pinned.push("upscale");
   if (!rows.audio.hidden && pinSelect(c.audio, s.audio === undefined ? "" : s.audio ? "true" : "false")) pinned.push("audio");
   if (!rows.keyframeNoise.hidden && pinNumber(c.keyframeNoise, s.keyframe_noise, 0.001, 1)) {
     pinned.push("keyframe_noise");
@@ -1416,16 +1418,9 @@ export function genParamChips(o: {
   const attnRow = paramRow(t("注意力"), attn);
   const negative = textarea(seedIn.negative ?? "", 2);
   const negativeRow = paramRow(t("负向提示"), negative);
-  /* 出片专属的四格：锚点噪声与音轨按家族能力位给，TAE / 放大是扩展权重在不在本机的事 */
+  /* 出片专属的格：锚点噪声与音轨按家族能力位给。TAE / 潜空间放大不在面板放出
+     （无签名候选纯干扰；引擎侧能力位与 CLI 入口保留），请求恒落出厂档。 */
   const fps = numberInput(seedIn.fps && seedIn.fps > 0 ? seedIn.fps : 24);
-  const tae = select([
-    { value: "false", label: t("关（视频 VAE 解码）") },
-    { value: "true", label: t("开（taeh3 预览解码）") },
-  ]);
-  tae.value = seedIn.tae ? "true" : "false";
-  const taeRow = paramRow(t("TAE 预览"), tae);
-  const upscale = numberInput(seedIn.upscale && seedIn.upscale > 0 ? seedIn.upscale : 0, { min: "0", step: "0.5" });
-  const upscaleRow = paramRow(t("潜空间放大"), upscale);
   const audio = select([
     { value: "true", label: t("出音轨") },
     { value: "false", label: t("静音") },
@@ -1437,9 +1432,9 @@ export function genParamChips(o: {
   /* 家族声明的默认锚点噪声（manifest.families[].video_sampling.keyframe_noise，H3 = 0.999）：
      这一发要留的就是「锚点那一帧的加噪强度」，默认值不该由前端猜 —— 清空了这一格就落回出厂那发。 */
   keyframeNoise.addEventListener("input", () => { if (!(Number(keyframeNoise.value) > 0)) keyframeNoise.value = "0.999"; });
-  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, tae: taeRow, upscale: upscaleRow, audio: audioRow };
+  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, audio: audioRow };
   const controls: GenParamControls = {
-    width, height, steps, cfg, seed, shift, sampler, scheduler, attn, quant, negative, fps, tae, upscale, audio, keyframeNoise,
+    width, height, steps, cfg, seed, shift, sampler, scheduler, attn, quant, negative, fps, audio, keyframeNoise,
     duration: null as unknown as HTMLSelectElement,
   };
 
@@ -1454,6 +1449,10 @@ export function genParamChips(o: {
   const fams = o.families.length ? o.families : [""];
   const startFam = seedIn.family && fams.includes(seedIn.family) && o.manifest.families[seedIn.family]
     ? seedIn.family : fams[0];
+  /* 模型面板的回调会比 `model` 落位早一拍：`modelRows` 给数组时 `adoptRows` 在 modelPanel
+     构造里同步跑，`onLoaded` 那时就发 —— syncAdapterPairing 读 `model`，直着调会撞 TDZ。
+     落位后开闸；构造里那一拍由构造末尾的 applyFamily() 补铺（它自己调 sync）。 */
+  let pairingReady = false;
   const model = modelPanel({
     label: t("模型家族"),
     families: fams,
@@ -1464,12 +1463,15 @@ export function genParamChips(o: {
       : t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）")),
     seed: { models: seedIn.models, loras: seedIn.loras },
     modelRows: o.modelRows,
-    onChanged: () => o.onChanged?.(),
-    onLoaded: () => o.onLoaded?.(),
+    // adapter 那一格动了 = 配对档重收（调度器选项 / 步数窗口 / D7 的 TAE·放大显隐）
+    onChanged: () => { if (pairingReady) syncAdapterPairing(true); o.onChanged?.(); },
+    // 清单到手才有 `adapter_variant` 可认（dwd 显隐）：重收一次配对
+    onLoaded: () => { if (pairingReady) syncAdapterPairing(); o.onLoaded?.(); },
     // 出厂档（家族步数 / CFG 区间 / 采样档 / DiT 档）要在壳上同步可见：applyFamily 写的是
     // .value（不吃事件），壳上的关键值必须自己回填，否则初始显代码里的 25 步、点开面板才见 8 步
     onFamily: () => { applyFamily(); paramChip.setValue(paramChipText()); },
   });
+  pairingReady = true;
 
   const sizeChip = chipSelect({
     label: t("尺寸"),
@@ -1578,7 +1580,7 @@ export function genParamChips(o: {
     paramRow(t("调度器"), scheduler),
     ...(isVideo ? [] : [attnRow]),
     quantRow,
-    ...(isVideo ? [taeRow, upscaleRow, audioRow] : []),
+    ...(isVideo ? [audioRow] : []),
     negativeRow,
     el("div", {
       class: "ns-param-foot",
@@ -1665,7 +1667,69 @@ export function genParamChips(o: {
       audio.value = caps.audio ? "true" : "false";
       fillDuration();
     }
+    syncAdapterPairing();
     o.onFamily?.(host);
+  }
+
+  /* 蒸馏 adapter 的配对预收（manifest 面）：家族声明 `sampling.steps_by_scheduler`
+     （scheduler -> 步数白名单）。住在这张表里的调度器就是蒸馏 adapter 的配对档：
+     选了 adapter 才摆它们、步数收进白名单；没选 adapter 就不摆（引擎对无 adapter 的
+     少步调度显式拒 —— pi_flow 只在蒸馏 adapter 下成立）。配对的执法权威在引擎
+     `validate_request`（装载前显式拒），这里只是不发引擎要拒的值。
+     用户换 adapter 那一格时步数跟该发的原生步数档走（文件名编着 2step/4step），
+     不然就是「2 步 adapter 配 4 步」的错配组合；只在用户真改了选择时动，
+     首铺 / 清单到手那几拍不动（画布节点存过的步数不该被顶掉）。
+     D7 不在此预收：TAE / 潜空间放大两格已随面板撤下，values()/payload() 恒
+     不发 tae/upscale，D7 组合在 UI 面不可达（引擎 validate_request 仍执法兜底）。 */
+  let lastAdapterSel = "";
+  function syncAdapterPairing(userDriven = false): void {
+    const fam = o.manifest.families[model.family()];
+    const s = (fam?.sampling || {}) as Record<string, unknown>;
+    const win = (s.steps_by_scheduler || {}) as Record<string, number[]>;
+    const adapterKeys = Object.keys(win);
+    const adapterSel = model.models().adapter ?? "";
+    const all = (s.schedulers as string[] | undefined) ?? ["simple"];
+    // 选了 adapter：只摆配对档；没选：配对档不摆。家族没声明窗口（别家有 adapter 角色
+    // 但没验过步数格）就不收窄 —— 引擎显式拒兜底。
+    const narrowed = adapterSel ? all.filter((k) => adapterKeys.includes(k))
+      : all.filter((k) => !adapterKeys.includes(k));
+    const opts = narrowed.length ? narrowed : all;
+    const keep = scheduler.value;
+    scheduler.replaceChildren(...opts.map((k) => el("option", { text: k, attrs: { value: k } })));
+    if (opts.length) scheduler.value = opts.includes(keep) ? keep : opts[0];
+    /* 步数：用户换 adapter 那一格时先跟该发的原生步数档（文件名编着 2step/4step）；
+       再是选了 adapter 且现值不在白名单就吸到最近一档（20 -> 4）。不标 touched ——
+       换家族时出厂步数照常重铺，蒸馏档不该粘到下一家。 */
+    if (adapterSel && opts.length) {
+      const w = win[scheduler.value] ?? [];
+      if (w.length) {
+        if (userDriven && adapterSel !== lastAdapterSel) {
+          const base = adapterSel.split(/[\\/]/).pop() ?? "";
+          const native = Number(/(\d+)\s*step/i.exec(base)?.[1] ?? 0);
+          if (w.includes(native)) steps.value = String(native);
+        }
+        const cur = Number(steps.value);
+        if (!w.includes(cur)) {
+          steps.value = String(w.reduce((best, x) => (Math.abs(x - cur) < Math.abs(best - cur) ? x : best), w[0]));
+        }
+        steps.title = tf("加速 adapter 只收 {0} 步", w.join(" / "));
+      }
+    } else {
+      const defSteps = Number(s.default_steps ?? 0);
+      steps.title = defSteps >= 1 ? tf("家族默认 {0} 步", defSteps) : "";
+    }
+    lastAdapterSel = adapterSel;
+    // 程序侧写值不吃事件：壳上的关键值胶囊要自己回填，否则胶囊步数落后于面板
+    if (userDriven) paramChip.setValue(paramChipText());
+    /* 弹窗里说破：DiT 下拉为甚变少（adapter 配对）+ 未验档警告 —— 弹窗开着的时候
+       外头状态行看不见，model.pairingNote 这格是开着的唯一提示面。 */
+    const ditNow = model.dit();
+    const untested = !!adapterSel && !!ditNow && variantOf(ditNow) !== "fl2va";
+    model.pairingNote.textContent = adapterSel
+      ? t("已选加速 adapter：DiT 只摆 pruned 基座（ref2va / 非 pruned 档引擎显式拒，暂撤出下拉）")
+        + (untested ? " · " + t("这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va") : "")
+      : "";
+    model.pairingNote.hidden = model.pairingNote.textContent === "";
   }
 
   function values(): GenParamSeed {
@@ -1690,8 +1754,6 @@ export function genParamChips(o: {
       v.fps = Number(fps.value);
       v.frames = host.frames();
       v.duration = host.seconds();
-      v.tae = rows.tae.hidden ? false : tae.value === "true";
-      v.upscale = rows.upscale.hidden ? 0 : Number(upscale.value);
       v.audio = rows.audio.hidden ? false : audio.value === "true";
       v.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
     } else {
@@ -1723,8 +1785,6 @@ export function genParamChips(o: {
       out.frames = host.frames();
       out.fps = Number(fps.value);
       out.quant = quant.value;
-      out.tae = rows.tae.hidden ? false : tae.value === "true";
-      out.upscale = rows.upscale.hidden ? 0 : Number(upscale.value);
       out.audio = caps.audio ? true : audio.value === "true";
       out.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
       return out;

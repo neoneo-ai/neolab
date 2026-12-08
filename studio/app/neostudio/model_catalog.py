@@ -19,7 +19,8 @@
   两条都过。缺口面板讲的是「有没有能跑的件」，不是签名验收。
 - **清洗与引擎 `neolab.core.catalog` 同源**：source 条目的 `sha256`（64 位小写十六进制，
   形状不对置空）与 `size_bytes` 照引擎口径透传 —— hub 的完整性判前只吃字节数，字段先随
-  清单走，日后换校验不用再动 loader。
+  清单走，日后换校验不用再动 loader。`source` 兼容字符串（单源）与列表（同内容镜像合源）：
+  合源条目共享 repo/path/校验字段，装载时照引擎同口径展开成逐源条目。
 """
 from __future__ import annotations
 
@@ -64,14 +65,26 @@ def _names(raw) -> list:
     return out
 
 
+def _source_names(raw) -> list:
+    """`source` 兼容两形：字符串 = 单源；列表 = 同内容镜像合源（照引擎 `catalog._source_names` 同口径）。"""
+    if isinstance(raw, str):
+        raw = [raw]
+    out = []
+    for value in (raw or []):
+        name = _text(value, 24).lower()
+        if name in SOURCES and name not in out:
+            out.append(name)
+    return out
+
+
 def _sources(raw) -> list:
     out = []
     for entry in (raw or []):
         if not isinstance(entry, dict):
             continue
-        source = _text(entry.get("source"), 24).lower()
+        names = _source_names(entry.get("source"))
         repo = _norm(entry.get("repo"))
-        if source not in SOURCES or not repo:
+        if not names or not repo:
             continue
         # 校验字段照引擎 `catalog._sources` 同口径透传：sha256 形状不对置空，size_bytes 钳到非负
         digest = _text(entry.get("sha256"), 64).lower()
@@ -79,11 +92,12 @@ def _sources(raw) -> list:
             size_bytes = int(entry.get("size_bytes") or 0)
         except (TypeError, ValueError):
             size_bytes = 0
-        out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
-                    "sha256": digest if _SHA256_RE.match(digest) else "",
-                    "size_bytes": max(0, size_bytes),
-                    # 照引擎 `catalog._sources` 同口径透传可选落位名（缺省空 = 远端 basename）
-                    "dest_name": _text(entry.get("dest_name"), 200)})
+        for source in names:
+            out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
+                        "sha256": digest if _SHA256_RE.match(digest) else "",
+                        "size_bytes": max(0, size_bytes),
+                        # 照引擎 `catalog._sources` 同口径透传可选落位名（缺省空 = 远端 basename）
+                        "dest_name": _text(entry.get("dest_name"), 200)})
     return out
 
 

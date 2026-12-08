@@ -957,10 +957,6 @@ function openSignature(seed: ModelLibrary, reload: () => void): void {
       list.appendChild(el("p", { class: "ns-modelhub-empty", text: t("没有认不出的签名") }));
     }
     host.appendChild(list);
-    host.appendChild(el("p", {
-      class: "ns-settings-hint",
-      text: t("TAE 解码器与潜空间放大器没有签名：生成面板这两格走家族出厂默认（要挑别的勾「显示全部模型」）。"),
-    }));
     const fullBtn = el("button", {
       class: "btn btn-danger", text: t("全清签名重扫"),
       on: { click: () => void fullRescan(fullBtn) },

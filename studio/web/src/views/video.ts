@@ -108,14 +108,35 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
      家族 / 变体 / 时长 / 锚点噪声这些格重开页面落回出厂档 = 每次重挑。预设深链是显式意图，优先。 */
   const memorySeed = presetSeed ? null : readGenMemory("video", fams);
   let built: GenParamChips | null = null;
+  /* adapter 那一格动了要重铺模式档（全参考在蒸馏 adapter 下是引擎显式拒的）：
+     上一次见过的 adapter 选择记在这里，变了才重铺，不给每格参数改动都陪跑一遍。 */
+  let lastAdapter = "";
+  let lastDit = "";
   const chips = genParamChips({
     kind: "video",
     families: fams,
     manifest,
     seed: presetSeed ?? memorySeed ?? undefined,
     title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
-    // 面板里任何一格动了就进档（攒一档再落盘）
-    onChanged: () => { if (built) rememberGenMemory("video", built.values()); },
+    // 面板里任何一格动了就进档（攒一档再落盘）；adapter 进出还要重铺模式档
+    onChanged: () => {
+      if (built) rememberGenMemory("video", built.values());
+      const sel = model.models().adapter ?? "";
+      const dit = model.dit();
+      if (sel !== lastAdapter) {
+        lastAdapter = sel;
+        // 取消那一发当场说清候选回全表；选中那头的「候选为甚变少」由 applyMode 尾说
+        if (!sel) page.setStatus(t("加速 adapter 已取消：DiT 候选恢复全表"));
+        queueMicrotask(() => applyMode());
+      }
+      // 手切 DiT 到没验过的档而 adapter 在场：当场给警告（不等下一次模式重铺）
+      if (dit !== lastDit) {
+        lastDit = dit;
+        if (sel && dit && variantOf(dit) !== "fl2va") {
+          page.setStatus(t("这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va"));
+        }
+      }
+    },
     /* 共用件在家族落定那一下会回灌一次（构造末尾就铺家族出厂档）。那一会儿这一发的工厂还没建完
        —— chips / modeChip 都还没落位，直接铺就是摸未初始化的位。挪到微任务里，工厂建完再铺。 */
     onFamily: (host) => { queueMicrotask(() => applyMode(host)); },
@@ -159,29 +180,56 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   /** 模式 = 素材落点 + 参数面 + DiT 变体一起换（内核按资产推模式，UI 先把它不吃的控件收掉）。
    *  锚点与全参考是两条独立机制：首尾帧要 fl2va / hybrid 权重，全参考要 ref2va / hybrid 权重。
    *  音轨不在这里给开关：H3 是双流家族，静音是内核显式拒的（capability_unsupported）。
-   *  换家族那一下也要重铺（共用胶囊在家族落定时把这一发交回来），那时工厂还没建完 —— 现值从 host 读。 */
+   *  蒸馏 adapter 只训了文本/首尾帧条件面：全参考模式与 ref2va 变体权重都是引擎显式拒的
+   *  （validate_request），选了 adapter 就不摆这两格 —— 换家族那一下也要重铺（共用胶囊在
+   *  家族落定时把这一发交回来），那时工厂还没建完 —— 现值从 host 读。
+   *  TAE / 潜空间放大的显隐住在共用件里（composer.syncAdapterPairing：能力位 + D7 的
+   *  adapter 形态档两枚判据都在那一处），这里不铺第二份。 */
   function applyMode(host: GenParamHost = chips): void {
     const caps = manifest.families[model.family()].capabilities || {};
+    const withAdapter = !!model.models().adapter;
     const opts: { value: string; label: string; title: string }[] = [];
     if (caps.t2va) opts.push({ value: "t2va", label: t("文生视频"), title: t("纯文本出视频：不填素材，吃家族出厂权重") });
     if (caps.keyframe_anchors) opts.push({ value: "fl2va", label: t("首尾帧"), title: t("首帧 / 尾帧锚点：要 fl2va 或 hybrid 变体的 DiT 权重") });
-    if (caps.references) opts.push({ value: "ref2va", label: t("全参考"), title: t("图 / 视频 / 音频参考：要 ref2va 或 hybrid 变体的 DiT 权重") });
+    if (caps.references && !withAdapter) opts.push({ value: "ref2va", label: t("全参考"), title: t("图 / 视频 / 音频参考：要 ref2va 或 hybrid 变体的 DiT 权重") });
 
     const keep = modeChip.select.value;
     modeChip.select.replaceChildren(...opts.map((o) => el("option", { text: o.label, attrs: { value: o.value } })));
     const mode = opts.some((o) => o.value === keep) ? keep : (opts[0]?.value ?? "");
     modeChip.select.value = mode;
     modeChip.select.title = opts.find((o) => o.value === mode)?.title ?? "";
+    if (withAdapter && keep && keep !== mode) {
+      page.setStatus(t("加速 adapter 不支持全参考模式：已切回可用模式"));
+    }
 
     const need = mode === "fl2va" ? ["fl2va", "hybrid"] : mode === "ref2va" ? ["ref2va", "hybrid"] : null;
     const before = model.dit();
-    model.setRoleFilter("dit", need ? ((r) => need.includes(variantOf(r.name))) : null);
+    // 加速 adapter 只配 pruned 基座：引擎 validate_request 按 header 执法 pruned
+    // （文件名是 hint）、ref2va 显式拒 —— 这两类不上架；其余 pruned 档（omniref /
+    // turbo 合并档一类）兼容性没验过但仍可选：选中时摆未验警告（applyMode 尾与
+    // onChanged），不拿过滤器替用户藏选项。
+    model.setRoleFilter("dit", need || withAdapter
+      ? ((r) => {
+        const v = variantOf(r.name);
+        if (need && !need.includes(v)) return false;
+        if (withAdapter && (v === "ref2va" || !/pruned/i.test(r.name))) return false;
+        return true;
+      })
+      : null);
     const after = model.dit();
     const variant = variantOf(after);
-    if (after !== before) {
+    /* 状态下优先级：adapter 在场先说「候选为甚变少」（下拉里 ref2va / 非 pruned 那几发
+       没了不是故障，是引擎显式拒的组合不摆）；再是没验过的组合警告。 */
+    if (withAdapter) {
+      page.setStatus(t("已选加速 adapter：DiT 只摆 pruned 基座（ref2va / 非 pruned 档引擎显式拒，暂撤出下拉）"));
+    } else if (after !== before) {
       page.setStatus(tf("{0} 吃 {1} 变体，DiT 已切到 {2}", mode, variant, after));
     } else if (need && variant !== "unknown" && !need.includes(variant)) {
       page.setStatus(tf("DiT 是 {0} 变体，{1} 吃 {2}：在「模型家族」里换一发", variant, mode, need.join(" / ")));
+    }
+    // adapter + 非 fl2va 的 pruned 档 = 没验过的组合：说破，不静默放行
+    if (withAdapter && after && variantOf(after) !== "fl2va") {
+      page.setStatus(t("这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va"));
     }
 
     const anchors = mode === "fl2va";
@@ -194,8 +242,6 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     rows.keyframeNoise.hidden = !anchors;
     rows.audio.hidden = !caps.audio;
     host.controls.audio.value = caps.audio ? "true" : "false";   // 双流家族恒出音轨；不出音轨的家族默认静音
-    rows.tae.hidden = !caps.tae_preview;
-    rows.upscale.hidden = !caps.latent_upscale;
     rows.negative.hidden = !caps.negative_cfg;
   }
 
@@ -409,6 +455,12 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     }
     if (auds.length && !imgs.length && !vids.length) {
       page.setStatus(t("参考音频必须与图 / 视频同发（内核拒纯音频参考）"));
+      return;
+    }
+    // 蒸馏 adapter 只训了文本/首尾帧条件面：全参考是引擎显式拒的（validate_request），
+    // 模式档已把 ref2va 收掉，这里再拦一道（竞态下模式档可能还停在 ref2va）
+    if (model.models().adapter && mode === "ref2va") {
+      page.setStatus(t("加速 adapter 不支持全参考模式：去掉 adapter 或换文生视频 / 首尾帧"));
       return;
     }
     // 参数那几键由共用胶囊出（composer.genParamChips）：帧数取时长 chip 的现值，隐藏的落点不进请求

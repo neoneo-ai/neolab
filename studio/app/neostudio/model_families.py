@@ -36,9 +36,11 @@ SOURCE_ENGINE = "engine"
 SOURCE_NONE = "none"
 FAMILY_LIMIT = 48
 # `lite=1` 的字段集（参数面板挑候选要用的那些）：`quantOf` 吃 quant/quant_form，
-# `vaeKindOf` 吃 vae_kind，LoRA/TE/VAE 徽标吃 engine_family，卡片摘要吃 main/family。
+# `vaeKindOf` 吃 vae_kind，LoRA/TE/VAE 徽标吃 engine_family，adapter 配对预收吃
+# adapter_variant，卡片摘要吃 main/family。
 LITE_KEYS = ("name", "path", "rel", "dir", "role", "quant", "quant_form", "vae_kind",
-             "size_gb", "engine_family", "family", "family_source", "main", "supported")
+             "adapter_variant", "size_gb", "engine_family", "family", "family_source",
+             "main", "supported")
 
 
 def _rel(value) -> str:
@@ -169,6 +171,10 @@ def listing(api=None, lite: bool = False) -> dict:
                 # VAE 的形状 kind（引擎 `registry.vae_kind_of` 那一发）：image / video / audio；
                 # 认不出 / 非 VAE 角色 = 空串。前端视频 / 音频 VAE 候选与徽标都吃这一枚。
                 "vae_kind": str(e.get("vae_kind") or ""),
+                # 蒸馏 adapter 的形态档（引擎 `registry.adapter_variant_of` 那一发）：
+                # phase1 / dwd 一类（词表住家族声明）；非 adapter 角色 / 认不出 = 空串。
+                # 前端 D7 预收显隐（dwd 与 TAE / 放大不兼容）吃这一枚。
+                "adapter_variant": str(e.get("adapter_variant") or ""),
                 "size_gb": float(e.get("size_gb") or 0),
                 "engine_family": engine_family,
                 # 家族这一格从此只有签名一个来源：认得出落家族名，认不出（含 `n/a`）落「未分类」。

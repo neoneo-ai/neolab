@@ -407,11 +407,10 @@ ok("CSS：输入框 chip 行与家族弹窗只三档字号 —— 控件 12px、
     [".ns-param-row > .input", "12px"], // 参数数值框（含负向提示 textarea）
     [".ns-param-select", "12px"], // 参数面板里的家族下拉（此前一条规则都没有，跟着 body 14px）
     [".ns-model-check", "12px"], // 「显示全部模型」勾选行（同上）
-    [".ns-model-scope-row", "12px"], // 「显示全部模型」那一行
     [".ns-lora-add", "12px"], // 「+ 添加 LoRA」
     [".ns-lora-strength", "12px"], // LoRA 强度框
     [".ns-lora-del", "12px"], // LoRA 删除钮
-    [".ns-model-adv-toggle", "12px"], // 「扩展（TAE / 放大权重）」那一行入口
+    [".ns-model-adv-toggle", "12px"], // 「扩展（加速 Adapter）」那一行入口
     [".ns-gen-prompt", "12px"], // 提示词框（改前吃 UA 的 13.33px）
     [".ns-gen-run", "12px"], // 生成 / 取消钮
     [".ns-chip-group", "12px"], // 提示词一体胶囊的壳（文字入口 + 图标小钮共用一副壳）

@@ -125,7 +125,7 @@ def test_engine_catalog_covers_engine_defaults(engine_catalog):
         ("moss", "dit"): "moss_image_sft_int8_convrot.safetensors",
         ("moss", "te"): "qwen3.5_9b_int8_convrot.safetensors",
         ("moss", "vae"): "flux2-vae_small.safetensors",
-        ("minimax_h3", "dit"): "minimax_h3_fl2va_int8_convrot.safetensors",
+        ("minimax_h3", "dit"): "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         ("minimax_h3", "te"): "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
         ("minimax_h3", "video_vae"): "minimax_h3_video_vae_int8_convrot.safetensors",
         ("minimax_h3", "audio_vae"): "minimax_h3_audio_vae_fp32.safetensors",
@@ -139,7 +139,7 @@ def test_engine_catalog_covers_engine_defaults(engine_catalog):
 def test_engine_catalog_urls_match_live_repos(engine_catalog):
     """repo/path 逐条核过线上仓库（2026-08 实测：MS repo/files 文件树 + HF model API）。
 
-    钉住两件事：① 有直链的条目，path 末段必须是清单认的文件名（不编造 URL）；
+    钉住两件事：① 有直链的条目，落位文件名（dest_name 优先、否则 path 末段）必须是清单认的文件名（不编造 URL）；
     ② 公开仓库确实有这一发的条目，仓库名 + 目录层级写死 —— 仓库改版要显式改清单，
        不能让链接悄悄烂掉（MS 走 master、HF 走 main 之外，路径层级就是仓库现状）。
     """
@@ -156,7 +156,7 @@ def test_engine_catalog_urls_match_live_repos(engine_catalog):
         ("z_image", "vae"): ("Comfy-Org/z_image", "split_files/vae/ae.safetensors"),
         ("moss", "te"): ("Comfy-Org/Qwen3.5", "text_encoders/qwen3.5_9b_int8_convrot.safetensors"),
         ("minimax_h3", "dit"): ("Comfy-Org/MiniMax-H3",
-                                     "diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors"),
+                                     "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors"),
         ("minimax_h3", "video_vae"): ("Comfy-Org/MiniMax-H3",
                                       "vae/minimax_h3_video_vae_int8_convrot.safetensors"),
     }
@@ -177,9 +177,9 @@ def test_engine_catalog_urls_match_live_repos(engine_catalog):
     for item in cat["items"]:
         for src in item["sources"]:
             if src["path"]:
-                tail = src["path"].split("/")[-1]
+                tail = src.get("dest_name") or src["path"].split("/")[-1]
                 assert tail in item["files"] + item["alt_files"], \
-                    f"{item['id']} 的 {src['source']} 直链末段 {tail!r} 不在清单认的文件名里"
+                    f"{item['id']} 的 {src['source']} 直链落位名 {tail!r} 不在清单认的文件名里"
 
 
 
@@ -275,8 +275,29 @@ def test_load_catalog_skips_bad_entries_with_warnings(tmp_path):
     assert [i["id"] for i in cat["items"]] == ["ok"], cat["items"]
     assert len(cat["warnings"]) == 3, cat["warnings"]
     assert cat["items"][0]["sources"] == [
-        {"source": "modelscope", "repo": "comfy-org/krea-2", "path": "", "sha256": "", "size_bytes": 0},
-    ], "源条目归一（repo 小写、path 去斜杠、校验字段缺省为空 / 0）"
+        {"source": "modelscope", "repo": "comfy-org/krea-2", "path": "", "sha256": "", "size_bytes": 0,
+         "dest_name": ""},
+    ], "源条目归一（repo 小写、path 去斜杠、校验字段缺省为空 / 0、dest_name 缺省空）"
+
+
+def test_sources_accept_merged_mirror_list(tmp_path):
+    """`source` 列表 = 同内容镜像合源：装载展开成逐源条目，与写两条逐字段一致（照引擎同口径）。"""
+    file = tmp_path / "models.json"
+    file.write_text(json.dumps({"version": 2, "items": [
+        {"id": "merged", "family": "krea2", "role": "dit", "kind": "main",
+         "category": "diffusion_models/Krea2", "files": ["a.safetensors"],
+         "sources": [{"source": ["modelscope", "huggingface"], "repo": "Org/Repo",
+                      "path": "d/a.safetensors", "sha256": "b" * 64, "size_bytes": 9,
+                      "dest_name": "a.safetensors"}]},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    cat = mc.load_catalog(file)
+    assert cat["success"] and cat["warnings"] == []
+    assert cat["items"][0]["sources"] == [
+        {"source": "modelscope", "repo": "org/repo", "path": "d/a.safetensors",
+         "sha256": "b" * 64, "size_bytes": 9, "dest_name": "a.safetensors"},
+        {"source": "huggingface", "repo": "org/repo", "path": "d/a.safetensors",
+         "sha256": "b" * 64, "size_bytes": 9, "dest_name": "a.safetensors"},
+    ]
 
 
 # ---------------------------------------------------------------------------

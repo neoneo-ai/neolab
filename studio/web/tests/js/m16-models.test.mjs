@@ -234,9 +234,9 @@ ok("composer 里既没有家族词表也没有规则那一条腿", () => {
   assert.ok(composer.includes("libraryRows(true)"), "候选吃共用缓存（lib/model-cache）：并发开几颗面板只打一发后端");
   assert.ok(!composer.includes("engine.modelsLibrary()"), "composer 不自己打 /studio/models（第二份缓存不许有）");
   assert.ok(!composer.includes('t("本机无候选'), "生成面板不铺「本机无候选 · 去配规则」那条引导（规则层已删）");
-  assert.ok(composer.includes('role === "tae" || role === "upscaler"')
-    && composer.includes("这一格没有签名可认"),
-    "TAE / 放大器空候选要说清它走家族出厂默认，不是静默空着");
+  assert.ok(composer.includes("PANEL_HIDDEN_ROLES")
+    && !composer.includes("这一格没有签名可认"),
+    "TAE / 放大器选项从生成面板撤下（无签名候选纯干扰；引擎侧能力位与 CLI 入口保留）");
 });
 
 /* ---------- 5. 标签输入与页面契约 ---------- */
@@ -280,8 +280,8 @@ ok("家族识别窗：只讲签名（认出几条 / 认不出的码 / 重扫两�
   assert.ok(page.includes("重扫认不出的签名") && page.includes("全清签名重扫"),
     "重扫两条都在这一窗：默认只清认不出的，全清按两下");
   assert.ok(page.includes("armedFull = false"), "重画即 disarm：armed 那一发不挂到重画后的钮上");
-  assert.ok(page.includes("TAE 解码器与潜空间放大器没有签名"),
-    "规则删掉的代价写在脸上：这两格走家族出厂默认");
+  assert.ok(!page.includes("TAE 解码器与潜空间放大器没有签名"),
+    "生成面板已不放出这两格：窗口不再解释「这两格走家族出厂默认」");
   assert.ok(!page.includes("ns-settings-tabs"), "没有三档档条了（目录 / 名称 / 高级随规则层删除）");
   assert.ok(!page.includes('kind: "names"') && !page.includes('kind: "files"')
     && !page.includes('op: "seed"'), "规则表单整层删除：名称 / 单文件 / seed 三条写侧都没了");
@@ -392,7 +392,6 @@ ok("LoRA 下拉只列引擎签名认进这一家的：目录 / 名称规则归�
   assert.deepEqual(loraCandidates(LORA_ROWS, "qwen21").map((r) => r.name), ["q21_face.safetensors"]);
   assert.deepEqual(loraCandidates(LORA_ROWS, "krea2").map((r) => r.name), ["krea2_style.safetensors"]);
   assert.equal(loraCandidates(LORA_ROWS, "minimax_h3").length, 0, "这一家没有 LoRA 就是空，不假装有");
-  assert.equal(loraCandidates(LORA_ROWS, "qwen21", true).length, 4, "「显示全部模型」回到 lora 全表");
   assert.equal(loraCandidates(LORA_ROWS, "").length, 4, "空家族 = 不收窄（与 familyMatch 同口径）");
 });
 
@@ -415,7 +414,7 @@ ok("主模型候选吃已选 LoRA 的家族限定：没限定不收窄，两家�
 
 ok("composer 的 LoRA 下拉按家族过滤、换家族重铺、按 LoRA 切主模型家族", () => {
   const composer = srcOf("../../src/composer.ts");
-  assert.ok(composer.includes("loraCandidates(rows, fam, showAll)"), "LoRA 候选走 lib 那一份家族过滤");
+  assert.ok(composer.includes("loraCandidates(rows, fam)"), "LoRA 候选走 lib 那一份家族过滤");
   assert.ok(composer.includes("fillLoraRows"), "换家族 / 切「显示全部」/ 数据回来都要重铺 LoRA 下拉");
   assert.ok(composer.includes("loraScope()"), "已选 LoRA 的家族限定要算进主模型候选");
   assert.ok(composer.includes("onLoraChange"), "换一发 LoRA 就重算限定");
@@ -482,16 +481,12 @@ ok("TE 候选只列引擎签名认进这一家的：目录 / 名称规则归进�
   assert.deepEqual(componentCandidates(TE_VAE_ROWS, "te", "krea2").map((r) => r.name), [],
     "TE 按名称规则归进 krea2，内核按签名闸门照样拒——不当候选");
   assert.equal(componentCandidates(TE_VAE_ROWS, "te", "").length, 1, "空家族 = 不收窄");
-  assert.equal(componentCandidates(TE_VAE_ROWS, "te", "krea2", true).length, 1, "显示全部只丢家族收窄");
 });
 
-ok("图像 VAE 槽只收 kind=image：视频 / 音频那几发不进，显示全部也不丢 kind 收窄", () => {
+ok("图像 VAE 槽只收 kind=image：视频 / 音频那几发不进", () => {
   assert.deepEqual(componentCandidates(TE_VAE_ROWS, "vae", "krea2").map((r) => r.name), ["krea2_vae.safetensors"]);
   assert.deepEqual(componentCandidates(TE_VAE_ROWS, "vae", "minimax_h3").map((r) => r.name), [],
     "minimax_h3 的 VAE 是视频 / 音频，不是图像");
-  assert.deepEqual(componentCandidates(TE_VAE_ROWS, "vae", "minimax_h3", true).map((r) => r.name), ["krea2_vae.safetensors"],
-    "显示全部丢家族收窄，不丢 kind 收窄（image 槽仍只收 kind=image）");
-  assert.deepEqual(componentCandidates(TE_VAE_ROWS, "vae", "krea2", true).map((r) => r.name), ["krea2_vae.safetensors"]);
 });
 
 ok("视频 / 音频 VAE 槽按 kind 定：index 角色是 vae 的 audio-shaped 文件照样进来", () => {
@@ -503,17 +498,11 @@ ok("视频 / 音频 VAE 槽按 kind 定：index 角色是 vae 的 audio-shaped �
     "krea2 的 VAE 是 image，不进视频槽");
   assert.deepEqual(componentCandidates(TE_VAE_ROWS, "audio_vae", "krea2").map((r) => r.name), [],
     "krea2 的 VAE 是 image，不进音频槽");
-  assert.deepEqual(componentCandidates(TE_VAE_ROWS, "video_vae", "krea2", true).map((r) => r.name),
-    ["h3_video_vae.safetensors"],
-    "显示全部丢家族收窄，不丢 kind 收窄");
-  assert.deepEqual(componentCandidates(TE_VAE_ROWS, "audio_vae", "krea2", true).map((r) => r.name),
-    ["h3_audio_vae.safetensors", "h3_misnamed_audio_vae.safetensors"],
-    "显示全部丢家族收窄，不丢 kind 收窄");
 });
 
 ok("composer 的 TE / VAE 候选走 componentCandidates，不再靠文件名正则", () => {
   const composer = srcOf("../../src/composer.ts");
-  assert.ok(composer.includes("componentCandidates(rows, role, fam, showAll)"),
+  assert.ok(composer.includes("componentCandidates(rows, role, fam)"),
     "TE / VAE 候选走 lib 那一份家族过滤");
   assert.ok(!composer.includes("/video/i.test"), "视频 VAE 不再按文件名猜");
   assert.ok(!composer.includes("/audio/i.test"), "音频 VAE 不再按文件名猜");
@@ -539,15 +528,13 @@ ok("模型面板：「自动」那栏要点名出厂那一发，候选里给它�
     "底部提示写明主模型默认文件名，换家族跟着改");
 });
 
-ok("模型面板：「显示全部模型」弱化成一行小勾（日常用不到，不给它胶囊按钮的份量）", () => {
+ok("模型面板：「显示全部模型」整条撤掉（家族候选对别家恒空，开关纯干扰）", () => {
   const composer = srcOf("../../src/composer.ts");
   const css = srcOf("../../src/styles.css");
-  assert.ok(composer.includes('type: "checkbox"') && composer.includes('class: "ns-model-scope"'), "开关走一行 checkbox");
-  assert.ok(!composer.includes("scopeBtn.textContent"), "那颗按钮的文字壳没了（字样交给旁边的标签，说明收进 title 悬浮）");
-  assert.ok(composer.includes("ns-model-scope-row") && composer.includes("ns-model-scope-label"), "整行走 label + 小勾 + 那行字那副结构");
-  assert.ok(composer.includes('scopeBtn.addEventListener("change"') && composer.includes("showAll = scopeBtn.checked"), "切换读 checked，照旧重铺角色与 LoRA 候选");
-  assert.ok(css.includes(".ns-model-scope-row") && css.includes(".ns-model-scope {"), "样式里有那一行，且 .ns-model-scope 自己不再吃胶囊壳");
-  assert.ok(!css.includes(".ns-model-scope,"), "胶囊那一条只留给「+ 添加 LoRA」（选择器列表里不再带 .ns-model-scope）");
+  assert.ok(!composer.includes("scopeBtn") && !composer.includes("showAll"),
+    "开关与它的状态整条没了：候选只吃引擎签名那一条腿");
+  assert.ok(!composer.includes("显示全部模型") && !composer.includes("只看本家族"), "字样整条没了");
+  assert.ok(!css.includes(".ns-model-scope-row") && !css.includes(".ns-model-scope {"), "样式跟着整条撤掉");
 });
 
 ok("模型面板：格子没候选时空着（hint 空壳收起，不占位）", () => {

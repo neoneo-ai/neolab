@@ -23,6 +23,7 @@ export const ROLE_LABEL: Record<string, string> = {
   vae: "VAE",
   tae: "TAE",
   lora: "LoRA",
+  adapter: t("加速 Adapter"),
   video_vae: t("视频 VAE"),
   audio_vae: t("音频 VAE"),
   upscaler: t("放大器"),
@@ -284,11 +285,11 @@ export function loraFamilyOf(r: ModelRow): string {
   return value;
 }
 
-/** LoRA 下拉候选：默认只出引擎签名认进这一家的；「显示全部模型」回到 lora 全表。
+/** LoRA 下拉候选：只出引擎签名认进这一家的那几发；引擎判不出的那几发不进候选。
  *  空家族 = 不收窄（与 `familyMatch` 同口径）。 */
-export function loraCandidates(rows: ModelLibraryRow[], fam: string, showAll = false): ModelLibraryRow[] {
+export function loraCandidates(rows: ModelLibraryRow[], fam: string): ModelLibraryRow[] {
   const list = rows.filter((r) => (r.role ?? "") === "lora");
-  if (showAll || !fam) return list;
+  if (!fam) return list;
   const want = fam.trim().toLowerCase();
   return list.filter((r) => loraFamilyOf(r) === want);
 }
@@ -351,13 +352,12 @@ export const COMPONENT_INDEX_ROLES: Record<string, string[]> = {
 };
 
 /** TE / VAE 下拉候选：只认引擎签名（家族）+ 形状 kind（VAE 的图像 / 视频 / 音频分），不吃
- *  目录 / 名称规则。「显示全部模型」只回到角色全表（只丢家族收窄，不丢 kind 收窄）。
- *  空家族 = 不收窄（与 `loraCandidates` 同口径）。
+ *  目录 / 名称规则。空家族 = 不收窄（与 `loraCandidates` 同口径）。
  *  - te：`role === "te"`，家族由签名定
  *  - vae：`role` ∈ {`vae`, `audio_vae`} 且 `vae_kind === "image"`
  *  - video_vae：`role` ∈ {`vae`, `audio_vae`} 且 `vae_kind === "video"`
  *  - audio_vae：`role` ∈ {`vae`, `audio_vae`} 且 `vae_kind === "audio"` */
-export function componentCandidates(rows: ModelLibraryRow[], role: string, fam: string, showAll = false): ModelLibraryRow[] {
+export function componentCandidates(rows: ModelLibraryRow[], role: string, fam: string): ModelLibraryRow[] {
   const indexRoles = COMPONENT_INDEX_ROLES[role] ?? [role];
   let list = rows.filter((r) => indexRoles.includes((r.role ?? "")));
   const kind = role === "video_vae" ? "video"
@@ -365,7 +365,7 @@ export function componentCandidates(rows: ModelLibraryRow[], role: string, fam: 
     : role === "vae" ? "image"
     : "";
   if (kind) list = list.filter((r) => vaeKindOf(r) === kind);
-  if (showAll || !fam) return list;
+  if (!fam) return list;
   const want = fam.trim().toLowerCase();
   return list.filter((r) => componentFamilyOf(r) === want);
 }

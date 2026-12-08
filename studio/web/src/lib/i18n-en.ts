@@ -41,11 +41,8 @@ export const EN: Record<string, string> = {
   "LoRA（注入 DiT）": "LoRA (DiT injection)",
   "POST /studio/pair/token · 一次性令牌 5 分钟过期": "POST /studio/pair/token · one-time token, expires in 5 minutes",
   "POST /studio/settings · 白名单键": "POST /studio/settings · whitelisted keys",
-  "TAE 解码": "TAE decode",
   "TAE 预览": "TAE preview",
-  "TAE 预览解码与潜空间放大是可选扩展：默认吃家族出厂那一发，不占这一屏": "TAE preview decode and latent upscale are optional extensions: they default to the family's factory weight and stay off this screen",
   "VAE（很少换 · 家族出厂那发就够）": "VAE (rarely swapped · the factory weight is enough)",
-  "扩展（TAE / 放大权重）": "Extensions (TAE / upscale weights)",
   "附属权重极少需要换：这一档摆在这里是为了能点名换，日常落「自动」": "Aux weights almost never need swapping: this row exists so you can name one, day to day it stays on Auto",
   "[Neo Studio] 提示词列表读取失败:": "[Neo Studio] Prompt list read failed:",
   "[Neo Studio] 预设读取失败:": "[Neo Studio] Preset read failed:",
@@ -78,7 +75,6 @@ export const EN: Record<string, string> = {
   "上传遮罩…": "Uploading mask…",
   "下一张（→）": "Next (→)",
   "下一页": "Next page",
-  "下拉默认只列本家族权重；打开后列出该角色目录里的全部文件（权重签名不是本家族时内核会显式报错）": "The dropdown lists this family's weights only; turn it on to list every file in that role's folder (the kernel reports an error when a weight is not from this family)",
   "不可用": "Unavailable",
   "中文": "Chinese",
   "中景": "Medium shot",
@@ -119,7 +115,6 @@ export const EN: Record<string, string> = {
   "共 {0} 项 · 模型根见「设置」": "{0} items in total · the model root is in Settings",
   "关闭（Esc）": "Close (Esc)",
   "关闭（退出 Neo Studio）": "Close (quit Neo Studio)",
-  "关（视频 VAE 解码）": "Off (video VAE decode)",
   "内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）": "Kernel custom: family + per-role weights + LoRA (only the fields you changed are sent)",
   "内置卡只能在本板块内排序，自建卡能搬去别的板块": "Built-in cards reorder inside their section only, custom cards can move to other sections",
   "内置卡只能在本板块内排序：自建卡能搬去别的板块": "Built-in cards reorder inside their section only: custom cards can move to other sections",
@@ -174,7 +169,6 @@ export const EN: Record<string, string> = {
   "取用失败：{0}": "Pick failed: {0}",
   "取用已选 {0} 项": "Picked {0} selected items",
   "取用这一张": "Pick this image",
-  "只看本家族": "This family only",
   "可用": "Available",
   "右侧": "Right",
   "右前": "Front-right",
@@ -339,7 +333,6 @@ export const EN: Record<string, string> = {
   "帧数走 17n+5 网格；锚点与参考素材按家族能力位给，越界由引擎显式报错": "Frame counts follow the 17n+5 grid; anchors and references follow the family's capability flags, and out-of-range values are rejected by the engine",
   "帧数走 manifest 的 frames_rule 网格，越界由引擎 frames_invalid 显式拒绝": "Frame counts follow the manifest's frames_rule grid; out-of-range values are rejected with frames_invalid",
   "平视": "Eye level",
-  "开（taeh3 预览解码）": "On (taeh3 preview decode)",
   "引擎仓库根": "Engine repo root",
   "引擎扫描的模型库根目录": "Model library root the engine scans",
   "引擎拒绝这一发": "The engine rejected this request",
@@ -416,7 +409,6 @@ export const EN: Record<string, string> = {
   "日志目录": "Logs folder",
   "旧版遗留目录": "Legacy folder",
   "时长": "Duration",
-  "显示全部模型": "Show all models",
   "显示出图按钮": "Show the generate button",
   "显示标题区": "Show the title area",
   "暂无可用提示词": "No prompts available",
@@ -468,7 +460,6 @@ export const EN: Record<string, string> = {
   "清空": "Clear",
   "清空遮罩": "Clear the mask",
   "潜空间放大": "Latent upscale",
-  "潜空间放大器": "Latent upscaler",
   "点选要删除的物体（需 SAM3 分割服务）": "Click the objects to delete (needs the SAM3 segmentation service)",
   "特写": "Close-up",
   "生图": "Image",
@@ -1476,10 +1467,6 @@ export const EN: Record<string, string> = {
   "这一家 {0} 条全是签名认出来的": "All {0} files in this family come from the signature",
   "认不出的码（逐条显式失败）": "Failure codes (explicit, file by file)",
   "没有认不出的签名": "No failed signatures",
-  "TAE 解码器与潜空间放大器没有签名：生成面板这两格走家族出厂默认（要挑别的勾「显示全部模型」）。":
-    "TAE decoders and latent upscalers carry no signature: those two slots run the family's factory default (tick Show all models to pick another).",
-  "这一格没有签名可认（引擎不给 TAE / 放大器判族）· 走家族出厂默认，挑别的勾「显示全部模型」":
-    "Nothing to match by signature here (the engine does not sign TAE / upscaler roles) - the family's factory default runs; tick Show all models to pick another",
   /* 「本机无候选 · 去配规则」那条引导已删：规则层整层退场，认不出只剩引擎侧补签名一条路 */
 
   __PROBE__: "probe",
@@ -1530,8 +1517,6 @@ export const EN: Record<string, string> = {
   /* ---- M16 续 · LoRA 家族过滤（引擎 header 键签名） ---- */
   "只列 {0} 这一家的 LoRA（引擎签名）· 共 {1} 发":
     "Only {0}'s LoRAs are listed (engine signature) · {1} in total",
-  "已列出全部 LoRA：引擎判不出的那几发内核会显式拒":
-    "All LoRAs listed: the kernel explicitly refuses the ones the engine can't classify",
   "本机无 {0} 的 LoRA · 引擎按 header 键判族（LoRA 目录里那几发不是这一家）":
     "No {0} LoRA on this machine · the engine classifies LoRAs by header keys (the files in the LoRA folder aren't this family)",
   "本机没有 LoRA 文件（放进模型根的 loras 里）":
@@ -1917,4 +1902,24 @@ export const EN: Record<string, string> = {
   "下一步": "Next",
   "上一步": "Back",
   "跳过": "Skip",
+
+  /* ---- 加速 adapter 适配（pi-H3 一类：角色格 + 配对预收；TAE / 放大器格已撤下面板） ---- */
+  "加速 Adapter": "Acceleration adapter",
+  "扩展（加速 Adapter）": "Extras (acceleration adapter)",
+  "扩展（可选档）": "Extras (optional)",
+  "加速 adapter 是可选扩展：默认不占这一屏；空着 = 基座直跑":
+    "The acceleration adapter is an optional extra: folded away by default; an empty adapter means the base model runs as-is",
+  "可选扩展默认不占这一屏，点开才摆": "Optional extras stay off this screen by default; tick to expand",
+  "本机没有这一家的加速 adapter（loras/ 目录 · 引擎按 header 键判族）· 空着 = 基座直跑":
+    "No acceleration adapter for this family on this machine (loras/ dir · family judged by header keys) · empty means the base model runs as-is",
+  "加速 adapter 只收 {0} 步": "The acceleration adapter only accepts {0} steps",
+  "这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va":
+    "This DiT variant is an untested combination with the acceleration adapter; if anything goes wrong, switch back to the factory pruned fl2va",
+  "已选加速 adapter：DiT 只摆 pruned 基座（ref2va / 非 pruned 档引擎显式拒，暂撤出下拉）":
+    "Acceleration adapter selected: the DiT list shows pruned bases only (ref2va / non-pruned variants are refused by the engine and temporarily pulled from the dropdown)",
+  "加速 adapter 已取消：DiT 候选恢复全表": "Acceleration adapter cleared: the DiT list is back to the full table",
+  "不带 adapter = 基座直跑": "No adapter attached: the base model runs as-is",
+  "加速 adapter 不支持全参考模式：已切回可用模式": "The acceleration adapter does not support the full-reference mode; switched back to an available mode",
+  "加速 adapter 不支持全参考模式：去掉 adapter 或换文生视频 / 首尾帧":
+    "The acceleration adapter does not support full-reference generation: remove the adapter or switch to text-to-video / first-last-frame",
 };

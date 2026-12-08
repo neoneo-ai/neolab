@@ -1691,29 +1691,6 @@ body.shell-native #win-controls {
   background: var(--ns-fill-orange-12);
 }
 
-/* 「显示全部模型」日常用不到：一行小勾就够，不给它胶囊按钮的份量（字跟着控件档 12px） */
-.ns-model-scope-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  font-size: 12px;
-  color: var(--ns-faint);
-  cursor: pointer;
-}
-
-.ns-model-scope-row:hover {
-  color: var(--ns-dim);
-}
-
-.ns-model-scope {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--ns-orange);
-  cursor: pointer;
-}
-
 .ns-panel-hint {
   font-size: 11px;
   line-height: 1.6;
