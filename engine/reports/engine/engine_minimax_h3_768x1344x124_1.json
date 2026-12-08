@@ -1,0 +1,441 @@
+{
+  "request": {
+    "prompt": "美女跳舞",
+    "family": "auto",
+    "negative": "",
+    "width": 768,
+    "height": 1344,
+    "frames": 124,
+    "fps": 24,
+    "seed": 1,
+    "steps": 4,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "pi_flow",
+    "shift": null,
+    "models": {
+      "dit": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "adapter": "pi_h3_1_5_4step_dwd_adapter.safetensors"
+    },
+    "lora": [],
+    "out_prefix": "engine",
+    "check_determinism": false,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0.0,
+    "audio": true,
+    "first_frame": "",
+    "last_frame": "",
+    "keyframe_noise": 0.999,
+    "ref_images": [],
+    "ref_videos": [],
+    "ref_audios": []
+  },
+  "metrics": {
+    "family": "minimax_h3",
+    "media": "video",
+    "grid": [
+      37,
+      84,
+      48
+    ],
+    "tokens": 37296,
+    "shift": 12.0,
+    "shift_audio": 3.0,
+    "sigmas_video": [
+      1.0,
+      0.967742,
+      0.9,
+      0.666667,
+      0.0
+    ],
+    "sigmas_audio": [
+      1.0,
+      0.882353,
+      0.692308,
+      0.333333,
+      0.0
+    ],
+    "steps": 4,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "pi_flow",
+    "seed": 1,
+    "frames": 124,
+    "fps": 24,
+    "decoded_frames": 124,
+    "frames_rule": "17n+5",
+    "anchors": [],
+    "keyframe_noise": 0.999,
+    "quant": "int8",
+    "tae": false,
+    "upscale": 0.0,
+    "audio": true,
+    "variant": "fl2va",
+    "lora": {
+      "targets": 0,
+      "baked": 0,
+      "bypass": 0,
+      "unmapped": [],
+      "forms": {},
+      "entries": []
+    },
+    "adapter": {
+      "file": "pi_h3_1_5_4step_dwd_adapter.safetensors",
+      "lora": 138,
+      "overrides": 73,
+      "scale": 1.0,
+      "dwd": {
+        "module_keys": 107,
+        "capture_hooks": 1
+      }
+    },
+    "streams_shape": [
+      [
+        37296,
+        96
+      ],
+      [
+        414,
+        32
+      ]
+    ],
+    "trajectory": [
+      [
+        [
+          0.001691,
+          0.969339,
+          1.480805
+        ],
+        [
+          -0.003308,
+          0.877887,
+          1.037391
+        ]
+      ],
+      [
+        [
+          0.004068,
+          0.907557,
+          1.492532
+        ],
+        [
+          -0.002684,
+          0.708399,
+          1.005138
+        ]
+      ],
+      [
+        [
+          0.014916,
+          0.76376,
+          1.464473
+        ],
+        [
+          -0.009026,
+          0.489922,
+          0.961629
+        ]
+      ],
+      [
+        [
+          0.054249,
+          1.11489,
+          1.460119
+        ],
+        [
+          -0.018453,
+          0.506563,
+          0.942512
+        ]
+      ]
+    ],
+    "step_seconds": [
+      18.983,
+      16.646,
+      16.476,
+      16.658
+    ],
+    "mean_step_seconds": 17.191,
+    "first_step_bitwise": null,
+    "peak_bytes": 18217544704,
+    "condition_seconds": 0.043,
+    "stage_seconds": {
+      "dit_load": 22.934,
+      "condition_load": 37.654,
+      "condition": 0.043,
+      "adapter_apply": 4.732,
+      "streams": 0.024,
+      "step0": 19.056,
+      "sampling": 49.793,
+      "decode_load": 0.268,
+      "decode": 2.127
+    },
+    "spans": [
+      {
+        "name": "load.dit_load",
+        "seconds": 22.933
+      },
+      {
+        "name": "load.condition_load",
+        "seconds": 37.654
+      },
+      {
+        "name": "condition",
+        "seconds": 0.043
+      },
+      {
+        "name": "release.te",
+        "seconds": 1.802
+      },
+      {
+        "name": "adapter.apply",
+        "seconds": 2.93
+      },
+      {
+        "name": "sampling",
+        "seconds": 68.862
+      },
+      {
+        "name": "adapter.release",
+        "seconds": 0.011
+      },
+      {
+        "name": "release.dit",
+        "seconds": 0.268
+      },
+      {
+        "name": "trim.pool",
+        "seconds": 0.0
+      },
+      {
+        "name": "load.decode_load",
+        "seconds": 0.0
+      },
+      {
+        "name": "decode",
+        "seconds": 2.127
+      }
+    ],
+    "load_counts": {
+      "dit": 1,
+      "te": 1,
+      "video_vae": 1,
+      "audio_vae": 1
+    },
+    "promote_counts": {},
+    "residency": {},
+    "te_freed_bytes": 27126810080,
+    "te_residency": "off",
+    "dit_freed_bytes": 20958051328,
+    "dit_residency": "off",
+    "dit_pinned": false,
+    "dit_load_mode": null,
+    "te_load_mode": null,
+    "embeds_source": "cache",
+    "video": {
+      "shape": [
+        3,
+        124,
+        1344,
+        768
+      ],
+      "nan": 0,
+      "inf": 0,
+      "rms": 0.699881,
+      "channel_stats": [
+        {
+          "mean": 0.710274,
+          "std": 0.139129,
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "mean": 0.687063,
+          "std": 0.145134,
+          "min": 0.0,
+          "max": 1.0
+        },
+        {
+          "mean": 0.656619,
+          "std": 0.14624,
+          "min": 0.0,
+          "max": 1.0
+        }
+      ],
+      "flat": false,
+      "static": false,
+      "motion": 1.0,
+      "audio_shape": [
+        2,
+        165600
+      ],
+      "audio_rms": 0.374385,
+      "audio_peak": 1.0,
+      "audio_silent": false
+    },
+    "decode_meta": {
+      "latent_frames": 37,
+      "video_rows": 37296,
+      "audio_rows": 414,
+      "n_cond_v": 0,
+      "n_cond_a": 0,
+      "upscaled": false,
+      "tae": false,
+      "dwd": {
+        "seconds": 1.883,
+        "token_grid": [
+          37,
+          42,
+          24
+        ],
+        "features_shape": [
+          1,
+          37296,
+          5376
+        ],
+        "pixels_shape": [
+          1,
+          3,
+          124,
+          1344,
+          768
+        ],
+        "rgb_mean": [
+          -0.03,
+          -0.088,
+          -0.188
+        ],
+        "rgb_std": [
+          0.458,
+          0.448,
+          0.45
+        ]
+      },
+      "vae_sampling_rate": 32000
+    },
+    "mp4": "reports\\engine\\engine_minimax_h3_768x1344x124_1.mp4",
+    "mp4_bytes": 2426380,
+    "latents_pt": "reports\\engine\\engine_minimax_h3_latents.pt",
+    "session": {
+      "family": "minimax_h3",
+      "models": {
+        "dit": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+        "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+        "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+        "adapter": "F:\\models\\loras\\pi_h3\\pi_h3_1_5_4step_dwd_adapter.safetensors"
+      },
+      "resident_bytes": {
+        "dit": 20958051328,
+        "te": 27126810080,
+        "video_vae": 5207737968,
+        "audio_vae": 605128640
+      },
+      "file_bytes": {
+        "dit": 20970379616,
+        "te": 27141342152,
+        "video_vae": 3171670912,
+        "audio_vae": 605254808
+      },
+      "quantized": {
+        "dit": 1,
+        "te": 1,
+        "video_vae": 0,
+        "audio_vae": 0
+      },
+      "peak_bytes": 18217544704,
+      "load_counts": {
+        "dit": 1,
+        "te": 1,
+        "video_vae": 1,
+        "audio_vae": 1
+      },
+      "promote_counts": {},
+      "residency": {},
+      "streamed": {},
+      "budget_probe": {
+        "cuda": true,
+        "driver_free_mib": 22777,
+        "total_mib": 24427,
+        "allocated_mib": 57,
+        "reserved_mib": 62,
+        "cache_blocks_mib": 4,
+        "usable_mib": 22781
+      },
+      "budget_advised": true,
+      "stages": [
+        {
+          "stage": "dit_load",
+          "allocated": 60643840,
+          "reserved": 65011712,
+          "free": 23883415552,
+          "t": 22.934
+        },
+        {
+          "stage": "condition_load",
+          "allocated": 5873755136,
+          "reserved": 6014631936,
+          "free": 17931698176,
+          "t": 60.588
+        },
+        {
+          "stage": "condition",
+          "allocated": 5874812416,
+          "reserved": 6014631936,
+          "free": 17931698176,
+          "t": 60.631
+        },
+        {
+          "stage": "adapter_apply",
+          "allocated": 6268157440,
+          "reserved": 6278873088,
+          "free": 17667457024,
+          "t": 65.363
+        },
+        {
+          "stage": "streams",
+          "allocated": 6282532352,
+          "reserved": 6299844608,
+          "free": 17646485504,
+          "t": 65.387
+        },
+        {
+          "stage": "step0",
+          "allocated": 6717120512,
+          "reserved": 21065891840,
+          "free": 0,
+          "t": 84.443
+        },
+        {
+          "stage": "sampling",
+          "allocated": 6290194944,
+          "reserved": 21820866560,
+          "free": 1439215616,
+          "t": 134.236
+        },
+        {
+          "stage": "decode_load",
+          "allocated": 6229550080,
+          "reserved": 21820866560,
+          "free": 1445396480,
+          "t": 134.504
+        },
+        {
+          "stage": "decode",
+          "allocated": 7365770240,
+          "reserved": 21820866560,
+          "free": 1449955328,
+          "t": 136.631
+        }
+      ],
+      "released": [
+        "te",
+        "dit"
+      ]
+    },
+    "timing_log": "reports\\engine\\timings.jsonl"
+  }
+}
