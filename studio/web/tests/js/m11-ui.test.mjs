@@ -470,7 +470,7 @@ ok("CSS：输入框 chip 行与家族弹窗只三档字号 —— 控件 12px、
   }
   // 说明档：家族弹窗 hint / 参数面板 hint 与尾注 / 字数计数 / 示例注同档
   for (const cls of [".ns-model-hint", ".ns-panel-hint", ".ns-lora-hint", ".ns-param-hint",
-    ".ns-param-foot", ".ns-gen-count", ".ns-param-samples", ".ns-model-aux-title"]) {
+    ".ns-param-foot", ".ns-gen-count", ".ns-param-samples"]) {
     assert.equal(sizeOf(cls), "11px", `${cls} 是说明档，不该跟控件同档`);
   }
   // 结果条（批量「摆到画布」的落点）只定义一次，且 hidden 要真收起来

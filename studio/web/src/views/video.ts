@@ -5,7 +5,7 @@ import {
   type Manifest, type StudioTaskRow,
 } from "../engine";
 import {
-  applyGenPreset, applyStoredValues, chipGroup, chipSelect, errText, genPage, genParamChips, mediaSlot, resultCard, variantOf,
+  applyGenPreset, applyStoredValues, chipGroup, chipSelect, errText, genPage, genParamChips, mediaSlot, resultCard, turboOf, variantOf,
   type GenParamChips, type GenParamHost, type SlotItem,
 } from "../composer";
 import { clear, el, toast } from "../ui";
@@ -132,7 +132,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       // 手切 DiT 到没验过的档而 adapter 在场：当场给警告（不等下一次模式重铺）
       if (dit !== lastDit) {
         lastDit = dit;
-        if (sel && dit && variantOf(dit) !== "fl2va") {
+        if (sel && dit && (variantOf(dit) !== "fl2va" || turboOf(dit))) {
           page.setStatus(t("这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va"));
         }
       }
@@ -227,8 +227,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     } else if (need && variant !== "unknown" && !need.includes(variant)) {
       page.setStatus(tf("DiT 是 {0} 变体，{1} 吃 {2}：在「模型家族」里换一发", variant, mode, need.join(" / ")));
     }
-    // adapter + 非 fl2va 的 pruned 档 = 没验过的组合：说破，不静默放行
-    if (withAdapter && after && variantOf(after) !== "fl2va") {
+    // adapter + 非 fl2va 的 pruned 档 / turbo 档 = 没验过的组合：说破，不静默放行
+    if (withAdapter && after && (variantOf(after) !== "fl2va" || turboOf(after))) {
       page.setStatus(t("这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va"));
     }
 

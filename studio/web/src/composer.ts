@@ -724,6 +724,14 @@ export function variantOf(name: string): "fl2va" | "ref2va" | "hybrid" | "unknow
   return "unknown";
 }
 
+/** turbo 档提示（文件名口径，与 variantOf / pruned 同层 —— 是 hint 不是 header 事实）：
+ *  名字带 turbo 或少步标记（8step / 4step …）= 少步蒸馏 / 合并档。header 里没有引擎
+ *  读得到的 turbo 签名；家族层面 turbo 才是事实（krea2 出厂档 8 步）。 */
+export function turboOf(name: string): boolean {
+  const n = (name || "").toLowerCase();
+  return n.includes("turbo") || /\d+\s*step/.test(n);
+}
+
 function sizeTag(gb: number): string {
   return Number.isFinite(gb) && gb > 0 ? `${gb.toFixed(gb >= 1 ? 1 : 2)}GB` : "";
 }
@@ -825,6 +833,11 @@ export function modelPanel(o: {
   const roleSelect: Record<string, HTMLSelectElement> = {};
   const roleHint: Record<string, HTMLElement> = {};
   const roleFilter: Record<string, ((r: ModelRow) => boolean) | null> = {};
+  let advBox: HTMLElement | null = null;   // 扩展档收起体（加速 adapter 那几发住里面）
+  let advToggle: HTMLButtonElement | null = null;
+  let auxBox: HTMLElement | null = null;   // VAE 档收起体（两格并一行住里面）
+  let auxToggle: HTMLButtonElement | null = null;
+  let auxRoleNames: string[] = [];
 
   /** 家族显示名（家族卡的 display，认不到落家族 id） */
   const displayOf = (f: string): string => o.manifest.families[f]?.display ?? f;
@@ -895,7 +908,12 @@ export function modelPanel(o: {
     clear(sel);
     sel.appendChild(el("option", { text: autoLabel(role), attrs: { value: "" } }));
     for (const r of shown) {
-      const tags = [r.quant && r.quant !== "plain" ? r.quant : "", sizeTag(Number(r.size_gb))].filter(Boolean);
+      const tags = [
+        r.quant && r.quant !== "plain" ? r.quant : "",
+        sizeTag(Number(r.size_gb)),
+        // turbo 档在候选里点名：与加速 adapter 叠是更没验过的组合
+        role === "dit" && turboOf(r.name) ? "turbo" : "",
+      ].filter(Boolean);
       // 出厂那一发在候选里也要认得出来：靠它核对「自动」吃的就是这一发
       if (def && r.name === def) tags.push(t("家族默认"));
       sel.appendChild(el("option", {
@@ -923,6 +941,21 @@ export function modelPanel(o: {
     updateBadge();
   }
 
+  /** 扩展档自动展开：选了加速 adapter 它那一格就得看得见 —— 默认收起只是
+   *  「没选的时候不占这一屏」，选上了还藏着就像凭空没了。 */
+  function expandAdv(): void {
+    if (!advBox) return;
+    advBox.hidden = false;
+    advToggle?.setAttribute("aria-expanded", "true");
+  }
+
+  /** VAE 档自动展开：种子 / 记忆带着非出厂那发 VAE 时，两格默认就得看得见 */
+  function expandAux(): void {
+    if (!auxBox) return;
+    auxBox.hidden = false;
+    auxToggle?.setAttribute("aria-expanded", "true");
+  }
+
   /** 角色一格（标签 + 下拉 + hint）：三档共用同一件，`fillRole` 的候选/「自动」点名逻辑不分支 */
   function roleRow(r: RoleSpecInfo, cls = ""): HTMLElement {
     const row = el("div", { class: cls ? `ns-model-row ${cls}` : "ns-model-row" });
@@ -935,7 +968,11 @@ export function modelPanel(o: {
     roleSelect[r.role] = sel;
     const hint = el("span", { class: "ns-model-hint", text: loaded ? "" : t("扫描中…") });
     roleHint[r.role] = hint;
-    sel.addEventListener("change", () => o.onChanged?.());
+    sel.addEventListener("change", () => {
+      // 加速 adapter 选中：住着的扩展档自动展开（收起行里藏着像凭空没了）
+      if (r.role === "adapter" && sel.value) expandAdv();
+      o.onChanged?.();
+    });
     row.append(sel, hint);
     fillRole(r.role);
     return row;
@@ -969,18 +1006,42 @@ export function modelPanel(o: {
   function buildRoles(): void {
     clear(rolesHost);
     for (const k of Object.keys(roleSelect)) { delete roleSelect[k]; delete roleHint[k]; }
+    advBox = null;
+    advToggle = null;
+    auxBox = null;
+    auxToggle = null;
+    auxRoleNames = [];
     const spec = o.manifest.families[fam];
     const { core, aux, ext } = roleBuckets(spec);
     for (const r of core) rolesHost.appendChild(roleRow(r));
     if (aux.length) {
-      rolesHost.appendChild(el("div", {
-        class: "ns-model-aux-title",
-        text: t("VAE（很少换 · 家族出厂那发就够）"),
-        attrs: { title: t("附属权重极少需要换：这一档摆在这里是为了能点名换，日常落「自动」") },
-      }));
+      // VAE 默认收起：极少换、不占这一屏；点入口展开才点名换
+      const box = el("div", { class: "ns-model-adv", attrs: { hidden: "" } });
       const pair = el("div", { class: "ns-model-pair" });
       for (const r of aux) pair.appendChild(roleRow(r, "ns-model-row-aux"));
-      rolesHost.appendChild(pair);
+      box.appendChild(pair);
+      const vaeToggle = el("button", {
+        class: "ns-model-adv-toggle",
+        attrs: {
+          type: "button",
+          "aria-expanded": "false",
+          title: t("附属权重极少需要换：这一档摆在这里是为了能点名换，日常落「自动」"),
+        },
+      }, [
+        el("span", {
+          class: "ns-model-adv-label",
+          text: t("VAE（很少换 · 家族出厂那发就够）"),
+        }),
+        el("span", { class: "ns-chip-caret", text: "▾" }),
+      ]) as HTMLButtonElement;
+      vaeToggle.addEventListener("click", () => {
+        box.hidden = !box.hidden;
+        vaeToggle.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+      });
+      rolesHost.append(vaeToggle, box);
+      auxBox = box;
+      auxToggle = vaeToggle;
+      auxRoleNames = aux.map((r) => r.role);
     }
     if (ext.length) {
       const adv = el("div", { class: "ns-model-adv", attrs: { hidden: "" } });
@@ -1008,6 +1069,8 @@ export function modelPanel(o: {
         toggle.setAttribute("aria-expanded", adv.hidden ? "false" : "true");
       });
       rolesHost.append(toggle, adv);
+      advBox = adv;
+      advToggle = toggle;
     }
     loraBlock.hidden = !(spec?.capabilities ?? {}).lora;
     fillLoraRows();
@@ -1031,7 +1094,9 @@ export function modelPanel(o: {
 
   function loraOption(r: ModelLibraryRow): { value: string; label: string } {
     const tag = sizeTag(Number(r.size_gb));
-    return { value: r.path, label: [r.name, tag].filter(Boolean).join(" · ") };
+    // turbo 档在候选里点名：与少步 DiT 叠是同一类没验过的组合
+    const turbo = turboOf(r.name) ? "turbo" : "";
+    return { value: r.path, label: [r.name, tag, turbo].filter(Boolean).join(" · ") };
   }
 
   function loraHintText(): string {
@@ -1133,6 +1198,8 @@ export function modelPanel(o: {
       }
       sel.value = name;
     }
+    if (roleSelect.adapter?.value) expandAdv();   // 种子带着加速 adapter：扩展档默认展开
+    if (auxRoleNames.some((k) => roleSelect[k]?.value)) expandAux();   // 种子带着非出厂 VAE：同样展开看得见
     updateBadge();
     for (const row of seed.loras ?? []) addLoraRow(row.path, Number(row.strength) || 1);
     fillLoraRows();
@@ -1682,12 +1749,52 @@ export function genParamChips(o: {
      D7 不在此预收：TAE / 潜空间放大两格已随面板撤下，values()/payload() 恒
      不发 tae/upscale，D7 组合在 UI 面不可达（引擎 validate_request 仍执法兜底）。 */
   let lastAdapterSel = "";
+  let lastDitSnap = "";
+  let lastLoraSnap = "";
   function syncAdapterPairing(userDriven = false): void {
     const fam = o.manifest.families[model.family()];
     const s = (fam?.sampling || {}) as Record<string, unknown>;
     const win = (s.steps_by_scheduler || {}) as Record<string, number[]>;
     const adapterKeys = Object.keys(win);
     const adapterSel = model.models().adapter ?? "";
+    /* turbo 档自动跟步（DiT 与 LoRA 同一条规则）：文件名编着步数（8step / 4step …），
+       选中那一发步数跟着走 —— 蒸馏档跑出厂步数 = 轨迹外还浪费。候选优先级：
+       用户真改的那发 > 其余已选的那几发 > DiT（取第一发带标记的；谁都不带就回调
+       家族默认）。只在用户真改了权重时动（种子带进来的不顶掉存过的）；
+       adapter 在场时白名单管步数（pi_flow 只收 2/4），不跟它抢。 */
+    const ditSnap = model.dit();
+    const loraSnap = model.loras().map((l) => l.path);
+    const loraKey = loraSnap.join("\n");
+    const ditChanged = ditSnap !== lastDitSnap;
+    const loraChanged = loraKey !== lastLoraSnap;
+    if (userDriven && (ditChanged || loraChanged) && !adapterSel) {
+      const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? "";
+      const candidates: string[] = ditChanged ? [ditSnap, ...loraSnap] : [...loraSnap, ditSnap];
+      let hit = "";
+      let n = 0;
+      for (const c of candidates) {
+        const marked = /(\d+)\s*step/i.exec(baseName(c));
+        if (marked) { hit = c; n = Number(marked[1]); break; }
+      }
+      if (hit) {
+        n = Math.min(150, Math.max(1, n));
+        steps.value = String(n);
+        steps.title = hit !== "" && hit === ditSnap
+          ? tf("turbo 档 DiT（文件名标记）出厂 {0} 步", n)
+          : tf("turbo 档 LoRA（文件名标记）出厂 {0} 步", n);
+      } else {
+        // 换离全部 turbo 档（含切回「自动」/ 出厂那一发）：步数回调家族默认
+        const defSteps = Number(s.default_steps ?? 0);
+        if (defSteps >= 1) {
+          steps.value = String(defSteps);
+          steps.title = tf("家族默认 {0} 步", defSteps);
+        } else {
+          steps.title = "";
+        }
+      }
+    }
+    lastDitSnap = ditSnap;
+    lastLoraSnap = loraKey;
     const all = (s.schedulers as string[] | undefined) ?? ["simple"];
     // 选了 adapter：只摆配对档；没选：配对档不摆。家族没声明窗口（别家有 adapter 角色
     // 但没验过步数格）就不收窄 —— 引擎显式拒兜底。
@@ -1724,7 +1831,7 @@ export function genParamChips(o: {
     /* 弹窗里说破：DiT 下拉为甚变少（adapter 配对）+ 未验档警告 —— 弹窗开着的时候
        外头状态行看不见，model.pairingNote 这格是开着的唯一提示面。 */
     const ditNow = model.dit();
-    const untested = !!adapterSel && !!ditNow && variantOf(ditNow) !== "fl2va";
+    const untested = !!adapterSel && !!ditNow && (variantOf(ditNow) !== "fl2va" || turboOf(ditNow));
     model.pairingNote.textContent = adapterSel
       ? t("已选加速 adapter：DiT 只摆 pruned 基座（ref2va / 非 pruned 档引擎显式拒，暂撤出下拉）")
         + (untested ? " · " + t("这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va") : "")

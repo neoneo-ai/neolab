@@ -1913,6 +1913,8 @@ export const EN: Record<string, string> = {
   "本机没有这一家的加速 adapter（loras/ 目录 · 引擎按 header 键判族）· 空着 = 基座直跑":
     "No acceleration adapter for this family on this machine (loras/ dir · family judged by header keys) · empty means the base model runs as-is",
   "加速 adapter 只收 {0} 步": "The acceleration adapter only accepts {0} steps",
+  "turbo 档 DiT（文件名标记）出厂 {0} 步": "Turbo-variant DiT (step count marked in the filename) runs at its {0} steps",
+  "turbo 档 LoRA（文件名标记）出厂 {0} 步": "Turbo-variant LoRA (step count marked in the filename) runs at its {0} steps",
   "这一发 DiT 档与加速 adapter 的兼容性未验过；出问题换回出厂 pruned fl2va":
     "This DiT variant is an untested combination with the acceleration adapter; if anything goes wrong, switch back to the factory pruned fl2va",
   "已选加速 adapter：DiT 只摆 pruned 基座（ref2va / 非 pruned 档引擎显式拒，暂撤出下拉）":

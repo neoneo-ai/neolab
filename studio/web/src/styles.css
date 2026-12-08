@@ -1588,8 +1588,8 @@ body.shell-native #win-controls {
 }
 
 /* 内核自定义里的角色分三档（视频家族六行下拉铺成一堵墙：DiT / 文本编码器 / 视频 VAE /
-   音频 VAE / TAE / 放大器）：核心行照旧；VAE 一族两格并一行 —— 极少换，不各占整行；
-   可选扩展（RoleSpec.required=false：TAE / 放大器）默认收起，一行入口点开才摆 */
+   音频 VAE / TAE / 放大器）：核心行照旧；VAE 一族两格并一行 —— 极少换，不占这一屏；
+   可选扩展（RoleSpec.required=false：加速 adapter）同待遇，默认收起一行入口点开才摆 */
 .ns-model-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1598,11 +1598,6 @@ body.shell-native #win-controls {
 
 .ns-model-row-aux > .ns-model-label {
   width: 64px;
-}
-
-.ns-model-aux-title {
-  font-size: 11px;
-  color: var(--ns-faint);
 }
 
 .ns-model-adv-toggle {
