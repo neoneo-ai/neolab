@@ -30,6 +30,12 @@ PRIVATE_WHITELIST = {
     ("tests/test_engine_video.py", "_ref_layout"),
     ("tests/test_engine_video.py", "_ref_audio_rows"),
     ("tests/test_model_minimaxh3_units.py", "_inject_quant"),
+    # test_h3_dwd 是 dwd.py 内部公式专测（窗/全局注意力索引、rope/rotate 与
+    # LakonLab 参照逐式对拍）——取私有名正是该测的目的
+    ("tests/test_h3_dwd.py", "_global_rows"),
+    ("tests/test_h3_dwd.py", "_rope"),
+    ("tests/test_h3_dwd.py", "_rotate_"),
+    ("tests/test_h3_dwd.py", "_window_rows"),
 }
 
 # ---- 基线（立宪时点实测，S1-S4 逐步清零）----

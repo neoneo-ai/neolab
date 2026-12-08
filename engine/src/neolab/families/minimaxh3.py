@@ -21,6 +21,7 @@ import hashlib
 import inspect
 import math
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -260,6 +261,25 @@ def validate_request(req, v):
             "request_invalid",
             f"pi-H3 adapter 只训了文本/首帧/尾帧条件面，全参考（{'+'.join(used_refs)}）"
             f"不在验收范围——请用不带 adapter 的基座（scheduler=simple）跑参考")
+    # D7：DWD 变体（像素精修替代解码路径）与 upscale/tae 不兼容——变体判定只读
+    # 文件头（零载权重）；仅在请求了 upscale/tae 时才查（phase1 adapter 不误伤）
+    if float(req.upscale) > 0 or bool(req.tae):
+        is_dwd = False
+        try:
+            from safetensors import safe_open
+
+            from neolab.parts.h3.adapter import adapter_variant
+            adapter_path = registry.resolve_model("adapter", adapter)
+            with safe_open(str(adapter_path), framework="pt", device="cpu") as f:
+                is_dwd = adapter_variant(list(f.keys())) == "dwd"
+        except EngineError:
+            pass                      # 解析失败由 resolve_models 稍后显式报，这里不抢跑
+        if is_dwd:
+            what = "upscale>0" if float(req.upscale) > 0 else "tae=True"
+            raise EngineError(
+                "request_invalid",
+                f"DWD 像素精修 adapter 替代 VAE 解码路径，与 {what} 不兼容（D7）——"
+                f"DWD 出片请去掉该项；要 upscale/tae 请用基座权重（scheduler=simple、不带 adapter）")
     dit_name = str(models.get("dit") or "").strip()
     if not dit_name:
         dit_name = next((r.default for r in MINIMAXH3.roles if r.role == "dit"), "")
@@ -868,12 +888,18 @@ def prepare_streams(assets, req, cond, device, dtype):
         prefix = (ref_audio.to(device) if ref_audio is not None
                   else torch.zeros(cond["n_cond_a"], AUDIO_CHANNELS, device=device))
         audio = torch.cat([prefix, audio], dim=0)
-    return {"streams": [video, audio],
-            "meta": {"grid": cond["grid"], "num_audio": cond["num_audio"],
-                     "n_cond_v": cond["n_cond_v"], "n_cond_a": cond["n_cond_a"],
-                     "anchors": list(cond["anchors"]), "refs": list(cond.get("refs") or ()),
-                     "keyframe_noise": cond["keyframe_noise"],
-                     "video_rows": int(video.shape[0]), "audio_rows": int(audio.shape[0])}}
+    meta = {"grid": cond["grid"], "num_audio": cond["num_audio"],
+            "n_cond_v": cond["n_cond_v"], "n_cond_a": cond["n_cond_a"],
+            "anchors": list(cond["anchors"]), "refs": list(cond.get("refs") or ()),
+            "keyframe_noise": cond["keyframe_noise"],
+            "video_rows": int(video.shape[0]), "audio_rows": int(audio.shape[0])}
+    # 家族内部约定（R1 安全）：meta dict 挂进 cond 同一对象引用——`predict_streams`
+    # 把 DWD 末步 features 挂 `cond["_dwd_meta"]["_dwd_features"]`，`decode_video`
+    # 从同一对象（res["meta"]）pop（核心不感知）；顺带清上一发的 refiner 暂存
+    # （会话复用：这一发不是 DWD = 不得残留，D6 零残留纪律）
+    cond["_dwd_meta"] = meta
+    assets.pop("_dwd_refiner", None)
+    return {"streams": [video, audio], "meta": meta}
 
 
 def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
@@ -935,6 +961,28 @@ def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
     if n_a:
         ap = ap.clone()
         ap[:n_a] = 0.0
+    # DWD（末步，计划 T3.2）：捕获钩子已存 norm_out 入参元组（D3）——换算 features
+    # 挂 meta（res["meta"] 同对象，decode_video 从它 pop），随即清捕获存储（扣着
+    # hidden_states 引用 ~0.4 GiB 不值）；features 留卡到解码（预算：驻留 ~0.4 GiB）。
+    # 口径 = 参照 LakonLab loop-denoiser :98/:126-129 + DWD 解码步 :166：
+    # dwd_norm_out(全 packed 序列) -> index_select(video_indices) -> 切条件行。
+    if step == int(req.steps) - 1 and hasattr(model, "dwd_norm_out"):
+        from neolab.parts.h3.adapter import DWD_CAPTURE_ATTR
+
+        capture = model.__dict__.get(DWD_CAPTURE_ATTR) or {}
+        inputs = capture.get("inputs")
+        meta = cond.get("_dwd_meta")
+        if inputs is None or meta is None:
+            raise EngineError(
+                "dwd_capture_missing",
+                "DWD adapter 活跃但末步捕获位 / meta 载体缺失——钩子未挂或已被清，"
+                "显式拒（不静默降级）")
+        with torch.no_grad():
+            hidden_states, temb, timestep_indices = inputs
+            feats = model.dwd_norm_out(hidden_states, temb, timestep_indices)
+            feats = feats.index_select(1, cond["layout"]["video_indices"])
+            meta["_dwd_features"] = feats[:, n_v:].detach()
+        capture.pop("inputs", None)
     return [-vp, -ap]
 
 
@@ -944,12 +992,21 @@ def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
 def decode_video(assets, xs, req, device, dtype, meta=None):
     """解码：切掉条件行 -> unpatchify -> （latent 上采样）-> 视频 VAE / taeh3 -> 像素 + 波形。
 
+    DWD 变体（pi-H3 1.5 像素精修，计划 D3/D6/D7）：features（末步捕获，predict_streams
+    挂 meta 同对象）+ refiner（release_adapters 暂存进 assets——采样阶段 finally 先卸
+    adapter，pipeline.py:199）→ Sol 精修解码 → affine RGB codec → [0,1] frames；
+    跳过 video VAE / upscale / tae；audio VAE 路径不动。
+
     返回 {"frames": (3,T,H,W) 值域 [0,1], "waveform": (2,n), "fps", "sample_rate", "meta"}。
     """
     from diffusers.modular_pipelines.minimax_h3.modular_pipeline import (
         audio_latent_num_frames,
     )
 
+    # DWD 载体的 pop 必须在**原 meta 对象**上做（res["meta"] 同对象）：核心 latents
+    # 存档会序列化它（video.py:186），张量不得入；refiner 从 assets pop 即弃（零残留）
+    dwd_features = meta.pop("_dwd_features", None) if meta is not None else None
+    dwd_refiner = assets.pop("_dwd_refiner", None)
     meta = dict(meta or {})
     lt, lh, lw = meta.get("grid") or MINIMAXH3.latent.video_grid(req.frames, req.height, req.width)
     n_cond_v = int(meta.get("n_cond_v", 0))
@@ -957,39 +1014,69 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
     num_audio = int(meta.get("num_audio") or audio_latent_num_frames(int(req.frames), float(req.fps)))
     video_rows = xs[0][n_cond_v:]                        # [lt*lh/2*lw/2, 24]
     audio_rows = xs[1][n_cond_a:]                        # [num_audio*2, 32]
-    rows = video_rows.reshape(1, lt, lh // 2, lw // 2, VIDEO_CHANNELS, 1, 2, 2)
-    latents = rows.permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, VIDEO_CHANNELS, lt, lh, lw)
-    out_meta = {"latent_shape": list(latents.shape), "latent_frames": int(lt),
+    out_meta = {"latent_frames": int(lt),
                 "video_rows": int(video_rows.shape[0]), "audio_rows": int(audio_rows.shape[0]),
                 "n_cond_v": n_cond_v, "n_cond_a": n_cond_a, "upscaled": False, "tae": bool(req.tae)}
-    if float(req.upscale) > 0:
-        up = assets.get("upscaler")
-        if up is None:
-            raise EngineError("model_required", "upscale>0 需要 upscaler（请求 models.upscaler）")
-        mean, std = assets["upscaler_stats"]
-        size = (lt, int(round(lh * float(req.upscale))), int(round(lw * float(req.upscale))))
+    if dwd_features is not None or dwd_refiner is not None:
+        # ---- DWD 像素精修解码（替代 video VAE；upscale/tae 已被 validate_request 按 D7 拒） ----
+        if dwd_features is None or dwd_refiner is None:
+            raise EngineError(
+                "dwd_incomplete",
+                "DWD 解码半缺（features 或 refiner 其一不在）——显式拒，不静默回退 VAE 解码")
+        if float(req.upscale) > 0 or bool(req.tae):
+            raise EngineError(
+                "request_invalid",
+                "DWD 与 upscale/tae 不兼容（validate_request 应已按 D7 拒）——内部不一致，显式拒")
+        from neolab.parts.h3.dwd import (RGB_AFFINE_MEAN, RGB_AFFINE_STD,
+                                         forward_dwd_pixels, rgb_color_decode)
+        token_grid = (lt, lh // 2, lw // 2)
+        t0 = time.perf_counter()
         with torch.no_grad():
-            latents = up(latents.to(device, torch.float16), size, mean, std)
-        out_meta["upscaled"] = True
-        out_meta["latent_shape"] = list(latents.shape)
-    if req.tae:
-        tae = assets.get("tae")
-        if tae is None:
-            raise EngineError("model_required", "tae=True 需要 TAE（请求 models.tae）")
-        with torch.no_grad():
-            frames = tae_decode(tae, latents.to(device, torch.float16))
-        frames = frames.float().clamp(0, 1)
+            dwd_refiner.to(device)                       # D6：解码分支才上卡
+            px = forward_dwd_pixels(dwd_refiner, dwd_features, token_grid)   # (B, 3, F, H, W)
+            frames = rgb_color_decode(px.float())       # affine codec → clamp[-1,1] → [0,1]
+        if tuple(int(s) for s in px.shape[2:]) != (int(req.frames), int(req.height), int(req.width)):
+            raise EngineError(
+                "dwd_geometry_mismatch",
+                f"DWD 解码几何 {tuple(px.shape)} != 请求 ({req.frames}, {req.height}, "
+                f"{req.width})——几何闭环破，显式拒")
+        out_meta["dwd"] = {"seconds": round(time.perf_counter() - t0, 3),
+                           "token_grid": [int(g) for g in token_grid],
+                           "features_shape": list(dwd_features.shape),
+                           "pixels_shape": list(px.shape),
+                           "rgb_mean": list(RGB_AFFINE_MEAN), "rgb_std": list(RGB_AFFINE_STD)}
     else:
-        vae = assets.get("video_vae")
-        if vae is None:
-            raise EngineError("model_required", "解码需要 video_vae（请求 models.video_vae）")
-        mean = torch.tensor(vae.config.latents_mean, device=device).view(1, -1, 1, 1, 1)
-        std = torch.tensor(vae.config.latents_std, device=device).view(1, -1, 1, 1, 1)
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
-            px = vae.decode(latents.to(device, torch.float16) * std + mean, return_dict=False)[0]
-        frames = (px.float()
-                  * torch.tensor(PIXEL_STD, device=device).view(1, -1, 1, 1, 1)
-                  + torch.tensor(PIXEL_MEAN, device=device).view(1, -1, 1, 1, 1)).clamp(0, 1)
+        rows = video_rows.reshape(1, lt, lh // 2, lw // 2, VIDEO_CHANNELS, 1, 2, 2)
+        latents = rows.permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, VIDEO_CHANNELS, lt, lh, lw)
+        out_meta["latent_shape"] = list(latents.shape)
+        if float(req.upscale) > 0:
+            up = assets.get("upscaler")
+            if up is None:
+                raise EngineError("model_required", "upscale>0 需要 upscaler（请求 models.upscaler）")
+            mean, std = assets["upscaler_stats"]
+            size = (lt, int(round(lh * float(req.upscale))), int(round(lw * float(req.upscale))))
+            with torch.no_grad():
+                latents = up(latents.to(device, torch.float16), size, mean, std)
+            out_meta["upscaled"] = True
+            out_meta["latent_shape"] = list(latents.shape)
+        if req.tae:
+            tae = assets.get("tae")
+            if tae is None:
+                raise EngineError("model_required", "tae=True 需要 TAE（请求 models.tae）")
+            with torch.no_grad():
+                frames = tae_decode(tae, latents.to(device, torch.float16))
+            frames = frames.float().clamp(0, 1)
+        else:
+            vae = assets.get("video_vae")
+            if vae is None:
+                raise EngineError("model_required", "解码需要 video_vae（请求 models.video_vae）")
+            mean = torch.tensor(vae.config.latents_mean, device=device).view(1, -1, 1, 1, 1)
+            std = torch.tensor(vae.config.latents_std, device=device).view(1, -1, 1, 1, 1)
+            with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+                px = vae.decode(latents.to(device, torch.float16) * std + mean, return_dict=False)[0]
+            frames = (px.float()
+                      * torch.tensor(PIXEL_STD, device=device).view(1, -1, 1, 1, 1)
+                      + torch.tensor(PIXEL_MEAN, device=device).view(1, -1, 1, 1, 1)).clamp(0, 1)
     avae = assets.get("audio_vae")
     if avae is None:
         raise EngineError("model_required", "音轨解码需要 audio_vae（请求 models.audio_vae）")
@@ -1046,26 +1133,41 @@ def release_loras(assets, state, device, dtype):
 def apply_adapters(assets, adapter_path, device, dtype):
     """pi-H3 蒸馏 adapter 挂载（P2 生命周期与 LoRA 同：采样前挂，核心 finally 卸）。
 
-    adapter = rank-64 LoRA（前向旁路：基座 GEMM 逐位不变）+ 整权重覆盖（可还原 state 表），
+    adapter = rank-64 LoRA（前向旁路：基座 GEMM 逐位不变）+ 整权重覆盖（可还原 state 表）；
+    DWD 变体另挂像素精修器（`dwd_norm_out` 上卡 / refiner 留 CPU）+ norm_out 捕获钩子。
     键集/形状/格式全在 `parts/h3/adapter.py` 仲裁（两阶段：先全量校验后改动，
-    失败 = 显式 EngineError 且模型零改动）。配对校验（pruned 基座 / 步数 / 调度）在
-    `validate_request`，装载前就拒。
+    失败 = 显式 EngineError 且模型零改动）。配对校验（pruned 基座 / 步数 / 调度 /
+    D7 upscale·tae）在 `validate_request`，装载前就拒。`dtype` = DWD 新建模块与
+    QT 覆盖的 dtype（bf16 档）。
     """
     model = assets.get("dit")
     if not model or not adapter_path:
         return {"stats": {"file": "", "lora": 0, "overrides": 0, "scale": 1.0},
                 "state": []}
     state = []
-    stats = load_adapter(str(adapter_path), model, device=device, state=state, scale=1.0)
+    stats = load_adapter(str(adapter_path), model, device=device, state=state, scale=1.0,
+                         dtype=dtype)
     return {"stats": stats, "state": state}
 
 
 def release_adapters(assets, state, device, dtype):
-    """卸前向旁路 + 回滚整权重覆盖（会话复用：下一发请求回到基座权重）。"""
+    """卸前向旁路 + 回滚整权重覆盖（会话复用：下一发请求回到基座权重）。
+
+    DWD 变体：refiner 只有解码阶段要用，而采样阶段 finally 先卸 adapter（pipeline.py:199）
+    ——从模型摘下暂存进 assets（decode_video pop 它、用完即弃 = 零残留）；
+    `dwd_norm_out` 采样完不再需要，一并摘下丢掉。`release_adapter` 的 dwd_module
+    条目因预 pop 而空操作，其余还原（旁路 / 覆盖 / QT 快照 / 捕获钩子 / 捕获位）照常。
+    """
     model = assets.get("dit")
     if not model:
         return 0
-    return release_adapter(model, (state or {}).get("state", []))
+    entries = (state or {}).get("state", [])
+    if any(item.get("kind") == "dwd_module" for item in entries):
+        refiner = model._modules.pop("dwd_pixel_refiner", None)
+        model._modules.pop("dwd_norm_out", None)
+        if refiner is not None:
+            assets["_dwd_refiner"] = refiner
+    return release_adapter(model, entries)
 
 
 def te_detect(shapes):

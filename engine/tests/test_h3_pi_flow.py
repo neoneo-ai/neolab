@@ -93,7 +93,11 @@ def test_pi_flow_rejects_bad_steps():
 def test_family_wiring():
     assert "pi_flow" in SPEC.sampling.schedulers
     assert "simple" in SPEC.sampling.schedulers
-    assert SPEC.sampling.sigmas_by_scheduler.get("pi_flow") is pi_flow_sigmas
+    # 家族挂的是三参包装（核心 video.py 按 (steps, tokens, shift) 分派）；
+    # pi_flow 表形不依赖 tokens，产出表与核心 pi_flow_sigmas 逐位一致
+    pi_flow_fn = SPEC.sampling.sigmas_by_scheduler.get("pi_flow")
+    assert pi_flow_fn is not None
+    assert pi_flow_fn(4, None, 12.0) == pi_flow_sigmas(4, 12.0)
     assert SPEC.capabilities.distill_adapter is True
     assert SPEC.capabilities.lora is True          # 两条注入面并存
     assert SPEC.adapter_role == "adapter"

@@ -268,7 +268,11 @@ def move_qt_weights(module, device):
 
 
 def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
-    """int8 模式块级流式：QuantizedTensor 不是 Parameter，模块 .to() 搬不动，需显式搬运。"""
+    """int8 模式块级流式：QuantizedTensor 不是 Parameter，模块 .to() 搬不动，需显式搬运。
+
+    类型守卫（pi-H3 DWD 口径）：adapter 可以把块内 QT 权重整权重覆盖成 bf16 Parameter
+    （blocks 46–49 形态）——覆盖后的模块随 `mod.to(device/buffer_device)` 走；快照恢复
+    只认「当前权重仍是 QuantizedTensor」，无条件恢复会把覆盖静默打回基座量化权重。"""
     from comfy_kitchen.tensor.base import QuantizedTensor
 
     blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
@@ -278,14 +282,16 @@ def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
                                 if isinstance(m.__dict__.get("weight"), QuantizedTensor)]
 
     def pre(mod, inputs):
-        mod.to(device)  # bf16 参数/buffer
+        mod.to(device)  # bf16 参数/buffer（含 adapter 覆盖的 Parameter）
         for m, qt in per_block[id(mod)]:
-            m.weight = qt.to(device)
+            if isinstance(m.__dict__.get("weight"), QuantizedTensor):
+                m.weight = qt.to(device)
 
     def post(mod, inputs, output):
         mod.to(buffer_device)
         for m, qt in per_block[id(mod)]:
-            m.weight = qt
+            if isinstance(m.__dict__.get("weight"), QuantizedTensor):
+                m.weight = qt
 
     handles = []
     for block in blocks:

@@ -416,7 +416,7 @@
       "required": true,
       "category": "diffusion_models/MiniMaxH3",
       "files": [
-        "minimax_h3_fl2va_int8_convrot.safetensors"
+        "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
       ],
       "alt_files": [
         "minimax_h3_ref2va_int8_convrot.safetensors",
@@ -667,6 +667,58 @@
           "sha256": "03b9dafc491dbd64502dc958c3bda01c4dad87a6c3aa9504ee019d0695be2f9e",
           "size_bytes": 503383808,
           "dest_name": "pi_h3_1_5_2step_adapter.safetensors"
+        }
+      ]
+    },
+    {
+      "id": "minimax_h3/adapter_dwd_4step",
+      "family": "minimax_h3",
+      "role": "adapter",
+      "kind": "aux",
+      "group": "extra",
+      "required": false,
+      "category": "loras/pi_h3",
+      "files": [
+        "pi_h3_1_5_4step_dwd_adapter.safetensors"
+      ],
+      "alt_files": [],
+      "size_gb": 3.5,
+      "vram_gb": 24,
+      "note": "pi-H3 1.5 四步蒸馏 + DWD 像素精修 adapter（456 键全 F16）：blocks 0-45 LoRA + blocks 46-49 整权重覆盖 + dwd_norm_out/refiner 新建模块。配对：pruned dit + pi_flow + steps=4；DWD 替代 VAE 解码，无 upscale/tae（D7）；几何 17n+5 帧（验收档 768x1344x124）。int8_convrot 变体不收（ComfyUI 键名，保真未验）。许可 = MiniMax H3 Community License",
+      "sources": [
+        {
+          "source": "huggingface",
+          "repo": "Lakonik/pi-H3",
+          "path": "pi_h3_1_5_4step_dwd_adapter/diffusion_pytorch_model.safetensors",
+          "sha256": "92fcc236b3dbe780e698f250795a51f40bf63f00d954af089da1d20677822d6b",
+          "size_bytes": 3806541560,
+          "dest_name": "pi_h3_1_5_4step_dwd_adapter.safetensors"
+        }
+      ]
+    },
+    {
+      "id": "minimax_h3/adapter_dwd_2step",
+      "family": "minimax_h3",
+      "role": "adapter",
+      "kind": "aux",
+      "group": "extra",
+      "required": false,
+      "category": "loras/pi_h3",
+      "files": [
+        "pi_h3_1_5_2step_dwd_adapter.safetensors"
+      ],
+      "alt_files": [],
+      "size_gb": 3.5,
+      "vram_gb": 24,
+      "note": "pi-H3 1.5 两步蒸馏 + DWD 像素精修 adapter：键集与 4step DWD 同（456 键全 F16，仅权重值异）。配对要求同 4step DWD（pruned dit + pi_flow + steps=2；D7 无 upscale/tae）；2 步质量低于 4 步，卡片推荐 4step/DWD。int8_convrot 变体不收。许可 = MiniMax H3 Community License",
+      "sources": [
+        {
+          "source": "huggingface",
+          "repo": "Lakonik/pi-H3",
+          "path": "pi_h3_1_5_2step_dwd_adapter/diffusion_pytorch_model.safetensors",
+          "sha256": "5c01ab04dd17721394bd621d6b73ba247e16760800bc7b50ec8f046af5d9d9ad",
+          "size_bytes": 3806541560,
+          "dest_name": "pi_h3_1_5_2step_dwd_adapter.safetensors"
         }
       ]
     }

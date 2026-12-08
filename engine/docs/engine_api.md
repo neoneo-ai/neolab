@@ -229,9 +229,10 @@ neolab job <job_id>
 
 ## 蒸馏 adapter（pi-H3，`pi_flow` 调度）
 
-MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5 非 DWD 档）——与 LoRA
-分开的注入面：adapter = rank-64 LoRA（前向旁路）+ 整权重覆盖（AdaLN/输出头），请求面是
-**角色** `adapter`（`models.adapter` / `--model adapter=<名>`），不是 `lora` 条目表。
+MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非 DWD 与 DWD 像素
+精修两档）——与 LoRA 分开的注入面：adapter = rank-64 LoRA（前向旁路）+ 整权重覆盖
+（AdaLN/输出头），请求面是**角色** `adapter`（`models.adapter` / `--model adapter=<名>`），
+不是 `lora` 条目表。
 
 - **配对纪律（装载前执法，全部显式拒、不静默降级）**：
   - `pi_flow` 调度只在带 adapter 时成立（少步 sigma 表对基座模型没有依据）；
@@ -259,7 +260,37 @@ MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5 非 D
   源条目 `dest_name` 解决 HF 子目录通用 basename 撞名）；许可 = MiniMax H3 Community
   License（与 H3 权重同口径，本地运行 OK）。
 - **能力位**：`capabilities.distill_adapter`（manifest 透出）；`adapter` 角色住家族 roles 表。
-- 未接：DWD 档（像素头，另一刀）与 pi-H3 1.0 —— 验收证据与后续项见 `reports/h3/pi_h3.md`。
+- 未接：pi-H3 1.0 变体（机制相同，将来只是 catalog 加条目）——验收证据见
+  `reports/h3/pi_h3.md`（phase 1）与 `reports/dwd_accept.json`（phase 2 DWD）。
+
+### DWD 像素精修档（pi-H3 1.5 DWD，Phase 2 已接）
+
+- **工件形态**：`pi_h3_1_5_{4,2}step_dwd_adapter.safetensors`（456 键 / 3.55 GiB，全 F16）：
+  blocks 0–45 = phase1 形态（LoRA ×6 + adaln weight）；blocks 46–49 = 整权重覆盖 5 键
+  （adaln w/b + `attn.to_out.0` / `ff.net.0.proj` / `ff.net.2` 整权重，替代该四块 LoRA；
+  int8 基座下这三处是 QuantizedTensor → 显式 bf16 Parameter 替换，流式 hook 类型守卫认它，
+  否则覆盖被静默打回基座量化权重）；另 `dwd_norm_out.linear.{weight,bias}` ×2 +
+  `dwd_pixel_refiner.*` ×105 = 新建模块。块分类**由键集派生**（`classify_dwd_blocks`），
+  46/4 分界不写死；键形表内置（`expected_dwd_module_shapes`，不依赖 config.json），
+  不符 = `adapter_shape_mismatch` 显式拒。
+- **解码分支**：末步 `norm_out` pre-hook 捕获入参元组（diffusers 0.42.1 :660 位置调用已核，
+  forward 零改动）→ 家族侧 `dwd_norm_out` 换算 features → refiner（Sol 精修解码器，
+  `parts/h3/dwd.py`，LakonLab Apache-2.0 逐式复刻）**解码才上卡**（采样期留 CPU）→
+  affine RGB codec → [0,1] 帧；跳过 video VAE / upscale / tae；audio 路径不动。
+  `metrics.decode_meta.dwd` = `{seconds, token_grid, features_shape, pixels_shape,
+  rgb_mean, rgb_std}`。
+- **几何约束**：像素 = 16 × Sol 网格；帧数 ≡ 5 (mod 17) ⇔ 潜帧 ≡ 2 (mod 5)
+  （124 帧 → 37 潜帧 → 124，`FRAMES_TO_TRIM=3`）；解码像素几何 ≠ 请求 =
+  `dwd_geometry_mismatch`；features/refiner 半缺 = `dwd_incomplete`（不静默回退 VAE 解码）。
+- **拒绝面**：D7 —— DWD 与 `upscale>0` / `tae` 不兼容：`validate_request` 读文件头判变体，
+  **装载前** `request_invalid` 显式拒（不白装几十 GB 权重）；ref2va / 全参考拒绝同 phase1。
+- **int8_convrot DWD 变体不收**：ComfyUI 键名 + refiner 量化，保真未验 —— 范围外，
+  catalog 不列条目（碰到 = `adapter_unsupported`）。
+- **账**：`metrics.adapter` = `{file, lora: 138, overrides: 73, scale, dwd: {module_keys: 107,
+  capture_hooks: 1}}`（456 键全入账 = 276 LoRA A/B + 73 覆盖 + 107 新建模块键）。
+- **取件**：catalog `minimax_h3/adapter_dwd_{4,2}step`（HF `Lakonik/pi-H3`；落
+  `loras/pi_h3/`，sha256 pin）。ModelScope 镜像有同文件（size 对账一致），catalog 暂只挂
+  HF 源。许可 = MiniMax H3 Community License（权重）+ LakonLab Apache-2.0（代码逐式复刻）。
 
 ## LoRA 家族识别（`registry.lora_family`）
 
@@ -775,7 +806,7 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 
 | code                      | 触发点                                   |
 | ------------------------- | ---------------------------------------- |
-| `request_invalid`         | prompt 空、steps 越界、参考路径为空、adapter 配对违规（steps/scheduler/shift/refs 任一） |
+| `request_invalid`         | prompt 空、steps 越界、参考路径为空、adapter 配对违规（steps/scheduler/shift/refs 任一）、DWD × upscale/tae（D7） |
 | `request_field_unknown`   | 请求体出现契约外字段                     |
 | `family_unsupported`      | 请求家族与权重家族不一致、家族未注册     |
 | `family_ambiguous`        | `auto` 反解命中多个家族                  |
@@ -825,9 +856,11 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `lora_family_unsupported` | LoRA 键签名无匹配家族（识别出口，见「LoRA 家族识别」） |
 | `lora_family_ambiguous`   | LoRA 键同时命中多个家族，需显式指定目标家族 |
 | `adapter_unsupported`     | adapter 文件不是 pi-H3 原生名形态（键集/格式校验，见「蒸馏 adapter」） |
-| `adapter_keys_mismatch`   | adapter 键集与期望不符（缺键 = 半截，多键 = 未验收形态如 DWD） |
-| `adapter_shape_mismatch`  | adapter 与骨架形状不吻合（典型 = 标准骨架配 pruned adapter） |
+| `adapter_keys_mismatch`   | adapter 键集与期望不符（缺键 = 半截，多键 = 未验收形态；DWD 变体走 456 键固定集 + 块键正则） |
+| `adapter_shape_mismatch`  | adapter 与骨架/内置键形表不吻合（典型 = 标准骨架配 pruned adapter；DWD 新建模块键形不符） |
 | `adapter_base_not_pruned` | 带 adapter 的请求基座不是 pruned 档（需 `adaln_t_table` + rank-8 AdaLN） |
+| `dwd_incomplete`          | DWD 解码半缺（末步捕获 features 或 refiner 其一不在——钩子未挂/已被清） |
+| `dwd_geometry_mismatch`   | DWD 解码像素几何 ≠ 请求（token 网格/帧数/分辨率闭环破） |
 | `te_family_unsupported`   | TE 形状签名无匹配家族（识别出口，见「TE / VAE 家族识别」） |
 | `te_family_ambiguous`     | TE 形状同时命中多个家族，需显式指定目标家族 |
 | `vae_family_unsupported`  | VAE 形状签名无匹配家族（识别出口） |

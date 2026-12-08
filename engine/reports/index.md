@@ -93,7 +93,9 @@ run 键与探针脚本名）；`docs/` 与 `README.md` 已不再使用，代码�
    `engine/`（`core/api.py` 的 `DEFAULT_OUT_ROOT`）、`engine_model_families.json`
    （`core/registry.py` 的 `FAMILY_CACHE`，**Studio（studio/ 子树）按 CWD 相对读它**）、
    `embeds/`（`families/minimaxh3.py` 的 `EMBEDS_CACHE`）、`samples/`（harness 冒烟根）、
-   `gpu_window*.json`（`scripts/harness/gpu_window.py`）。
+   `gpu_window*.json`（`scripts/harness/gpu_window.py`）、`pi_h3_accept.json` /
+   `dwd_accept.json`（`scripts/harness/pi_h3_accept.py` / `dwd_accept.py` 的验收账本，
+   证据文档在 `h3/pi_h3.md`）。
 2. **未入库的逐发产物**——`*.pt` / `*.png` / `*.mp4` / `*.log` / `*.json`（约 200 件、~1.5 GB）。
    `.gitignore` 的模式是**顶层限定**的（`reports/*.json` 而非 `reports/**/*.json`），
    一旦搬进子目录就会全部失去忽略、变成未跟踪件。所以它们留在顶层，文档按原路径引用。
