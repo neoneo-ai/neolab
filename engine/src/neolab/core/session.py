@@ -237,7 +237,7 @@ class EngineSession:
             self.info = {"family": spec.id, "models": {r: str(p) for r, p in paths.items()},
                          "resident_bytes": {}, "file_bytes": {}, "quantized": {}, "peak_bytes": 0,
                          "load_counts": {}, "promote_counts": {}, "residency": {},
-                         "streamed": {}}
+                         "streamed": {}, "stages": []}
 
         want = tuple(roles) if roles else tuple(sorted(paths))
         self.promote_roles(want)

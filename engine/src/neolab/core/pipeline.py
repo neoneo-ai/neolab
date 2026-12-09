@@ -20,6 +20,8 @@ DiT 卸载政策也各自实现了一遍——两份实现漂移只是时间问�
 """
 import time
 
+import torch
+
 from neolab.core import timing
 from neolab.families.base import EngineError
 
@@ -31,9 +33,10 @@ def step_trace(session):
     """
     def trace(i, allocated, reserved):
         if i % 5 == 0:
-            session.info["stages"].append({"stage": f"step{i}", "allocated": int(allocated),
-                                           "reserved": int(reserved), "free": 0,
-                                           "t": round(time.perf_counter() - session.t0, 3)})
+            # setdefault 兜底：缓存重铺 / 取消清场都会换掉 info 字典，trace 跨拍取键不裸取
+            session.info.setdefault("stages", []).append({"stage": f"step{i}", "allocated": int(allocated),
+                                                          "reserved": int(reserved), "free": 0,
+                                                          "t": round(time.perf_counter() - session.t0, 3)})
     return trace
 
 
@@ -151,7 +154,10 @@ class StageRunner:
         if self.progress is not None:
             self.progress("condition", 0, self.req.steps)
         t0 = time.perf_counter()
-        with self.timing.span("condition"):
+        # 条件阶段统一 no_grad（2026-12-09 内存专项）：家族 condition 里的 VAE encode 若裸跑
+        # 会建 autograd 图，.mode() 落出的潜变量把整图中间产物（像素级特征图）拖到采样期驻留
+        # （普查实测 +20 GiB、24G 卡必溢页）。条件构造按定义不需要梯度，核心兜底全家族统一。
+        with torch.no_grad(), self.timing.span("condition"):
             cond = self.spec.condition(self.assets, self.req, self.device, self.dtype)
         self.cond_sec = time.perf_counter() - t0
         self.session.snapshot("condition")
