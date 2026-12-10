@@ -203,7 +203,7 @@ def test_manifest_is_the_capability_matrix():
     assert m["job_kinds"] == ["image", "video"]
     assert m["ref_limits"] == {"ref_images": 9, "ref_videos": 3, "ref_audios": 3}
     assert {"first_frame", "last_frame", "ref_images", "ref_videos", "ref_audios",
-            "frames", "fps", "keyframe_noise"} <= set(m["video_request_fields"])
+            "frames", "fps", "keyframe_noise", "attn"} <= set(m["video_request_fields"])
     assert m["families"]["minimax_h3"]["video_sampling"]["shift_audio"] == 3.0
     # 帧网格与时长窗透出去，UI 侧照此生成候选值（越格值不列）
     vs = m["families"]["minimax_h3"]["video_sampling"]

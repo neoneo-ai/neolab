@@ -342,6 +342,20 @@ ok("DiT 档吃家族声明的 quant_formats：核心不写词表（共用件那�
   }
 });
 
+ok("注意力档吃家族声明的 attn_modes：出图出片同一条口径（共用件那一份）", () => {
+  const src = srcOf("../../src/composer.ts").replace(/\r\n/g, "\n");
+  const chips = /export function genParamChips\([\s\S]*\n\}\n/.exec(src)?.[0] ?? "";
+  assert.ok(chips.includes("fam?.attn_modes ??"), "档的可选值 = manifest 里家族的声明（环境探测过滤后的那一串）");
+  assert.ok(chips.includes("attnRow.hidden = attnModes.length <= 1"), "只有一档就不摆注意力这一格");
+  assert.ok(chips.includes("if (!rows.attn.hidden) out.attn = attn.value;"),
+    "档随请求体下发（引擎按 attn_modes 验收；出片分支与出图分支同一条）");
+  assert.ok(src.includes("if (!rows.attn.hidden && pinSelect(c.attn"),
+    "存过的档只在这一格摆着时钉（收掉的格子不钉一个不发出去的键）");
+  // 出片节点也读得回存过的注意力档（VideoRequest 有 attn 键）
+  assert.ok(srcOf("../../src/lib/canvas-store.ts").includes('out.attn = str("attn", "flex")'),
+    "画布节点还原时出图出片都认注意力档");
+});
+
 ok("出厂步数吃家族声明的 sampling.default_steps：共用件跟着走，用户手改的不顶", () => {
   const chips = /export function genParamChips\([\s\S]*\n\}\n/.exec(srcOf("../../src/composer.ts").replace(/\r\n/g, "\n"))?.[0] ?? "";
   assert.ok(chips.includes("Number(s.default_steps ?? 0)"), "出厂步数 = manifest 里家族的声明，不在页面写死");

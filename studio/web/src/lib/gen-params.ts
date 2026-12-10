@@ -93,6 +93,15 @@ export const QUANT_LABEL: Record<string, string> = {
   bf16: t("bf16（反量化后前向）"),
 };
 
+/** 注意力档的观感名：值就是引擎契约里的 attn 字面量（词表住家族声明 attn_modes，
+ *  这一份只是档名 → 观感名的映射，认不出的档名原样上） */
+export const ATTN_LABEL: Record<string, string> = {
+  flex: t("flex（全分辨率防注意力矩阵爆显存）"),
+  segmented: "segmented",
+  sage: t("sage（INT8 稠密注意力）"),
+  sol: t("sol（块稀疏注意力）"),
+};
+
 /** 时长档只列秒数：帧数是算出来的（谁都不该在这一行算 17n+5）。 */
 export const SECOND_CHOICES = [5, 8, 10, 12, 15];
 

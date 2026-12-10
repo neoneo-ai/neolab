@@ -212,7 +212,8 @@ def test_video_flags_map_onto_video_request_fields():
                         "--first-frame", "E:/a.png", "--last-frame", "E:/b.png",
                         "--keyframe-noise", "0.999", "--ref-image", "E:/r1.png",
                         "--ref-video", "E:/v1.mp4", "--ref-audio", "E:/a1.wav",
-                        "--tae", "--upscale", "1.5", "--no-audio", "--quant", "int8"],
+                        "--tae", "--upscale", "1.5", "--no-audio", "--quant", "int8",
+                        "--attn", "sage"],
                        api=api)
     assert code == EXIT_OK
     kind, payload = api.payloads[0]
@@ -223,7 +224,8 @@ def test_video_flags_map_onto_video_request_fields():
     assert payload["ref_videos"] == ["E:/v1.mp4"] and payload["ref_audios"] == ["E:/a1.wav"]
     assert payload["tae"] is True and payload["upscale"] == 1.5
     assert payload["audio"] is False
-    assert "attn" not in payload and "residency" not in payload   # VideoRequest 没这两字段
+    assert payload["attn"] == "sage"                 # 视频侧有 attn 位（MiniMaxH3 sage/sol 接入）
+    assert "residency" not in payload                # 视频契约没有 residency / dit_residency
     from neolab.core.schema import VideoRequest
     assert set(payload) <= set(VideoRequest.__dataclass_fields__)
 

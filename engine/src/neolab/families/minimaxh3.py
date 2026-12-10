@@ -17,6 +17,7 @@ CFG 口径：H3 权重是 guidance 蒸馏产物，官方每步一次前向、无
 帧网格口径（与官方 17n+5 的偏离，M7 记录在案）：引擎走 `4n+1` 单块网格（17 帧 ↔ latent 5），
 与已验脚本 `render_h3` 的默认口径同源；官方 modular pipeline 的多块 17n+5 网格不在 M7 范围。
 """
+import contextlib
 import hashlib
 import inspect
 import math
@@ -35,6 +36,9 @@ from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
+from neolab.parts.h3.attn import (apply_int8_attn, apply_sol_attn, int8_attention_available,
+                                  sage_backend_available, sage_package_available, sol_available,
+                                  sol_sink)
 from neolab.quant.mount import int4_supported, nvfp4_supported
 from neolab.families.minimaxh3_adapter import (PI_FLOW_STEPS, adapter_stats_empty,
                                                 apply_adapters, check_adapter_request,
@@ -130,12 +134,99 @@ def _get_optimal_backend() -> str | None:
 
 def hot_path_status() -> dict:
     """热子核落档自证：当前机器上 MiniMaxH3 的注意力后端优化状态。"""
+    pip_ok, _pip_why = sage_backend_available()
+    ck_ok, _ck_why = int8_attention_available()
     return {
         "off_env": _HOT_PATH_OFF,
         "recommended_backends": _RECOMMENDED_BACKENDS,
         "available_backends": _probe_available_backends(),
         "optimal_backend": _get_optimal_backend(),
+        # pi-H3 可选注意力档（sage / sol）的探测结果（manifest 透出同源）：
+        # sage = pip 可选增强路径 OR comfy_kitchen int8 兜底核，任一在位即可用；
+        # sol = comfy_kitchen sol_attn 核（不再看 lakonlab）
+        "sage": pip_ok or ck_ok,
+        "sage_kernel": "pip" if pip_ok else ("comfy_kitchen" if ck_ok else None),
+        "sol": sol_available()[0],
     }
+
+
+# ================= pi-H3 注意力档（sage / sol，封装住 parts/h3/attn.py） =================
+# flex = 原生最优后端（上面热子核的 cuDNN 优先，默认档）；
+# sage = INT8 稠密 SDPA，双核路径（环境探测决定，hot_path_status 自证）：
+#        pip `sageattention>=2.1.1`（可选增强）在位 -> diffusers 原生 sage 后端（模型侧零改动，
+#        `attention_backend("sage")` 上下文切）；缺席 -> comfy_kitchen `int8_attention`
+#        （装载期换引擎自有处理器，零额外安装）；
+# sol  = comfy_kitchen `sol_attn` 块稀疏（arXiv 2607.24027）：装载期给 blocks[2:] 换引擎自有
+#        处理器（pi-H3 模型卡配方），条件前缀行走 sink 精确通道；不再依赖 lakonlab。
+# 两档都只依赖 comfy-kitchen（钉版硬依赖）：Windows 无需新装包；pip sageattention 是可选增强。
+# 环境缺档 = manifest 不透出（attn_probe 过滤）；
+# 显式请求 = 显式拒 `attn_unsupported`（validate_request + load_assets 两道执法），不静默回退 dense。
+
+def _sage_kernel():
+    """sage 档走哪条核路径（权威探测）：'pip' / 'comfy_kitchen' / None（两路都不可用）。
+
+    pip 路径优先（模型侧零改动、既有已验行为）；comfy_kitchen int8 核是零额外安装的兜底。"""
+    if sage_backend_available()[0]:
+        return "pip"
+    if int8_attention_available()[0]:
+        return "comfy_kitchen"
+    return None
+
+
+def _attn_mode_available(mode):
+    """attn 档环境探测（manifest 透出过滤，便宜检查不触发重 import）：flex 恒可用。"""
+    if mode == "flex":
+        return True
+    if mode == "sage":
+        # pip 可选增强路径 OR comfy_kitchen int8 兜底核——任一在位即档可用
+        return sage_package_available()[0] or int8_attention_available()[0]
+    if mode == "sol":
+        return sol_available()[0]
+    return False
+
+
+def _check_attn_available(attn):
+    """请求侧权威执法（validate_request + load_assets 共用）：sage = pip 路径（diffusers
+    权威检查，装了但 import 失败 / 版本过老也抓）OR comfy_kitchen int8 核，任一可用即放行；
+    sol = comfy_kitchen sol_attn 核。不可用 = 显式拒，不静默回退。"""
+    if attn == "sage":
+        if _sage_kernel() is not None:
+            return
+        _, pip_why = sage_backend_available()
+        _, ck_why = int8_attention_available()
+        raise EngineError("attn_unsupported",
+                          f"sage attention 不可用：pip 路径 {pip_why}；comfy_kitchen {ck_why}",
+                          details={"attn": "sage", "pip_reason": pip_why, "ck_reason": ck_why})
+    elif attn == "sol":
+        ok, reason = sol_available()
+        if not ok:
+            raise EngineError("attn_unsupported", f"sol attention 不可用：{reason}",
+                              details={"attn": "sol", "reason": reason})
+
+
+def _resolve_attn_backend(attn):
+    """attn 档 -> diffusers 后端名（None = 不进上下文：默认派发，或装载期已换引擎处理器）。
+
+    `NEOLAB_MINIMAX_ATTN` 强制指定（测试位，不进请求契约）：设了就覆盖请求档。
+    sage 档：pip 路径 -> "sage"（上下文切后端）；pip 缺席而 comfy_kitchen int8 可用 ->
+    None（int8 处理器装载期已换，注意力不走 dispatch）。两路都不可用 = 显式拒
+    （环境变量强制也跑不了不可用的档，执法同 validate）。
+    """
+    forced = os.environ.get("NEOLAB_MINIMAX_ATTN", "").strip().lower()
+    if forced:
+        attn = forced
+    if attn == "sage":
+        kernel = _sage_kernel()
+        if kernel == "pip":
+            return "sage"
+        if kernel == "comfy_kitchen":
+            return None
+        _, pip_why = sage_backend_available()
+        _, ck_why = int8_attention_available()
+        raise EngineError("attn_unsupported",
+                          f"sage attention 不可用：pip 路径 {pip_why}；comfy_kitchen {ck_why}",
+                          details={"attn": "sage"})
+    return _get_optimal_backend()
 
 
 # `build_packed_sequence` 的 audio_channels 是**声道数**（打包成 channel-major 行表），不是 32 潜变量通道。
@@ -236,6 +327,8 @@ def validate_request(req, v):
     dit_default = next((r.default for r in MINIMAXH3.roles if r.role == "dit"), "")
     validate_plugins(MINIMAXH3, req, v, models, dit_default=dit_default,
                      variant_of=variant_of)
+    # attn 档环境执法（sage/sol 可选依赖；词表外的档核心 schema 已拒，这里拒"词表内但环境不可用"）
+    _check_attn_available(str(getattr(req, "attn", "flex")))
 
 
 
@@ -324,6 +417,19 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             attach_qt_streaming(model, device=device, buffer_device="cpu")
         else:
             attach_block_streaming(model, buffer_device="cpu")
+        # attn 档第二道执法 + 处理器施加（pi-H3 sage/sol，parts/h3/attn.py）：
+        # validate_request 已在入队前执法过一道，这里兜住不走 validate 的路径（预装载）；
+        # sol / sage(comfy_kitchen 路径) 在装载期换引擎自有处理器（模型态改动），会话缓存键
+        # 含 attn（不同档的模型不互相复用）；sage(pip 路径) 无装载期动作（后端切换在 predict 上下文）。
+        attn = str(options.get("attn", "flex"))
+        _check_attn_available(attn)
+        attn_kernel = {"flex": "native", "sage": "pip-sage",
+                       "sol": "comfy_kitchen-sol"}.get(attn, attn)
+        if attn == "sol":
+            apply_sol_attn(model, device=device)
+        elif attn == "sage" and not sage_backend_available()[0]:
+            apply_int8_attn(model, device=device)    # pip 缺席 -> comfy_kitchen int8 核路径
+            attn_kernel = "comfy_kitchen-int8"
         # LoRA 不在装载期注入（P2 生命周期）：注入只发生在 apply_loras，卸钩只发生在
         # release_loras —— 装载期注入会随会话缓存跨请求残留，下一发 lora=[] 静默继承上一发的 LoRA。
         assets["dit"] = model
@@ -331,9 +437,10 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
         # 不再按文件名嗅探（变体名是家族知识，核心里出现 fl2va/ref2va = 家族知识漏进核心）。
         assets["variant"] = variant_of(paths["dit"])
         stats["dit"] = {"resident_bytes": resident_bytes(model),
-                             "file_bytes": Path(paths["dit"]).stat().st_size,
-                             "quantized": 1 if quantized else 0, "injected": len(injected),
-                             "quant_mode": quant, "variant": assets["variant"]}
+                         "file_bytes": Path(paths["dit"]).stat().st_size,
+                         "quantized": 1 if quantized else 0, "injected": len(injected),
+                         "quant_mode": quant, "variant": assets["variant"],
+                         "attn_kernel": attn_kernel}
     if "tae" in roles:
         tae = load_tae(str(paths["tae"]), device=device, dtype=torch.float16)
         assets["tae"] = tae
@@ -869,20 +976,23 @@ def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
     # `get_parameter_dtype(proj_in)` 把激活对齐到 patch 投影的 fp32 参数，投影输出再 cast
     # 到 packed 序列的 bf16。这里直接 `.to(dtype)` 会在进模型前就把 streams 压成 bf16，
     # 参照的 fp32 patchify 输入这一步就丢了。
-    # 热子核：使用最优注意力后端（cuDNN 优先，按本机实测速度）
-    optimal_backend = _get_optimal_backend()
-    if optimal_backend:
-        from diffusers.models.attention_dispatch import attention_backend
-        with attention_backend(optimal_backend):
-            vp, ap = model(
-                hidden_states=xs[0][None].to(device, torch.float32),
-                audio_hidden_states=xs[1][None].to(device, torch.float32),
-                encoder_hidden_states=cond["embeds"].to(device, dtype),
-                timestep=unique_ts.to(device),
-                timestep_indices=ts_indices.to(device),
-                return_dict=False,
-                **cond["layout_kwargs"])
-    else:
+    # attn 档派发（pi-H3 sage/sol）：sage(pip 路径) -> diffusers sage 后端上下文；
+    # sage(comfy_kitchen 路径)/sol/flex -> 不进上下文（sol 的稀疏处理器与 int8 处理器
+    # 都已在装载期换上，这里只定未换块的稠密后端）。NEOLAB_MINIMAX_ATTN 可强制指定
+    # （测试位）；不可用的档显式拒，不静默回退。
+    backend = _resolve_attn_backend(str(getattr(req, "attn", "") or "flex"))
+    # sol sink：条件前缀行 = packed 序列连续头部（text + 锚点/参考行；家族内部约定
+    # num_text + n_cond_v + n_cond_a），逐发给 sol 处理器算 sink_blocks/sink_q；
+    # 非 sol 模型不挂（sol_sink 退出恢复原值，会话复用零残留）。
+    sol_rows = None
+    if getattr(model, "_neolab_attn", None) == "sol":
+        sol_rows = int(cond["num_text"]) + int(cond["n_cond_v"]) + int(cond["n_cond_a"])
+    with contextlib.ExitStack() as stack:
+        if backend:
+            from diffusers.models.attention_dispatch import attention_backend
+            stack.enter_context(attention_backend(backend))
+        if sol_rows is not None:
+            stack.enter_context(sol_sink(sol_rows))
         vp, ap = model(
             hidden_states=xs[0][None].to(device, torch.float32),
             audio_hidden_states=xs[1][None].to(device, torch.float32),
@@ -1162,6 +1272,13 @@ MINIMAXH3 = register(FamilySpec(
                               vdn=True,
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
+    # attn 档词表：flex = 原生最优（默认）/ sage = INT8 稠密 SDPA（pip sageattention 可选
+    # 增强，缺席走 comfy_kitchen int8_attention）/ sol = comfy_kitchen sol_attn 块稀疏。
+    # 两档都只依赖 comfy-kitchen（钉版硬依赖）：manifest 只透出当前环境可用的档
+    # （attn_probe 便宜探测过滤）；显式请求不可用的档 = attn_unsupported
+    # （validate_request + load_assets 两道执法），不静默回退。
+    attn_modes=("flex", "sage", "sol"),
+    attn_probe=_attn_mode_available,
     budget_peak_mib=16000,
     # 块级流式常开（装载侧无条件挂 hook，见 load_assets）：不参与核心的自动降档决策——
     # 决策产出 resident/block_stream 落账，对常开家族是假账；空集 = 家族自己管流式。

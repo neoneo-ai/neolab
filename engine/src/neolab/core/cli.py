@@ -235,8 +235,9 @@ class HttpEngine:
 
 # ---------------- 请求体装配（三条腿：JSON 请求体打底 < flag 覆盖） ----------------
 # 逐字段 flag 的落点 = 请求契约字段名（`schema.GenerateRequest` / `VideoRequest`），
-# 对应表见 docs/engine_api.md。子命令只声明自己契约里存在的字段：视频侧没有 --attn /
-# --residency（`VideoRequest` 没这两字段），越契约的 flag 从结构上就不存在。
+# 对应表见 docs/engine_api.md。子命令只声明自己契约里存在的字段：视频侧有 --attn
+# （`VideoRequest` 有 attn 位），但没有 --residency / --dit-residency（视频契约无这两字段），
+# 越契约的 flag 从结构上就不存在。
 _VALUE_FLAGS = {
     "prompt": "prompt", "negative": "negative", "family": "family",
     "seed": "seed", "steps": "steps", "cfg": "cfg",
@@ -383,6 +384,7 @@ def _add_generation_flags(sp, video=False):
                     help="LoRA 注入（可重复，强度缺省 1.0，窗口 [-2, 2]）")
     sp.add_argument("--out-prefix", dest="out_prefix")
     sp.add_argument("--quant", help="DiT 装载档；缺省 = 落该族出厂档（读出厂件的码制事实）")
+    sp.add_argument("--attn", help="注意力实现；合法值看该家族 attn_modes")
     sp.add_argument("--check-determinism", dest="check_determinism", action="store_true",
                     help="首步双前向自检（出厂关）")
     if video:
@@ -407,7 +409,6 @@ def _add_generation_flags(sp, video=False):
                         help="参考图路径（可重复，顺序即条件顺序）")
         sp.add_argument("--ref-method", dest="ref_method")
         sp.add_argument("--ref-resolution", dest="ref_resolution", type=int)
-        sp.add_argument("--attn", help="注意力实现；合法值看该家族 attn_modes")
         sp.add_argument("--residency",
                         help="条件塔驻留档：off / cpu / vram（空串 = 家族声明的默认档）")
         sp.add_argument("--dit-residency", dest="dit_residency",

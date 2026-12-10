@@ -10,7 +10,7 @@ import { libraryRows } from "./lib/model-cache";
 import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates } from "./lib/models-view";
 import { button, clear, el, modal, numberInput, select, textarea, toast } from "./ui";
 import {
-  GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
+  GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, ATTN_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
   frameGridOf, framesForSeconds, rollSeed, secondsOfFrames, type GenParamSeed,
 } from "./lib/gen-params";
 import { t, tf } from "./lib/i18n";
@@ -1395,7 +1395,7 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
   if (pinNumber(c.shift, s.shift, 0)) pinned.push("shift");
   if (pinSelect(c.sampler, s.sampler)) pinned.push("sampler");
   if (pinSelect(c.scheduler, s.scheduler)) pinned.push("scheduler");
-  if (pinSelect(c.attn, s.attn)) pinned.push("attn");
+  if (!rows.attn.hidden && pinSelect(c.attn, s.attn)) pinned.push("attn");
   if (!rows.quant.hidden && pinSelect(c.quant, s.quant)) pinned.push("quant");
   if (!rows.negative.hidden && typeof s.negative === "string") {
     c.negative.value = s.negative;
@@ -1472,8 +1472,8 @@ export function genParamChips(o: {
   const sampler = select([{ value: "euler", label: "euler" }]);
   const scheduler = select([{ value: "simple", label: "simple" }]);
   const attn = select([
-    { value: "flex", label: t("flex（全分辨率防注意力矩阵爆显存）") },
-    { value: "segmented", label: "segmented" },
+    { value: "flex", label: ATTN_LABEL.flex },
+    { value: "segmented", label: ATTN_LABEL.segmented },
   ]);
   /* DiT 档：词表住在家族 quant_formats 里（核心不写词表），一档 = 一条装载路：
      int8/fp8/nvfp4 = 对应码制直挂 GEMM（要对应码制的文件），bf16 = 反量化后前向。 */
@@ -1645,7 +1645,7 @@ export function genParamChips(o: {
     ...(isVideo ? [el("div", { class: "ns-param-pair" }, [paramRow("shift", shift), keyframeNoiseRow])] : []),
     paramRow(t("采样核"), sampler),
     paramRow(t("调度器"), scheduler),
-    ...(isVideo ? [] : [attnRow]),
+    attnRow,
     quantRow,
     ...(isVideo ? [audioRow] : []),
     negativeRow,
@@ -1667,7 +1667,7 @@ export function genParamChips(o: {
     label: t("参数"),
     value: paramChipText(),
     title: isVideo
-      ? t("宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / DiT 档 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示")
+      ? t("宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示")
       : t("宽 / 高 / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提示"),
     body: paramBody,
     onPanelOpen: () => paramChip.setValue(paramChipText()),
@@ -1721,6 +1721,15 @@ export function genParamChips(o: {
       .map((q) => el("option", { text: QUANT_LABEL[q] ?? q, attrs: { value: q } })));
     quantRow.hidden = quants.length <= 1;
     quant.value = defaultQuantOf(fam);
+
+    /* 注意力档词表 = 家族声明（manifest.families[].attn_modes，核心不写词表）：manifest 按
+       环境探测透出（attn_probe 过滤，缺 sageattention / sol_attn 的机器看不到那两档）。
+       只有一档就不摆这一格；出厂值 = 词表第一项（引擎缺省口径 attn_modes[0]，各家都是 flex）。 */
+    const attnModes = fam?.attn_modes ?? ["flex"];
+    attn.replaceChildren(...attnModes
+      .map((m) => el("option", { text: ATTN_LABEL[m] ?? m, attrs: { value: m } })));
+    attnRow.hidden = attnModes.length <= 1;
+    attn.value = attnModes[0] ?? "flex";
 
     negativeRow.hidden = !caps.negative_cfg;
     if (isVideo) {
@@ -1863,9 +1872,9 @@ export function genParamChips(o: {
       v.duration = host.seconds();
       v.audio = rows.audio.hidden ? false : audio.value === "true";
       v.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
-    } else {
-      v.attn = attn.value;
     }
+    // 注意力档出图出片都随节点走（VideoRequest 也有 attn 键）：只有一档时这一格收掉，不落盘
+    if (!rows.attn.hidden) v.attn = attn.value;
     return v;
   }
 
@@ -1894,9 +1903,12 @@ export function genParamChips(o: {
       out.quant = quant.value;
       out.audio = caps.audio ? true : audio.value === "true";
       out.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+      // 注意力档随请求体下发（引擎按家族 attn_modes 验收）：只有一档时这一格收掉，不发引擎没声明的值
+      if (!rows.attn.hidden) out.attn = attn.value;
       return out;
     }
-    out.attn = attn.value;
+    // 注意力档同一条口径：出图也按这一格走（词表住家族声明，核心不写死）
+    if (!rows.attn.hidden) out.attn = attn.value;
     // DiT 档由请求给（家族 quant_formats 验收）：只有一档时这一格收掉，不发引擎没声明的值
     if (!rows.quant.hidden) out.quant = quant.value;
     return out;

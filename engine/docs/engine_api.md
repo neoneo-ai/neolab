@@ -96,10 +96,12 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
   `vdn_stage`）没有简写位，一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 =
   引擎侧显式拒（`model_role_unknown`）。`vdn_stage` 是**目录角色**（解析对象 = 官方发布目录，
   `resolve_model` 收 is_dir；相对名只在角色目录直挂候选里找）。
-- 出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--attn` `--residency`
+- 出图与出片共有：`--attn`（注意力实现，合法值看该家族 `attn_modes`）。
+  出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--residency`
   `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--no-audio`
   `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）。
-  子命令只声明自己契约里存在的字段（出片侧没有 `--attn`/`--residency`：`VideoRequest` 没这两字段）。
+  子命令只声明自己契约里存在的字段（出片侧没有 `--residency`/`--dit-residency`：
+  `VideoRequest` 没这两字段）。
 - 运行控制：`--timeout`（秒，0 = 不限；**吃整发墙钟**，含排队与装载）`--poll` `--progress`
   `--detach`（需 `--base-url`）`--dry-run`（本地解析 + 校验，不入队不占显存）`--brief` `--pretty`
   `--traceback`；本地另有 `--device auto|cuda|cpu`（auto = 看 `torch.cuda.is_available()`）
@@ -151,7 +153,7 @@ neolab job <job_id>
 | `lora`             | list    | `[]`     | `[{path, strength}]`，strength ∈ [-2,2]；需要 `lora=True` |
 | `out_prefix`       | string  | `"engine"`| 产物文件名前缀                                   |
 | `check_determinism`| bool    | false    | 首步双前向逐位自检（出厂**关**：既往默认开 = 每发为自检多跑一次首步前向）。关掉不改任何数值轨迹，自证要显式传 `true` |
-| `attn`             | string  | `"flex"` | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`） |
+| `attn`             | string  | `"flex"` | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`；minimax_h3 = `flex`/`sage`/`sol`，见「注意力后端（sage / sol）」） |
 | `quant`            | string  | `"int8"` | DiT 装载档：合法值在家族 `quant_formats` 内（krea2 = `int8`/`fp8`/`nvfp4`，qwen21 = `int8`/`bf16`） |
 | `residency`        | string  | `""`     | 条件塔驻留档（政策位，纯装载/驻留，不改数值）：`""` = 家族声明的默认档，`"off"`/`"cpu"`/`"vram"` = 显式要求；越表 = `residency_unsupported`。会话按显存余量自动降级（vram→cpu→off），**落档**在 `metrics.te_residency` |
 | `dit_residency` | string | `""`   | 解码前 DiT 落档（同一套词表与同一条降级链）：`""` = `FamilySpec.dit_residency`；**落档**在 `metrics.dit_residency`，释放/常驻字节在 `dit_freed_bytes`，CPU 档的 pinned 缓冲字节在 `session.host_shadow_bytes` |
@@ -169,6 +171,46 @@ neolab job <job_id>
 装载瞬态与 `quant` 档无关（int8 档全程不反量化），见"阶段机与角色契约"节的装载瞬态口径。
 
 未知字段 = `request_field_unknown`（不忽略、不静默丢弃）。
+
+## 注意力后端（sage / sol，minimax_h3 可选核）
+
+`attn` 档词表住家族 `attn_modes`，核心只按声明验收。除原生 SDPA 档外，minimax_h3（pi-H3 家族）
+有两档可选注意力核——**都只依赖 `comfy-kitchen`（钉版硬依赖，`constraints/gpu-deps.txt` 在列），
+无需新装包**；pip `sageattention` 是可选增强，不是必需。
+
+| 档 | 核 | 依赖 | 装载/前向动作 |
+| --- | --- | --- | --- |
+| `flex` | 原生最优后端（cuDNN 优先，热子核 `NEOLAB_MINIMAX_HOT_PATH`） | 无（PyTorch 原生） | 默认档 |
+| `sage` | INT8 稠密 SDPA，双核路径：pip `sageattention>=2.1.1` 在位 -> diffusers 原生 sage 后端（`attention_dispatch`）；缺席 -> `comfy_kitchen.int8_attention`（SageAttention2 式：signed INT8 Q/K/V + block-Hadamard 旋转） | comfy-kitchen（钉版）；pip `sageattention` 可选 | pip 路径：模型侧零改动，`attention_backend("sage")` 上下文切后端；ck 路径：装载期给 `transformer_blocks` + `token_refiner` 换引擎自有 int8 处理器 |
+| `sol`  | `comfy_kitchen.sol_attn` 块稀疏注意力（arXiv 2607.24027，CUDA sm_80+） | comfy-kitchen（钉版） | 装载期给 `transformer_blocks[2:]` 换引擎自有 sol 处理器（pi-H3 模型卡配方：前 2 块稠密）；条件前缀行走 sink 精确通道 |
+
+- **核路径选择**（sage）：pip 路径优先（模型侧零改动、既有已验行为），pip 包缺席自动落
+  comfy_kitchen INT8 核。当前生效路径自证于 `hot_path_status()["sage_kernel"]` 与
+  `stats.dit.attn_kernel`（`native` / `pip-sage` / `comfy_kitchen-int8` / `comfy_kitchen-sol`）。
+  两族的核内部都走 INT8 量化载体（相对 bf16 稠密有量化损失），档位选择即质量/速度取舍，无静默切换。
+- **pip `sageattention` 可选增强的安装口径**：2.x 不在 PyPI（`pip install sageattention` 只能
+  解析到 ≤1.0.6 的旧 1.x）——Windows 装 `woct0rdho/SageAttention` releases 的预编译 wheel
+  （按 torch/CUDA 选档，另需 triton-windows），Linux 从源码编 `thu-ml/SageAttention`。
+  不装不欠：sage 档走 comfy_kitchen 核，sol 档与安装无关。
+- **sol 不再依赖 lakonlab**：旧 LakonLab 处理器路径已退役——其 `lakonlab.models` 初始化链硬依赖
+  mmcv 1.x（`mmcv.utils.Registry`），Windows + Python 3.13 装不上；comfy_kitchen 核 sm_80+ 即可
+  （RTX 5090/sm_120 实测在位）。sol 参数：tau=1.0（模型卡配方）；条件前缀行 = packed 序列连续
+  头部（`num_text + n_cond_v + n_cond_a`，text + 锚点/参考行），家族在采样期逐发经 `sol_sink`
+  提供，处理器缺 sink 上下文 = 显式拒 `sol_sink_missing`，不静默跑无 sink（条件行被稀疏化）。
+- **探测两档**：manifest 透出走**便宜探测**（`find_spec` / 包元数据 / 核可用性，不触发重 import；
+  `FamilySpec.attn_probe` 钩子过滤 `attn_modes`——只透当前环境真跑得动的档，前端照此铺选项；
+  sage = pip 包在位 OR ck int8 核可用，sol = ck sol_attn 核可用）；请求侧执法走**权威探测**
+  （sage pip 路径经 diffusers `_check_attention_backend_requirements`，装了但 import 失败 /
+  版本过老也抓）。
+- **不静默降级**：显式请求 sage/sol 而环境不可用 = `attn_unsupported`（details 带原因 / 缺的包名），
+  `validate_request`（入队前）+ `load_assets`（预装载路径）两道执法，不白装权重、不偷回 dense。
+- **会话复用**：缓存键含 `attn`——sol / sage(ck) 模型（换了处理器）与 flex / sage(pip) 模型不互相
+  复用（换档 = 整会话卸载重装）。
+- **测试位**：`NEOLAB_MINIMAX_ATTN` 可强制指定档（不进请求契约）；强制也跑不了不可用的档
+  （执法同 validate）。`NEOLAB_MINIMAX_HOT_PATH=0` 只关 flex 的原生热子核，不影响显式 sage/sol 请求。
+- 封装住 `parts/h3/attn.py`（探测 + `apply_sol_attn` / `apply_int8_attn` + `sol_sink`）；sol 的
+  DWD 像素精修器（`parts/h3/dwd.py`）本期不接稀疏注意力（保持 padded SDPA，与 dwd.py 移植注释
+  一致），sage/sol 都只作用 DiT 采样期注意力。
 
 ## LoRA 注入（通用能力，不是出图模式）
 
@@ -793,7 +835,8 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 ## 请求体（`POST /engine/video/generate`）
 
 视频与出图是**两条独立契约**：`/engine/image/generate` 不接受视频家族（`capability_unsupported`），
-反之亦然。字段集与出图**不共用**——视频没有 `cfg` 自由度、没有 `attn` 选择、没有 `refs` 单列。
+反之亦然。字段集与出图**不共用**——视频没有 `cfg` 自由度、没有 `refs` 单列；`attn` 两边共有
+（合法值看家族 `attn_modes`，minimax_h3 = `flex`/`sage`/`sol`，见「注意力后端（sage / sol）」）。
 
 | 字段               | 类型   | 默认      | 说明                                                       |
 | ------------------ | ------ | --------- | ---------------------------------------------------------- |
@@ -812,6 +855,7 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 | `models`           | dict   | `{}`      | role -> 相对模型文件名（`dit/te/video_vae/audio_vae/tae/upscaler/lora/adapter`） |
 | `lora`             | list   | `[]`      | 需要 `lora=True`                                           |
 | `quant`            | string | `"int8"`  | DiT 装载档：合法值在家族 `quant_formats` 内（H3 = `int8`/`bf16`；`int8` = int8-GEMM 直算，`bf16` = 反量化后前向） |
+| `attn`             | string | `"flex"`  | 注意力实现：合法值在家族 `attn_modes` 内（minimax_h3 = `flex`/`sage`/`sol`，见「注意力后端（sage / sol）」；越表 = `attn_unsupported`） |
 | `tae`              | bool   | false     | taeh3 预览解码（跳过视频 VAE），需要 `tae_preview=True`；`false` 时解码阶段不装 TAE 角色 |
 | `upscale`          | float  | 0.0       | latent 空间上采样倍数，需要 `latent_upscale=True`；`0` = 不升且不装上采样角色，负数 = `request_invalid` |
 | `audio`            | bool   | true      | 双流家族必须出音轨（`audio=False` 无意义）                 |
@@ -902,7 +946,7 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `sampler_unsupported`     | sampler 不在家族 kernels 内              |
 | `scheduler_unsupported`   | scheduler 不在家族 schedulers 内         |
 | `kernel_unsupported`      | 采样核心未实现该 kernel                  |
-| `attn_unsupported`        | `attn` 越出家族 `attn_modes` 声明          |
+| `attn_unsupported`        | `attn` 越出家族 `attn_modes` 声明，或请求可选核（sage/sol）而环境不可用（details 带原因） |
 | `cfg_out_of_range`        | cfg 越出家族区间                         |
 | `capability_unsupported`  | 负 prompt / CFG / 多参考 / LoRA 能力位不足|
 | `size_not_aligned`        | 尺寸不满足 latent 对齐                   |

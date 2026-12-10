@@ -146,6 +146,8 @@ class VideoRequest:
     # 首步双前向自检：出厂关（口径与出图请求同一条，见 GenerateRequest.check_determinism）
     check_determinism: bool = False
     quant: str = "int8"           # int8 / bf16（DiT 装载档，家族 quant_formats 验收）
+    attn: str = "flex"            # 注意力实现：合法值在家族 attn_modes 里（核心不写词表）；
+                                  # 视频侧此前无此位（接可选注意力核时补上，与出图同一条词表口径）
     tae: bool = False             # 预览解码（跳过视频 VAE）；需家族验收 tae_preview
     upscale: float = 0.0          # latent 空间上采样倍数（0 = 不升）
     audio: bool = True            # 家族出音轨（双流）；False 需要家族支持静音出流
@@ -309,6 +311,9 @@ def validate_video(req, spec):
     if req.quant not in spec.quant_formats:
         raise EngineError("quant_unsupported",
                           f"{spec.id} 验收 quant {list(spec.quant_formats)}，收到 {req.quant!r}")
+    if req.attn not in spec.attn_modes:
+        raise EngineError("attn_unsupported",
+                          f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
     shift = float(req.shift) if req.shift is not None else float(vs.get("shift_video",
                                                                         spec.sampling.shift))
     shift_audio = float(vs.get("shift_audio", shift))

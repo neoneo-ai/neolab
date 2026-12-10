@@ -422,6 +422,8 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
   if (models) out.models = models;
   const loras = Array.isArray(raw.loras) ? raw.loras as { path: string; strength: number }[] : null;
   if (loras && loras.length) out.loras = loras;
+  // 注意力档出图出片都认（VideoRequest 也有 attn 键）：没存过落契约默认 flex
+  out.attn = str("attn", "flex");
   if (video) {
     const fv = pos("fps");
     if (fv) out.fps = fv;
@@ -432,8 +434,6 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
     out.upscale = num("upscale", 0);
     out.audio = bool("audio", true);
     out.keyframe_noise = num("keyframe_noise", 0.999);
-  } else {
-    out.attn = str("attn", "flex");
   }
   return out;
 }

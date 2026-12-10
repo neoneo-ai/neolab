@@ -326,6 +326,13 @@ class FamilySpec:
     # req.attn 的合法值。不消费 attn 的家族保持默认 ("flex",) —— 请求 segmented 就显式失败，
     # 而不是"收下、忽略、metrics 里记着 segmented"（那是让 metrics 说谎）。
     attn_modes: tuple = ("flex",)
+    # ---- attn 档环境探测（可选）：mode -> 当前环境是否可用 ----
+    # `to_dict` 按它过滤 `attn_modes`（manifest 透出 = 本环境真跑得动的档）；None = 全量透出。
+    # 探测必须是**便宜检查**（find_spec / 包元数据，不触发重 import）—— manifest 跑在 HTTP
+    # 事件循环里；权威检查（真能 import / 版本够）由家族请求侧（validate + load）做，
+    # 不可用 = 显式 `attn_unsupported`，不静默回退。词表（attn_modes）与透出（本钩子）分离：
+    # 核心 schema 按全量词表验收，环境可用性是家族自己的事。
+    attn_probe: Callable | None = None
     # ---- 阶段机的角色名声明（P3）：核心/阶段机不写角色字面量，只读这里 ----
     # 参考图专用条件角色：请求带 refs 才装（VAE 编码参考潜变量），无参考时不装（显存账）。
     # 家族没有参考编码能力就给空元组 —— 核心不猜"vae 大概是编码用的"。
@@ -371,6 +378,9 @@ class FamilySpec:
         return None
 
     def to_dict(self):
+        attn_modes = list(self.attn_modes)
+        if self.attn_probe is not None:
+            attn_modes = [m for m in attn_modes if self.attn_probe(m)]
         return {"id": self.id, "display": self.display, "media": self.media,
                 "roles": [{"role": r.role, "required": r.required, "default": r.default,
                            "quant_ok": list(r.quant_ok)} for r in self.roles],
@@ -383,7 +393,7 @@ class FamilySpec:
                 "video_sampling": dict(self.video_sampling),
                 "capabilities": self.capabilities.to_dict(),
                 "quant_formats": list(self.quant_formats),
-                "attn_modes": list(self.attn_modes),
+                "attn_modes": attn_modes,
                 "budget_peak_mib": self.budget_peak_mib,
                 "budget_by_quant": dict(self.budget_by_quant)}
 

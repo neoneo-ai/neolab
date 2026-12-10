@@ -186,6 +186,9 @@ export interface Manifest {
     quant_formats?: string[];
     /** 出厂档（引擎按出厂 DiT 文件的 header 码制事实说的）：档格子的出厂值，不是 quant_formats[0] */
     default_quant?: string;
+    /** 注意力档词表（引擎按环境探测透出：缺 sageattention / sol_attn 的机器看不到那两档）；
+     *  第一项 = 引擎缺省口径（attn_modes[0]，各家都是 flex） */
+    attn_modes?: string[];
     latent?: Record<string, number>;
   }>;
   capabilities: Record<string, Record<string, boolean>>;

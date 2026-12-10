@@ -1394,7 +1394,7 @@ ok("节点存着的这一发（metadata.params）读得回来：整份优先、�
   const vid = createCanvasNode("gen", { x: 0, y: 0 }, { kind: "video", duration: 8, fps: 16 });
   const c = nodeParams(vid);
   assert.deepEqual([c.fps, c.duration], [16, 8]);
-  assert.equal(c.attn, undefined, "出片档不带走噪器注意力档（出片请求里没有这一键）");
+  assert.equal(c.attn, "flex", "出片档也认注意力档（VideoRequest 有 attn 键，没存过落契约默认）");
 });
 
 ok("生成节点吃共用参数胶囊：画布不各铺一份控件，改一格就写回节点", () => {
