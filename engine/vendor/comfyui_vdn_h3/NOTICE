@@ -1,0 +1,19 @@
+ComfyUI-VDN-H3 — VDN-H3 (Video Delta Net) hybrid attention for MiniMax-H3
+Copyright (c) 2026 saganaki22 (ComfyUI-Registry publisher "saganaki22")
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use these files except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Upstream repository: https://github.com/Saganaki22/ComfyUI-VDN-H3
+Version vendored: 1.5.2 (pyproject.toml of the local checkout)
+ComfyUI-Registry commit pin: 29ed2a2cdc45d97bdfb54dd6bc43b8ecb7f021b4
+  (recorded as `cnr_id/ver` in the plugin's example_workflows/vdn_h3_t2v_8step.json;
+   the local checkout carries no .git metadata)
+
+Vendored into neolab (byte-identical subset — see VENDOR.md for the sha256 manifest
+and the subset rationale). All other plugin modules are NOT vendored; neolab
+reimplements them under engine/src/neolab/parts/h3/vdn.py per the engine's own
+discipline (two-phase validation, restorable state tables, explicit EngineError).

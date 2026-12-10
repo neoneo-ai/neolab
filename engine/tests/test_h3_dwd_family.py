@@ -1,4 +1,9 @@
-r"""pi-H3 DWD 家族接线单测（`families/minimaxh3.py` 的 DWD 四面 + D7 配对拒）。
+r"""pi-H3 DWD 家族接线单测（DWD 四面 + D7 配对拒 + 请求面拆分接线）。
+
+请求面规则住 `families/minimaxh3_adapter.py`（2026-12-09 插件专属代码分离，与
+`minimaxh3_vdn.py` 同模式）；家族主文件 `minimaxh3.py` 只 import 接线——本测试
+钉住两条：钩子函数同一性（fam.apply_adapters is 适配模块的 apply_adapters）+
+load_adapter 替身打在适配模块命名空间（钩子体内引用的是它）。
 
 覆盖（计划 T3.3，全部 CPU 假件、零真权重）：
   · prepare_streams：meta 载体挂 `cond["_dwd_meta"]`（与返回值同对象）+ 上一发
@@ -37,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from neolab.core.schema import VideoRequest                          # noqa: E402
 from neolab.errors import EngineError                                 # noqa: E402
 from neolab.families import minimaxh3 as fam                          # noqa: E402
+from neolab.families import minimaxh3_adapter as fam_ad               # noqa: E402
 from neolab.parts.h3.adapter import DWD_CAPTURE_ATTR                  # noqa: E402
 from neolab.parts.h3.dwd import RGB_AFFINE_MEAN, RGB_AFFINE_STD       # noqa: E402
 
@@ -344,7 +350,8 @@ def test_apply_adapters_passes_dtype_and_state(monkeypatch):
         return {"file": "fake.safetensors", "lora": 9, "overrides": 15, "scale": scale,
                 "dwd": {"module_keys": 23, "capture_hooks": 1}}
 
-    monkeypatch.setattr(fam, "load_adapter", fake_load)
+    # 钩子体住适配模块——load_adapter 替身打它的命名空间（家族侧是 re-export 接线）
+    monkeypatch.setattr(fam_ad, "load_adapter", fake_load)
     model = nn.Linear(2, 2)
     out = fam.apply_adapters({"dit": model}, "fake.safetensors", "cpu", torch.bfloat16)
     # dtype 透传（DWD 新建模块与 QT 覆盖的 bf16 档）+ state 同表产出（release 逆序还原）
@@ -357,6 +364,49 @@ def test_apply_adapters_passes_dtype_and_state(monkeypatch):
 def test_apply_adapters_empty_without_model():
     out = fam.apply_adapters({}, "fake.safetensors", "cpu", torch.bfloat16)
     assert out["stats"]["file"] == "" and out["state"] == []
+
+
+# ---------------- 请求面拆分接线（minimaxh3_adapter.py / minimaxh3_vdn.py） ----------------
+
+def test_request_surface_split_wiring():
+    """拆分接线守卫：家族主文件 re-export / FamilySpec.plugins 表接的都是适配模块的
+    函数本身（身份断 = 接线漂）。"""
+    assert fam.apply_adapters is fam_ad.apply_adapters
+    assert fam.release_adapters is fam_ad.release_adapters
+    from neolab.families import minimaxh3_vdn as fam_vdn
+    assert fam.apply_vdn is fam_vdn.apply_vdn
+    assert fam.release_vdn is fam_vdn.release_vdn
+    plugins = {p.role: p for p in fam.MINIMAXH3.plugins}
+    assert set(plugins) == {"adapter", "vdn_stage"}
+    assert plugins["adapter"].check is fam_ad.check_adapter_request
+    assert plugins["adapter"].apply is fam_ad.apply_adapters
+    assert plugins["adapter"].release is fam_ad.release_adapters
+    assert plugins["adapter"].stats_empty is fam_ad.adapter_stats_empty
+    assert plugins["vdn_stage"].check is fam_vdn.check_request_surface
+    assert plugins["vdn_stage"].apply is fam_vdn.apply_vdn
+    assert plugins["vdn_stage"].release is fam_vdn.release_vdn
+    assert plugins["vdn_stage"].stats_empty is fam_vdn.vdn_stats_empty
+
+
+def test_adapter_surface_bare_pi_flow_rejected():
+    """适配模块请求面直接单测：裸 pi_flow（无 adapter）显式拒——零文件依赖。"""
+    req = SimpleNamespace(scheduler="pi_flow")
+    with pytest.raises(EngineError) as ei:
+        fam_ad.check_adapter_request(req, {"shift": 12.0}, {},
+                                     dit_default="", variant_of=lambda p: "fl2va")
+    assert ei.value.code == "request_invalid"
+    assert "pi_flow" in ei.value.message
+
+
+def test_dwd_refiner_accessors():
+    """DWD refiner 存放约定（take/clear 访问点）：pop 即弃 / 残留清理。"""
+    refiner = object()
+    assets = {"_dwd_refiner": refiner}
+    assert fam_ad.take_dwd_refiner(assets) is refiner
+    assert "_dwd_refiner" not in assets
+    assets["_dwd_refiner"] = "stale"
+    fam_ad.clear_stale_dwd_refiner(assets)
+    assert "_dwd_refiner" not in assets
 
 
 # ---------------- validate_request D7：DWD 变体 × upscale/tae ----------------

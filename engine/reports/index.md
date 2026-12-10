@@ -37,7 +37,8 @@ reports/
 | 模块 | 代码 | 证据 |
 |---|---|---|
 | 量化基座 | `src/neolab/quant/` | `quant/anatomy.md` |
-| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `h3/{heartbeat,text-encoder,vram-quality,ecosystem,video-engine,ref2va,validation,int8-fc1-regression,pi_h3}.md` |
+| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `h3/{heartbeat,text-encoder,vram-quality,ecosystem,video-engine,ref2va,validation,int8-fc1-regression,pi_h3,dwd}.md` |
+| VDN-H3 R3 GPU 验收 | `scripts/harness/gpu_window.py` + `C:\Users\tony\AppData\Local\Temp\kilo\gpu_accept_vdn.py` | `gpu_accept_vdn.json`（overall=true，4 腿：baseline/parity/full/standard+turbo，peak 7.2–14.5 GiB） |
 | 图像引擎与家族 | `core/{image,image_prep}.py` + `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity,qwen21-processor-transformers526}.md` + `images/quant-tiers/` |
 | MOSS-Image 家族 | `families/moss.py` + `parts/moss/` | `moss/acceptance.md`（家族验收明细）· `moss/lora.md` |
 | 引擎核心运行时 | `engine/{api,server,cli,registry,session,pipeline,sampler,manifest,jobs}.py` | `engine-core/{families-api,validation,startup-import-budget,comfyui-loading-comparison,block-streaming-image-families}.md` |

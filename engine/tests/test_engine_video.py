@@ -77,8 +77,10 @@ def test_video_validation_is_exp_failure():
         (dict(audio=False), "capability_unsupported"),            # 双流恒出音轨，不静默丢
         (dict(quant="fp4"), "quant_unsupported"),
         (dict(keyframe_noise=1.5), "request_invalid"),
-        (dict(sampler="er_sde"), "sampler_unsupported"),
-        (dict(scheduler="beta"), "scheduler_unsupported"),
+        # er_sde/beta 已声明为家族能力面（VDN 8 步契约）——裸用不再死于 schema 门，
+        # 死于 validate_request 的配对拒（契约面只对带 vdn_stage 的请求成立）
+        (dict(sampler="er_sde"), "vdn_pairing_violation"),
+        (dict(scheduler="beta"), "vdn_pairing_violation"),
         (dict(fps=0), "request_invalid"),
     ]
     for kw, code in cases:

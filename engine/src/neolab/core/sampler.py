@@ -5,8 +5,10 @@
 条件行（首尾帧锚点/参考）对核心透明——核心只按 sigma 表推进，不认行的语义。
 各家族的 sigma 表（线性 shift / exp shift / 动态 mu / 双流平移）都在家族侧算，这里只消费结果。
 """
+import math
 import time
 
+import numpy as np
 import torch
 
 from neolab.families.base import EngineError
@@ -148,6 +150,107 @@ def pi_flow_sigmas(steps, shift, max_raw_t=1.0, final_scale=0.5):
     out = [float(shift * r / (1.0 + (shift - 1.0) * r)) for r in raw]
     out.append(0.0)
     return out
+
+
+def _betacf(a, b, x):
+    """不完全 beta 函数的连分数（Lentz 算法，Numerical Recipes 口径）。"""
+    max_iter, eps, tiny = 300, 3e-16, 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+    for m in range(1, max_iter + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + aa / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < eps:
+            break
+    return h
+
+
+def _betainc(a, b, x):
+    """正规化不完全 beta 函数 I_x(a, b)（= Beta 分布 CDF），精度 ~1e-15。"""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    lbeta = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+    if x < (a + 1.0) / (a + b + 2.0):
+        front = math.exp(lbeta + a * math.log(x) + b * math.log1p(-x))
+        return front * _betacf(a, b, x) / a
+    front = math.exp(lbeta + b * math.log1p(-x) + a * math.log(x))
+    return 1.0 - front * _betacf(b, a, 1.0 - x) / b
+
+
+def beta_ppf(p, a, b, tol=1e-14, max_iter=200):
+    """Beta(a, b) 分布 CDF 的逆（scipy.stats.beta.ppf 口径，零 scipy 依赖）。
+
+    二分法（CDF 单调）；对称 a==b 的 p==0.5 是精确点——scipy 给 0.5±1ulp，
+    rint(·×999) 落点 499.5 在银行家舍入与 +1ulp 两种口径下都得 500，精确值
+    让两边一致（金标测试执法；其余契约点距 .5 边界 ≥0.004，二分精度绰绰有余）。
+    """
+    if p <= 0.0:
+        return 0.0
+    if p >= 1.0:
+        return 1.0
+    if a == b and p == 0.5:
+        return 0.5
+    lo, hi = 0.0, 1.0
+    for _ in range(max_iter):
+        mid = 0.5 * (lo + hi)
+        if _betainc(a, b, mid) < p:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < tol:
+            break
+    return 0.5 * (lo + hi)
+
+
+def beta_sigmas(steps, shift, alpha=0.6, beta=0.6, table=1000):
+    """ComfyUI `beta_scheduler` 同源 sigma 表（stage-dmd 补丁 8 步契约；arXiv 2407.12173 口径）。
+
+    逐位口径 = comfy/samplers.py:beta_scheduler：
+      ts   = 1 - linspace(0, 1, steps, endpoint=False)   （numpy float64，与上游同构造逐位）
+      idx  = rint(beta.ppf(ts, α, β) · (table-1))        （ppf = 纯实现，金标测试钉 scipy 值）
+      sigs = dedup(tab[idx]) + [0]                       （tab = 与 simple_sigmas 同一张 shift 后 1000 步表）
+    与 simple 的差别：均匀格 → Beta(0.6,0.6) ppf 格（对称 U 形，两端密中间疏）。
+    音频表沿用核心 time_shift_sigma 链（video.py 分派自动）。
+    """
+    if steps < 1:
+        raise EngineError("steps_invalid", f"steps={steps} 必须 >= 1")
+    u = torch.arange(1, table + 1, dtype=torch.float64) / table
+    tab = shift * u / (1.0 + (shift - 1.0) * u)
+    total = table - 1
+    ts_p = 1 - np.linspace(0.0, 1.0, int(steps), endpoint=False)
+    idx = [int(round(beta_ppf(float(p), alpha, beta) * total)) for p in ts_p]
+    sigs, last = [], -1.0
+    for t in idx:
+        if t != last:
+            sigs.append(float(tab[t]))
+        last = t
+    sigs.append(0.0)
+    return sigs
 
 
 def time_shift_sigma(sigma, from_shift, to_shift):

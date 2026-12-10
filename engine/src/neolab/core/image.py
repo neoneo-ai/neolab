@@ -166,6 +166,8 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         "dit_load_mode": session.info.get("dit_load_mode"),
         "te_load_mode": session.info.get("te_load_mode"),
         "lora": runner.lora_stats,
+        # 请求面插件账（通用 splat；图像家族当前不声明插件 = 零键）
+        **runner.plugin_stats,
 
         "image": st, "png": str(png) if png else None,
 

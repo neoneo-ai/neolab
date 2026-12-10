@@ -42,12 +42,21 @@ ROLE_DIRS = {
     "video_vae": ["vae", "vae_approx"],
     "audio_vae": ["vae"],
     "upscaler": ["latent_upscale_models", "vae", "upscale_models"],
+    # stage-dmd 运行时补丁（目录角色：解析对象是官方发布目录结构
+    # model_spec.json + linear_branch/ + adapters/，角色名住家族声明 plugins 表 / roles 表）
+    "vdn_stage": ["vdn"],
 }
+# 目录角色：解析目标是**目录**不是权重文件——resolve_model 对这些角色收 is_dir
+# （stage 目录 = 官方发布整目录原样落模型根；目录名即候选，不做 rglob 递归）。
+DIR_ROLES = {"vdn_stage"}
 # model_index 的角色名 -> 引擎角色名
 INDEX_ROLE = {"dit": "dit", "te": "te", "text_encoder": "te", "vae": "vae",
-             "tae": "tae", "lora": "lora", "controlnet": "controlnet",
-             "upscaler": "upscaler", "audio_vae": "audio_vae", "video_vae": "video_vae",
-             "gguf": "llm"}
+              "tae": "tae", "lora": "lora", "controlnet": "controlnet",
+              "upscaler": "upscaler", "audio_vae": "audio_vae", "video_vae": "video_vae",
+              "gguf": "llm",
+              # 扫描按目录定角色（classify 对未知目录回退目录名）：vdn/ 下的 stage
+              # 文件行归 vdn_stage 角色（行标签，合法性由装载侧仲裁）
+              "vdn": "vdn_stage"}
 # 签名缓存的落点与模型根同一口径（桌面端「一个数据目录装下一切」：Neo-Studio 在 import 引擎
 # 之前把 `NEO_ENGINE_CACHE` 写成 `<数据根>/cache/engine_model_families.json`，换数据目录 =
 # 缓存跟着走，不再散成「CWD / 安装目录 / 引擎仓库」三份）。不设环境变量时照旧 = 进程 CWD 下
@@ -374,20 +383,30 @@ def check_role_family(role_spec, path, spec):
 
 
 def resolve_model(role, name):
-    """相对名（文件名）或绝对路径 -> 绝对路径。找不到 = model_not_found。"""
+    """相对名（文件名/目录名）或绝对路径 -> 绝对路径。找不到 = model_not_found。
+
+    目录角色（`DIR_ROLES`）解析目标是目录：绝对路径收 is_dir、相对名只在角色
+    目录直挂候选里找（目录不做 rglob 递归——遍历代价与「目录名即路径尾」的
+    口径都不划算；找不到就显式报，不猜）。
+    """
     if role not in ROLE_DIRS:
         raise _model_error(role)
     p = Path(name)
+    dir_role = role in DIR_ROLES
     if p.is_absolute():
-        if p.is_file():
+        if (p.is_dir() if dir_role else p.is_file()):
             return p
         raise _model_error(role, name, "绝对路径不存在")
     dirs = [MODEL_ROOT / d for d in ROLE_DIRS[role]]
     for d in dirs:
         cand = d / name
-        if cand.is_file():
+        ok = cand.is_dir() if dir_role else cand.is_file()
+        if ok:
             return cand
-    hits = sorted(p for d in dirs if d.is_dir() for p in d.rglob(name) if p.is_file())
+    if dir_role:
+        raise _model_error(role, name)
+    hits = sorted(p for d in dirs if d.is_dir()
+                  for p in d.rglob(name) if p.is_file())
     if hits:
         return hits[0]
     raise _model_error(role, name)

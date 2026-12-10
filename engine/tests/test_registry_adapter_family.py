@@ -219,16 +219,21 @@ def test_list_models_cached_adapter_retag_without_header_reread(tmp_path, monkey
 
 
 def test_manifest_exposes_steps_by_scheduler():
-    """manifest 透出 adapter 配对档：pi_flow 的步数白名单住家族声明（前端预收面）。
+    """manifest 透出配对档：pi_flow（蒸馏 adapter）与 beta（stage-dmd 补丁）的步数
+    白名单都住家族声明（前端预收面）。
 
     执法权威在 `validate_request`（装载前显式拒）；`steps_by_scheduler` 只是同一规则的
-    manifest 投影 —— 两处必须同源（都从 `PI_FLOW_STEPS` 来），不许各写一份。
+    manifest 投影 —— 两处必须同源（都从家族常量来），不许各写一份。
     """
-    from neolab.families.minimaxh3 import PI_FLOW_STEPS
+    from neolab.families.minimaxh3 import PI_FLOW_STEPS, VDN_STEPS
     d = FAMILIES["minimax_h3"].to_dict()
-    assert d["sampling"]["steps_by_scheduler"] == {"pi_flow": list(PI_FLOW_STEPS)}
+    assert d["sampling"]["steps_by_scheduler"] == {"pi_flow": list(PI_FLOW_STEPS),
+                                                   "beta": list(VDN_STEPS)}
     # 没声明的家族 = 空 dict（没有预收面，不是缺字段）
     assert FAMILIES["qwen21"].to_dict()["sampling"]["steps_by_scheduler"] == {}
     # adapter 角色与能力位照旧在 manifest 里（改标列候选的消费端）
     assert any(r["role"] == "adapter" for r in d["roles"])
     assert d["capabilities"]["distill_adapter"] is True
+    # stage-dmd 补丁的角色与能力位同理（vdn_stage 目录角色 + vdn 能力位）
+    assert any(r["role"] == "vdn_stage" for r in d["roles"])
+    assert d["capabilities"]["vdn"] is True

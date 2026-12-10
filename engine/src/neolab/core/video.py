@@ -203,7 +203,7 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "quant": req.quant, "tae": bool(req.tae), "upscale": float(req.upscale),
         "audio": bool(req.audio), "variant": variant,
         "lora": runner.lora_stats,
-        "adapter": runner.adapter_stats,
+        **runner.plugin_stats,
         "streams_shape": [list(x.shape) for x in res["x"]],
         "trajectory": res["trajectory"], "step_seconds": res["step_seconds"],
         "mean_step_seconds": res["mean_step_seconds"],

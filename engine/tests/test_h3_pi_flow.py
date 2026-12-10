@@ -100,17 +100,21 @@ def test_family_wiring():
     assert pi_flow_fn(4, None, 12.0) == pi_flow_sigmas(4, 12.0)
     assert SPEC.capabilities.distill_adapter is True
     assert SPEC.capabilities.lora is True          # 两条注入面并存
-    assert SPEC.adapter_role == "adapter"
+    plugins = {p.role: p for p in SPEC.plugins}
+    assert set(plugins) == {"adapter", "vdn_stage"}
+    adapter_plugin = plugins["adapter"]
+    assert adapter_plugin.check is not None and adapter_plugin.apply is not None
+    assert adapter_plugin.release is not None and adapter_plugin.stats_empty is not None
     assert "adapter" in {r.role for r in SPEC.roles}
     adapter_role = next(r for r in SPEC.roles if r.role == "adapter")
     assert adapter_role.required is False and adapter_role.default == ""
     assert SPEC.validate_request is not None
-    assert SPEC.apply_adapters is not None and SPEC.release_adapters is not None
     # manifest 透出（Studio/CLI 消费面）：调度词表、能力位、角色表
     d = SPEC.to_dict()
     assert "pi_flow" in d["sampling"]["schedulers"]
     assert d["capabilities"]["distill_adapter"] is True
     assert "adapter" in [r["role"] for r in d["roles"]]
+    assert "plugins" not in d                      # 插件表不进 manifest（白名单外）
 
 
 # ---------------- 配对校验（validate_request） ----------------

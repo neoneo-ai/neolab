@@ -92,9 +92,10 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
   `--sampler` `--scheduler` `--shift` `--model 角色=名`（可重复）`--lora 路径[:强度]`（可重复，
   按**最后一个**冒号切强度，Windows 盘符不碎）`--out-prefix` `--quant` `--check-determinism`。
 - `--dit` `--te` `--vae` 是**公共角色简写位**，等价 `--model 角色=路径`；两处同写同一角色时
-  **简写位赢**。家族专有角色（`video_vae` `audio_vae` `tae` `upscaler` `first_frame_vae` `adapter`）
-  没有简写位，一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 = 引擎侧显式拒
-  （`model_role_unknown`）。
+  **简写位赢**。家族专有角色（`video_vae` `audio_vae` `tae` `upscaler` `first_frame_vae` `adapter`
+  `vdn_stage`）没有简写位，一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 =
+  引擎侧显式拒（`model_role_unknown`）。`vdn_stage` 是**目录角色**（解析对象 = 官方发布目录，
+  `resolve_model` 收 is_dir；相对名只在角色目录直挂候选里找）。
 - 出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--attn` `--residency`
   `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--no-audio`
   `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）。
@@ -227,6 +228,17 @@ neolab job <job_id>
 - **备图不在引擎契约里**：扩图的 pad/scale 是调用方工具（`core/image_prep.py` 的
   `pad_for_outpaint` / `scale_to_total_pixels` / `outpaint_canvas`），产出当第 1 张参考图传进 `refs`。
 
+## 请求面插件（通用槽，`FamilySpec.plugins`）
+
+蒸馏 adapter 与 VDN stage-dmd 补丁都是**角色面插件**——请求面是 `models.<role>` /
+`--model 角色=<名>`，不是 `lora` 条目表。家族声明一张 `PluginSpec` 表
+（`families/base.py`）：角色 + `check`/`apply`/`release` 钩子 + 空账形（`stats_empty`）。
+阶段机按声明表迭代——装载前 `validate_plugins` 按声明序调 `check`（配对校验，家族
+注入自家知识：dit 默认名/变体判定）、声明序 `apply` → 采样 → `finally` 逆序 `release`；
+账落 `metrics.<角色名>`（无请求 = `stats_empty` 空账页，不藏状态）。插件表不进 manifest
+（`FamilySpec.to_dict` 白名单外）。新增插件面 = 家族声明一枚 PluginSpec + 插件模块承载
+请求面规则，核心机制零改动（核心零插件词表）。下面两节各是一个实例。
+
 ## 蒸馏 adapter（pi-H3，`pi_flow` 调度）
 
 MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非 DWD 与 DWD 像素
@@ -254,7 +266,7 @@ MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非
   rank-8 AdaLN，无 silu），不分叉 forward；`adaln_t_table` 按 fp32 单独落 buffer。
   pruned 档不带 adapter 也能跑（骨架独立可用，`reuse` 验收腿执法）。
 - **`metrics.adapter`** = `{file, lora, overrides, scale}`；无 adapter 时空表
-  （阶段机 `adapter_stats_empty()`）。
+  （家族插件模块 `minimaxh3_adapter.py:adapter_stats_empty()`）。
 - **取件**：`neolab download minimax_h3 --role adapter`（双源 ModelScope/HuggingFace
   `Lakonik/pi-H3`，落 `loras/pi_h3/pi_h3_1_5_{2,4}step_adapter.safetensors`，sha256 pin，
   源条目 `dest_name` 解决 HF 子目录通用 basename 撞名）；许可 = MiniMax H3 Community
@@ -269,9 +281,10 @@ MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非
   `adapter_variant` 字段（`phase1` / `dwd`，家族 `adapter_variant` 钩子判、只粘正判定）——
   Studio 的 D7 预收显隐（dwd 与 TAE / 放大不兼容）吃这一枚，执法权威仍在 `validate_request`。
 - **manifest 透出配对档**：`families[].sampling.steps_by_scheduler`（家族 `SamplingSpec` 声明，
-  H3 = `{"pi_flow": [2, 4]}`）—— 住表里的调度器就是 adapter 配对档：前端选了 adapter 才摆它们、
-  步数收进白名单；没选 adapter 不摆（引擎对无 adapter 的少步调度显式拒）。执法权威仍是
-  `validate_request`，这一枚只是同一规则的 manifest 投影（两处同源 `PI_FLOW_STEPS`）。
+  H3 = `{"pi_flow": [2, 4], "beta": [8]}`）—— 住表里的调度器就是配对档：`pi_flow` = 蒸馏
+  adapter 档、`beta` = stage-dmd 补丁档（见下节）：前端选了对应角色才摆它们、步数收进白名单；
+  没选不摆（引擎对无角色的少步/契约调度显式拒）。执法权威仍是 `validate_request`，这一枚只是
+  同一规则的 manifest 投影（两处同源家族常量）。
 - 未接：pi-H3 1.0 变体（机制相同，将来只是 catalog 加条目）——验收证据见
   `reports/h3/pi_h3.md`（phase 1）与 `reports/dwd_accept.json`（phase 2 DWD）。
 
@@ -303,6 +316,66 @@ MiniMaxH3 家族的少步蒸馏 adapter（pi-Flow v2，`Lakonik/pi-H3` 1.5，非
 - **取件**：catalog `minimax_h3/adapter_dwd_{4,2}step`（双源 `Lakonik/pi-H3`；落
   `loras/pi_h3/`，sha256 pin —— ModelScope 镜像 sha256/size 逐发对账与 HF 一致）。
   许可 = MiniMax H3 Community License（权重）+ LakonLab Apache-2.0（代码逐式复刻）。
+
+## VDN-H3 运行时补丁（stage-dmd hybrid attention，`beta` 调度）
+
+MiniMaxH3 家族的 8 步契约运行时补丁（VDN-H3 stage-dmd；移植自 ComfyUI-VDN-H3 插件，
+Apache-2.0 v1.5.2）——窗口注意力 + 线性支 hybrid 块，**merge-only**（bypass/激活空间叠加
+不移植：stage-dmd 档实测发散）。请求面是**角色** `vdn_stage`（目录角色：
+`models.vdn_stage` / `--model vdn_stage=<目录名或绝对路径>`，模型根 `vdn/` 下），
+生命周期与 adapter 同纪律（`apply_vdn` → 采样 → `finally release_vdn`，逆序卸）。
+
+- **配对纪律（装载前执法，全部显式拒、不静默降级；`validate_request` +
+  `vdn_pairing_violation`）**：
+  - 采样契约：`sampler=er_sde` + `scheduler=beta` + `steps=8` + 出厂 shift（12）——
+    蒸馏轨迹只在这张格上校准；**裸 er_sde/beta（无 vdn_stage）= 验收面外显式拒**
+    （与 pi_flow「少步格对基座没有依据」同纪律）；
+  - 与 pi-H3 adapter 互斥（两者都动 adaln/权重路径，叠加未验收）；与 LoRA 互斥
+    （turbo adapter 替代而非叠加社区 turbo LoRA，插件 README 原文，v1 从严）；
+  - v1 验收面 = t2va 风格：全参考（refs）/ 首尾帧锚点 / ref2va 变体都拒（VDN 训练
+    只覆盖 t2va 风格布局；锚点+VDN 质量 = R4 用户目检）；
+  - 基座 × 工件配对按**骨架事实**选（pruned 判定 = 查表 buffer + adaln 入维 == 表秩）：
+    pruned dit → `adapters/turbo_pruned_curve_fl2va` 必需（标准 turbo 的 adaln 入维
+    2688 与 pruned rank-8 不合）；标准 dit → `adapters/turbo` 必需。工件缺 = 目录级
+    预检显式拒（不白装权重）；深度配对（branch 800 键 / adapter 键集 / 形状仲裁）在
+    `load_vdn_stage`（阶段一）。
+- **sigma 表**（`core/sampler.py:beta_sigmas`，逐位口径 = ComfyUI `beta_scheduler`，
+  arXiv 2407.12173）：`1-linspace(0,1,n,False)` → `rint(beta.ppf(·,0.6,0.6)·999)` →
+  去重索引同一张 shift 后 1000 步表 → 末端补 0；ppf 为纯实现（正规化不完全 beta
+  连分数 + 二分，零 scipy），金标测试钉 ComfyUI 实测值（8/50 步双档索引逐位一致，
+  表值 vs float32 参照差 < 1e-6）。音频表沿用核心 `time_shift_sigma(12→3)` 链。
+- **加载**（`parts/h3/vdn.py`，两阶段）：阶段一 `load_vdn_stage`（mtime 戳缓存）全量
+  校验零改动——spec/transform 字段、branch 键集+形状 vs 骨架仲裁、adapter 键集 vs
+  targets 展开、A(r,in)/B(out,r) 形状仲裁；pruned 配对的 `turbo_pruned_curve_fl2va`
+  （ComfyUI 融合格式、无 adapter_config、manifest 驱动）做**逐位无损**逆向转换
+  （qkv 块对角三分 + 重建校验兜「静默丢失」/ fc1 半交换逆 / refiner 改根）+ 查表
+  sha256 锚定 + `diff_b` ≡ bias 加（pruned linear bias=True 且 forward 直通 → 权重域
+  折叠，bias 影子复用 weight 影子机制）。阶段二 `attach_vdn`：VDN processor × 50 块 +
+  惰性 merge 钩子——**权重从未被持久改动**（逐块逐访问物化：QT dequantize +
+  Σ scale·B@A → bf16 影子；post 还原原引用 → 构造性零残留，比快照还原更强）。
+- **内存账（用户机器口径）**：CPU 净增量 = adapter 常驻 ~1.1GB（BF16 = 盘上 dtype，
+  访问期 GPU 升 fp32 无损）；大头（32GB int8 基座）是全量 fl2va 路径的既有成本、与
+  补丁无关；branch 4GB = mmap 页缓存（OS 可回收）。48–64GB 舒适；**主流机器路 =
+  pruned 配对（~22GB owned，32GB 级可跑）**。attach 期 RAM 余量门（`ram_insufficient`：
+  adapter + 2GB 余量；探测失败不拦）把 OOM-kill 变显式失败。
+- **窗口 softmax 只走精确 SDPA**（插件纪律：量化/优化 override 会软化输出——released
+  模型在精确局部注意力上验收）；full-cover（短 clip 窗口全覆盖）= dense 回退（骨架
+  base 语义）+ 门仍生效 + 线性支不激活（避免双重计数）。fast_kernels / flex 后端
+  不移植（DMD 8 步档实测发散，插件默认关仅消融）——vendor 死代码永不启用，
+  `engine/vendor/comfyui_vdn_h3/VENDOR.md` 落档。
+- **取件**：catalog `minimax_h3/vdn_stage`（HF `OpenVDN/vdn-minimax-h3` 单源，官方 8 件
+  sha256 pin——大文件对 LFS oid、小文件逐发取回对账；缺口判据 = branch 主文件 3.99GB）。
+  `adapters/turbo_pruned_curve_fl2va` = pruned 配对转换件（**不在官方仓库**，出处在其
+  manifest；逆向逐位无损 + 表锚已实证）。取件 = `huggingface-cli download
+  OpenVDN/vdn-minimax-h3 --include stage-dmd-step-250/*`。许可 = Apache-2.0（插件代码
+  vendor 子集）；权重按官方仓库口径。
+- **能力位与账**：`capabilities.vdn`（manifest 透出）；`vdn_stage` 角色住家族 roles 表；
+  `metrics.vdn_stage` = `{stage, branch_blocks, adapters, merge_targets,
+  adapter_resident_bytes, pruned, bias_deltas, processors}`，无 vdn_stage 时空表
+  （家族插件模块 `minimaxh3_vdn.py:vdn_stats_empty()`）。
+- 未接：50 步 default-only（stage-b）路线、ref2va/锚点质量验收、int8 branch 变体
+  （插件 A/B 输出一致）= R4。勘察与证据链 = `reports/vdn-plugin/r0-survey.md`；
+  GPU 验收（冒烟 / parity / 全几何）待跑。
 
 ## LoRA 家族识别（`registry.lora_family`）
 

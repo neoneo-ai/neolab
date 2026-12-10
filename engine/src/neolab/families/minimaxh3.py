@@ -29,13 +29,20 @@ import torch
 from PIL import Image
 
 from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
-                                          RoleSpec, SamplingSpec, register)
-from neolab.core.sampler import pi_flow_sigmas, simple_sigmas
+                                  PluginSpec, RoleSpec, SamplingSpec, register,
+                                  validate_plugins)
+from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
 from neolab.quant.mount import int4_supported, nvfp4_supported
-from neolab.parts.h3.adapter import adapter_signature, load_adapter, release_adapter
+from neolab.families.minimaxh3_adapter import (PI_FLOW_STEPS, adapter_stats_empty,
+                                                apply_adapters, check_adapter_request,
+                                                clear_stale_dwd_refiner, release_adapters,
+                                                take_dwd_refiner)
+from neolab.families.minimaxh3_vdn import (VDN_STEPS, apply_vdn, check_request_surface,
+                                            release_vdn, vdn_publish, vdn_stats_empty)
+from neolab.parts.h3.adapter import adapter_signature
 from neolab.parts.h3.adapter import adapter_variant as h3_adapter_variant
 from neolab.parts.h3.tae import decode_video as tae_decode
 from neolab.parts.h3.tae import load_tae
@@ -209,97 +216,26 @@ def variant_of(path):
 
 # ---------------- 蒸馏 adapter 配对（pi-H3 一类；核心 validate_video 末尾调 validate_request） ----------------
 
-# pi-Flow 少步调度名：核心按 req.scheduler 透传，表形住家族声明（SamplingSpec.sigmas_by_scheduler）
-PI_FLOW = "pi_flow"
-# pi-H3 1.5 adapter 只验过的蒸馏步数（卡片口径 2/4 步）；其它步数 = 蒸馏轨迹外推，显式拒
-PI_FLOW_STEPS = (2, 4)
+# 调度词表常量与配对规则住插件模块：pi_flow/adapter 面 = `minimaxh3_adapter.py`、
+# VDN stage-dmd 面 = `minimaxh3_vdn.py`（插件专属代码分离，2026-12-09）——本文件只
+# import 接线；PI_FLOW_STEPS 供 SamplingSpec 步数档透出（manifest 同源）。
 
 
 def validate_request(req, v):
-    """pi-H3 蒸馏 adapter 的配对校验（装载前调用——拒绝不白装几十 GB 权重）。
+    """配对校验（装载前调用——拒绝不白装几十 GB 权重）。
 
-    配对纪律（全部显式 EngineError，不静默降级）：
-      1. `pi_flow` 调度只在带 adapter 时成立（少步格对基座模型没有依据）；
-      2. 带 adapter：scheduler 必须 pi_flow、steps ∈ {2, 4}、shift 必须出厂档
-         （adapter 在这张格上蒸馏，换格 = 口径外）；
-      3. 基座必须 pruned 档（header 事实：`adaln_t_table` + adaln 入维 == 表秩）——
-         标准骨架显式拒（adapter 的 adaln 覆盖是 rank-8 形状，装载侧也会形状仲裁，
-         这里是早失败：不等 TE/DiT 装完）；
-      4. ref2va 变体与全参考输入（refs）都拒——adapter 只训了文本/首帧/尾帧条件面
-         （卡片口径），全参考不在验收范围。
+    通用入口：`validate_plugins` 按声明序迭代 plugins 表、逐插件调 `check` 钩子——
+    请求面规则全住插件模块（VDN 契约/互斥 = `minimaxh3_vdn.py`，pi-H3 调度/步数/
+    pruned 基座/D7 = `minimaxh3_adapter.py`），本文件只注入家族知识（dit 默认名 +
+    variant_of）。新增插件面 = 声明一枚带 check 的 PluginSpec，这里零改动。
+
+    声明序 = 校验序：vdn_stage 在前（与 adapter 互斥——两者都给时先报 VDN 的配对错，
+    与历史错误优先级一致；两者互斥，apply/release 次序不可观测）。
     """
-    from neolab.core import registry
-    from neolab.parts.h3.pruned import is_pruned_header
-    from neolab.quant.header import read_header
-
     models = dict(req.models or {})
-    adapter = str(models.get("adapter") or "").strip()
-    if req.scheduler == PI_FLOW and not adapter:
-        raise EngineError(
-            "request_invalid",
-            f"{PI_FLOW} 调度只在蒸馏 adapter 下成立（少步 sigma 表对基座模型没有依据）——"
-            f"带 --model adapter=<pi-H3 文件> 再用这个调度，或回 scheduler=simple")
-    if not adapter:
-        return
-    if req.scheduler != PI_FLOW:
-        raise EngineError(
-            "request_invalid",
-            f"蒸馏 adapter 只在 {PI_FLOW} 调度下成立（收到 scheduler={req.scheduler!r}）——"
-            f"加 --scheduler {PI_FLOW}（步数只收 {list(PI_FLOW_STEPS)}）")
-    if int(req.steps) not in PI_FLOW_STEPS:
-        raise EngineError(
-            "request_invalid",
-            f"pi-H3 adapter 只收 steps={list(PI_FLOW_STEPS)}（收到 {req.steps}）——"
-            f"蒸馏轨迹只在这两档校准，其它步数 = 口径外产物")
-    if req.shift is not None and float(req.shift) != float(v.get("shift", 12.0)):
-        raise EngineError(
-            "request_invalid",
-            f"adapter 在出厂 shift={v.get('shift')} 的格上蒸馏，收到 --shift {req.shift}")
-    used_refs = [k for k in ("ref_images", "ref_videos", "ref_audios")
-                 if list(getattr(req, k, None) or [])]
-    if used_refs:
-        raise EngineError(
-            "request_invalid",
-            f"pi-H3 adapter 只训了文本/首帧/尾帧条件面，全参考（{'+'.join(used_refs)}）"
-            f"不在验收范围——请用不带 adapter 的基座（scheduler=simple）跑参考")
-    # D7：DWD 变体（像素精修替代解码路径）与 upscale/tae 不兼容——变体判定只读
-    # 文件头（零载权重）；仅在请求了 upscale/tae 时才查（phase1 adapter 不误伤）
-    if float(req.upscale) > 0 or bool(req.tae):
-        is_dwd = False
-        try:
-            from safetensors import safe_open
-
-            from neolab.parts.h3.adapter import adapter_variant
-            adapter_path = registry.resolve_model("adapter", adapter)
-            with safe_open(str(adapter_path), framework="pt", device="cpu") as f:
-                is_dwd = adapter_variant(list(f.keys())) == "dwd"
-        except EngineError:
-            pass                      # 解析失败由 resolve_models 稍后显式报，这里不抢跑
-        if is_dwd:
-            what = "upscale>0" if float(req.upscale) > 0 else "tae=True"
-            raise EngineError(
-                "request_invalid",
-                f"DWD 像素精修 adapter 替代 VAE 解码路径，与 {what} 不兼容（D7）——"
-                f"DWD 出片请去掉该项；要 upscale/tae 请用基座权重（scheduler=simple、不带 adapter）")
-    dit_name = str(models.get("dit") or "").strip()
-    if not dit_name:
-        dit_name = next((r.default for r in MINIMAXH3.roles if r.role == "dit"), "")
-    try:
-        dit_path = registry.resolve_model("dit", dit_name)
-        header = read_header(str(dit_path))
-    except EngineError:
-        return                      # 解析失败由 resolve_models 稍后显式报，这里不抢跑
-    if not is_pruned_header(header):
-        raise EngineError(
-            "adapter_base_not_pruned",
-            f"{Path(str(dit_path)).name} 是标准骨架（无 adaln_t_table 查表，或 adaln 入维 ≠ 表秩）"
-            f"—— pi-H3 adapter 只配 pruned 档权重（minimax_h3_*_pruned_int8_convrot 一类）；"
-            f"显式 --model dit=<pruned 文件> 再试")
-    if variant_of(dit_path) == "ref2va":
-        raise EngineError(
-            "request_invalid",
-            "pi-H3 adapter 只训了文本/首帧/尾帧条件面，ref2va（全参考）变体不在验收范围——"
-            "请用 fl2va pruned 件")
+    dit_default = next((r.default for r in MINIMAXH3.roles if r.role == "dit"), "")
+    validate_plugins(MINIMAXH3, req, v, models, dit_default=dit_default,
+                     variant_of=variant_of)
 
 
 
@@ -899,7 +835,8 @@ def prepare_streams(assets, req, cond, device, dtype):
     # 从同一对象（res["meta"]）pop（核心不感知）；顺带清上一发的 refiner 暂存
     # （会话复用：这一发不是 DWD = 不得残留，D6 零残留纪律）
     cond["_dwd_meta"] = meta
-    assets.pop("_dwd_refiner", None)
+    clear_stale_dwd_refiner(assets)    # DWD refiner 残留清理（存放约定住 minimaxh3_adapter.py）
+    vdn_publish(assets, cond)    # VDN-H3：没挂 vdn_stage = no-op（规则住 minimaxh3_vdn.py）
     return {"streams": [video, audio], "meta": meta}
 
 
@@ -1005,9 +942,10 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
     )
 
     # DWD 载体的 pop 必须在**原 meta 对象**上做（res["meta"] 同对象）：核心 latents
-    # 存档会序列化它（video.py:186），张量不得入；refiner 从 assets pop 即弃（零残留）
+    # 存档会序列化它（video.py:186），张量不得入；refiner 从 assets pop 即弃（零残留，
+    # 存放约定住 minimaxh3_adapter.py）
     dwd_features = meta.pop("_dwd_features", None) if meta is not None else None
-    dwd_refiner = assets.pop("_dwd_refiner", None)
+    dwd_refiner = take_dwd_refiner(assets)
     meta = dict(meta or {})
     lt, lh, lw = meta.get("grid") or MINIMAXH3.latent.video_grid(req.frames, req.height, req.width)
     n_cond_v = int(meta.get("n_cond_v", 0))
@@ -1131,44 +1069,10 @@ def release_loras(assets, state, device, dtype):
     return release_lora(model, (state or {}).get("state", []))
 
 
-def apply_adapters(assets, adapter_path, device, dtype):
-    """pi-H3 蒸馏 adapter 挂载（P2 生命周期与 LoRA 同：采样前挂，核心 finally 卸）。
-
-    adapter = rank-64 LoRA（前向旁路：基座 GEMM 逐位不变）+ 整权重覆盖（可还原 state 表）；
-    DWD 变体另挂像素精修器（`dwd_norm_out` 上卡 / refiner 留 CPU）+ norm_out 捕获钩子。
-    键集/形状/格式全在 `parts/h3/adapter.py` 仲裁（两阶段：先全量校验后改动，
-    失败 = 显式 EngineError 且模型零改动）。配对校验（pruned 基座 / 步数 / 调度 /
-    D7 upscale·tae）在 `validate_request`，装载前就拒。`dtype` = DWD 新建模块与
-    QT 覆盖的 dtype（bf16 档）。
-    """
-    model = assets.get("dit")
-    if not model or not adapter_path:
-        return {"stats": {"file": "", "lora": 0, "overrides": 0, "scale": 1.0},
-                "state": []}
-    state = []
-    stats = load_adapter(str(adapter_path), model, device=device, state=state, scale=1.0,
-                         dtype=dtype)
-    return {"stats": stats, "state": state}
-
-
-def release_adapters(assets, state, device, dtype):
-    """卸前向旁路 + 回滚整权重覆盖（会话复用：下一发请求回到基座权重）。
-
-    DWD 变体：refiner 只有解码阶段要用，而采样阶段 finally 先卸 adapter（pipeline.py:199）
-    ——从模型摘下暂存进 assets（decode_video pop 它、用完即弃 = 零残留）；
-    `dwd_norm_out` 采样完不再需要，一并摘下丢掉。`release_adapter` 的 dwd_module
-    条目因预 pop 而空操作，其余还原（旁路 / 覆盖 / QT 快照 / 捕获钩子 / 捕获位）照常。
-    """
-    model = assets.get("dit")
-    if not model:
-        return 0
-    entries = (state or {}).get("state", [])
-    if any(item.get("kind") == "dwd_module" for item in entries):
-        refiner = model._modules.pop("dwd_pixel_refiner", None)
-        model._modules.pop("dwd_norm_out", None)
-        if refiner is not None:
-            assets["_dwd_refiner"] = refiner
-    return release_adapter(model, entries)
+# pi-H3 蒸馏 adapter 的挂载/卸载钩子与 DWD refiner 存放住 `minimaxh3_adapter.py`
+# （插件专属代码分离）——家族文件只把它们声明进 FamilySpec.plugins 表（import 接线，
+# 见文件头）。VDN-H3 stage-dmd 补丁的挂载/卸载/发布钩子住 `minimaxh3_vdn.py`，同理
+# 只接线。
 
 
 def te_detect(shapes):
@@ -1214,19 +1118,29 @@ MINIMAXH3 = register(FamilySpec(
            RoleSpec("audio_vae", True, "minimax_h3_audio_vae_fp32.safetensors", ()),
             RoleSpec("tae", False, "taeh3.safetensors", ()),
             RoleSpec("upscaler", False, "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors", ()),
-            RoleSpec("lora", False, "", ()),
-            # pi-H3 蒸馏 adapter（LoRA + 整权重覆盖，配对校验在 validate_request）
-            RoleSpec("adapter", False, "", ())),
+             RoleSpec("lora", False, "", ()),
+             # pi-H3 蒸馏 adapter（LoRA + 整权重覆盖，配对校验在 validate_request）
+             RoleSpec("adapter", False, "", ()),
+             # VDN-H3 stage-dmd 运行时补丁（目录角色：官方发布目录原样，
+             # 配对校验在 validate_request，挂载/释放在 apply_vdn/release_vdn）
+             RoleSpec("vdn_stage", False, "", ())),
     latent=LatentSpec(latent_channels=VIDEO_CHANNELS, spatial_down=16, patch=2, align=32,
                       temporal_down=5, frames_chunk=17, frames_base=5),
-    sampling=SamplingSpec(shift=12.0, kernels=("euler",), schedulers=("simple", "pi_flow"),
+    sampling=SamplingSpec(shift=12.0, kernels=("euler", "er_sde"),
+                          schedulers=("simple", "pi_flow", "beta"),
                           sigmas=lambda steps, tokens, shift: simple_sigmas(steps, shift),
                           # pi-Flow 少步格（pi-H3 adapter 的蒸馏口径）：raw 均匀 + 末步收缩 +
                           # shift；音频表沿用核心 time_shift_sigma(12→3) 链（与参照档逐位同）
-                           sigmas_by_scheduler={"pi_flow": lambda steps, tokens, shift: pi_flow_sigmas(steps, shift)},
+                          # beta 格 = VDN-H3 8 步契约（ComfyUI beta_scheduler 同源，纯实现
+                          # ppf 金标钉 scipy 值）；er_sde kernel 同属 VDN 契约面——两者都
+                          # 只在带 vdn_stage 时成立（validate_request 执法，裸用显式拒）
+                           sigmas_by_scheduler={"pi_flow": lambda steps, tokens, shift: pi_flow_sigmas(steps, shift),
+                                                "beta": lambda steps, tokens, shift: beta_sigmas(steps, shift)},
                            # 步数白名单透出（manifest `sampling.steps_by_scheduler`）：执法权威在
-                           # validate_request（adapter 只收 {2,4}），前端据此预收步数格与调度器选项
-                           steps_by_scheduler={"pi_flow": list(PI_FLOW_STEPS)},
+                           # validate_request（adapter 只收 {2,4}、VDN 只收 {8}），前端据此预收
+                           # 步数格与调度器选项
+                           steps_by_scheduler={"pi_flow": list(PI_FLOW_STEPS),
+                                               "beta": list(VDN_STEPS)},
                            cfg_min=1.0, cfg_max=1.0,
                            # 出厂 20 步：H3 不是少步蒸馏档，8 步只对 turbo 权重或加 LoRA 成立；
                            # 常规权重的出片口径 = 20 步（krea2 是 turbo，仍 8 步）
@@ -1245,6 +1159,7 @@ MINIMAXH3 = register(FamilySpec(
                               negative_cfg=False,
                               lora=True, tae_preview=True, latent_upscale=True,
                               distill_adapter=True,
+                              vdn=True,
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
     budget_peak_mib=16000,
@@ -1275,9 +1190,16 @@ MINIMAXH3 = register(FamilySpec(
     decode_video=decode_video,
     apply_loras=apply_loras,
     release_loras=release_loras,
-    apply_adapters=apply_adapters,
-    release_adapters=release_adapters,
-    adapter_role="adapter",
+    # 请求面插件表（阶段机按声明迭代：check 经 validate_plugins 装载前 → 声明序 apply
+    # → 采样 → finally 逆序 release）。声明序 = 校验序：vdn_stage 在前——与 adapter
+    # 互斥，两者都给时先报 VDN 的配对错（与历史错误优先级一致）；两者互斥，
+    # apply/release 次序不可观测。
+    plugins=(
+        PluginSpec(role="vdn_stage", check=check_request_surface, apply=apply_vdn,
+                   release=release_vdn, stats_empty=vdn_stats_empty),
+        PluginSpec(role="adapter", check=check_adapter_request, apply=apply_adapters,
+                   release=release_adapters, stats_empty=adapter_stats_empty),
+    ),
     validate_request=validate_request,
     lora_detect=lora_signature,
     adapter_detect=adapter_signature,

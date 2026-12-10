@@ -67,12 +67,14 @@ class StageRunner:
         self.dit_residency = "off"
         self.dit_pinned = False
         self.lora_stats = lora_stats_empty()
-        # 蒸馏 adapter（pi-Flow 一类）：角色名由家族声明（`adapter_role`，空 = 这族没有 adapter
-        # 面），核心只按声明从解析结果取路径——角色词表不住核心（R1）。
-        self.adapter_role = str(getattr(self.spec, "adapter_role", "") or "")
-        self.adapter_path = (str((self.paths or {}).get(self.adapter_role) or "")
-                             if self.adapter_role else "")
-        self.adapter_stats = adapter_stats_empty()
+        # 请求面插件表（家族声明，见 families.base.PluginSpec）：阶段机按声明迭代——
+        # 角色解析路径、声明序 apply → 采样 → finally 逆序 release；装载前的配对校验
+        # 由家族 `validate_request` 经 `validate_plugins` 调 check 钩子（阶段机不管）。
+        # 角色词表/钩子/账形全住声明表（R1：核心零插件词表）。
+        self.plugins = tuple(getattr(self.spec, "plugins", ()) or ())
+        self.plugin_paths = {p.role: str((self.paths or {}).get(p.role) or "")
+                             for p in self.plugins if p.role}
+        self.plugin_stats = {p.role: plugin_stats_empty(p) for p in self.plugins}
 
         self.session.info["stages"] = []
         self.session.info["peak_bytes"] = 0
@@ -181,32 +183,39 @@ class StageRunner:
 
     def sampling(self, run):
         """采样阶段：`run(assets)` 由媒体侧给（出图 = prepare_latent + sample，出片 =
-        prepare_streams + sample_streams）。LoRA 与蒸馏 adapter 只在这段生效，
-        卸钩由 `finally` 保证（adapter 先卸 = apply 的逆序）。"""
+        prepare_streams + sample_streams）。LoRA 与请求面插件只在这段生效，
+        卸钩由 `finally` 保证（插件按声明逆序卸 = apply 的逆）。"""
         state = None
         if self.loras and self.spec.apply_loras is not None:
             with self.timing.span("lora.apply"):
                 state = self.spec.apply_loras(self.assets, self.req, self.device, self.dtype)
             self.session.snapshot("lora_apply")
         self.lora_stats = state["stats"] if state is not None else lora_stats_empty()
-        adapter_state = None
-        if self.adapter_path and getattr(self.spec, "apply_adapters", None) is not None:
-            with self.timing.span("adapter.apply"):
-                adapter_state = self.spec.apply_adapters(self.assets, self.adapter_path,
-                                                         self.device, self.dtype)
-            self.session.snapshot("adapter_apply")
-        self.adapter_stats = dict((adapter_state or {}).get("stats") or adapter_stats_empty())
+        plugin_states = {}
+        for plugin in self.plugins:
+            path = self.plugin_paths.get(plugin.role, "")
+            if not path:
+                continue
+            with self.timing.span(f"{plugin.role}.apply"):
+                plugin_states[plugin.role] = plugin.apply(self.assets, path,
+                                                          self.device, self.dtype)
+            self.session.snapshot(f"{plugin.role}_apply")
+            self.plugin_stats[plugin.role] = dict(
+                (plugin_states[plugin.role] or {}).get("stats")
+                or plugin_stats_empty(plugin))
         try:
             with self.timing.span("sampling"):
                 # 运行期显存兜底：预门槛已降为预估提醒，采样期 OOM 由 run_guarded 落结构化
-                # 诊断（vram_oom）+ 完整卸载；非 OOM 异常原样穿透（LoRA/adapter 的 finally 照走）
+                # 诊断（vram_oom）+ 完整卸载；非 OOM 异常原样穿透（LoRA/插件的 finally 照走）
                 res = self.session.run_guarded(lambda: run(self.assets), "sampling",
                                                family=self.spec.id)
         finally:
-            if adapter_state is not None and self.spec.release_adapters is not None:
-                with self.timing.span("adapter.release"):
-                    self.spec.release_adapters(self.assets, adapter_state,
-                                               self.device, self.dtype)
+            for plugin in reversed(self.plugins):
+                plugin_state = plugin_states.get(plugin.role)
+                if plugin_state is not None and plugin.release is not None:
+                    with self.timing.span(f"{plugin.role}.release"):
+                        plugin.release(self.assets, plugin_state,
+                                       self.device, self.dtype)
             if state is not None and self.spec.release_loras is not None:
                 with self.timing.span("lora.release"):
                     self.spec.release_loras(self.assets, state, self.device, self.dtype)
@@ -257,5 +266,7 @@ def lora_stats_empty():
     return {"targets": 0, "baked": 0, "bypass": 0, "unmapped": [], "forms": {}, "entries": []}
 
 
-def adapter_stats_empty():
-    return {"file": "", "lora": 0, "overrides": 0, "scale": 1.0}
+def plugin_stats_empty(plugin):
+    """插件的空账形（`PluginSpec.stats_empty` 声明；未声明 = 空 dict——
+    没挂该插件的请求账本页显式 0，不藏状态）。"""
+    return dict(plugin.stats_empty()) if callable(plugin.stats_empty) else {}

@@ -653,6 +653,95 @@
           "dest_name": "pi_h3_1_5_2step_dwd_adapter.safetensors"
         }
       ]
+    },
+    {
+      "id": "minimax_h3/vdn_stage",
+      "family": "minimax_h3",
+      "role": "vdn_stage",
+      "kind": "vdn_stage",
+      "group": "extra",
+      "required": false,
+      "category": "vdn/stage-dmd-step-250/linear_branch",
+      "files": [
+        "model.safetensors"
+      ],
+      "size_gb": 6.2,
+      "vram_gb": 0,
+      "note": "VDN-H3 stage-dmd hybrid attention patch (8-step contract er_sde/beta, merge-only). Official directory structure kept as-is; gap criterion = branch main file (3.99GB). Repo adapter config name is adapter_spec.json, local disk has adapter_config.json (content identical hash, loader accepts both names). turbo_pruned_curve_fl2va = pruned pairing conversion artifact (not in official repo, provenance in its manifest, R1.5 reverse lossless). Fetch = huggingface-cli download OpenVDN/vdn-minimax-h3 --include stage-dmd-step-250/*.",
+      "sources": [
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/linear_branch/model.safetensors",
+          "sha256": "dec6981c7874f5b3bc92d1a02e256b673a3b3499dc1a124714bb3b19da602855",
+          "size_bytes": 4279428112
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/linear_branch/config.json",
+          "sha256": "decb06ac7e664610f677fb445318502b3c51f9c1b8603a2cdd00b16042be5bc8",
+          "size_bytes": 465
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/adapters/default/adapter_model.safetensors",
+          "sha256": "58558fef506f88bb41649242de9b9b3a365da806b51b2e96afbbe1625222058a",
+          "size_bytes": 334026912
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/adapters/default/adapter_spec.json",
+          "sha256": "89e0ff8920b9629b826eb99ab6150cce6924a53aa445186d1b493225fd091b96",
+          "size_bytes": 415
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/adapters/turbo/adapter_model.safetensors",
+          "sha256": "24fc93c82fe84dc45d0627f4e72c637bc387d282ba18f60ed3b7f8c81089392c",
+          "size_bytes": 851452696
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/adapters/turbo/adapter_spec.json",
+          "sha256": "627968f670747c29cd7a0d3f8c75166e501d70f9e829b5cd3242a8f14cefbc18",
+          "size_bytes": 22264
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/model_spec.json",
+          "sha256": "4171f4384e952f1f73467981a893440c03298af4956b947e2c8a857ba9f5a62b",
+          "size_bytes": 25705
+        },
+        {
+          "source": [
+            "huggingface"
+          ],
+          "repo": "OpenVDN/vdn-minimax-h3",
+          "path": "stage-dmd-step-250/metadata.json",
+          "sha256": "54054ceb1c91b3fdf7fa0278e4a8841c127e8cf666b5e240d69613661f9d3e9e",
+          "size_bytes": 463
+        }
+      ]
     }
   ]
 }

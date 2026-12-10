@@ -153,12 +153,60 @@ class Capabilities:
     latent_upscale: bool = False    # latent 空间上采样后再解码
     # 蒸馏 adapter（pi-H3 一类：rank LoRA + 整权重覆盖 + 配对校验）。与 `lora` 分开立位：
     # adapter 带基座架构绑定（pruned 档）与调度/步数配对（家族 `validate_request` 执法），
-    # 不是"任意权重可挂"的通用注入。角色名住家族声明（`FamilySpec.adapter_role`），
+    # 不是"任意权重可挂"的通用注入。角色名住家族声明（`FamilySpec.plugins` 表 + roles 表），
     # 核心只按声明取路径、调钩子。
     distill_adapter: bool = False
+    # VDN-H3 运行时补丁（stage-dmd hybrid attention：窗口注意力 + 线性支，merge-only）。
+    # 与 distill_adapter 分开立位：补丁带采样契约（er_sde/beta/8 步）与基座变体配对
+    # （全量/pruned 各一套 adapter 件，家族 `validate_request` 执法）。角色名住家族声明
+    # （`FamilySpec.plugins` 表），核心只按声明迭代、调钩子。
+    vdn: bool = False
 
     def to_dict(self):
         return {f: getattr(self, f) for f in self.__dataclass_fields__}
+
+
+@dataclass(frozen=True)
+class PluginSpec:
+    """请求面插件声明（通用槽）——新增插件面的唯一声明处。
+
+    加一个新插件面 = 家族声明一枚 PluginSpec（角色 + check/apply/release 钩子 + 空账形）+
+    插件模块承载请求面规则（配对校验/挂载/卸载）——阶段机按声明表迭代
+    （装载前 check → 声明序 apply → 采样 → finally 逆序 release），核心机制零改动。
+
+    与 LoRA 的分工：LoRA 是 `req.lora` 条目面（apply_loras/release_loras 独立槽）；
+    插件是**角色**面（`models.<role>` / `--model 角色=名` 进请求，`resolve_models`
+    按家族 roles 表解析路径）——插件带基座架构绑定与调度/步数配对（`check` 钩子
+    执法，经 `validate_plugins` 调用），语义不是"任意权重可挂"。角色名必须住家族
+    roles 表。
+
+      check(req, v, models, **family_knowledge) -> None
+              配对校验（家族 `validate_request` 经 `validate_plugins` 按声明序调用，
+              装载前；拒 = 抛 EngineError）。家族知识（dit 默认名/变体判定等）由
+              家族在调用点注入；None = 这插件没有请求面配对规则。
+      apply(assets, path, device, dtype) -> {"stats": {...}, "state": ...}
+      release(assets, state, device, dtype) -> None
+      stats_empty() -> dict   空账形（没挂该插件的请求账本页显式 0，不藏状态；
+              默认 {}）
+    """
+
+    role: str
+    apply: Callable
+    release: Callable
+    check: Callable | None = None
+    stats_empty: Callable | None = None
+
+
+def validate_plugins(spec, req, v, models, **knowledge):
+    """通用校验入口：按声明序迭代 `spec.plugins`，逐插件调 `check` 钩子。
+
+    家族 `validate_request` 委托到这里（家族专属知识经 `**knowledge` 注入）；
+    `check=None` 的插件跳过。拒 = EngineError 原样上抛——拒绝发生在装载前，
+    不白装几十 GB 权重再拒。
+    """
+    for plugin in spec.plugins:
+        if plugin.check is not None:
+            plugin.check(req, v, models, **knowledge)
 
 
 @dataclass
@@ -217,17 +265,15 @@ class FamilySpec:
     # 永久改权重（bake）与缓存复用天然冲突 —— 引擎路径不认 bake，bake 留在 tools/ 脚本。
     apply_loras: Callable | None = None
     release_loras: Callable | None = None
-    # ---- 蒸馏 adapter 钩子（pi-H3 一类）：生命周期与 LoRA 同纪律（apply → 采样 → finally release）----
-    #   apply_adapters(assets, adapter_path, device, dtype) -> {"stats": {...}, "state": [...]}
-    #   release_adapters(assets, state, device, dtype) -> None
-    # 与 LoRA 的差别在请求面：adapter 是**角色**（`adapter_role` 声明，`--model 角色=名` 进
-    # `req.models`，`resolve_models` 解析成路径），不是 `req.lora` 条目表——adapter 带基座
-    # 架构绑定与调度/步数配对（`validate_request` 执法），语义不是"任意权重可挂"。
-    # 注入数学全在家族件（`parts/h3/adapter.py`）：两阶段（先全量校验后改动，失败零残留）、
-    # 可还原 state 表、会话复用纪律同 LoRA。
-    adapter_role: str = ""
-    apply_adapters: Callable | None = None
-    release_adapters: Callable | None = None
+    # ---- 请求面插件表（通用槽，见 PluginSpec）：蒸馏 adapter / VDN stage-dmd 补丁一类 ----
+    # 核心 pipeline 按这张表迭代（声明序 apply → 采样 → finally 逆序 release），角色名/
+    # 钩子/账形全住这里——核心零插件词表，新增插件面 = 家族声明 + 插件模块，核心机制
+    # 零改动。（历史沿革：adapter_role/apply_adapters/release_adapters 与
+    # vdn_stage_role/apply_vdn/release_vdn 的逐插件字段已并入本表，2026-12-09。）
+    # 注入数学全在插件模块/零件件（两阶段校验、可还原 state 表、会话复用纪律同 LoRA）；
+    # 配对规则（基座架构档、调度/步数窗、互斥面）住各插件的 `check` 钩子——家族
+    # `validate_request` 经 `validate_plugins` 按声明序调用（装载前显式拒）。
+    plugins: tuple = ()
     # ---- 请求级配对校验钩子：核心在 `validate_video` 声明式检查之后、**装载之前**调用 ----
     #   validate_request(req, v) -> None（不合 = 抛 EngineError）
     # 配对规则是家族知识（哪个 scheduler 配哪种 adapter、步数收哪几档、基座须什么架构档、
@@ -248,8 +294,8 @@ class FamilySpec:
     #   核心侧只遍历已注册家族收集命中（`registry.adapter_family`），零命中 =
     #   adapter_family_unsupported、多命中 = adapter_family_ambiguous，都不猜。
     #   adapter 文件与 LoRA 文件同目录（loras/）：`list_models` 对 LoRA 签名零命中的发再跑
-    #   这一枚，命中即把该行 role 改标成家族的 `adapter_role` 声明（前端 adapter 格靠它列候选），
-    #   否则 adapter 永远落「认不出的 LoRA」、家族的 adapter 格空着。
+    #   这一枚，命中即把该行 role 改标成家族声明的 `adapter` 角色（plugins 表同名列候选；
+    #   前端 adapter 格靠它列候选），否则 adapter 永远落「认不出的 LoRA」、家族的 adapter 格空着。
     adapter_detect: Callable | None = None
     # ---- 蒸馏 adapter 变体（只识别，不注入）：家族自己认自己的 adapter 形态档 ----
     #   adapter_variant(keys) -> str —— 如 "phase1" / "dwd"（像素精修替代解码路径）；认不出 = 空串。
