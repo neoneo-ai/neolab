@@ -3,3 +3,8 @@
 kilo.json
 # 仓库自有开发虚拟环境（scripts/setup_venv.ps1 创建，不入库）
 .venv/
+
+# 运行时产物（engine/reports/engine/ 是 DEFAULT_OUT_ROOT，逐发落点不入库）
+engine/reports/engine/*.json
+engine/reports/engine/*.mp4
+engine/reports/engine/*.pt
