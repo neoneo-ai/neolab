@@ -194,6 +194,56 @@ def test_streaming_env_override_forces_mode(monkeypatch, tmp_path):
     assert opts["dit_streaming"] is True and session.info["dit_load_mode"] == "block_stream"
 
 
+def test_stream_margin_hook_overrides_default_margin(monkeypatch, tmp_path):
+    """足迹感知余量：家族钩子声明值替换核心默认余量，且钩子收到 options（足迹输入）；
+    小余量驻卡 / 大余量流式 两向都按声明值判。"""
+    from safetensors.torch import save_file
+
+    p = tmp_path / "m.safetensors"
+    save_file({"w": torch.zeros(100)}, str(p))
+    seen = {}
+
+    def margin(role, options):
+        seen["role"] = role
+        seen["options"] = options
+        return 50_000 if int(options.get("frames") or 0) > 100 else 10
+
+    spec = types.SimpleNamespace(stream_roles=("dit",), stream_margin_mib=margin)
+    session = EngineSession(device="cpu")
+    monkeypatch.setattr(session, "cuda", lambda: True)
+    monkeypatch.setattr(session, "probe_vram", lambda: {"usable_mib": 10_000})
+
+    tight = session._streaming_options(spec, {"frames": 200}, {"dit": p}, ("dit",))
+    assert tight["dit_streaming"] is True
+    assert session.info["dit_load_mode"] == "block_stream"
+
+    roomy = session._streaming_options(spec, {"frames": 56}, {"dit": p}, ("dit",))
+    assert roomy["dit_streaming"] is False
+    assert session.info["dit_load_mode"] == "resident"
+    assert seen["role"] == "dit" and seen["options"]["frames"] == 56
+
+
+def test_stream_margin_hook_none_falls_back_to_default(monkeypatch, tmp_path):
+    """钩子给 None / 家族没挂钩子 = 核心默认余量（旧判据逐条不变）。"""
+    from safetensors.torch import save_file
+
+    p = tmp_path / "m.safetensors"
+    save_file({"w": torch.zeros(100)}, str(p))
+
+    def decide(spec, usable):
+        session = EngineSession(device="cpu")
+        monkeypatch.setattr(session, "cuda", lambda: True)
+        monkeypatch.setattr(session, "probe_vram", lambda: {"usable_mib": usable})
+        return session._streaming_options(spec, {}, {"dit": p}, ("dit",))["dit_streaming"]
+
+    none_hook = types.SimpleNamespace(stream_roles=("dit",),
+                                      stream_margin_mib=lambda role, options: None)
+    assert decide(none_hook, 2_500) is True          # 默认余量 3072：0+3072 > 2500
+    assert decide(none_hook, 3_100) is False         # 0+3072 <= 3100
+    bare = types.SimpleNamespace(stream_roles=("dit",))
+    assert decide(bare, 2_500) is True and decide(bare, 3_100) is False
+
+
 def test_streamed_role_keeps_layout_and_lands_cpu():
     """流式档角色的驻留政策：vram 兑现不了（整副放不放得下正是流式的前提）→ 落 cpu 账；
     不跑 module_to_cpu/module_to_device（布局本来就是可复用状态），freed 记 0 不记整副

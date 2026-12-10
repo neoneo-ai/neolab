@@ -208,12 +208,13 @@ class EngineSession:
             return ""
         return "\n".join(text.splitlines()[-lines:])
 
-    def _decide_stream_mode(self, role, path, tier):
+    def _decide_stream_mode(self, role, path, tier, margin=STREAM_MARGIN_MIB):
         """单角色流式档判定（自动降档，家族中立）：常驻体积 + 余量 > 可用显存 → block_stream。
 
         `NEO_<ROLE>_STREAM`（如 NEO_DIT_STREAM / NEO_TE_STREAM）= 1 强制流式、0 强制驻卡，
         未设 = 自动（验证逐位对账与小卡模拟用，不进请求契约）。估不出体积（缺件/坏 header）
         或 CPU 会话 → 驻卡（旧行为，流式对无卡会话无意义）。判据偏保守：早流式只慢不 OOM。
+        `margin` 由 `_streaming_options` 按家族钩子取（足迹感知的余量住家族声明）。
         """
         env = os.environ.get(f"NEO_{role.upper()}_STREAM")
         if env == "1":
@@ -227,7 +228,7 @@ class EngineSession:
         except (OSError, ValueError, KeyError, TypeError):
             return STREAM_RESIDENT
         usable_mib = self.probe_vram()["usable_mib"]
-        return STREAM_BLOCK if est_mib + STREAM_MARGIN_MIB > usable_mib else STREAM_RESIDENT
+        return STREAM_BLOCK if est_mib + margin > usable_mib else STREAM_RESIDENT
 
     def _streaming_options(self, spec, options, paths, missing):
         """装载前给本次要装的角色定流式档，返回带 `<role>_streaming` 位的新 options。
@@ -239,10 +240,16 @@ class EngineSession:
         opts = dict(options or {})
         tier = str(opts.get("quant", "int8"))
         streamed = self.info.setdefault("streamed", {})
+        margin_hook = getattr(spec, "stream_margin_mib", None)
         for role in getattr(spec, "stream_roles", ()):
             if role not in missing or role not in paths:
                 continue
-            mode = self._decide_stream_mode(role, paths[role], tier)
+            margin = STREAM_MARGIN_MIB
+            if callable(margin_hook):
+                declared = margin_hook(role, opts)
+                if declared is not None:
+                    margin = int(declared)
+            mode = self._decide_stream_mode(role, paths[role], tier, margin)
             opts[f"{role}_streaming"] = mode == STREAM_BLOCK
             self.info[f"{role}_load_mode"] = mode
             # 流式档标记：驻留政策（keep_role / promote_roles）对它是另一套语义——

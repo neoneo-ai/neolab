@@ -238,6 +238,9 @@ class FamilySpec:
     # 无需核心决策时给 ()）。**角色词表住家族声明**——核心只遍历这个集合，不写角色字面量
     # （tests/test_engine_pipeline.py::test_core_has_zero_role_literals 执法）。
     stream_roles: tuple = ("dit", "te")
+    # 流式降档余量钩子（callable(role, options) -> MiB | None）：None = 核心默认余量
+    # STREAM_MARGIN_MIB。足迹感知的采样瞬态模型住家族声明（核心不写家族角色/形状知识）。
+    stream_margin_mib: object = None
     # 显存政策：采样完卸 DiT 再解码（24G 卡上量化权重保留 20 GiB，解码要腾位）
     unload_dit_before_decode: bool = False
     offload_after_condition: tuple = ()

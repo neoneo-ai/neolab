@@ -101,18 +101,29 @@ run 键与探针脚本名）；`docs/` 与 `README.md` 已不再使用，代码�
    `.gitignore` 的模式是**顶层限定**的（`reports/*.json` 而非 `reports/**/*.json`），
    一旦搬进子目录就会全部失去忽略、变成未跟踪件。所以它们留在顶层，文档按原路径引用。
    2026-12-10 已 sweep 一轮：清掉历史逐发产物 249 件（~1.04 GB，大头是 `.pt` 轨迹/潜变量转储），
-   保留测试 fixture（`M5_b12_int8.json` / `M5_a3_e2e_int8.json`）、`engine_model_families.json`、
-   验收账本（`pi_h3_accept.json` / `dwd_accept.json`）与 `gpu_window*.json`；
-   忽略模式保留，新产物照旧落顶层并被忽略。
+   保留测试 fixture（见下）、`engine_model_families.json`、验收账本（`pi_h3_accept.json` /
+   `dwd_accept.json`）与 `gpu_window*.json`；忽略模式保留，新产物照旧落顶层并被忽略。
+   **事故记录**：该轮误删了三份测试真读盘的 keymap fixture（`keys.json` / `keys_ref2va.json` /
+   `keys_m5.json`，当时保护名单只登记了两份 sigma 基线），fast lane 收集期即红；
+   已用 `scripts/spike/list_keys.py` 与 `scripts/spike/m5_keys.py` 原地再生并全量复跑通过
+   （`keys.json` 的源是 `turbo/fasth3_omniref_8step_pruned_int8_convrot.safetensors`，
+   键集含社区剪枝独有的 `to_gate_compress`，与 `tests/test_keymap_h3.py` 的 unsupported 名单对账一致）。
 
 > 再清一轮直接删顶层未跟踪件即可（模式顶层限定，删除不涉及 `.gitignore` 改动）；
 > 「搬进子目录」才需要把模式改递归。`samples/`、`engine/`、`embeds/`、`cli_*/` 是运行时落点，未动。
 > `perf/` 同日清过一轮：删无引用的 `_*` 运行日志、`m21_*` 逐发转储、attn 探针产物与对照视频
 > （约 325 件）；已入库件与两份对标报告引用的证据 json 全保留（`perf/` 现约 79 件 / 0.6 MB）。
 
-被测试真读盘的两份 sigma 基线 fixture 也在顶层、**不搬**：`M5_b12_int8.json` 与
-`M5_a3_e2e_int8.json`（`tests/test_engine_families.py` 直接 `read_text` 它们，且没有
-skip 守卫 —— 缺文件就是 ERROR，不是 skip）。
+被测试真读盘的 fixture 都在顶层、**不搬、不清**（没有 skip 守卫 —— 缺文件就是 ERROR，不是 skip）：
+
+| fixture | 读它的测试 | 再生命令（模型根就位时） |
+| --- | --- | --- |
+| `M5_b12_int8.json` / `M5_a3_e2e_int8.json` | `tests/test_engine_families.py` | 历史 e2e 产物，**不可再生**，删了只能从备份找 |
+| `keys.json` | `tests/test_keymap_h3.py` | `scripts/spike/list_keys.py <turbo/fasth3_omniref_8step_pruned_int8_convrot.safetensors> reports/keys.json` |
+| `keys_ref2va.json` | `tests/test_keymap_h3.py` | `scripts/spike/list_keys.py <MiniMaxH3/minimax_h3_ref2va_int8_convrot.safetensors> reports/keys_ref2va.json` |
+| `keys_m5.json` | `tests/test_keymap_image.py` / `tests/test_model_krea2_units.py` | `scripts/spike/m5_keys.py`（默认落点即 `reports/keys_m5.json`） |
+
+清理顶层未跟踪件前，先对照本表与 `tests/` 里的 `reports` 字面量。
 
 ---
 

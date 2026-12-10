@@ -30,6 +30,11 @@ PRIVATE_WHITELIST = {
     ("tests/test_engine_video.py", "_ref_layout"),
     ("tests/test_engine_video.py", "_ref_audio_rows"),
     ("tests/test_model_minimaxh3_units.py", "_inject_quant"),
+    # 足迹感知驻留余量模型专测：margin 常量与推导函数就是被测对象本身
+    ("tests/test_model_minimaxh3_units.py", "_DIT_NEVER_RESIDENT_MIB"),
+    ("tests/test_model_minimaxh3_units.py", "_DIT_RESIDENT_HEADROOM_MIB"),
+    ("tests/test_model_minimaxh3_units.py", "_h3_sampling_tokens"),
+    ("tests/test_model_minimaxh3_units.py", "_h3_stream_margin"),
     # test_h3_dwd 是 dwd.py 内部公式专测（窗/全局注意力索引、rope/rotate 与
     # LakonLab 参照逐式对拍）——取私有名正是该测的目的
     ("tests/test_h3_dwd.py", "_global_rows"),

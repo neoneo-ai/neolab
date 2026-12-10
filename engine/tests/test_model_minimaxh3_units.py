@@ -384,3 +384,28 @@ def test_real_family_gate():
         else:
             with pytest.raises(EngineError):
                 registry.check_role_quant(role, path, quant)
+
+
+def test_h3_stream_margin_footprint_model():
+    """足迹感知余量：te 角色 / 缺形状回退默认余量（None）；dit 余量随 token 数单调；
+    bench 足迹余量保证 24G 卡驻留门禁成立（est + margin <= usable）。"""
+    from neolab.families.minimaxh3 import (_DIT_NEVER_RESIDENT_MIB,
+                                           _DIT_RESIDENT_HEADROOM_MIB,
+                                           _h3_sampling_tokens, _h3_stream_margin)
+
+    assert _h3_stream_margin("te", {"width": 480, "height": 256, "frames": 56}) is None
+    assert _h3_stream_margin("dit", {}) is None
+    assert _h3_sampling_tokens(56, 256, 480) == 17 * 120
+    assert _h3_sampling_tokens(124, 544, 960) == 37 * 510
+    bench = _h3_stream_margin("dit", {"width": 480, "height": 256, "frames": 56})
+    mid = _h3_stream_margin("dit", {"width": 672, "height": 352, "frames": 73})
+    big = _h3_stream_margin("dit", {"width": 960, "height": 544, "frames": 124})
+    assert bench >= _DIT_RESIDENT_HEADROOM_MIB
+    assert bench < mid < big
+    # 外推保护：越实测足迹 4 倍 cap = 显式流式（margin 永不可满足）
+    assert _h3_stream_margin("dit", {"width": 3840, "height": 2160,
+                                     "frames": 362}) == _DIT_NEVER_RESIDENT_MIB
+    # 干净 24G 卡（可用 22,839）驻留门禁放行（头寸 2,048：卡净复测实测 peak 20,386、
+    # 真开销 ~388，溢页元凶是并发抢显存）；≥32G 卡放行；并发上卡 = 决策时刻可用下降自动降档
+    assert bench + 19_998 <= 22_839
+    assert bench + 19_998 <= 46_000

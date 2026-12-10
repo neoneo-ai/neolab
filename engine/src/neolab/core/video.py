@@ -117,6 +117,10 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
     options.setdefault("quant", req.quant)
     options.setdefault("attn", req.attn)
     options.setdefault("lora", req.lora)
+    # 请求形状进装载 options（足迹感知流式余量钩子的输入；cache_key 白名单不吃它们）
+    options.setdefault("width", req.width)
+    options.setdefault("height", req.height)
+    options.setdefault("frames", req.frames)
     runner = StageRunner(req, spec, session, paths, options=options, progress=progress)
     # 装载顺序按家族声明切（同 image 核心）：meta 骨架家族走"条件先装 TE→编码→卸→再装 DiT"，
     # 默认保留"DiT 先装"（吸收整块骨架 2x 装载瞬态，见 pipeline 模块 docstring）。

@@ -334,6 +334,53 @@ def validate_request(req, v):
 
 # ---------------- 装载（G2 门：量化直挂 + 常驻字节 + 分阶段角色集） ----------------
 
+# ---- 足迹感知流式余量（驻留快路门禁，2026-12-10 标定）----
+# 驻留判据：est(整副 int8 权重) + margin > 可用显存 → 流式。margin = 采样期驻留余量
+# （激活瞬态随 token 数线性 + 段取整头寸），token 模型 = latent_t × 每 latent 帧 patch 格。
+# 形状缺失（预装载/非请求路径）→ None = 核心默认余量（保守流式，宁可早流式）。
+# 头寸 = 采样期非权重开销的实测量 + 安全系数。2026-12-10 深夜卡净复测翻案
+# （reports/scratch/verify_resident_retest.py → perf/h3_resident_retest_20261210-221248.json）：
+# 驻留实测 peak_bytes 20,386 MiB = 权重 19,998 + 真开销 ~388（另有 reserved 碎片 ~500、
+# CUDA context 在分配器外）；此前"非权重开销 3,134 MiB"出自 nvidia-smi 峰值（23,132 − 19,998），
+# 而 nvidia-smi 在 Windows 虚高（同日对照：Studio 空载时 nvidia-smi used 5,292 vs
+# mem_get_info used 1,788）。当时的 WDDM 溢页元凶是**并发抢显存**，不是驻留在 24G 装不下。
+# 头寸 4,096 → **2,048**（用户决策 2026-12-10）：干净 24G 卡（可用 22,839）
+# 19,998 + 2,048 = 22,046 ≤ 可用 → 自动开驻留（热轮实测 14.1s = pinned 流式 2.3x）；
+# 并发服务上卡时决策时刻可用显存下降，门禁自动降档流式（溢页只慢不改数值；
+# 决策后才起竞争仍可能溢页，是放宽的已接受代价）。≥32G 卡照常自动驻留。
+_DIT_RESIDENT_HEADROOM_MIB = 2048
+# 标定（2026-12-10 流式四足迹实测，reports/scratch/h3_resident_calib_20261210-205756.json）：
+# 采样瞬态 A = 采样 allocated − root 常驻，2k→37k token 十六倍区间线性平坦
+# （0.371-0.375 MiB/Mtok）→ 斜率取 375，安全系数 1.5。
+_DIT_TRANSIENT_SLOPE_MIB_PER_MTOK = 375.0
+_DIT_TRANSIENT_SAFETY = 1.5
+# 线性外推保护：驻留只在实测最大足迹（37,296 token）的 4 倍内成立；越界 = 显式流式
+# （margin 永不可满足），不赌超线性区。
+_DIT_RESIDENT_TOKEN_CAP = 150_000
+_DIT_NEVER_RESIDENT_MIB = 10 ** 9
+
+
+def _h3_sampling_tokens(frames, height, width):
+    latent_t = 5 * ((frames - 5) // 17) + 2
+    return latent_t * (height // 16) * (width // 16) // 4
+
+
+def _h3_stream_margin(role, options):
+    if role != "dit":
+        return None
+    opts = options or {}
+    frames = int(opts.get("frames") or 0)
+    height = int(opts.get("height") or 0)
+    width = int(opts.get("width") or 0)
+    if not frames or not height or not width:
+        return None
+    tokens = _h3_sampling_tokens(frames, height, width)
+    if tokens > _DIT_RESIDENT_TOKEN_CAP:
+        return _DIT_NEVER_RESIDENT_MIB
+    transient = _DIT_TRANSIENT_SLOPE_MIB_PER_MTOK * (tokens / 1e6) * _DIT_TRANSIENT_SAFETY
+    return _DIT_RESIDENT_HEADROOM_MIB + int(transient)
+
+
 def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=None):
     """分阶段装载（显存账）：条件阶段 TE/视频 VAE，采样阶段 DiT，解码阶段双 VAE/TAE/upscaler。"""
     options = dict(options or {})
@@ -407,16 +454,19 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                 f"装载它等于跑一个缺这一支的模型，显式拒绝",
                 details={"file": Path(str(paths["dit"])).name,
                          "unmapped_keys": extra[:12], "unmapped_total": len(extra)})
-        # root 常驻 GPU，50+2 个 block 逐块流式（与已验口径同：单块 bf16 ~1.2GB / int8 ~0.6GB）
+        # 安置档由核心门禁落 options["dit_streaming"]：流式 = root 常驻 GPU、50+2 个 block
+        # 逐块搬运（单块 bf16 ~1.2GB / int8 ~0.6GB）；驻留 = 整副上卡、不挂 hook（快路）。
+        resident = not options.get("dit_streaming")
         for name, child in list(model.named_children()):
-            if name not in ("transformer_blocks", "token_refiner", "norm_out"):
+            if resident or name not in ("transformer_blocks", "token_refiner", "norm_out"):
                 child.to(device)
                 if quantized:
                     move_qt_weights(child, device)
-        if quantized:
-            attach_qt_streaming(model, device=device, buffer_device="cpu")
-        else:
-            attach_block_streaming(model, buffer_device="cpu")
+        if not resident:
+            if quantized:
+                attach_qt_streaming(model, device=device, buffer_device="cpu")
+            else:
+                attach_block_streaming(model, buffer_device="cpu")
         # attn 档第二道执法 + 处理器施加（pi-H3 sage/sol，parts/h3/attn.py）：
         # validate_request 已在入队前执法过一道，这里兜住不走 validate 的路径（预装载）；
         # sol / sage(comfy_kitchen 路径) 在装载期换引擎自有处理器（模型态改动），会话缓存键
@@ -1280,21 +1330,23 @@ MINIMAXH3 = register(FamilySpec(
     attn_modes=("flex", "sage", "sol"),
     attn_probe=_attn_mode_available,
     budget_peak_mib=16000,
-    # 块级流式常开（装载侧无条件挂 hook，见 load_assets）：不参与核心的自动降档决策——
-    # 决策产出 resident/block_stream 落账，对常开家族是假账；空集 = 家族自己管流式。
-    # 驻留档已实测否决（2026-12-10，5090D v2 24G，480x256x56/int8）：整副驻卡需求
-    # 25.9 GB = 权重 19.5 + VAE 常驻集 5.5（video VAE 反量化 fp16 4.8 GiB/2.6B 参数 +
-    # audio VAE fp32 0.6）+ 采样瞬态 1.5 > 物理显存 → WDDM 系统内存溢出 thrashing
-    # （814 s/发 vs 流式 133 s；同 seed mp4 sha 逐位一致 = 纯安置政策、零数值差）。
-    # 核心 STREAM_MARGIN_MIB=3072 远低估本族总需求，开启 stream_roles 会在净卡上误选
-    # 驻卡踩同一雷；要开需先做足迹感知的余量校准 + VAE/解码期分段离卡（证据 reports/perf/）。
-    stream_roles=(),
-    # 常驻口径：te/dit 的块组本住宿主内存（hook 逐块上卡/归还），"编完卸 / 解码前卸"
-    # 省不下采样期显存，却把宿主块组丢掉、下一发重读磁盘几十 GB（实测 66 s/发）。
-    # 政策位关掉 = 角色跨发常驻，只有显式卸载（/engine/session/unload · CLI unload）
-    # 或换家族/换档（cache_key 变）才释放。
+    # 足迹感知驻留快路（2026-12-10 标定，模型见 `_h3_stream_margin`）：DiT 参与核心降档
+    # 决策——margin 钩子按请求足迹（latent_t × patch 格）估采样瞬态，est + margin <= 可用
+    # 显存才驻卡，否则 block_stream（原 hook 逐块搬运 + pinned DMA）。此前否决驻留的实测
+    # （814 s/发 thrashing）当时 VAE 常驻集 5.5 GiB 还在卡上；现在 offload_after_condition
+    # 采样期已离卡、unload_dit_before_decode 解码期腾空，驻留需求 = 权重 + 足迹线性瞬态
+    # + 头寸，按足迹门禁（证据 reports/perf/）。
+    stream_roles=("dit",),
+    stream_margin_mib=_h3_stream_margin,
+    # TE 块组跨发住宿主内存（流式 hook），编完卸是白扔；DiT 解码前落 CPU（dit_residency
+    # "cpu" = pinned 宿主影子，下一发升回不重读磁盘）；流式档下该政策位只是落账（hook
+    # 布局本就是可复用状态，keep_role 不搬张量）。
     te_unload_after_condition=False,
-    unload_dit_before_decode=False,
+    unload_dit_before_decode=True,
+    dit_residency="cpu",
+    # 条件先装（TE→编码→VAE 离卡→再装 DiT）：驻留档 DiT 整副上卡时不能与条件集同驻
+    # （19.5 + 5.5 > 卡），流式档下顺序无显存差异。
+    condition_before_dit=True,
     offload_after_condition=("video_vae", "audio_vae"),
     condition_roles=("te", "video_vae"),
     sampling_roles=("dit",),
