@@ -267,6 +267,14 @@ def move_qt_weights(module, device):
             m.weight = w.to(device)
 
 
+def _pin_host_qt(qt):
+    try:
+        pinned = qt._copy_with(qdata=qt._qdata.pin_memory(), clone_params=False)
+    except (RuntimeError, NotImplementedError):
+        return qt
+    return pinned if pinned.is_pinned() else qt
+
+
 def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
     """int8 模式块级流式：QuantizedTensor 不是 Parameter，模块 .to() 搬不动，需显式搬运。
 
@@ -276,10 +284,18 @@ def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
     from comfy_kitchen.tensor.base import QuantizedTensor
 
     blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
+    pin_host = torch.device(device).type != "cpu"
     per_block = {}
     for block in blocks:
-        per_block[id(block)] = [(m, m.__dict__["weight"]) for m in block.modules()
-                                if isinstance(m.__dict__.get("weight"), QuantizedTensor)]
+        entries = []
+        for m in block.modules():
+            w = m.__dict__.get("weight")
+            if isinstance(w, QuantizedTensor):
+                if pin_host and not w.is_pinned():
+                    w = _pin_host_qt(w)
+                    m.weight = w
+                entries.append((m, w))
+        per_block[id(block)] = entries
 
     def pre(mod, inputs):
         mod.to(device)  # bf16 参数/buffer（含 adapter 覆盖的 Parameter）

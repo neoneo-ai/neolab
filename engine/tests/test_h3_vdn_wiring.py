@@ -101,8 +101,17 @@ def test_vdn_stage_dir_role(tmp_path, monkeypatch):
     with pytest.raises(EngineError) as ei:
         registry.resolve_model("vdn_stage", "nope")
     assert ei.value.code == "model_not_found"
-    # 扫描角色映射：vdn/ 目录下的文件行归 vdn_stage（行标签，合法性装载侧仲裁）
-    assert registry.INDEX_ROLE[model_index.classify("vdn", "model.safetensors")] == "vdn_stage"
+    # 扫描契约（cb26281 目录角色改版）：vdn/ 内部件不进清单（文件行选了也解析不到），
+    # stage 目录在循环后按 vdn/ 直挂补成 vdn_stage 目录行（目录名即候选）
+    assert model_index.classify("vdn", "model.safetensors") == "vdn"    # 未知目录回退目录名
+    assert "vdn" not in registry.INDEX_ROLE                             # 文件行不再走 INDEX_ROLE 映射
+    rows = registry._scan_models(
+        tmp_path,
+        [{"family": "vdn", "name": f.name, "path": str(f),
+          "format_hint": "plain", "size_gb": 0.0}],
+        detect=False)
+    assert not any(r["name"] == f.name for r in rows)                   # 内部件不进清单
+    assert [r["name"] for r in rows if r["role"] == "vdn_stage"] == ["stage-x"]
 
 
 # ---------------------------------------------------------------- 配对校验矩阵 --

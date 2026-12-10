@@ -1282,6 +1282,12 @@ MINIMAXH3 = register(FamilySpec(
     budget_peak_mib=16000,
     # 块级流式常开（装载侧无条件挂 hook，见 load_assets）：不参与核心的自动降档决策——
     # 决策产出 resident/block_stream 落账，对常开家族是假账；空集 = 家族自己管流式。
+    # 驻留档已实测否决（2026-12-10，5090D v2 24G，480x256x56/int8）：整副驻卡需求
+    # 25.9 GB = 权重 19.5 + VAE 常驻集 5.5（video VAE 反量化 fp16 4.8 GiB/2.6B 参数 +
+    # audio VAE fp32 0.6）+ 采样瞬态 1.5 > 物理显存 → WDDM 系统内存溢出 thrashing
+    # （814 s/发 vs 流式 133 s；同 seed mp4 sha 逐位一致 = 纯安置政策、零数值差）。
+    # 核心 STREAM_MARGIN_MIB=3072 远低估本族总需求，开启 stream_roles 会在净卡上误选
+    # 驻卡踩同一雷；要开需先做足迹感知的余量校准 + VAE/解码期分段离卡（证据 reports/perf/）。
     stream_roles=(),
     # 常驻口径：te/dit 的块组本住宿主内存（hook 逐块上卡/归还），"编完卸 / 解码前卸"
     # 省不下采样期显存，却把宿主块组丢掉、下一发重读磁盘几十 GB（实测 66 s/发）。
@@ -1289,6 +1295,7 @@ MINIMAXH3 = register(FamilySpec(
     # 或换家族/换档（cache_key 变）才释放。
     te_unload_after_condition=False,
     unload_dit_before_decode=False,
+    offload_after_condition=("video_vae", "audio_vae"),
     condition_roles=("te", "video_vae"),
     sampling_roles=("dit",),
     decode_roles=("video_vae", "audio_vae"),

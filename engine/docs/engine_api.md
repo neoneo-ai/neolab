@@ -624,7 +624,7 @@ python scripts/harness/gpu_window.py --dry-run -- python scripts/harness/lokr_gp
 - 出图失败（`image_nonfinite`、`image_flat`、`internal`）落在快照的 `code`/`error`，不是 HTTP 状态码——生成是异步的。
 
 `metrics` 关键字段：`family, grid, tokens, shift, quant, attn, sigmas, trajectory, step_seconds, mean_step_seconds,
-first_step_bitwise, peak_bytes, condition_seconds, stage_seconds, spans, timing_log, load_counts, promote_counts, residency,
+first_step_bitwise, peak_bytes, condition_seconds, cond_cache_hit, stage_seconds, spans, timing_log, load_counts, promote_counts, residency,
 te_freed_bytes, te_residency, te_pinned, dit_freed_bytes, dit_residency, dit_pinned,
 dit_load_mode, te_load_mode, image, png, png_bytes, latent_shape, lora, session`。
 `session.stages` 是分阶段显存账，出图/出片同一份阶段名（见下节"阶段机与角色契约"）：
@@ -738,6 +738,16 @@ margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定）。
 Windows 无 `expandable_segments`，每发重建段 = 采样期 `reserved` 涨到 2x、`free` 归 0），
 一发收尾由 `session.settle()` 统一交还操作系统（出图/出片入口的 `finally`，失败与取消也走到）。
 缓存键变（换家族/换权重/换 quant）= 整会话卸载，那时就清池。
+
+条件缓存（家族钩子 `condition_cache_key`，2026-12-10 性能对标）：阶段机在装条件角色**之前**
+查会话级缓存（LRU 上限 4，条目张量住宿主内存、命中时升回卡上 MB 级 ~ms）——命中即跳过条件
+角色的升回/编码/安置整段（z_image int8 实测省 ~1.05 s/发：连发热轮 2.91→1.86 s，与 ComfyUI
+节点缓存同语义），未命中走原路并写入缓存。键由家族声明、**缓存正确性是家族的责任**：影响条件
+张量的全部输入必须进键（z_image = TE 件 + TE 量化档 + prompt；带 refs 给 `None` = 不缓存），
+拿不准给 `None`。会话换模型集 / 整卸（`get_assets` 键变 → `unload`）即清缓存，跨请求不残留。
+命中落账 `metrics.cond_cache_hit=true` 且 `promote_counts` 不增（证据在账不在声明）；数值路径
+不动——同 seed 产物逐位复现由 PNG sha256 自证（探针与账本：`reports/perf/cond_cache_probe_*.json`、
+`reports/perf/zimage_vs_comfyui_20261210.md` §3.2）。
 
 
 LoRA 只在采样期注入（`apply_loras` / `release_loras` 成对，由阶段机 `StageRunner.sampling` 的

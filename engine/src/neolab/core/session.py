@@ -44,6 +44,10 @@ STREAM_BLOCK = "block_stream"
 # OOM，偏大→中卡无谓降档变慢。判据偏保守（宁可早流式：流式只慢不 OOM，反之家 OOM）。
 STREAM_MARGIN_MIB = 3072
 
+# 条件缓存上限（条）：家族声明 `condition_cache_key` 钩子才启用（z_image 实测命中省 ~0.77 s/发
+# 的 TE 升回/编码/安置整段）。条目住宿主内存（MB 级），LRU 逐出最旧；换模型集 / 整卸即清空。
+COND_CACHE_CAP = 4
+
 
 class EngineSession:
     def __init__(self, device="cuda", dtype=torch.bfloat16, cache=True):
@@ -52,6 +56,7 @@ class EngineSession:
         self.key = None
         self.info = {}
         self.t0 = time.perf_counter()
+        self.cond_cache = {}
 
 
     def cuda(self):
@@ -77,6 +82,24 @@ class EngineSession:
         return (spec.id, str(self.device), str(self.dtype),
                 tuple(sorted((r, str(p)) for r, p in paths.items())),
                 str(opts.get("quant", "")), str(opts.get("attn", "")), lora)
+
+    def cond_cache_get(self, key):
+        """条件缓存读取（LRU：命中即移到队尾 = 最近使用）。返回缓存的条件 dict 或 None。
+
+        键的正确性由家族钩子负责（`FamilySpec.condition_cache_key`）；会话只保管条目，
+        不猜键形。张量在条目里住宿主内存（入缓存时由阶段机搬下去），命中后由阶段机升回。
+        """
+        if key not in self.cond_cache:
+            return None
+        entry = self.cond_cache.pop(key)
+        self.cond_cache[key] = entry
+        return entry
+
+    def cond_cache_put(self, key, cond):
+        """条件缓存写入（LRU 上限 `COND_CACHE_CAP`，超员逐出最旧一条）。"""
+        self.cond_cache[key] = cond
+        while len(self.cond_cache) > COND_CACHE_CAP:
+            self.cond_cache.pop(next(iter(self.cond_cache)))
 
     def probe_vram(self):
         """实时显存账（动态感知口径的唯一真源）：驱动空闲 + 进程内缓存块 + allocated/reserved。
@@ -490,6 +513,7 @@ class EngineSession:
         self.assets = None
         self.key = None
         self.info = {}
+        self.cond_cache = {}
         gc.collect()
         if self.cuda():
             torch.cuda.empty_cache()

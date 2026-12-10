@@ -148,6 +148,9 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         "mean_step_seconds": res["mean_step_seconds"],
         "first_step_bitwise": res["first_step_bitwise"],
         "peak_bytes": session.info["peak_bytes"], "condition_seconds": round(runner.cond_sec, 3),
+        # 条件缓存命中账（家族声明 `condition_cache_key` 才有）：True = 本发跳过 TE 升回/
+        # 编码/落档整段，condition_seconds 只剩缓存升回（~ms）
+        "cond_cache_hit": runner.cond_cache_hit,
         # 逐阶段墙钟（秒，M21）：由阶段快照时间戳差分出 —— "装载到底吃多少秒"从此有据
         "stage_seconds": session.stage_seconds(),
         # 逐段计时账（阶段机打的 span）：比 stage_seconds 多出「释放 / 清池」这两段

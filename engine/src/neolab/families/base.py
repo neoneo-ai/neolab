@@ -240,6 +240,7 @@ class FamilySpec:
     stream_roles: tuple = ("dit", "te")
     # 显存政策：采样完卸 DiT 再解码（24G 卡上量化权重保留 20 GiB，解码要腾位）
     unload_dit_before_decode: bool = False
+    offload_after_condition: tuple = ()
     # ---- 视频家族字段（M7）：图像家族保持默认值，核心按 media 位分派，不写家族分支 ----
     media: str = "image"                 # image / video
     video_sampling: dict = field(default_factory=dict)
@@ -369,6 +370,16 @@ class FamilySpec:
     # 值必须**开窗实测**（reserved 峰 + 余量）：advisory 不是门槛，但假数字会让提醒失信，
     # Studio 靠它预估"这张卡跑不跑得动这一族这一档"。
     budget_by_quant: dict = field(default_factory=dict)
+    # ---- 条件缓存键钩子（性能对标 2026-12-10）：家族声明"什么决定条件产出" ----
+    #   condition_cache_key(req, paths, options) -> str | None —— None = 本发不缓存。
+    # 阶段机在装条件角色**之前**查会话级缓存（`session.cond_cache`，LRU）：命中即跳过
+    # 条件角色的升回/编码/安置整段（z_image int8 实测 ~0.77 s/发：promote 0.29 + 编码
+    # 0.05 + 落档 0.43），未命中走原路并把条件写入缓存。缓存张量住宿主内存（不占卡上
+    # 显存），命中时升回卡上（MB 级，~ms）。
+    # **缓存正确性是家族的责任**：影响条件张量的全部输入（prompt、refs、条件模型路径与
+    # 量化档等）都必须进键；拿不准就给 None（宁可不缓存，不可缓存错）。会话换模型集 /
+    # 整卸（`unload`）都会清缓存，跨请求不残留。
+    condition_cache_key: Callable | None = None
 
 
     def role(self, name):

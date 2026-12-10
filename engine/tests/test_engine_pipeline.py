@@ -46,6 +46,21 @@ class FakeSession:
         self.trims = []
         self.guards = []
         self.t0 = 0.0
+        self.cond_cache = {}
+
+    def cond_cache_get(self, key):
+        """条件缓存读取替身（与 EngineSession 同口径：命中移到队尾）。"""
+        if key not in self.cond_cache:
+            return None
+        entry = self.cond_cache.pop(key)
+        self.cond_cache[key] = entry
+        return entry
+
+    def cond_cache_put(self, key, cond):
+        """条件缓存写入替身（与 EngineSession 同口径：LRU 上限 4）。"""
+        self.cond_cache[key] = cond
+        while len(self.cond_cache) > 4:
+            self.cond_cache.pop(next(iter(self.cond_cache)))
 
     def get_assets(self, spec, paths, options=None, roles=None, progress=None):
         want = tuple(roles) if roles else tuple(sorted(paths))
@@ -562,4 +577,94 @@ def test_decode_trims_the_pool_before_loading_decoders():
     session = FakeSession()
     run_skeleton(session=session)
     assert session.trims == ["decode"]
+
+
+# ---------------------------------------------------------------- 7 条件缓存（性能对标 2026-12-10）
+def test_condition_cache_hit_skips_the_te_roundtrip():
+    """命中 = 跳过条件角色整段：不重装载、不重编码、不重安置 TE；快照照落 `condition`。
+
+    命中证据三件：装载账不涨（`loaded`）、编码不再跑（`calls`）、`cond_cache_hit` 落账。
+    守卫调用点两条路都保留（阈值自闸是会话的事，调用契约不因缓存而变）。
+    """
+    calls = []
+    spec = make_spec(condition_cache_key=lambda req, paths, options: f"k|{req.prompt}",
+                     condition=lambda a, r, d, dt: calls.append("encode") or {"embeds": 1})
+    session = FakeSession(resident={"te": 4096})
+    first = StageRunner(make_req(prompt="p1"), spec, session, PATHS)
+    c1 = first.condition(first.condition_roles())
+    assert calls == ["encode"] and not first.cond_cache_hit
+    assert session.loaded == [("te",)] and session.released == ["te"]
+    second = StageRunner(make_req(prompt="p1"), spec, session, PATHS)
+    c2 = second.condition(second.condition_roles())
+    assert calls == ["encode"]                      # TE 编码没有重跑
+    assert session.loaded == [("te",)]              # 条件角色没有重装
+    assert session.released == ["te"]               # TE 安置没有重跑
+    assert second.cond_cache_hit and c2 == c1
+    # 阶段账按发归零（StageRunner 起跑清 stages）：命中发的阶段表里没有 condition_load
+    assert session.info["stages"] == ["condition"]
+    assert session.guards == ["post_condition", "post_condition"]
+
+
+def test_condition_cache_key_change_is_a_miss():
+    """键变（换 prompt）= 未命中：重编码并写入缓存；同键再发 = 命中。"""
+    calls = []
+    spec = make_spec(condition_cache_key=lambda req, paths, options: f"k|{req.prompt}",
+                     condition=lambda a, r, d, dt: calls.append(r.prompt) or {"embeds": 1})
+    session = FakeSession()
+    for prompt in ("p1", "p2", "p1"):
+        runner = StageRunner(make_req(prompt=prompt), spec, session, PATHS)
+        runner.condition(runner.condition_roles())
+    assert calls == ["p1", "p2"]                    # p1 缺、p2 缺、p1 中
+    assert runner.cond_cache_hit
+
+
+def test_cache_key_none_means_no_caching():
+    """钩子给 None（如带 refs 的不覆盖面）= 本发不缓存：每发都走原路，缓存不落账。"""
+    calls = []
+    spec = make_spec(condition_cache_key=lambda req, paths, options: None,
+                     condition=lambda a, r, d, dt: calls.append(1) or {"embeds": 1})
+    session = FakeSession()
+    for _ in range(2):
+        runner = StageRunner(make_req(prompt="p1"), spec, session, PATHS)
+        runner.condition(runner.condition_roles())
+    assert calls == [1, 1] and session.cond_cache == {} and not runner.cond_cache_hit
+
+
+def test_family_without_hook_never_touches_the_cache():
+    """家族没声明钩子 = 零行为变化：缓存全程空、命中账恒 False（存量家族都走这条）。"""
+    session = FakeSession()
+    runner, _, _ = run_skeleton(session=session)
+    assert session.cond_cache == {} and not runner.cond_cache_hit
+
+
+def test_cond_cache_tensor_roundtrip_is_lossless():
+    """缓存条目住宿主内存副本；还原后逐位等值（缓存不动数值路径 —— PNG 复现的前提）。"""
+    import torch
+    t = torch.arange(6, dtype=torch.float32).reshape(2, 3)
+    spec = make_spec(condition_cache_key=lambda req, paths, options: "k",
+                     condition=lambda a, r, d, dt: {"t": t, "n": 3})
+    session = FakeSession()
+    first = StageRunner(make_req(), spec, session, PATHS)
+    first.condition(first.condition_roles())
+    entry = session.cond_cache["k"]
+    assert entry["t"].device.type == "cpu" and torch.equal(entry["t"], t) and entry["n"] == 3
+    second = StageRunner(make_req(), spec, session, PATHS)
+    c2 = second.condition(second.condition_roles())
+    assert torch.equal(c2["t"], t) and c2["n"] == 3 and second.cond_cache_hit
+
+
+def test_cond_cache_lru_and_unload_clear():
+    """会话级条件缓存账：LRU 上限逐出最旧、命中移到队尾、整卸即清（换模型集不残留）。"""
+    from neolab.core.session import COND_CACHE_CAP, EngineSession
+    s = EngineSession(device="cpu")
+    for i in range(COND_CACHE_CAP + 1):
+        s.cond_cache_put(f"k{i}", {"v": i})
+    assert s.cond_cache_get("k0") is None                       # 最旧被逐出
+    assert s.cond_cache_get(f"k{COND_CACHE_CAP}") == {"v": COND_CACHE_CAP}
+    assert s.cond_cache_get("k1") == {"v": 1}                   # 命中移到队尾
+    s.cond_cache_put("kn", {"v": -1})                           # 超员逐出 k2（现最旧）
+    assert s.cond_cache_get("k2") is None
+    assert s.cond_cache_get("k1") == {"v": 1} and s.cond_cache_get("kn") == {"v": -1}
+    s.unload()
+    assert s.cond_cache == {}
 

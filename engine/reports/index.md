@@ -97,12 +97,18 @@ run 键与探针脚本名）；`docs/` 与 `README.md` 已不再使用，代码�
    `gpu_window*.json`（`scripts/harness/gpu_window.py`）、`pi_h3_accept.json` /
    `dwd_accept.json`（`scripts/harness/pi_h3_accept.py` / `dwd_accept.py` 的验收账本，
    证据文档在 `h3/pi_h3.md`）。
-2. **未入库的逐发产物**——`*.pt` / `*.png` / `*.mp4` / `*.log` / `*.json`（约 200 件、~1.5 GB）。
+2. **未入库的逐发产物**——`*.pt` / `*.png` / `*.mp4` / `*.log` / `*.json`。
    `.gitignore` 的模式是**顶层限定**的（`reports/*.json` 而非 `reports/**/*.json`），
    一旦搬进子目录就会全部失去忽略、变成未跟踪件。所以它们留在顶层，文档按原路径引用。
+   2026-12-10 已 sweep 一轮：清掉历史逐发产物 249 件（~1.04 GB，大头是 `.pt` 轨迹/潜变量转储），
+   保留测试 fixture（`M5_b12_int8.json` / `M5_a3_e2e_int8.json`）、`engine_model_families.json`、
+   验收账本（`pi_h3_accept.json` / `dwd_accept.json`）与 `gpu_window*.json`；
+   忽略模式保留，新产物照旧落顶层并被忽略。
 
-> 副作用：`reports/` 顶层仍有一层逐发产物。要清的话得单独排一轮 sweep，并同步把 `.gitignore`
-> 改成递归模式。
+> 再清一轮直接删顶层未跟踪件即可（模式顶层限定，删除不涉及 `.gitignore` 改动）；
+> 「搬进子目录」才需要把模式改递归。`samples/`、`engine/`、`embeds/`、`cli_*/` 是运行时落点，未动。
+> `perf/` 同日清过一轮：删无引用的 `_*` 运行日志、`m21_*` 逐发转储、attn 探针产物与对照视频
+> （约 325 件）；已入库件与两份对标报告引用的证据 json 全保留（`perf/` 现约 79 件 / 0.6 MB）。
 
 被测试真读盘的两份 sigma 基线 fixture 也在顶层、**不搬**：`M5_b12_int8.json` 与
 `M5_a3_e2e_int8.json`（`tests/test_engine_families.py` 直接 `read_text` 它们，且没有

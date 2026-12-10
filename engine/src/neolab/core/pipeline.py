@@ -60,6 +60,7 @@ class StageRunner:
         self.loras = list(loras if loras is not None else (req.lora or []))
         self.assets = None
         self.cond_sec = 0.0
+        self.cond_cache_hit = False   # 本发条件是否走会话缓存命中（sidecar 落账）
         self.te_freed = 0
         self.te_residency = "off"      # 条件塔落档（会话按余量降级后的事实，写进 sidecar）
         self.te_pinned = False
@@ -147,11 +148,22 @@ class StageRunner:
         return self.load(self.sampling_roles(), "dit_load")
 
     def condition(self, roles):
-        """条件阶段：装条件角色 → 家族 `condition` → 快照 → 按政策安置条件塔。返回 cond。
+        """条件阶段：缓存键查询 →（命中）还原 /（未命中）装条件角色 → 家族 `condition`
+        → 快照 → 按政策安置条件塔。返回 cond。
 
         安置口径（`FamilySpec.te_residency`）："off" = 当场卸（出厂政策）；"vram"/"cpu" = 常驻换时间，
         会话按余量自动降级。落档进 `te_residency` / `te_freed`，家族侧不自己卸塔。
+
+        条件缓存（家族钩子 `condition_cache_key` 声明键，会话级 LRU 保管）：命中即跳过条件
+        角色的升回/编码/安置整段（z_image int8 实测 ~0.77 s/发），未命中走原路并写入缓存。
+        缓存条目住宿主内存（不占卡上显存），命中时升回卡上（MB 级，~ms）。守卫调用点两条路
+        都保留（阈值自闸是会话的事，调用点是执法契约）。
         """
+        cache_key = self._cond_cache_key()
+        if cache_key is not None:
+            cached = self.session.cond_cache_get(cache_key)
+            if cached is not None:
+                return self._condition_from_cache(cached)
         self.load(roles, "condition_load")
         if self.progress is not None:
             self.progress("condition", 0, self.req.steps)
@@ -170,6 +182,9 @@ class StageRunner:
                     getattr(self.req, "residency", "") or getattr(self.spec, "te_residency", "off"))
 
             self.te_freed, self.te_residency, self.te_pinned = freed, mode, bool(pinned)
+        for role in getattr(self.spec, "offload_after_condition", ()):
+            with self.timing.span(f"offload.{role}"):
+                self.session.keep_role(role, "cpu")
         # 条件边界的碎片守卫（512² 步时回归修复，reports/engine-core/comfyui-loading-comparison.md §7.4
         # 实测）：M21 的 `release_role` 不再 `empty_cache` 后，池留住 TE 大段 + 装载瞬态，
         # 采样期 reserved 会顶过物理显存（实测 31.5GB > 24.4GB）→ WDDM 溢页系统内存 →
@@ -177,6 +192,49 @@ class StageRunner:
         # 回到物理显存（实测采样 reserved 31534→7172 MiB、逐 leg 150.9→27.6s / 103.6→16.9s，
         # PNG 与基线逐位同——清池不动张量值）。25% 阈值门控自闸：子显存家族碎片不到阈值
         # 不触发，连发提速面（cpu/vram 驻留档）不受影响。
+        self.session.fragmentation_guard("post_condition")
+        if cache_key is not None:
+            self.session.cond_cache_put(cache_key, self._cond_to_host(cond))
+        return cond
+
+    def _cond_cache_key(self):
+        """条件缓存键（家族钩子声明）：无钩子 / 钩子给 None = 本发不缓存（零行为变化）。"""
+        hook = getattr(self.spec, "condition_cache_key", None)
+        if hook is None:
+            return None
+        return hook(self.req, self.paths, self.options)
+
+    @staticmethod
+    def _cond_to_host(cond):
+        """缓存条目形态：张量搬住宿主内存（缓存跨发驻留，不占卡上显存）。"""
+        if torch.is_tensor(cond):
+            return cond.to("cpu")
+        if not isinstance(cond, dict):
+            return cond
+        return dict((k, v.to("cpu") if torch.is_tensor(v) else v) for k, v in cond.items())
+
+    def _cond_from_host(self, cached):
+        """命中还原：张量升回卡上（dtype 不变，MB 级 ~ms）。"""
+        if torch.is_tensor(cached):
+            return cached.to(self.device)
+        if not isinstance(cached, dict):
+            return cached
+        return dict((k, v.to(self.device) if torch.is_tensor(v) else v)
+                    for k, v in cached.items())
+
+    def _condition_from_cache(self, cached):
+        """命中：张量升回卡上（MB 级 ~ms），快照照落 `condition`（阶段名契约不变，代价 ~0）。
+
+        本发不装任何条件角色、不动 TE 安置；守卫调用点保留（命中路径池是上一发 `settle`
+        后的干净池，阈值自闸不触发——调用契约不因缓存而变）。
+        """
+        if self.progress is not None:
+            self.progress("condition", 0, self.req.steps)
+        t0 = time.perf_counter()
+        cond = self._cond_from_host(cached)
+        self.cond_sec = time.perf_counter() - t0
+        self.cond_cache_hit = True
+        self.session.snapshot("condition")
         self.session.fragmentation_guard("post_condition")
         return cond
 

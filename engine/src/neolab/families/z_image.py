@@ -209,6 +209,21 @@ def condition(assets, req, device, dtype, force=False):
 
 
 
+def condition_cache_key(req, paths, options):
+    """条件缓存键（z_image）：TE 件 + TE 量化档 + prompt 全定条件产出。
+
+    Turbo 口径 CFG=1.0 单腿编码（`neg_context` 恒 None）、refs 面未接（`ref_condition_roles=()`，
+    请求带 refs = 显式不缓存、不猜键的覆盖面）：条件张量只由这三样决定。attn/steps/seed/
+    分辨率不进条件张量，不进键；dtype/device 是会话常量（会话换档即整卸清缓存，见
+    `session.cache_key`）。`te_quant` 推导与 `load_assets` 同源：bf16 档 = bf16，其余 = int8。
+    """
+    if getattr(req, "refs", None):
+        return None
+    quant = str((options or {}).get("quant", "int8"))   # 与 `load_assets` 同一推导（缺省 int8）
+    te_quant = "bf16" if quant == "bf16" else "int8"
+    return f"te={(paths or {}).get('te')}|te_quant={te_quant}|prompt={req.prompt}"
+
+
 def prepare_latent(assets, req, cond, device, dtype):
     """初始潜变量：AE 格 randn（16 通道，H/8 x W/8）。
 
@@ -443,6 +458,11 @@ ZIMAGE = register(FamilySpec(
     # 的原因：bf16 档 TE 7.5 GiB 进采样期会把 24G 卡顶穿）。显存不足/量化件落不了 CPU 自动降级
     # 回 "off"（= 旧行为），落档进 sidecar 的 `te_residency`。
     te_residency="cpu",
+    # 条件缓存（性能对标 2026-12-10）：同 prompt 连发时命中即跳过 TE 升回/编码/落档整段
+    # （int8 档实测 ~0.77 s/发：promote 0.29 + 编码 0.05 + 落档 0.43）。键的正确性口径
+    # 在 `condition_cache_key`（TE 件 + TE 量化档 + prompt）；命中/未命中落 sidecar 的
+    # `cond_cache_hit`，产物逐位复现由同 seed 的 PNG sha256 自证（缓存不动数值路径）。
+    condition_cache_key=condition_cache_key,
     # 解码前 DiT（M21 批次 3）：既往 `unload_dit_before_decode` 只有"当场卸"一条路 ——
     # 热轮实测每发重读 6.05 s（int8 6.3 GB）/ 8.86-9.44 s（bf16 12.3 GB），占整发墙钟 55% / 43-49%。
     # 现在同一套落档口径也管它，出厂选 **"vram" 起手 + 自动降级链**：
@@ -464,7 +484,8 @@ __all__ = ["BLOCKED_COMPONENTS", "CAPS", "CFG_MAX", "CFG_MIN", "COND_WIDTH",
            "NOT_READY_BLOCKERS", "NOT_READY_STAGE", "PACKED_CHANNELS", "PAD_MULTIPLE",
            "PATCH", "QUANT_STAGES", "READY_COMPONENTS", "ROLES", "SAMPLING", "SHIFT",
            "SPATIAL_DOWN", "STATUS_NOTE", "TE_DEFAULT", "TIME_SCALE", "VAE_DEFAULT",
-           "ZIMAGE", "apply_loras", "cfg_from_header", "condition", "decode", "describe_ready",
+           "ZIMAGE", "apply_loras", "cfg_from_header", "condition", "condition_cache_key",
+           "decode", "describe_ready",
            "detect", "load_assets", "lora_detect", "predict", "prepare_latent", "release_loras",
            "status", "te_detect", "vae_detect", "vae_kind"]
 
