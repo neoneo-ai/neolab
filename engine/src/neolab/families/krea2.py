@@ -199,6 +199,10 @@ KREA2 = register(FamilySpec(
                                        # 修复后真峰 = 采样期 13028-13348
     te_unload_after_condition=True,
     unload_dit_before_decode=True,
+    # 驻留档（Z-Image 同口径）：TE 编完落 CPU 常驻（pinned 升回），DiT 解码前 vram 起手
+    # + 自动降级链（vram→cpu→off）——连发不重读磁盘权重；显式卸载才整会话释放。
+    te_residency="cpu",
+    dit_residency="vram",
     # meta 骨架（逐张量落地，瞬态=单张量）→ 条件先装 TE、编码完卸掉、再装 DiT，
     # 避免 DiT+TE 同驻把 allocated 峰值顶到 ~22G（目标 ~13G）。字段语义见 base.py。
     condition_before_dit=True,

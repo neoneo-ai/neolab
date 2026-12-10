@@ -395,6 +395,8 @@ MOSS = register(FamilySpec(
     detect=detect, cfg_from_header=cfg_from_header, load_assets=load_assets,
     condition=condition, prepare_latent=prepare_latent, predict=predict, decode=decode,
     te_unload_after_condition=True, apply_loras=apply_loras, release_loras=release_loras,
+    # 驻留档（Z-Image 同口径）：TE 编完落 CPU 常驻（pinned 升回），连发不重读磁盘权重
+    te_residency="cpu",
     lora_detect=lora_detect, te_detect=te_detect, vae_detect=vae_detect, vae_kind=vae_kind,
     attn_modes=("flex", "segmented")))
 

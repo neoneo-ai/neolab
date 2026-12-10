@@ -858,6 +858,11 @@ body.shell-native #win-controls {
   background: #000;
 }
 
+/* 默认不摆控制条、点一下才出：光标先说清点上去是起播 */
+.ns-gen-player {
+  cursor: pointer;
+}
+
 /* 画面可点（出图页结果区吃灯箱那一发）：光标先说出来——点上去是看大图，不是拖进度条 */
 .ns-gen-artifact-open {
   cursor: zoom-in;

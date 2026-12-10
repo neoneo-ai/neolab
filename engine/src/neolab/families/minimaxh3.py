@@ -1283,8 +1283,12 @@ MINIMAXH3 = register(FamilySpec(
     # 块级流式常开（装载侧无条件挂 hook，见 load_assets）：不参与核心的自动降档决策——
     # 决策产出 resident/block_stream 落账，对常开家族是假账；空集 = 家族自己管流式。
     stream_roles=(),
-    te_unload_after_condition=True,
-    unload_dit_before_decode=True,
+    # 常驻口径：te/dit 的块组本住宿主内存（hook 逐块上卡/归还），"编完卸 / 解码前卸"
+    # 省不下采样期显存，却把宿主块组丢掉、下一发重读磁盘几十 GB（实测 66 s/发）。
+    # 政策位关掉 = 角色跨发常驻，只有显式卸载（/engine/session/unload · CLI unload）
+    # 或换家族/换档（cache_key 变）才释放。
+    te_unload_after_condition=False,
+    unload_dit_before_decode=False,
     condition_roles=("te", "video_vae"),
     sampling_roles=("dit",),
     decode_roles=("video_vae", "audio_vae"),

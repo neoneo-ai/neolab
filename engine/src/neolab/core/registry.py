@@ -53,10 +53,7 @@ DIR_ROLES = {"vdn_stage"}
 INDEX_ROLE = {"dit": "dit", "te": "te", "text_encoder": "te", "vae": "vae",
               "tae": "tae", "lora": "lora", "controlnet": "controlnet",
               "upscaler": "upscaler", "audio_vae": "audio_vae", "video_vae": "video_vae",
-              "gguf": "llm",
-              # 扫描按目录定角色（classify 对未知目录回退目录名）：vdn/ 下的 stage
-              # 文件行归 vdn_stage 角色（行标签，合法性由装载侧仲裁）
-              "vdn": "vdn_stage"}
+              "gguf": "llm"}
 # 签名缓存的落点与模型根同一口径（桌面端「一个数据目录装下一切」：Neo-Studio 在 import 引擎
 # 之前把 `NEO_ENGINE_CACHE` 写成 `<数据根>/cache/engine_model_families.json`，换数据目录 =
 # 缓存跟着走，不再散成「CWD / 安装目录 / 引擎仓库」三份）。不设环境变量时照旧 = 进程 CWD 下
@@ -656,6 +653,11 @@ def _scan_models(root, files, detect=True):
     cache = _load_cache()
     entries = []
     for e in files:
+        # vdn/ 下的 stage 内部件不进清单：目录角色的候选是 **stage 目录**（resolve_model
+        # 收目录名/绝对路径），文件行（adapter_model.safetensors 之类）选了也解析不到，
+        # 目录行在循环后按 vdn/ 直挂目录补。
+        if e["family"] == "vdn":
+            continue
         role = INDEX_ROLE.get(e["family"], e["family"])
         engine_family = "n/a"
         vae_kind_val = ""
@@ -739,6 +741,25 @@ def _scan_models(root, files, detect=True):
                         "adapter_variant": adapter_variant_val,
                         "quant": e["format_hint"],
                         "quant_form": quant_form, "size_gb": e["size_gb"]})
+    # vdn_stage 目录角色的候选 = vdn/ 直挂目录（目录名即候选，合法性由装载侧
+    # load_vdn_stage 仲裁；不做 rglob 递归找 stage——目录名即路径尾的口径与 resolve_model 一致）
+    vdn_root = root / "vdn"
+    if vdn_root.is_dir():
+        for d in sorted(vdn_root.iterdir()):
+            # 隐藏目录（.cache 一类下载缓存）不是 stage：目录角色候选只出直挂的发布目录
+            if not d.is_dir() or d.name.startswith("."):
+                continue
+            total = 0
+            for f in d.rglob("*"):
+                try:
+                    if f.is_file():
+                        total += f.stat().st_size
+                except OSError:
+                    continue
+            entries.append({"name": d.name, "path": str(d), "role": "vdn_stage",
+                            "engine_family": "n/a", "vae_kind": "", "adapter_variant": "",
+                            "quant": "plain", "quant_form": "",
+                            "size_gb": round(total / 1024**3, 2)})
     if detect:
         _save_cache(cache)
     return entries

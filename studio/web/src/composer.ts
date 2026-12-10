@@ -645,7 +645,17 @@ export function resultCard(o: {
   const media = o.kind === "video"
     ? el("video", {
       class: "ns-gen-player",
-      attrs: { src: o.url, controls: "true", autoplay: "true", playsinline: "true" },
+      // 进页面不自动播放、默认不摆控制条：首帧当封面（preload=metadata），点一下才出控件并起播
+      attrs: { src: o.url, preload: "metadata", playsinline: "true" },
+      on: {
+        click: (ev) => {
+          const v = ev.currentTarget as HTMLVideoElement;
+          // 控件摆出来之后原生控制条的点击也会冒泡上来，认控件在场就不再抢播放
+          if (v.hasAttribute("controls")) return;
+          v.setAttribute("controls", "");
+          void v.play().catch(() => {});
+        },
+      },
     })
     : el("img", {
       class: o.onOpenDetail ? "ns-gen-artifact ns-gen-artifact-open" : "ns-gen-artifact",
@@ -702,6 +712,7 @@ const ROLE_LABEL: Record<string, string> = {
   audio_vae: t("音频 VAE"),
   adapter: t("加速 Adapter"),
   llm: "LLM",
+  vdn_stage: t("VDN 档（8 步蒸馏补丁）"),
 };
 
 /** 家族 RoleSpec 角色 -> 模型索引里的角色（TE / VAE / 视频 / 音频 VAE 走 `componentCandidates`，
@@ -743,6 +754,11 @@ function sizeTag(gb: number): string {
 function roleCandidates(rows: ModelLibraryRow[], role: string, fam: string): ModelLibraryRow[] {
   if (role === "te" || role === "vae" || role === "video_vae" || role === "audio_vae")
     return componentCandidates(rows, role, fam);
+  // 目录角色（vdn_stage）没有 header 签名，候选是 stage 目录行（引擎 list_models 按
+  // vdn/ 直挂目录铺）；家族闸由 manifest 角色表保证（只有声明这角色的家族铺这行），
+  // 不过 familyMatch 签名闸——目录行的 engine_family 恒 n/a，过闸就全被滤光。
+  if (role === "vdn_stage")
+    return rows.filter((r) => (r.role ?? "") === "vdn_stage");
   const indexRole = INDEX_ROLE[role] ?? role;
   return rows.filter((r) => (r.role ?? "") === indexRole).filter((r) => familyMatch(r, fam));
 }

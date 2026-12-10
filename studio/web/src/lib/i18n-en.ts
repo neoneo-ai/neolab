@@ -1907,6 +1907,7 @@ export const EN: Record<string, string> = {
 
   /* ---- 加速 adapter 适配（pi-H3 一类：角色格 + 配对预收；TAE / 放大器格已撤下面板） ---- */
   "加速 Adapter": "Acceleration adapter",
+  "VDN 档（8 步蒸馏补丁）": "VDN stage (8-step distill patch)",
   "扩展（加速 Adapter）": "Extras (acceleration adapter)",
   "扩展（可选档）": "Extras (optional)",
   "加速 adapter 是可选扩展：默认不占这一屏；空着 = 基座直跑":

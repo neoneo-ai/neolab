@@ -257,6 +257,10 @@ QWEN21 = register(FamilySpec(
     budget_peak_mib=20000,
     te_unload_after_condition=True,
     unload_dit_before_decode=True,
+    # 驻留档（Z-Image 同口径）：TE 编完落 CPU 常驻（pinned 升回），DiT 解码前 vram 起手
+    # + 自动降级链（vram→cpu→off）——连发不重读磁盘权重；显式卸载才整会话释放。
+    te_residency="cpu",
+    dit_residency="vram",
     detect=detect,
     cfg_from_header=cfg_from_header,
     load_assets=load_assets,
