@@ -57,6 +57,9 @@ class EngineSession:
         self.info = {}
         self.t0 = time.perf_counter()
         self.cond_cache = {}
+        # 当前作业的 stderr 计时账（api 侧注入；None = 策略/资源行不落）。
+        # 串行队列一发一账：作业开始覆盖，作业间不残留。鸭子类型，不 import perflog。
+        self.perf = None
 
 
     def cuda(self):
@@ -159,6 +162,11 @@ class EngineSession:
                   "shape": {k: opts[k] for k in ("width", "height", "frames") if k in opts},
                   "usable_mib": probe["usable_mib"], "driver_free_mib": probe["driver_free_mib"],
                   "over_mib": predicted - probe["usable_mib"]}
+        if self.perf is not None:
+            # 预估 vs 可用当场落一行（`over_mib` > 0 = 这族这档大概率跑不动的预判素材）
+            self.perf.strategy("budget", tier=result["tier"],
+                               predicted_mib=result["predicted_peak_mib"],
+                               usable_mib=result["usable_mib"], over_mib=result["over_mib"])
         if not self.info.get("budget_advised"):
             self.info["budget_advised"] = True
             if result["over_mib"] > 0:
@@ -184,6 +192,11 @@ class EngineSession:
             torch.cuda.empty_cache()
             self.info["fragment_guards"] = int(self.info.get("fragment_guards", 0)) + 1
             self.info.setdefault("fragment_guard_log", []).append({"note": note, **probe})
+            if self.perf is not None:
+                # 真触发才落行：阈值没到的边界不落（"没清池"的边界落行是噪音）
+                self.perf.strategy("fragment_guard", note=note or None,
+                                   cache_blocks_mib=probe["cache_blocks_mib"],
+                                   usable_mib=probe["usable_mib"])
             return True
         return False
 
@@ -234,17 +247,52 @@ class EngineSession:
         """
         env = os.environ.get(f"NEO_{role.upper()}_STREAM")
         if env == "1":
-            return STREAM_BLOCK
+            return self._record_stream_decision(role, STREAM_BLOCK, margin, source="env")
         if env == "0":
-            return STREAM_RESIDENT
+            return self._record_stream_decision(role, STREAM_RESIDENT, margin, source="env")
         if not self.cuda():
-            return STREAM_RESIDENT
+            return self._record_stream_decision(role, STREAM_RESIDENT, margin, source="no-cuda")
         try:
             est_mib = estimate_resident_bytes(path, tier) // (2 ** 20)
         except (OSError, ValueError, KeyError, TypeError):
-            return STREAM_RESIDENT
+            return self._record_stream_decision(role, STREAM_RESIDENT, margin, source="est-failed")
         usable_mib = self.probe_vram()["usable_mib"]
-        return STREAM_BLOCK if est_mib + margin > usable_mib else STREAM_RESIDENT
+        mode = STREAM_BLOCK if est_mib + margin > usable_mib else STREAM_RESIDENT
+        return self._record_stream_decision(role, mode, margin, source="auto",
+                                            est_mib=est_mib, usable_mib=usable_mib)
+
+    def _record_stream_decision(self, role, mode, margin=STREAM_MARGIN_MIB, source="auto",
+                                est_mib=None, usable_mib=None):
+        """流式档判定落账 + 策略行（`_decide_stream_mode` 的每个分支都从这里走）。
+
+        账落 `info["stream_decisions"][role]`（与 `<role>_load_mode` 同构、sidecar 可读）；
+        策略行把**判据的数**带上：估常驻 `est_mib` + 余量 `margin_mib` vs 可用 `usable_mib`，
+        以及判据来源 `source`（env 强制 / 自动 / 无卡 / 估不出）。返回 mode 本身。
+        """
+        self.info.setdefault("stream_decisions", {})[role] = {
+            "mode": mode, "source": source, "margin_mib": margin,
+            "est_mib": est_mib, "usable_mib": usable_mib}
+        if self.perf is not None:
+            self.perf.strategy("load_mode", role=role, mode=mode, source=source,
+                               margin_mib=margin, est_mib=est_mib, usable_mib=usable_mib)
+        return mode
+
+    def _residency_budget_mib(self, spec, options, role):
+        """流式角色的权重预算（partial residency 用）：可用显存 − 家族余量钩子。
+
+        与 `_decide_stream_mode` 同一 margin 口径（钩子缺席回核心默认）：margin 已经含
+        激活瞬态 + 头寸，所以预算只覆盖权重（root + 常驻块）。预算缺失/非 CUDA = 0
+        （家族保守全流，旧行为）。
+        """
+        if not self.cuda():
+            return 0
+        margin = STREAM_MARGIN_MIB
+        hook = getattr(spec, "stream_margin_mib", None)
+        if callable(hook):
+            declared = hook(role, options or {})
+            if declared is not None:
+                margin = int(declared)
+        return max(0, self.probe_vram()["usable_mib"] - margin)
 
     def _streaming_options(self, spec, options, paths, missing):
         """装载前给本次要装的角色定流式档，返回带 `<role>_streaming` 位的新 options。
@@ -252,6 +300,9 @@ class EngineSession:
         只对本次 `missing`（真要装）∩ 家族声明的 `stream_roles`（可流式角色集，住家族声明——
         核心不写角色字面量）决策。落档写 `self.info["<role>_load_mode"]`（sidecar 可读，与
         `dit_residency` 落账同构）。原 options 不改（cache_key 已用它算过，流式位不进缓存键）。
+
+        流式档额外落 `<role>_resident_budget_mib`（可用 − 余量）：家族可据此做
+        partial residency（常驻前缀 K/N，余块流式）；不消费该键的家族行为不变。
         """
         opts = dict(options or {})
         tier = str(opts.get("quant", "int8"))
@@ -267,11 +318,28 @@ class EngineSession:
                     margin = int(declared)
             mode = self._decide_stream_mode(role, paths[role], tier, margin)
             opts[f"{role}_streaming"] = mode == STREAM_BLOCK
+            if mode == STREAM_BLOCK:
+                opts[f"{role}_resident_budget_mib"] = self._residency_budget_mib(
+                    spec, options, role)
             self.info[f"{role}_load_mode"] = mode
             # 流式档标记：驻留政策（keep_role / promote_roles）对它是另一套语义——
             # 块组本来就住宿主内存、hook 逐发搬运，整副搬卡/搬内存都是错的（见两处注释）。
             streamed[role] = mode == STREAM_BLOCK
         return opts
+
+    def _sync_partial_info(self, roles):
+        """partial residency 落账：`<role>_resident_blocks` + `<role>_load_mode`
+        （全开 = resident，否则 partial_stream(K/N)）。控制器缺席 = 本族不走 partial。"""
+        for role in roles or ():
+            ctl = (self.assets or {}).get(f"{role}_partial")
+            if ctl is None:
+                continue
+            total = int(getattr(ctl, "total_blocks", 0) or 0)
+            k = int(getattr(ctl, "resident_blocks", 0) or 0)
+            self.info[f"{role}_resident_blocks"] = k
+            self.info[f"{role}_total_blocks"] = total
+            self.info[f"{role}_load_mode"] = (
+                "resident" if total and k >= total else f"partial_stream({k}/{total})")
 
     def get_assets(self, spec, paths, options=None, roles=None, progress=None):
         """按角色分阶段装载：条件用 TE，编码完卸 TE，再装 DiT（24G 卡的显存账）。"""
@@ -283,12 +351,30 @@ class EngineSession:
             self.info = {"family": spec.id, "models": {r: str(p) for r, p in paths.items()},
                          "resident_bytes": {}, "file_bytes": {}, "quantized": {}, "peak_bytes": 0,
                          "load_counts": {}, "promote_counts": {}, "residency": {},
-                         "streamed": {}, "stages": []}
+                         "streamed": {}, "stream_decisions": {}, "stages": []}
 
         want = tuple(roles) if roles else tuple(sorted(paths))
+        # partial residency：每发起点按当前形状重夹常驻前缀（K 不跨足迹粘住）。
+        # 升回也由 rebalance 的"先降后升"统一做；`promote_roles` 对 partial 角色让路。
+        for role in want:
+            ctl = self.assets.get(f"{role}_partial") if self.assets else None
+            if ctl is not None:
+                budget = self._residency_budget_mib(spec, options, role)
+                k = ctl.rebalance(budget)
+                self.info[f"{role}_resident_budget_mib"] = budget
+                self.info.setdefault("residency", {})[role] = RESIDENCY_VRAM
+                if self.perf is not None:
+                    # 每发重夹的判据数（预算/常驻块）：partial 档"为什么是这个 K"当场可查
+                    self.perf.strategy("partial_rebalance", role=role, budget_mib=budget,
+                                       resident_blocks=k,
+                                       total_blocks=int(getattr(ctl, "total_blocks", 0) or 0))
         self.promote_roles(want)
         missing = tuple(r for r in want if self.assets.get(r) is None)
         if not missing:
+            self._sync_partial_info(want)
+            if want and self.perf is not None:
+                # 会话复用命中：这发一个角色都没重读磁盘（暖会话提速的直接证据）
+                self.perf.strategy("session_reuse", roles="+".join(want))
             return self.assets
         # 装载前按显存给 dit/te 定流式档（自动降档；NEO_<ROLE>_STREAM 可强制，验证口径）。
         # 落档写 info（<role>_load_mode），选项写进 opts 传给 load_assets；cache_key 用原 options
@@ -319,6 +405,7 @@ class EngineSession:
         if self.cuda():
             self.info["peak_bytes"] = max(self.info.get("peak_bytes", 0),
                                            int(torch.cuda.max_memory_allocated(self.device)))
+        self._sync_partial_info(want)
         return self.assets
 
     def start_job(self):
@@ -339,17 +426,18 @@ class EngineSession:
         `t` 是逐阶段秒数的唯一来源：阶段快照都打在阶段**收尾**处，相邻两个 `t` 的差
         就是前一个阶段的墙钟（`stage_seconds()`）。出图的 13 s 里到底谁吃了 10 s，
         从此落在阶段名上，不再靠 sidecar 之外的推断。
+        挂了 `perf` 时同一边界再落一条资源行（显存/主存占用当场看得见）。
         """
         t = round(time.perf_counter() - self.t0, 3)
         if not self.cuda():
             rec = {"stage": stage, "allocated": 0, "reserved": 0, "free": 0, "t": t}
-            self.info.setdefault("stages", []).append(rec)
-            return rec
-
-        a, r = torch.cuda.memory_allocated(self.device), torch.cuda.memory_reserved(self.device)
-        free = torch.cuda.mem_get_info(self.device)[0]
-        rec = {"stage": stage, "allocated": int(a), "reserved": int(r), "free": int(free), "t": t}
+        else:
+            a, r = torch.cuda.memory_allocated(self.device), torch.cuda.memory_reserved(self.device)
+            free = torch.cuda.mem_get_info(self.device)[0]
+            rec = {"stage": stage, "allocated": int(a), "reserved": int(r), "free": int(free), "t": t}
         self.info.setdefault("stages", []).append(rec)
+        if self.perf is not None:
+            self.perf.resources(stage, rec, self.info)
         return rec
 
     def stage_seconds(self):
@@ -378,6 +466,12 @@ class EngineSession:
         """
         if not self.assets or self.assets.get(role) is None:
             return 0
+        partial = self.assets.get(f"{role}_partial")
+        if partial is not None:
+            # partial 控制器（含全部块的 hook handle）跟角色一起卸，否则 hook 闭包
+            # 会让模型树在 release 后仍然存活（显存/宿主都收不回来）。
+            partial.remove()
+            self.assets.pop(f"{role}_partial", None)
         freed = int(self.info.get("resident_bytes", {}).get(role, 0))
         from neolab.quant.mount import drop_host_shadow
 
@@ -392,7 +486,30 @@ class EngineSession:
         return freed
 
     def keep_role(self, role, want=RESIDENCY_VRAM):
-        """条件角色的驻留落地：留卡上 / 落 CPU 常驻 / 直接卸。返回 `(落档, 释放字节, pinned)`。
+        """条件角色的驻留落地（实现见 `_keep_role_impl`）：外加一条策略行 + 余量账新鲜化。
+
+        策略行 `strategy=residency role=<角色> want=<想要档> mode=<实际落档> freed_gib=... pinned=...`：
+        want 与 mode 不一致 = 本发真降级（余量不够/搬不动），此时行上另带降级证据
+        `room_mib` / `need_mib`（与 info 里同值）。进入时先清掉本角色的旧余量账：
+        info 跨发累积，上一发的降级证据不清，"这次为什么降档"就会读到陈旧数。
+        """
+        for bucket in ("residency_room_mib", "residency_need_mib"):
+            entries = self.info.get(bucket)
+            if isinstance(entries, dict) and role in entries:
+                entries.pop(role)
+        mode, freed, pinned = self._keep_role_impl(role, want)
+        if self.perf is not None:
+            fields = {"role": role, "want": want, "mode": mode,
+                      "freed_gib": round(freed / 2**30, 2), "pinned": bool(pinned)}
+            room = self.info.get("residency_room_mib", {}).get(role)
+            if mode != want and room is not None:
+                fields["room_mib"] = room
+                fields["need_mib"] = self.info.get("residency_need_mib", {}).get(role)
+            self.perf.strategy("residency", **fields)
+        return mode, freed, pinned
+
+    def _keep_role_impl(self, role, want=RESIDENCY_VRAM):
+        """留卡上 / 落 CPU 常驻 / 直接卸。返回 `(落档, 释放字节, pinned)`。
 
         自动降级（换时间都要付显存，付不起就退到下一档，绝不假装省了）：
           `vram` 要留出采样期余量（激活 + 峰值 + 段取整），不够退 `cpu`；
@@ -410,6 +527,22 @@ class EngineSession:
         residency = self.info.setdefault("residency", {})
         resident = int(self.info.get("resident_bytes", {}).get(role, 0))
         mode = want if want in RESIDENCY_MODES else RESIDENCY_OFF
+        partial = self.assets.get(f"{role}_partial")
+        if partial is not None:
+            # partial residency 角色（家族给的控制器）：常驻子集是显式对象，落档动作
+            # 只搬这一档（流式块本来就在宿主；root 小块留卡上）——
+            #   offload：解码前把常驻子集落 CPU 腾卡（返真搬走的字节，不报整副）；
+            #   promote：下一发把常驻子集升回卡上（不碰流式块，整副升回 = 流式失去意义）。
+            if mode == RESIDENCY_VRAM:
+                partial.promote()
+                residency[role] = RESIDENCY_VRAM
+                return RESIDENCY_VRAM, 0, False
+            if mode == RESIDENCY_CPU:
+                freed, pinned = partial.offload()
+                residency[role] = RESIDENCY_CPU
+                self.info.setdefault("residency_pinned", {})[role] = bool(pinned)
+                return RESIDENCY_CPU, int(freed), bool(pinned)
+            return RESIDENCY_OFF, self.release_role(role), False
         if self.info.get("streamed", {}).get(role):
             # 流式档角色：块组住宿主内存 + hook 逐发搬运、常驻小块在卡上——这个布局
             # **就是**可复用状态，不跑 module_to_cpu / module_to_device：
@@ -469,6 +602,10 @@ class EngineSession:
         residency = self.info.get("residency") or {}
         streamed = self.info.get("streamed") or {}
         for role in roles:
+            if self.assets and self.assets.get(f"{role}_partial") is not None:
+                # partial 角色：常驻子集的升降由 `get_assets` 的 rebalance 统一做
+                # （先降后升，按当前形状重夹）；这里整副升回会把流式块也搬上卡。
+                continue
             if streamed.get(role):
                 # 流式档角色不升回：块组由 hook 逐发上卡/归还，常驻小块本就在卡上；
                 # 整副升回 = 块组全上卡（流式失去意义 + 显存不够才流的，升回即 OOM 风险）。
@@ -497,6 +634,9 @@ class EngineSession:
             residency[role] = RESIDENCY_VRAM
             counts = self.info.setdefault("promote_counts", {})
             counts[role] = counts.get(role, 0) + 1
+            if self.perf is not None:
+                # 真升回才落行（流式档角色与本就驻卡的不进这条）：升回 = 这发没重读磁盘
+                self.perf.strategy("promote", role=role, pinned=bool(pinned))
 
     def settle(self):
         """一发收尾：把缓存池交还操作系统（`release_role` 只清引用不清池，这里统一清一次）。
@@ -530,6 +670,11 @@ class EngineSession:
         gc.collect()
         torch.cuda.empty_cache()
         self.info["pool_trims"] = int(self.info.get("pool_trims", 0)) + 1
+        if self.perf is not None:
+            # 真触发才落行（池没吃到 fraction 的边界不落）：判据的数随行走
+            self.perf.strategy("pool_trim", note=note or None, fraction=fraction,
+                               peak_mib=round(int(self.info.get("peak_bytes", 0)) / 2**20, 1),
+                               total_mib=round(total / 2**20, 1))
         return True
 
     def unload(self):

@@ -11,7 +11,8 @@ from neolab.parts.h3.keymap import map_keys, qkv_split, swiglu_fused
 from neolab.quant.header import data_base
 from neolab.quant.sidecar import is_sidecar
 from neolab.quant.mount import (attach_qt, build_empty, module_and_name, move_qt_weights,
-                                qt_from, qt_nvfp4_from, qt_w4a4_from, qt_w4a8_from, set_param)
+                                qt_from, qt_nvfp4_from, qt_w4a4_from, qt_w4a8_from,
+                                resident_bytes, set_param)
 from neolab.quant.dequant import iter_entries, iter_weights
 
 # 旧私有名别名（S4 删）：挂载原语已迁到 neolab.quant.mount，见 docs/architecture.md §2
@@ -275,45 +276,159 @@ def _pin_host_qt(qt):
     return pinned if pinned.is_pinned() else qt
 
 
-def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
-    """int8 模式块级流式：QuantizedTensor 不是 Parameter，模块 .to() 搬不动，需显式搬运。
+class H3QtStreaming:
+    """int8 DiT 的 partial residency 控制器（2026-12-11，对标 ComfyUI"能留多少块留多少"）。
 
-    类型守卫（pi-H3 DWD 口径）：adapter 可以把块内 QT 权重整权重覆盖成 bf16 Parameter
-    （blocks 46–49 形态）——覆盖后的模块随 `mod.to(device/buffer_device)` 走；快照恢复
-    只认「当前权重仍是 QuantizedTensor」，无条件恢复会把覆盖静默打回基座量化权重。"""
-    from comfy_kitchen.tensor.base import QuantizedTensor
+    52 个块组（50 transformer_blocks + token_refiner + norm_out）**全部**挂 pre/post hook：
+    `resident` 集合里的块两个 hook 直接放行（权重常驻卡上、零搬运），其余块算前上卡、
+    算完回宿主。宿主 QT 全部 pin（既是流式 DMA 源，也是降档目标）。这样常驻块数能在
+    会话内动态调整：
 
-    blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
-    pin_host = torch.device(device).type != "cpu"
-    per_block = {}
-    for block in blocks:
-        entries = []
-        for m in block.modules():
-            w = m.__dict__.get("weight")
-            if isinstance(w, QuantizedTensor):
-                if pin_host and not w.is_pinned():
-                    w = _pin_host_qt(w)
-                    m.weight = w
-                entries.append((m, w))
-        per_block[id(block)] = entries
+      · `rebalance(budget_mib)`：按字节预算重选常驻前缀（形状变了 K 跟着变，不重建会话）；
+      · `offload()` / `promote()`：解码前把常驻子集落 CPU、下一发升回（只动常驻子集，
+        流式块本来就在宿主）；
+      · `set_all_resident()`：门禁判整副驻留时走这条；
+      · `remove()`：卸 hook（角色释放 / 会话拆除）。
 
-    def pre(mod, inputs):
-        mod.to(device)  # bf16 参数/buffer（含 adapter 覆盖的 Parameter）
-        for m, qt in per_block[id(mod)]:
+    数值路径不动：搬的是权重位置，不碰计算顺序或 dtype（既有驻留/流式互验 sha 逐位同）。
+    单块字节按 `resident_bytes(block)` 实算（组大小略不均，不用整副均值）。
+    """
+    def __init__(self, model, device="cuda", buffer_device="cpu"):
+        from comfy_kitchen.tensor.base import QuantizedTensor
+
+        self.model = model
+        self.device = device
+        self.buffer_device = buffer_device
+        self.blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
+        self._bytes = {id(b): resident_bytes(b) for b in self.blocks}
+        self._per_block = {}
+        self._pinned = True
+        pin_host = torch.device(device).type != "cpu"
+        for block in self.blocks:
+            entries = []
+            for m in block.modules():
+                w = m.__dict__.get("weight")
+                if isinstance(w, QuantizedTensor):
+                    if pin_host and not w.is_pinned():
+                        w = _pin_host_qt(w)
+                        m.weight = w
+                    if pin_host:
+                        self._pinned = self._pinned and bool(w.is_pinned())
+                    entries.append((m, w))
+            self._per_block[id(block)] = entries
+        self.resident = set()
+        self._on_device = False
+        self.handles = []
+        for block in self.blocks:
+            self.handles.append(block.register_forward_pre_hook(self._pre))
+            self.handles.append(block.register_forward_hook(self._post))
+
+    # ---- 搬运原语（类型守卫：adapter 可把块内 QT 覆盖成 bf16 Parameter，随 mod.to() 走）----
+    def _to_device(self, block):
+        from comfy_kitchen.tensor.base import QuantizedTensor
+
+        block.to(self.device)
+        for m, qt in self._per_block[id(block)]:
             if isinstance(m.__dict__.get("weight"), QuantizedTensor):
-                m.weight = qt.to(device)
+                m.weight = qt.to(self.device)
 
-    def post(mod, inputs, output):
-        mod.to(buffer_device)
-        for m, qt in per_block[id(mod)]:
+    def _to_host(self, block):
+        from comfy_kitchen.tensor.base import QuantizedTensor
+
+        block.to(self.buffer_device)
+        for m, qt in self._per_block[id(block)]:
             if isinstance(m.__dict__.get("weight"), QuantizedTensor):
                 m.weight = qt
 
-    handles = []
-    for block in blocks:
-        handles.append(block.register_forward_pre_hook(pre))
-        handles.append(block.register_forward_hook(post))
-    return handles
+    def _pre(self, mod, inputs):
+        if mod in self.resident:
+            return None
+        self._to_device(mod)
+        return None
+
+    def _post(self, mod, inputs, output):
+        if mod in self.resident:
+            return output
+        self._to_host(mod)
+        return output
+
+    # ---- 常驻档位 ----
+    def __iter__(self):
+        """兼容旧契约（返回值可当 hook handle 列表用：`for h in ctl: h.remove()`）。"""
+        return iter(self.handles)
+
+    def __len__(self):
+        return len(self.handles)
+
+    @property
+    def total_blocks(self):
+        return len(self.blocks)
+
+    @property
+    def resident_blocks(self):
+        return len(self.resident)
+
+    def set_all_resident(self):
+        for block in self.blocks:
+            if block not in self.resident or not self._on_device:
+                self._to_device(block)
+        self.resident = set(self.blocks)
+        self._on_device = True
+        return len(self.resident)
+
+    def rebalance(self, budget_mib):
+        """按预算重选常驻前缀（先降后升，避免瞬时超卡）；预算 <= 0 = 全流（故障安全）。
+
+        `_on_device=False`（上一发解码前 offload 过）时对**全部**目标块补升回，
+        不能只升 delta——resident 集合在 offload 时是保留的，只升 delta 会让"标记常驻、
+        权重却在宿主"的块直接进前向（设备错位）。
+        """
+        budget = max(0, int(budget_mib)) * 2**20
+        target, used = set(), 0
+        for block in self.blocks:
+            nbytes = self._bytes[id(block)]
+            if used + nbytes > budget:
+                break
+            target.add(block)
+            used += nbytes
+        for block in [b for b in self.resident if b not in target]:
+            self._to_host(block)
+        if self._on_device:
+            promote = [b for b in target if b not in self.resident]
+        else:
+            promote = list(target)
+        for block in promote:
+            self._to_device(block)
+        self.resident = target
+        self._on_device = bool(target)
+        return len(target)
+
+    def offload(self):
+        """常驻子集落 CPU（解码前腾卡）；返回 (搬走字节, 宿主是否 pinned)。"""
+        freed = 0
+        for block in self.resident:
+            self._to_host(block)
+            freed += self._bytes[id(block)]
+        self._on_device = False
+        return freed, self._pinned
+
+    def promote(self):
+        for block in self.resident:
+            self._to_device(block)
+        self._on_device = bool(self.resident)
+
+    def remove(self):
+        for handle in self.handles:
+            handle.remove()
+        self.handles = []
+
+
+def attach_qt_streaming(model, device="cuda", buffer_device="cpu"):
+    """int8 模式 partial-residency 控制器（见 `H3QtStreaming`）。
+
+    返回控制器；调用方负责设定初始常驻档（`set_all_resident` / `rebalance`）。
+    """
+    return H3QtStreaming(model, device=device, buffer_device=buffer_device)
 
 
 def attach_block_streaming(model, buffer_device="cpu"):

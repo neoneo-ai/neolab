@@ -16,6 +16,7 @@ from neolab.families.base import FAMILIES, EngineError, default_quant_for
 from neolab.core.image import generate, write_sidecar
 from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
+from neolab.core.perflog import PerfLog
 from neolab.core.schema import (GenerateRequest, PreloadRequest, VideoRequest, validate,
                                   validate_video)
 from neolab.core.session import EngineSession
@@ -177,13 +178,20 @@ class EngineAPI:
         pre, spec, paths = self._prepare_preload(job.request)
         roles = _preload_roles(spec, paths)
         progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
-        t0 = time.perf_counter()
-        self.session.get_assets(spec, paths, options={"quant": pre.quant, "attn": pre.attn},
-                                roles=roles, progress=progress)
+        perf = self._perf_log(job)
+        try:
+            t0 = time.perf_counter()
+            self.session.get_assets(spec, paths, options={"quant": pre.quant, "attn": pre.attn},
+                                    roles=roles, progress=progress)
+            loaded_seconds = round(time.perf_counter() - t0, 3)
+            perf.done(loaded_seconds, family=spec.id, roles=len(roles))
+        except Exception as exc:
+            perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
+            raise
         return {"artifacts": [],
                 "metrics": {"family": spec.id, "roles": list(roles),
                             "quant": pre.quant, "attn": pre.attn,
-                            "loaded_seconds": round(time.perf_counter() - t0, 3),
+                            "loaded_seconds": loaded_seconds,
                             "session": self.session.status()}}
 
     def run(self, payload):
@@ -215,36 +223,76 @@ class EngineAPI:
             metrics["timing_log"] = str(path)
         return path
 
+    def _perf_log(self, job):
+        """作业级 stderr 计时账：t0 对齐入队时刻（`queue=` 秒与作业时间轴同轴）。
+
+        `device` 用 getattr 兜底：测试桩 session（RecordingSession 之类）没有 device 属性，
+        计时日志不该因为桩缺属性就砸作业（perflog 对读不到峰值的设备落 0.0）。
+        会话侧的策略/资源行（流式档判定、驻留落地……）走同一本账：`session.perf` 注入
+        当前作业的账 —— 串行队列一发一账，作业开始覆盖、作业间不残留。
+        """
+        created = getattr(job, "created", None)
+        t0 = time.perf_counter() - (time.time() - float(created)) if created else None
+        perf = PerfLog(job_id=getattr(job, "id", ""),
+                       device=getattr(self.session, "device", None), t0=t0)
+        self.session.perf = perf
+        if created:
+            req = getattr(job, "request", None)
+            req = req if isinstance(req, dict) else {}
+            perf.mark("job.start", queue=round(time.time() - float(created), 3),
+                      kind=getattr(job, "kind", None) or None,
+                      family=getattr(job, "family", None) or None,
+                      quant=req.get("quant") or None, attn=req.get("attn") or None)
+        return perf
+
     def _run_job(self, job):
         """串行队列的执行体：按 `job.kind` 分派出图 / 出片管线 / 预装载（家族中立）。"""
         if job.kind == "video":
             return self._run_video_job(job)
         if job.kind == "preload":
             return self._preload_job(job)
-        req = GenerateRequest.from_dict(job.request)
-        spec, paths = registry.resolve_request(req)
-        progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
-        cancel = lambda: self.store.is_cancelled(job.id)
-        out = generate(req, spec, self.session, paths, out_dir=self.out_root,
-                       progress=progress, cancel=cancel,
-                       options={"attn": req.attn, "quant": req.quant})
-        self._log_timing(job, out["metrics"])
-        sidecar = write_sidecar(out["metrics"], req, self.out_root /
-                                f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}_{req.seed}.json")
-        return {"artifacts": [out["metrics"]["png"], sidecar], "metrics": out["metrics"]}
+        perf = self._perf_log(job)
+        try:
+            req = GenerateRequest.from_dict(job.request)
+            spec, paths = registry.resolve_request(req)
+            progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
+            cancel = lambda: self.store.is_cancelled(job.id)
+            out = generate(req, spec, self.session, paths, out_dir=self.out_root,
+                           progress=progress, cancel=cancel, perf=perf,
+                           options={"attn": req.attn, "quant": req.quant})
+            self._log_timing(job, out["metrics"])
+            t_side = time.perf_counter()
+            sidecar = write_sidecar(out["metrics"], req, self.out_root /
+                                    f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}_{req.seed}.json")
+            perf.stage("post.sidecar", time.perf_counter() - t_side)
+            perf.done(time.time() - float(job.started or job.created),
+                      family=spec.id, steps=req.steps)
+            return {"artifacts": [out["metrics"]["png"], sidecar], "metrics": out["metrics"]}
+        except Exception as exc:
+            perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
+            raise
 
     def _run_video_job(self, job):
-        req = VideoRequest.from_dict(job.request)
-        spec, paths = registry.resolve_video_request(req)
-        progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
-        cancel = lambda: self.store.is_cancelled(job.id)
-        out = generate_video(req, spec, self.session, paths, out_dir=self.out_root,
-                             progress=progress, cancel=cancel,
-                             options={"quant": req.quant, "lora": req.lora,
-                                      "save_latents": True})
-        self._log_timing(job, out["metrics"])
-        sidecar = write_video_sidecar(out["metrics"], req, self.out_root /
-                                      f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}"
-                                      f"x{req.frames}_{req.seed}.json")
-        return {"artifacts": [out["metrics"]["mp4"], sidecar], "metrics": out["metrics"]}
+        perf = self._perf_log(job)
+        try:
+            req = VideoRequest.from_dict(job.request)
+            spec, paths = registry.resolve_video_request(req)
+            progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
+            cancel = lambda: self.store.is_cancelled(job.id)
+            out = generate_video(req, spec, self.session, paths, out_dir=self.out_root,
+                                 progress=progress, cancel=cancel, perf=perf,
+                                 options={"quant": req.quant, "lora": req.lora,
+                                          "save_latents": True})
+            self._log_timing(job, out["metrics"])
+            t_side = time.perf_counter()
+            sidecar = write_video_sidecar(out["metrics"], req, self.out_root /
+                                          f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}"
+                                          f"x{req.frames}_{req.seed}.json")
+            perf.stage("post.sidecar", time.perf_counter() - t_side)
+            perf.done(time.time() - float(job.started or job.created),
+                      family=spec.id, frames=req.frames, steps=req.steps)
+            return {"artifacts": [out["metrics"]["mp4"], sidecar], "metrics": out["metrics"]}
+        except Exception as exc:
+            perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
+            raise
 

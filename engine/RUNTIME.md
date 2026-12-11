@@ -23,6 +23,9 @@
 - 三枚全在 **import 期读一次**：改根 = 重启引擎进程才生效（桌面端设置页因此报 `restart_required`，
   不假装当场生效）。搬运那一步在 import 引擎之前：`paths.apply_engine_env()`。
 - 不设 = 现状逐位一致 —— 引擎独立跑与既有冒烟脚本不依赖任何环境变量。
+- 诊断类环境变量不进上表（不是根路径、不必重启生效）：`NEO_TIMING_LOG`（计时账本落点，
+  见 docs/engine_api.md「逐段计时账」）、`NEO_PERF_LOG=0`（关实时 stderr 计时日志，默认开，
+  每次作业构造时读）。
 - 签名缓存跟着数据根走之后，Studio 侧「重扫家族」清的候选第一项就是这一发
   （`model_families._cache_candidates()`：只清自己 CWD 那份 = 重扫了但什么都没变）。
 

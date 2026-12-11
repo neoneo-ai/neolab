@@ -388,7 +388,9 @@ def test_real_family_gate():
 
 def test_h3_stream_margin_footprint_model():
     """足迹感知余量：te 角色 / 缺形状回退默认余量（None）；dit 余量随 token 数单调；
-    bench 足迹余量保证 24G 卡驻留门禁成立（est + margin <= usable）。"""
+    bench 足迹余量保证 24G 卡驻留门禁成立（est + margin <= usable），而 37k token 的大足迹
+    必须超出门禁（2026-12-11 回归：斜率曾按步后 allocated 标定，1000 倍低估 → 大足迹误驻留、
+    WDDM 溢页）。"""
     from neolab.families.minimaxh3 import (_DIT_NEVER_RESIDENT_MIB,
                                            _DIT_RESIDENT_HEADROOM_MIB,
                                            _h3_sampling_tokens, _h3_stream_margin)
@@ -400,14 +402,17 @@ def test_h3_stream_margin_footprint_model():
     bench = _h3_stream_margin("dit", {"width": 480, "height": 256, "frames": 56})
     mid = _h3_stream_margin("dit", {"width": 672, "height": 352, "frames": 73})
     big = _h3_stream_margin("dit", {"width": 960, "height": 544, "frames": 124})
+    full = _h3_stream_margin("dit", {"width": 768, "height": 1344, "frames": 124})
     assert bench >= _DIT_RESIDENT_HEADROOM_MIB
-    assert bench < mid < big
+    assert bench < mid < big < full
     # 外推保护：越实测足迹 4 倍 cap = 显式流式（margin 永不可满足）
     assert _h3_stream_margin("dit", {"width": 3840, "height": 2160,
                                      "frames": 362}) == _DIT_NEVER_RESIDENT_MIB
-    # 干净 24G 卡（可用 22,839）驻留门禁放行（头寸 2,048：卡净复测实测 peak 20,386、
-    # 真开销 ~388，溢页元凶是并发抢显存）；≥32G 卡放行；并发上卡 = 决策时刻可用下降自动降档
+    # 干净 24G 卡（可用 22,839）只放行小足迹驻留（头寸 2,048 + reserved 高水位复标定的瞬态
+    # 斜率 224 MiB/ktoken）；37k token 采样池实测 8.93 GiB，驻留必然溢页 → 必须流式
     assert bench + 19_998 <= 22_839
+    assert big + 19_998 > 22_839
+    assert full + 19_998 > 22_839
     assert bench + 19_998 <= 46_000
 
 
@@ -436,3 +441,32 @@ def test_h3_spec_declares_transient_hook():
     from neolab.families.minimaxh3 import MINIMAXH3, _h3_transient_mib
 
     assert MINIMAXH3.budget_transient_mib is _h3_transient_mib
+
+
+def test_h3_qt_streaming_partial_residency_budget():
+    """partial residency 控制器：按字节预算选常驻前缀；offload/promote 只动常驻子集；
+    rebalance 先降后升（形状变了 K 跟着变，不重建会话）。"""
+    import torch
+    from torch import nn
+
+    from neolab.parts.h3.dit import attach_qt_streaming
+
+    class _Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Parameter(torch.zeros(1 << 18, dtype=torch.float32))   # 1 MiB
+
+    holder = nn.Module()
+    holder.transformer_blocks = nn.ModuleList([_Block() for _ in range(5)])
+    holder.token_refiner = _Block()
+    holder.norm_out = _Block()
+    ctl = attach_qt_streaming(holder, device="cpu", buffer_device="cpu")
+    assert ctl.total_blocks == 7
+    assert ctl.rebalance(3) == 3 and ctl.resident_blocks == 3
+    freed, pinned = ctl.offload()
+    assert freed == 3 * (1 << 20)
+    ctl.promote()
+    assert ctl.rebalance(0) == 0
+    assert ctl.rebalance(99) == 7
+    ctl.remove()
+    assert ctl.handles == []

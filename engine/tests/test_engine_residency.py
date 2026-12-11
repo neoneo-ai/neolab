@@ -387,3 +387,43 @@ def test_release_role_drops_the_pinned_host_shadow():
     assert mount.host_shadow_bytes(model) == 0
     assert session.info["host_shadow_dropped_bytes"] >= shadow
     assert session.assets["dit"] is None
+
+
+def test_partial_residency_moves_only_the_resident_subset():
+    """partial 角色的落档/升回只走控制器（常驻子集），整副不动；释放时连 hook 一起卸。"""
+    calls = []
+
+    class _Ctl:
+        total_blocks = 7
+        resident_blocks = 3
+
+        def rebalance(self, budget):
+            calls.append(("rebalance", budget))
+            return self.resident_blocks
+
+        def offload(self):
+            calls.append(("offload",))
+            return 3 * 2**20, True
+
+        def promote(self):
+            calls.append(("promote",))
+
+        def remove(self):
+            calls.append(("remove",))
+
+    session = EngineSession(device="cpu")
+    session.assets = {"dit": nn.Linear(2, 2), "dit_partial": _Ctl()}
+    session.info = {"resident_bytes": {"dit": 9 * 2**20}, "streamed": {}, "residency": {}}
+
+    mode, freed, pinned = session.keep_role("dit", RESIDENCY_CPU)
+    assert (mode, freed, pinned) == (RESIDENCY_CPU, 3 * 2**20, True)
+    assert calls[-1] == ("offload",)
+
+    mode, freed, pinned = session.keep_role("dit", RESIDENCY_VRAM)
+    assert (mode, freed, pinned) == (RESIDENCY_VRAM, 0, False)
+    assert calls[-1] == ("promote",)
+
+    session.promote_roles(("dit",))          # partial 角色不让 promote_roles 整副升回
+    session.release_role("dit")
+    assert "dit_partial" not in session.assets
+    assert calls[-1] == ("remove",)

@@ -32,6 +32,7 @@ from PIL import Image
 from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
                                   PluginSpec, RoleSpec, SamplingSpec, register,
                                   validate_plugins)
+from neolab.core import timing
 from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
@@ -336,7 +337,7 @@ def validate_request(req, v):
 
 # ---------------- 装载（G2 门：量化直挂 + 常驻字节 + 分阶段角色集） ----------------
 
-# ---- 足迹感知流式余量（驻留快路门禁，2026-12-10 标定）----
+# ---- 足迹感知流式余量（驻留快路门禁，2026-12-10 首标定 / 2026-12-11 复标定）----
 # 驻留判据：est(整副 int8 权重) + margin > 可用显存 → 流式。margin = 采样期驻留余量
 # （激活瞬态随 token 数线性 + 段取整头寸），token 模型 = latent_t × 每 latent 帧 patch 格。
 # 形状缺失（预装载/非请求路径）→ None = 核心默认余量（保守流式，宁可早流式）。
@@ -347,14 +348,20 @@ def validate_request(req, v):
 # 而 nvidia-smi 在 Windows 虚高（同日对照：Studio 空载时 nvidia-smi used 5,292 vs
 # mem_get_info used 1,788）。当时的 WDDM 溢页元凶是**并发抢显存**，不是驻留在 24G 装不下。
 # 头寸 4,096 → **2,048**（用户决策 2026-12-10）：干净 24G 卡（可用 22,839）
-# 19,998 + 2,048 = 22,046 ≤ 可用 → 自动开驻留（热轮实测 14.1s = pinned 流式 2.3x）；
+# 小足迹（480x256x56 / 2,040 token）19,998 + 2,048 + 瞬态 685 = 22,731 ≤ 可用 → 仍自动开驻留；
 # 并发服务上卡时决策时刻可用显存下降，门禁自动降档流式（溢页只慢不改数值；
 # 决策后才起竞争仍可能溢页，是放宽的已接受代价）。≥32G 卡照常自动驻留。
 _DIT_RESIDENT_HEADROOM_MIB = 2048
-# 标定（2026-12-10 流式四足迹实测，reports/scratch/h3_resident_calib_20261210-205756.json）：
-# 采样瞬态 A = 采样 allocated − root 常驻，2k→37k token 十六倍区间线性平坦
-# （0.371-0.375 MiB/Mtok）→ 斜率取 375，安全系数 1.5。
-_DIT_TRANSIENT_SLOPE_MIB_PER_MTOK = 375.0
+# 标定口径修正（2026-12-11）：12-10 的斜率读的是**步后快照 allocated − dit_load**——流式下
+# 步后权重已回宿主、激活已释放，A 只剩 1-14 MiB，把 37k token 的真实采样池记成 14 MiB
+# （约 1000 倍低估）。门禁因此在 768x1344x124/20 步上放行驻留：19.53 GiB int8 权重 + 激活
+# 超出 24G 卡，Windows WDDM 溢页 6.3 GB 进共享内存，第一步 11 分钟（Studio 表现为一直
+# 停在「装载」）。正确口径 = 采样期 **reserved 高水位**（本机实测：流式 18,870 token →
+# 4.81 GiB、37,296 token → 8.93 GiB；驻留 2,040 token → 权重外 +0.48 GiB），斜率 224
+# MiB/ktoken 与三点均吻合（±10%），沿用同口径安全系数 1.5。证据：
+# reports/perf/h3_resident_gate_20261210-212311.json + 2026-12-11 流式探针（768x1344x124/
+# 4 步：每步 14.6 s、采样 reserved 8.93 GiB）。
+_DIT_TRANSIENT_SLOPE_MIB_PER_KTOK = 224.0
 _DIT_TRANSIENT_SAFETY = 1.5
 # 线性外推保护：驻留只在实测最大足迹（37,296 token）的 4 倍内成立；越界 = 显式流式
 # （margin 永不可满足），不赌超线性区。
@@ -368,8 +375,8 @@ def _h3_sampling_tokens(frames, height, width):
 
 
 def _h3_transient_mib(options):
-    """形状感知瞬态项（MiB，`FamilySpec.budget_transient_mib` 钩子）：采样瞬态 = tokens ×
-    斜率 × 安全系数（与流式余量钩子同一线性模型，2026-12-10 四足迹标定）。形状缺失 →
+    """形状感知瞬态项（MiB，`FamilySpec.budget_transient_mib` 钩子）：采样瞬态 = ktoken ×
+    斜率 × 安全系数（与流式余量钩子同一线性模型，2026-12-11 按 reserved 高水位复标定）。形状缺失 →
     None（核心回退 0：档基准自足）。这里**没有**越界哨兵——advisory 永是提醒不是门槛，
     越界线性外推只影响预估值；"永不驻留"哨兵归 `_h3_stream_margin`（驻留门禁可以
     永不满足，预估不行）。"""
@@ -380,7 +387,7 @@ def _h3_transient_mib(options):
     if not frames or not height or not width:
         return None
     tokens = _h3_sampling_tokens(frames, height, width)
-    return int(_DIT_TRANSIENT_SLOPE_MIB_PER_MTOK * (tokens / 1e6) * _DIT_TRANSIENT_SAFETY)
+    return int(_DIT_TRANSIENT_SLOPE_MIB_PER_KTOK * (tokens / 1e3) * _DIT_TRANSIENT_SAFETY)
 
 
 def _h3_stream_margin(role, options):
@@ -473,130 +480,160 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                                                          "dit", "tae", "upscaler") if r in paths)
     assets, stats = {}, {}
     if "te" in roles:
-        tok = load_tokenizer()
-        plato_key = str(options.get("plato_key") or "").strip()
-        if plato_key:
-            # Plato Keys donor 分支：装 key 元数据记录的小号 donor 塔代替 32B 目标塔
-            # （执法闸与身份字段全在 _load_te_donor；会话资产缓存键吃 options 的 plato_key）
-            te_assets, te_stats = _load_te_donor(tok, plato_key, paths["te"],
-                                                 device=device, dtype=dtype)
-            assets.update(te_assets)
-            stats["te"] = te_stats
-        else:
-            # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
-            # 视觉塔只 ~0.9GB，常驻开销相对文本塔可忽略，所以无条件装。
-            # 装载档默认 int8 码直挂：常驻 ~24 GiB（bf16 反量化档是 ~48 GiB），且装载免掉
-            # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（sidecar 自证）。
-            te_quant = str(options.get("te_quant", "int8"))
-            te, te_stats = load_te_full(str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
-            attach_te_streaming(te, device=device, buffer_device="cpu")
-            assets.update({"tokenizer": tok, "te": te,
-                           "te_vision": vision_cfg_from_path(str(paths["te"])),
-                           # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 什么装载档 / 第几层）：
-                           # 任一变了，缓存里的 hidden 就不是本次能用的东西，键里必须带
-                           "te_path": str(paths["te"]), "te_dtype": str(dtype),
-                           "te_quant": te_stats["quant"],
-                           "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])})
-            stats["te"] = {"resident_bytes": resident_bytes(te),
-                           "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1,
-                           "te_quant": te_stats["quant"],
-                           "te_int8_weights": te_stats["int8_weights"]}
+        with timing.span(options, "family.load.te"):
+            tok = load_tokenizer()
+            plato_key = str(options.get("plato_key") or "").strip()
+            if plato_key:
+                # Plato Keys donor 分支：装 key 元数据记录的小号 donor 塔代替 32B 目标塔
+                # （执法闸与身份字段全在 _load_te_donor；会话资产缓存键吃 options 的 plato_key）
+                te_assets, te_stats = _load_te_donor(tok, plato_key, paths["te"],
+                                                     device=device, dtype=dtype)
+                assets.update(te_assets)
+                stats["te"] = te_stats
+            else:
+                # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
+                # 视觉塔只 ~0.9GB，常驻开销相对文本塔可忽略，所以无条件装。
+                # 装载档默认 int8 码直挂：常驻 ~24 GiB（bf16 反量化档是 ~48 GiB），且装载免掉
+                # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（sidecar 自证）。
+                te_quant = str(options.get("te_quant", "int8"))
+                te, te_stats = load_te_full(str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
+                attach_te_streaming(te, device=device, buffer_device="cpu")
+                assets.update({"tokenizer": tok, "te": te,
+                               "te_vision": vision_cfg_from_path(str(paths["te"])),
+                               # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 什么装载档 / 第几层）：
+                               # 任一变了，缓存里的 hidden 就不是本次能用的东西，键里必须带
+                               "te_path": str(paths["te"]), "te_dtype": str(dtype),
+                               "te_quant": te_stats["quant"],
+                               "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])})
+                stats["te"] = {"resident_bytes": resident_bytes(te),
+                               "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1,
+                               "te_quant": te_stats["quant"],
+                               "te_int8_weights": te_stats["int8_weights"]}
     if "video_vae" in roles:
-        vae = load_video_vae(str(paths["video_vae"]), device=device)
-        assets["video_vae"] = vae
-        stats["video_vae"] = {"resident_bytes": resident_bytes(vae),
-                              "file_bytes": Path(paths["video_vae"]).stat().st_size, "quantized": 0}
+        with timing.span(options, "family.load.video_vae"):
+            vae = load_video_vae(str(paths["video_vae"]), device=device)
+            assets["video_vae"] = vae
+            stats["video_vae"] = {"resident_bytes": resident_bytes(vae),
+                                  "file_bytes": Path(paths["video_vae"]).stat().st_size, "quantized": 0}
     if "audio_vae" in roles:
-        avae = load_audio_vae(str(paths["audio_vae"]), device=device)
-        assets["audio_vae"] = avae
-        stats["audio_vae"] = {"resident_bytes": resident_bytes(avae),
-                              "file_bytes": Path(paths["audio_vae"]).stat().st_size, "quantized": 0}
+        with timing.span(options, "family.load.audio_vae"):
+            avae = load_audio_vae(str(paths["audio_vae"]), device=device)
+            assets["audio_vae"] = avae
+            stats["audio_vae"] = {"resident_bytes": resident_bytes(avae),
+                                  "file_bytes": Path(paths["audio_vae"]).stat().st_size, "quantized": 0}
     if "dit" in roles:
-        quant = str(options.get("quant", "int8"))
-        # 装载档 = 家族 quant_formats：int8/int4/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
-        # 码制事实由 `registry.check_role_quant` 按 header 执法，装载器不嗅探文件名。
-        quantized = quant != "bf16"
-        if quant == "nvfp4" and not nvfp4_supported():
-            raise EngineError("quant_unsupported",
-                              "nvfp4 直挂需要 Blackwell（sm_100+）的 fp4 核，本机 GPU 不支持；"
-                              "改 quant=int8/int4 档（需对应码制文件），或走 quant=bf16 反量化档")
-        if quant == "int4" and not int4_supported():
-            raise EngineError("quant_unsupported",
-                              "int4 直挂需要 sm_80 起的 int4/int8 分组核（convrot_w4a4 / "
-                              "asym_w4a8_int8），本机 GPU 不支持；改走 quant=bf16 反量化档")
-        try:
-            model, injected, _missing, pruned = load_transformer(
-                str(paths["dit"]), device="cpu", dtype=dtype, quant=quant, verify=True)
-        except ValueError as exc:
-            # quantfunc（ComfyUI-QuantFunc 运行时容器）：装载侧显式拒绝，这里换成引擎错误码
-            if "quantfunc" in str(exc):
+        with timing.span(options, "family.load.dit"):
+            quant = str(options.get("quant", "int8"))
+            # 装载档 = 家族 quant_formats：int8/int4/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
+            # 码制事实由 `registry.check_role_quant` 按 header 执法，装载器不嗅探文件名。
+            quantized = quant != "bf16"
+            if quant == "nvfp4" and not nvfp4_supported():
                 raise EngineError("quant_unsupported",
-                                  f"{Path(str(paths['dit'])).name} 是 quantfunc 码制"
-                                  f"（ComfyUI-QuantFunc 运行时容器），本引擎无该运行时；"
-                                  f"请用 int8_convrot / int4_convrot / w4a8 / nvfp4 码制的权重"
-                                  f"（{exc}）") from exc
-            raise
-        # 骨架无家可归的权重键 = 架构变体：显式失败，不许"装得上就跑"（跑了就是少一整支）。
-        # 白名单只有一条：剪枝版的 `adaln_t_table` —— 它已被 pruned 骨架消费（fp32 查表
-        # buffer，parts/h3/pruned.py），keymap 仍走 None 映射，白名单保留（消费与跳过两本账）。
-        extra = unmapped_variant_keys(pruned)
-        if extra:
-            raise EngineError(
-                "weights_unsupported",
-                f"{Path(str(paths['dit'])).name} 带 {len(extra)} 条骨架没有的权重键"
-                f"（前 3 条：{extra[:3]}）—— 这发是架构变体，本引擎的 MiniMaxH3 骨架没有这一支；"
-                f"装载它等于跑一个缺这一支的模型，显式拒绝",
-                details={"file": Path(str(paths["dit"])).name,
-                         "unmapped_keys": extra[:12], "unmapped_total": len(extra)})
-        # 安置档由核心门禁落 options["dit_streaming"]：流式 = root 常驻 GPU、50+2 个 block
-        # 逐块搬运（单块 bf16 ~1.2GB / int8 ~0.6GB）；驻留 = 整副上卡、不挂 hook（快路）。
-        resident = not options.get("dit_streaming")
-        for name, child in list(model.named_children()):
-            if resident or name not in ("transformer_blocks", "token_refiner", "norm_out"):
+                                  "nvfp4 直挂需要 Blackwell（sm_100+）的 fp4 核，本机 GPU 不支持；"
+                                  "改 quant=int8/int4 档（需对应码制文件），或走 quant=bf16 反量化档")
+            if quant == "int4" and not int4_supported():
+                raise EngineError("quant_unsupported",
+                                  "int4 直挂需要 sm_80 起的 int4/int8 分组核（convrot_w4a4 / "
+                                  "asym_w4a8_int8），本机 GPU 不支持；改走 quant=bf16 反量化档")
+            try:
+                model, injected, _missing, pruned = load_transformer(
+                    str(paths["dit"]), device="cpu", dtype=dtype, quant=quant, verify=True)
+            except ValueError as exc:
+                # quantfunc（ComfyUI-QuantFunc 运行时容器）：装载侧显式拒绝，这里换成引擎错误码
+                if "quantfunc" in str(exc):
+                    raise EngineError("quant_unsupported",
+                                      f"{Path(str(paths['dit'])).name} 是 quantfunc 码制"
+                                      f"（ComfyUI-QuantFunc 运行时容器），本引擎无该运行时；"
+                                      f"请用 int8_convrot / int4_convrot / w4a8 / nvfp4 码制的权重"
+                                      f"（{exc}）") from exc
+                raise
+            # 骨架无家可归的权重键 = 架构变体：显式失败，不许"装得上就跑"（跑了就是少一整支）。
+            # 白名单只有一条：剪枝版的 `adaln_t_table` —— 它已被 pruned 骨架消费（fp32 查表
+            # buffer，parts/h3/pruned.py），keymap 仍走 None 映射，白名单保留（消费与跳过两本账）。
+            extra = unmapped_variant_keys(pruned)
+            if extra:
+                raise EngineError(
+                    "weights_unsupported",
+                    f"{Path(str(paths['dit'])).name} 带 {len(extra)} 条骨架没有的权重键"
+                    f"（前 3 条：{extra[:3]}）—— 这发是架构变体，本引擎的 MiniMaxH3 骨架没有这一支；"
+                    f"装载它等于跑一个缺这一支的模型，显式拒绝",
+                    details={"file": Path(str(paths['dit'])).name,
+                             "unmapped_keys": extra[:12], "unmapped_total": len(extra)})
+            # 安置档由核心门禁落 options["dit_streaming"]；partial residency（2026-12-11）：
+            # 量化档一律经 H3QtStreaming 控制器——门禁判整副驻留 = K/52 全开；判流式则按
+            # options["dit_resident_budget_mib"]（可用显存 − 家族采样余量）选常驻前缀 K/52。
+            # 控制器在每个 job 起点按当前形状 rebalance，K 不跨足迹粘住。
+            # root 小块（入口/出口/时间路）始终上卡；bf16 档不做 partial（沿用整副/整流两档）。
+            resident = not options.get("dit_streaming")
+            block_holders = ("transformer_blocks", "token_refiner", "norm_out")
+            for name, child in list(model.named_children()):
+                if name in block_holders:
+                    continue
                 child.to(device)
                 if quantized:
                     move_qt_weights(child, device)
-        if not resident:
+            block_total = len(model.transformer_blocks) + 2
+            resident_blocks = 0
             if quantized:
-                attach_qt_streaming(model, device=device, buffer_device="cpu")
+                ctl = attach_qt_streaming(model, device=device, buffer_device="cpu")
+                assets["dit_partial"] = ctl
+                if resident:
+                    resident_blocks = ctl.set_all_resident()
+                else:
+                    budget = int(options.get("dit_resident_budget_mib") or 0)
+                    if budget > 0:
+                        root_mib = sum(resident_bytes(child) for name, child in
+                                       model.named_children()
+                                       if name not in block_holders) // 2**20
+                        resident_blocks = ctl.rebalance(budget - root_mib)
+            elif resident:
+                for name in block_holders:
+                    child = getattr(model, name)
+                    for b in (child if isinstance(child, torch.nn.ModuleList) else [child]):
+                        b.to(device)
+                resident_blocks = block_total
             else:
                 attach_block_streaming(model, buffer_device="cpu")
-        # attn 档第二道执法 + 处理器施加（pi-H3 sage/sol，parts/h3/attn.py）：
-        # validate_request 已在入队前执法过一道，这里兜住不走 validate 的路径（预装载）；
-        # sol / sage(comfy_kitchen 路径) 在装载期换引擎自有处理器（模型态改动），会话缓存键
-        # 含 attn（不同档的模型不互相复用）；sage(pip 路径) 无装载期动作（后端切换在 predict 上下文）。
-        attn = str(options.get("attn", "flex"))
-        _check_attn_available(attn)
-        attn_kernel = {"flex": "native", "sage": "pip-sage",
-                       "sol": "comfy_kitchen-sol"}.get(attn, attn)
-        if attn == "sol":
-            apply_sol_attn(model, device=device)
-        elif attn == "sage" and not sage_backend_available()[0]:
-            apply_int8_attn(model, device=device)    # pip 缺席 -> comfy_kitchen int8 核路径
-            attn_kernel = "comfy_kitchen-int8"
-        # LoRA 不在装载期注入（P2 生命周期）：注入只发生在 apply_loras，卸钩只发生在
-        # release_loras —— 装载期注入会随会话缓存跨请求残留，下一发 lora=[] 静默继承上一发的 LoRA。
-        assets["dit"] = model
-        # 训练变体由家族自己报（家族认自己的权重名）：核心只读 assets["variant"] 这一个契约键，
-        # 不再按文件名嗅探（变体名是家族知识，核心里出现 fl2va/ref2va = 家族知识漏进核心）。
-        assets["variant"] = variant_of(paths["dit"])
-        stats["dit"] = {"resident_bytes": resident_bytes(model),
-                         "file_bytes": Path(paths["dit"]).stat().st_size,
-                         "quantized": 1 if quantized else 0, "injected": len(injected),
-                         "quant_mode": quant, "variant": assets["variant"],
-                         "attn_kernel": attn_kernel}
+            # attn 档第二道执法 + 处理器施加（pi-H3 sage/sol，parts/h3/attn.py）：
+            # validate_request 已在入队前执法过一道，这里兜住不走 validate 的路径（预装载）；
+            # sol / sage(comfy_kitchen 路径) 在装载期换引擎自有处理器（模型态改动），会话缓存键
+            # 含 attn（不同档的模型不互相复用）；sage(pip 路径) 无装载期动作（后端切换在 predict 上下文）。
+            attn = str(options.get("attn", "flex"))
+            _check_attn_available(attn)
+            attn_kernel = {"flex": "native", "sage": "pip-sage",
+                           "sol": "comfy_kitchen-sol"}.get(attn, attn)
+            if attn == "sol":
+                apply_sol_attn(model, device=device)
+            elif attn == "sage" and not sage_backend_available()[0]:
+                apply_int8_attn(model, device=device)    # pip 缺席 -> comfy_kitchen int8 核路径
+                attn_kernel = "comfy_kitchen-int8"
+            # LoRA 不在装载期注入（P2 生命周期）：注入只发生在 apply_loras，卸钩只发生在
+            # release_loras —— 装载期注入会随会话缓存跨请求残留，下一发 lora=[] 静默继承上一发的 LoRA。
+            assets["dit"] = model
+            # 训练变体由家族自己报（家族认自己的权重名）：核心只读 assets["variant"] 这一个契约键，
+            # 不再按文件名嗅探（变体名是家族知识，核心里出现 fl2va/ref2va = 家族知识漏进核心）。
+            assets["variant"] = variant_of(paths["dit"])
+            stats["dit"] = {"resident_bytes": resident_bytes(model),
+                             "file_bytes": Path(paths["dit"]).stat().st_size,
+                             "quantized": 1 if quantized else 0, "injected": len(injected),
+                             "quant_mode": quant, "variant": assets["variant"],
+                             "attn_kernel": attn_kernel,
+                             # partial residency 落账：K/52 常驻、余块逐前向流式
+                             "resident_blocks": resident_blocks, "total_blocks": block_total}
     if "tae" in roles:
-        tae = load_tae(str(paths["tae"]), device=device, dtype=torch.float16)
-        assets["tae"] = tae
-        stats["tae"] = {"resident_bytes": resident_bytes(tae),
-                        "file_bytes": Path(paths["tae"]).stat().st_size, "quantized": 0}
+        with timing.span(options, "family.load.tae"):
+            tae = load_tae(str(paths["tae"]), device=device, dtype=torch.float16)
+            assets["tae"] = tae
+            stats["tae"] = {"resident_bytes": resident_bytes(tae),
+                            "file_bytes": Path(paths["tae"]).stat().st_size, "quantized": 0}
     if "upscaler" in roles:
-        up = load_upscaler(str(paths["upscaler"]), device=device, dtype=torch.float16)
-        assets["upscaler"] = up
-        assets["upscaler_stats"] = latent_stats(device=device, dtype=torch.float16,
-                                                path=str(paths.get("video_vae", VIDEO_VAE_DEFAULT)))
-        stats["upscaler"] = {"resident_bytes": resident_bytes(up),
-                             "file_bytes": Path(paths["upscaler"]).stat().st_size, "quantized": 0}
+        with timing.span(options, "family.load.upscaler"):
+            up = load_upscaler(str(paths["upscaler"]), device=device, dtype=torch.float16)
+            assets["upscaler"] = up
+            assets["upscaler_stats"] = latent_stats(device=device, dtype=torch.float16,
+                                                    path=str(paths.get("video_vae", VIDEO_VAE_DEFAULT)))
+            stats["upscaler"] = {"resident_bytes": resident_bytes(up),
+                                 "file_bytes": Path(paths["upscaler"]).stat().st_size, "quantized": 0}
     assets["stats"] = stats
     return assets
 
@@ -882,7 +919,8 @@ def condition(assets, req, device, dtype):
 
     if ref_specs:
         try:
-            media = _prepare_ref_media(req, ref_specs)
+            with timing.span(assets, "family.condition.ref_media"):
+                media = _prepare_ref_media(req, ref_specs)
         except ValueError as exc:
             raise EngineError("ref_invalid", str(exc)) from exc
         if not any(m["kind"] in ("image", "video") for m in media):
@@ -890,15 +928,19 @@ def condition(assets, req, device, dtype):
                               "纯音频参考必须伴随至少一张图或一段视频参考（官方校验）")
         shapes = [_ref_latent_shape(m) for m in media if m["kind"] in ("image", "video")]
         audio_rows = [_ref_audio_rows(m) for m in media if _ref_audio_rows(m)]
-        emb, tags, source = _ref_presentation(assets, req, media, device)
-        position_ids, token_tags, video_idx, audio_idx, text_idx, n_cond_v, n_cond_a = (
-            _ref_layout(media, shapes, audio_rows, lt, lh, lw, num_audio, tags))
+        with timing.span(assets, "family.condition.ref_presentation"):
+            emb, tags, source = _ref_presentation(assets, req, media, device)
+        with timing.span(assets, "family.condition.layout"):
+            position_ids, token_tags, video_idx, audio_idx, text_idx, n_cond_v, n_cond_a = (
+                _ref_layout(media, shapes, audio_rows, lt, lh, lw, num_audio, tags))
     else:
-        emb, tags, source, _ = text_embeds(assets, req, device, anchors)
-        position_ids, token_tags, video_idx, audio_idx, text_idx, n_cond_v, n_cond_a = (
-            MiniMaxH3PrepareLayoutStep.build_packed_sequence(
-                torch.as_tensor(tags, dtype=torch.long), lt, lh, lw, num_audio, PATCH,
-                AUDIO_PACK_CHANNELS, AUDIO_TAG, VIDEO_TAG, tuple(a for a, _ in anchors)))
+        with timing.span(assets, "family.condition.text_embeds"):
+            emb, tags, source, _ = text_embeds(assets, req, device, anchors)
+        with timing.span(assets, "family.condition.layout"):
+            position_ids, token_tags, video_idx, audio_idx, text_idx, n_cond_v, n_cond_a = (
+                MiniMaxH3PrepareLayoutStep.build_packed_sequence(
+                    torch.as_tensor(tags, dtype=torch.long), lt, lh, lw, num_audio, PATCH,
+                    AUDIO_PACK_CHANNELS, AUDIO_TAG, VIDEO_TAG, tuple(a for a, _ in anchors)))
     num_text = int(emb.shape[1])
     return {"embeds": emb, "embeds_source": source, "num_text": num_text,
             "grid": (lt, lh, lw), "num_audio": num_audio,
@@ -1087,10 +1129,13 @@ def prepare_streams(assets, req, cond, device, dtype):
     gen = torch.Generator(device="cpu").manual_seed(req.seed)
     ref_audio = None
     if cond.get("ref_media"):
-        cond_rows = ref_condition_rows(assets, cond["ref_media"], gen, device, dtype)
-        ref_audio = ref_audio_rows(assets, cond["ref_media"], device, dtype)
+        with timing.span(assets, "family.prepare.ref_condition_rows"):
+            cond_rows = ref_condition_rows(assets, cond["ref_media"], gen, device, dtype)
+        with timing.span(assets, "family.prepare.ref_audio_rows"):
+            ref_audio = ref_audio_rows(assets, cond["ref_media"], device, dtype)
     elif cond["anchors"]:
-        cond_rows = anchor_condition_rows(assets, req, cond, gen, device, dtype)
+        with timing.span(assets, "family.prepare.anchor_rows"):
+            cond_rows = anchor_condition_rows(assets, req, cond, gen, device, dtype)
     else:
         cond_rows = None
     video = patchify_video_latents(
@@ -1251,7 +1296,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
                                          forward_dwd_pixels, rgb_color_decode)
         token_grid = (lt, lh // 2, lw // 2)
         t0 = time.perf_counter()
-        with torch.no_grad():
+        with timing.span(assets, "family.decode.dwd"), torch.no_grad():
             dwd_refiner.to(device)                       # D6：解码分支才上卡
             px = forward_dwd_pixels(dwd_refiner, dwd_features, token_grid)   # (B, 3, F, H, W)
             frames = rgb_color_decode(px.float())       # affine codec → clamp[-1,1] → [0,1]
@@ -1275,7 +1320,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
                 raise EngineError("model_required", "upscale>0 需要 upscaler（请求 models.upscaler）")
             mean, std = assets["upscaler_stats"]
             size = (lt, int(round(lh * float(req.upscale))), int(round(lw * float(req.upscale))))
-            with torch.no_grad():
+            with timing.span(assets, "family.decode.upscale"), torch.no_grad():
                 latents = up(latents.to(device, torch.float16), size, mean, std)
             out_meta["upscaled"] = True
             out_meta["latent_shape"] = list(latents.shape)
@@ -1283,7 +1328,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
             tae = assets.get("tae")
             if tae is None:
                 raise EngineError("model_required", "tae=True 需要 TAE（请求 models.tae）")
-            with torch.no_grad():
+            with timing.span(assets, "family.decode.tae"), torch.no_grad():
                 frames = tae_decode(tae, latents.to(device, torch.float16))
             frames = frames.float().clamp(0, 1)
         else:
@@ -1292,7 +1337,8 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
                 raise EngineError("model_required", "解码需要 video_vae（请求 models.video_vae）")
             mean = torch.tensor(vae.config.latents_mean, device=device).view(1, -1, 1, 1, 1)
             std = torch.tensor(vae.config.latents_std, device=device).view(1, -1, 1, 1, 1)
-            with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+            with (timing.span(assets, "family.decode.video_vae"),
+                  torch.no_grad(), torch.autocast("cuda", dtype=torch.float16)):
                 px = vae.decode(latents.to(device, torch.float16) * std + mean, return_dict=False)[0]
             frames = (px.float()
                       * torch.tensor(PIXEL_STD, device=device).view(1, -1, 1, 1, 1)
@@ -1302,7 +1348,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
         raise EngineError("model_required", "音轨解码需要 audio_vae（请求 models.audio_vae）")
     a_mean = torch.tensor(avae.config.latents_mean, device=device).view(1, -1, 1)
     a_std = torch.tensor(avae.config.latents_std, device=device).view(1, -1, 1)
-    with torch.no_grad():
+    with timing.span(assets, "family.decode.audio_vae"), torch.no_grad():
         waveform = avae.decode(audio_rows.reshape(2, num_audio, AUDIO_CHANNELS).permute(0, 2, 1)
                                * a_std + a_mean, return_dict=False)[0].float().permute(1, 0, 2)[0]
     sample_rate = int(getattr(avae.config, "sampling_rate", AUDIO_SAMPLE_RATE_DEFAULT))

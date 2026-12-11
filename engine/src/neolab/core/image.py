@@ -42,7 +42,7 @@ def mean_abs_pixel_diff(a, b):
 
 
 def generate(req, spec, session, paths, out_dir="reports/engine", write_png=True,
-             progress=None, cancel=None, options=None):
+             progress=None, cancel=None, options=None, perf=None):
     """一次出图的入口：只管**池政策**，数值路径全在 `_generate_image`。
 
     池政策（M21）：一发内卸角色不 `empty_cache()`（CUDA 段留给下一阶段与下一发复用），
@@ -59,7 +59,7 @@ def generate(req, spec, session, paths, out_dir="reports/engine", write_png=True
     try:
         result = _generate_image(req, spec, session, paths, out_dir=out_dir,
                                  write_png=write_png, progress=progress, cancel=cancel,
-                                 options=options)
+                                 options=options, perf=perf)
         return result
     finally:
         t0 = time.perf_counter()
@@ -68,9 +68,12 @@ def generate(req, spec, session, paths, out_dir="reports/engine", write_png=True
         session.info["settle_seconds"] = settle_seconds
         if isinstance(result, dict) and isinstance(result.get("metrics"), dict):
             result["metrics"]["settle_seconds"] = settle_seconds
+        if perf is not None:
+            perf.stage("settle", settle_seconds)
 
 
-def _generate_image(req, spec, session, paths, out_dir, write_png, progress, cancel, options):
+def _generate_image(req, spec, session, paths, out_dir, write_png, progress, cancel, options,
+                    perf=None):
     """出图主体：条件 -> 潜变量 -> 采样 -> 解码 -> PNG。家族中立，只调 spec 钩子。
 
     返回 {image(uint8), latent, metrics, paths}；`progress(stage, step, total)`。
@@ -88,7 +91,7 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
     options.setdefault("width", req.width)
     options.setdefault("height", req.height)
     runner = StageRunner(req, spec, session, paths, options=options, progress=progress,
-                         loras=v["lora"])
+                         loras=v["lora"], perf=perf)
     # 角色集（含"无参考不装 VAE"的显存账）由家族声明，阶段机裁剪。装载顺序按家族声明切：
     # meta 骨架家族（condition_before_dit=True）走"条件先装 TE→编码→卸→再装 DiT"，
     # 避免 DiT+TE 同驻顶高峰值；默认保留"DiT 先装"（吸收整块骨架 2x 装载瞬态，见 pipeline）。
@@ -133,6 +136,9 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
     post_seconds = {"decode_call": round(t_stats - t_decode, 3),
                     "image_stats": round(t_conv - t_stats, 3),
                     "to_uint8": round(t_done - t_conv, 3)}
+    if perf is not None:
+        for seg, seconds in post_seconds.items():
+            perf.stage(f"post.{seg}", seconds)
     png = None
     png_seconds = 0.0
     if write_png:
@@ -144,6 +150,8 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         Image.fromarray(arr, mode="RGBA" if arr.shape[2] == 4 else "RGB").save(png)
         # 产物落盘也计时：一行 PNG 编码 + 写盘在小图上几十毫秒，大图上是秒级（口径不混进 decode）
         png_seconds = round(time.perf_counter() - t_png, 3)
+        if perf is not None:
+            perf.stage("post.png", png_seconds)
     metrics = {
         "family": spec.id, "grid": list(v["grid"]), "tokens": v["tokens"],
         "shift": v["shift"], "sigmas": [round(float(s), 6) for s in res["sigmas"]],

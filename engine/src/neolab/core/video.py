@@ -9,6 +9,7 @@
       核心只把 `first_step_bitwise`、轨迹与逐流统计记录下来。
 """
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -90,21 +91,32 @@ def mean_abs_frame_diff(a, b):
 
 
 def generate_video(req, spec, session, paths, out_dir="reports/engine", write_video=True,
-                   progress=None, cancel=None, options=None):
+                   progress=None, cancel=None, options=None, perf=None):
     """一次出片的入口：只管**池政策**（与出图同一条），数值路径全在 `_generate_video`。
 
     阶段墙钟按发归零（`start_job`），收尾 `settle()` 交还缓存池 —— 与出图同一口径。
+    收尾计时与出图同一条（`settle_seconds`）：清池不是免费的。
     """
     session.start_job()
+    result = None
     try:
-        return _generate_video(req, spec, session, paths, out_dir=out_dir,
-                               write_video=write_video, progress=progress, cancel=cancel,
-                               options=options)
+        result = _generate_video(req, spec, session, paths, out_dir=out_dir,
+                                 write_video=write_video, progress=progress, cancel=cancel,
+                                 options=options, perf=perf)
+        return result
     finally:
+        t0 = time.perf_counter()
         session.settle()
+        settle_seconds = round(time.perf_counter() - t0, 3)
+        session.info["settle_seconds"] = settle_seconds
+        if isinstance(result, dict) and isinstance(result.get("metrics"), dict):
+            result["metrics"]["settle_seconds"] = settle_seconds
+        if perf is not None:
+            perf.stage("settle", settle_seconds)
 
 
-def _generate_video(req, spec, session, paths, out_dir, write_video, progress, cancel, options):
+def _generate_video(req, spec, session, paths, out_dir, write_video, progress, cancel, options,
+                    perf=None):
     """一次出片。返回 {frames, waveform, streams, metrics, paths}；`progress(stage, step, total)`。
 
     阶段机在 `engine/pipeline.py`（出片与出图共用同一份：装载顺序、快照名、LoRA 生命周期、
@@ -124,7 +136,8 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
     # Plato Keys：条件段 donor 投影的请求级旋钮（家族按 capabilities.plato_keys 验收；
     # 会话资产缓存键吃它 —— plato 请求与目标塔请求不得互用装载资产，见 session.cache_key）
     options.setdefault("plato_key", getattr(req, "plato_key", ""))
-    runner = StageRunner(req, spec, session, paths, options=options, progress=progress)
+    runner = StageRunner(req, spec, session, paths, options=options, progress=progress,
+                         perf=perf)
     # 装载顺序按家族声明切（同 image 核心）：meta 骨架家族走"条件先装 TE→编码→卸→再装 DiT"，
     # 默认保留"DiT 先装"（吸收整块骨架 2x 装载瞬态，见 pipeline 模块 docstring）。
     if getattr(spec, "condition_before_dit", False):
@@ -165,7 +178,10 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
                               f"视频/音频解码失败：{type(exc).__name__}: {exc}") from exc
 
     dec = runner.decode(runner.decode_roles(), dec)
+    t_stats = time.perf_counter()
     st = video_stats(dec["frames"], dec["waveform"])
+    if perf is not None:
+        perf.stage("post.video_stats", time.perf_counter() - t_stats)
     if st["nan"] or st["inf"]:
         raise EngineError("video_nonfinite", f"出片帧含 nan/inf：nan={st['nan']} inf={st['inf']}")
     if st["flat"]:
@@ -182,19 +198,27 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
 
     out_root = Path(out_dir)
     mp4 = None
+    mp4_seconds = 0.0
     if write_video:
         out_root.mkdir(parents=True, exist_ok=True)
         mp4 = out_root / (f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}x{req.frames}"
                           f"_{req.seed}.mp4")
+        t_mp4 = time.perf_counter()
         write_mp4(mp4, frames, waveform, fps, sample_rate)
+        mp4_seconds = round(time.perf_counter() - t_mp4, 3)
+        if perf is not None:
+            perf.stage("post.write_mp4", mp4_seconds)
     latents_pt = None
     if options.get("save_latents"):
         out_root.mkdir(parents=True, exist_ok=True)
         latents_pt = out_root / f"{req.out_prefix}_{spec.id}_latents.pt"
+        t_save = time.perf_counter()
         torch.save({"video_rows": res["x"][0].detach().cpu(),
                     "audio_rows": res["x"][1].detach().cpu(),
                     "sigmas_video": res["sigmas_video"], "sigmas_audio": res["sigmas_audio"],
                     "meta": res["meta"]}, latents_pt)
+        if perf is not None:
+            perf.stage("post.save_latents", time.perf_counter() - t_save)
     # 训练变体 = 家族自报的契约键 assets["variant"]（家族认自己的权重名）。
     # 核心不嗅探文件名：训练变体名是家族知识，核心里出现变体名就是家族知识漏进核心。
     variant = str((runner.assets or {}).get("variant") or "unknown")
@@ -229,6 +253,10 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "te_freed_bytes": runner.te_freed, "te_residency": runner.te_residency,
         "dit_freed_bytes": runner.dit_freed, "dit_residency": runner.dit_residency,
         "dit_pinned": runner.dit_pinned,
+        # partial residency 落账：本发 DiT 常驻块数 K/总组数（None = 本族不走 partial）。
+        # `dit_load_mode` 在全常驻/整流两档之外多出 `partial_stream(K/N)`。
+        "dit_resident_blocks": session.info.get("dit_resident_blocks"),
+        "dit_total_blocks": session.info.get("dit_total_blocks"),
         # Plato Keys 落账（sidecar 证据）：本发条件走的是哪把 donor 投影 key（None = 目标塔）
         "plato_key": str(getattr(req, "plato_key", "") or "") or None,
         # 装载档落账（与出图侧同一条口径）：核心自动降档的显式证据；None = 本发没走
@@ -239,6 +267,7 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
 
         "video": st, "decode_meta": dec.get("meta", {}),
         "mp4": str(mp4) if mp4 else None, "mp4_bytes": mp4.stat().st_size if mp4 else 0,
+        "mp4_seconds": mp4_seconds,
         "latents_pt": str(latents_pt) if latents_pt else None,
         "session": session.info,
     }

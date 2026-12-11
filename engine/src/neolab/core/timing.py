@@ -22,14 +22,22 @@ TIMING_OPTION = "_timing"
 
 
 class Timing:
-    """一发作业的计时账：`spans` 有序，单位秒（3 位小数）。"""
+    """一发作业的计时账：`spans` 有序，单位秒（3 位小数）。
 
-    def __init__(self):
+    可选 `perf`（perflog.PerfLog 同形对象，鸭子类型不 import）：每记一段同步落一行
+    stderr —— 账本与实时日志是同一本账的两个出口（sidecar/spans 与 stderr）。
+    """
+
+    def __init__(self, perf=None):
         self.t0 = time.perf_counter()
         self.spans = []
+        self.perf = perf
 
     def add_span(self, name, seconds):
-        self.spans.append({"name": str(name), "seconds": round(float(seconds), 3)})
+        seconds = round(float(seconds), 3)
+        self.spans.append({"name": str(name), "seconds": seconds})
+        if self.perf is not None:
+            self.perf.stage(name, seconds)
 
     @contextmanager
     def span(self, name):

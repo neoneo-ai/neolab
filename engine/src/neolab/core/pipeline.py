@@ -48,12 +48,15 @@ class StageRunner:
     的卸载政策由这里保证——出图与出片共用同一份实现，判据与产物写盘留在各自核心里。
     """
 
-    def __init__(self, req, spec, session, paths, options=None, progress=None, loras=None):
+    def __init__(self, req, spec, session, paths, options=None, progress=None, loras=None,
+                 perf=None):
         self.req, self.spec, self.session, self.paths = req, spec, session, paths
         self.options = dict(options or {})
         # 计时账：一发一本。阶段 span 由阶段机在边界上打；家族要自己打点就走
         # `timing.span(options, "<名字>")`（没有 collector 时那一发是空操作）。
-        self.timing = timing.Timing()
+        # `perf` 给了 = 每段同步落一行 stderr（实时定位）；不给 = 只记账本（零 stderr）。
+        self.timing = timing.Timing(perf=perf)
+        self.perf = perf          # 策略行（条件缓存命中这类）直接走它；None = 不落
         self.options.setdefault(timing.TIMING_OPTION, self.timing)
         self.progress = progress
         # LoRA 条目：出图侧传 validate 归一化后的列表，出片侧走 req.lora（同一份注入口径）
@@ -120,6 +123,13 @@ class StageRunner:
                      if r in self.paths and (r not in flags or bool(getattr(self.req, flags[r],
                                                                             False))))
 
+    def _attach_timing(self):
+        """把本发计时账挂进 assets：家族钩子（condition / prepare_streams / decode_video）
+        不收 options，家族经 `timing.span(assets, "<名>")` 打内部段（无 collector = 空操作）。
+        会话复用命中缓存时 assets 可能是上一发的 —— 每次家族钩子调用前都重挂本发的账。"""
+        if isinstance(self.assets, dict):
+            self.assets[timing.TIMING_OPTION] = self.timing
+
     def load(self, roles, stage):
         """按角色分阶段装载 + 显存快照（角色集由家族声明，核心不写家族角色名）。
 
@@ -129,6 +139,7 @@ class StageRunner:
         with self.timing.span(f"load.{stage}"):
             self.assets = self.session.get_assets(self.spec, self.paths, options=self.options,
                                                   roles=roles, progress=self.progress)
+            self._attach_timing()
             self.session.snapshot(stage)
         return self.assets
 
@@ -234,6 +245,9 @@ class StageRunner:
         cond = self._cond_from_host(cached)
         self.cond_sec = time.perf_counter() - t0
         self.cond_cache_hit = True
+        if self.perf is not None:
+            # 命中即跳过条件角色升回/编码/安置整段：这发 condition 为什么近零，行上说得清
+            self.perf.strategy("cond_cache", hit=True)
         self.session.snapshot("condition")
         self.session.fragmentation_guard("post_condition")
         return cond

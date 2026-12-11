@@ -9,10 +9,13 @@
 `EngineError.code` 映射：`job_not_found` -> 404，其余 -> 400。不静默降级。
 """
 import json
+import sys
+import time
 
 from aiohttp import web
 
 from neolab.families.base import EngineError
+from neolab.core.perflog import PREFIX, enabled
 
 
 def _json(payload, status=200):
@@ -27,8 +30,41 @@ def _err(exc):
     return _json({"error": body}, status)
 
 
+@web.middleware
+async def access_log(request, handler):
+    """每请求一行收尾日志（basalt `done_line` 同构）：方法 / 路径 / 状态 / 毫秒。
+
+    `/engine/health` 是高频探测（桌面端轮询），不进日志；带错误码的失败响应把 code 一并落行。
+    """
+    if request.path == "/engine/health":
+        return await handler(request)
+    t0 = time.perf_counter()
+    status, code = 200, None
+    try:
+        resp = await handler(request)
+        status = resp.status
+        return resp
+    except web.HTTPException as exc:
+        status = exc.status
+        raise
+    except EngineError as exc:
+        status, code = 400, exc.code
+        raise
+    finally:
+        if enabled():
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            code_part = f" code={code}" if code else ""
+            line = (f"{PREFIX} http {request.method} {request.path} "
+                    f"status={status}{code_part} {ms}ms\n")
+            try:
+                sys.stderr.write(line)
+                sys.stderr.flush()
+            except Exception:
+                pass
+
+
 def create_app(api):
-    app = web.Application()
+    app = web.Application(middlewares=[access_log])
     app["api"] = api
     routes = web.RouteTableDef()
 
@@ -113,8 +149,12 @@ def main(argv=None):
                    help="产物目录；缺省 = 环境变量 NEO_OUT_ROOT，再缺省 reports/engine")
     a = p.parse_args(argv)
     from neolab.core.api import DEFAULT_OUT_ROOT, EngineAPI
-    web.run_app(create_app(EngineAPI(device=a.device, out_root=a.out or DEFAULT_OUT_ROOT)),
-                host=a.host, port=a.port)
+    app = create_app(EngineAPI(device=a.device, out_root=a.out or DEFAULT_OUT_ROOT))
+    if enabled():
+        sys.stderr.write(f"{PREFIX} serve listening http://{a.host}:{a.port} "
+                         f"device={a.device} out_root={a.out or DEFAULT_OUT_ROOT}\n")
+        sys.stderr.flush()
+    web.run_app(app, host=a.host, port=a.port)
 
 
 if __name__ == "__main__":

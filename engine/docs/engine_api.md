@@ -632,7 +632,7 @@ python scripts/harness/gpu_window.py --dry-run -- python scripts/harness/lokr_gp
 `metrics` 关键字段：`family, grid, tokens, shift, quant, attn, sigmas, trajectory, step_seconds, mean_step_seconds,
 first_step_bitwise, peak_bytes, condition_seconds, cond_cache_hit, stage_seconds, spans, timing_log, load_counts, promote_counts, residency,
 te_freed_bytes, te_residency, te_pinned, dit_freed_bytes, dit_residency, dit_pinned,
-dit_load_mode, te_load_mode, image, png, png_bytes, latent_shape, lora, session`。
+dit_load_mode, te_load_mode, dit_resident_blocks, dit_total_blocks, image, png, png_bytes, latent_shape, lora, session`。
 `session.stages` 是分阶段显存账，出图/出片同一份阶段名（见下节"阶段机与角色契约"）：
 `dit_load / condition_load / condition / [lora_apply] / sampling / decode_load / decode`，
 出片侧在 `sampling` 内额外一个 `streams`。旧阶段名 `sampling_load` / `stepN` 已废弃。
@@ -670,6 +670,50 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
 - **不记提示词正文、参考图路径、LoRA 文件名**：账本要小、要能整份贴出来；那几样在 sidecar 里。
 - 写失败只落一条 warning，作业照常成功（账本是账，不是产物）；`timing.py` 只 import 标准库，
   不拖 GPU 库进启动链。
+
+### 实时计时日志（stderr，`core/perflog.py`）
+
+`spans` / `timings.jsonl` 是**事后**账本；定位"这一发慢在哪一段"不该先跑完再开 JSON。
+`perflog.PerfLog` 把同一本账**实时**打到 stderr（stdout 恒为一份 JSON 的口径不变），
+阶段一收尾就落一行；关键策略决策与资源占用走同一条通道：
+
+```
+[neolab] job=<id> stage=<分段名> seconds=<本段墙钟> peak_mib=<打点时显存峰值> t=<相对起点秒>s
+[neolab] job=<id> stage=<分段名> resources alloc_mib=... reserved_mib=... free_mib=... peak_mib=... t=...s
+[neolab] job=<id> strategy=<决策名> <k>=<v> ... t=<相对起点秒>s
+```
+
+- 行协议与 CLI `--progress` 同一条通道、同一 `[neolab]` 前缀；整行一次 write+flush，
+  多线程（服务进程的队列线程 / aiohttp 事件循环）不交错。值为 None 的键跳过
+  （判据缺席 ≠ 判据为 0）。
+- `stage=` 名字与 `spans` 同一本账：阶段机边界段（`load.dit_load` / `condition` / `sampling` /
+  `decode` / `settle` ...）、媒体核心的后处理段（`post.write_mp4` / `post.save_latents` /
+  `post.video_stats` / `post.sidecar` ...）、家族内部段（`family.load.te` / `family.condition.text_embeds` /
+  `family.decode.video_vae` / ...，家族经 `timing.span(options|assets, "<名>")` 打）。
+  `Timing(perf=...)` 每记一段 span 同步镜像一行 —— 账本与日志是同一本账的两个出口。
+- 作业级行：`job.start`（带 `queue=` 排队秒与 kind/family/quant/attn，t0 对齐入队时刻）、
+  `job.done`（整发墙钟 + family/steps/frames）、`job.failed`（错误码 + 一句话）。
+- **策略行**（`strategy=<决策名>`，不带 seconds）：关键决策当场落一行，"为什么走这条路"
+  不必事后翻 sidecar ——
+
+  | 决策 | 行上的键 |
+  | --- | --- |
+  | `load_mode` 流式档判定 | `role` / `mode=resident\|block_stream` / `source=env\|auto\|no-cuda\|est-failed` / 判据的数 `est_mib` / `margin_mib` / `usable_mib` |
+  | `partial_rebalance` partial 常驻重夹 | `role` / `budget_mib`（可用 − 余量）/ `resident_blocks` / `total_blocks` |
+  | `residency` 驻留落地 | `role` / `want` / `mode`（不一致 = 本发真降级，另带 `room_mib` / `need_mib`）/ `freed_gib` / `pinned` |
+  | `budget` 显存预算预估 | `tier` / `predicted_mib` / `usable_mib` / `over_mib` |
+  | `session_reuse` 会话复用 | `roles`（整组角色都没重读磁盘才落） |
+  | `promote` CPU 常驻升回 | `role` / `pinned` |
+  | `fragment_guard` / `pool_trim` | 真触发才落：`note` + 判据的数（缓存块 / 峰值 / 池占比） |
+  | `cond_cache` 条件缓存命中 | `hit=True` |
+
+- **资源行**（`stage=<分段名> resources`）：阶段边界上的占用账 —— `alloc_mib` / `reserved_mib` /
+  `free_mib` / `peak_mib`；有宿主驻留时另带 `cpu_resident_mib` / `host_shadow_mib`。
+  全零账（无卡会话）不落行。
+- 开关：`NEO_PERF_LOG=0|false|off|no` 关掉（默认开）；关掉时零 stderr 输出。
+  写失败（流坏了）落一条 warning 后静默，不砸作业。
+- HTTP 服务（`neolab serve`）另有一条**每请求访问行**（aiohttp 中间件）：
+  `[neolab] http <METHOD> <path> status=<n> [<ms>]`；`/engine/health` 高频探测不进日志。
 
 
 ## 会话复用（缓存键与动态显存调度）
@@ -737,10 +781,20 @@ CPU 档的 pinned 缓冲由 `quant/mount.py` 的**宿主影子表**常驻复用�
 给家族声明的可流式角色（`FamilySpec.stream_roles`，默认 dit/te）定档——放得下 = `resident`
 （整副驻卡，旧行为），放不下 = `block_stream`（块组留宿主内存、前向逐块上卡/归还，峰值 ≈
 单块 + 激活；基座 `quant/streaming.py`，与 MiniMaxH3 常开的流式同构）。**降档是显式落账的**：
-实际档位写 `metrics.dit_load_mode` / `metrics.te_load_mode`（`null` = 本发没走核心决策）。
+实际档位写 `metrics.dit_load_mode` / `metrics.te_load_mode`（`null` = 本发没走核心决策；
+流式档可为 `block_stream` 或 `partial_stream(K/N)`，见下段）。
 流式档角色与驻留政策的交互：`vram` 兑现不了（整副放不放得下正是流式的前提）→ 落 `cpu` 账且
 `freed` 记 0（没搬张量不报"省了显存"）；布局（常驻小块在卡 + 块组在宿主 + hook）本身就是
 可复用状态，`promote_roles` 对流式档跳过（整副升回 = 块组全上卡，流式失去意义）。
+
+partial residency（2026-12-11，MiniMax-H3 int8 起）：流式档不再二选一。核心把
+`<role>_resident_budget_mib = usable_mib − margin`（与门禁同一余量口径）传给家族；家族按
+组实算字节（`resident_bytes`，不用整副均值）选常驻前缀 K/N，余块仍走流式 hook。落账：
+`metrics.dit_load_mode=partial_stream(K/N)`、`dit_resident_blocks` / `dit_total_blocks`；
+每个 job 起点核心按**当前形状**重算预算并 `rebalance`（先降后升，K 不跨足迹粘住），
+解码前 `keep_role` 只把常驻子集落 CPU、下一发升回同一子集（流式块本来就在宿主）。
+预算缺失（家族不消费该键）= 保守全流（旧行为）。控制器只搬权重位置，不改计算顺序/dtype
+（驻留/流式/partial 三档逐位同）。
 验证用强制开关（不进请求契约）：`NEO_DIT_STREAM` / `NEO_TE_STREAM` = `1` 强制流式、`0` 强制驻卡、
 未设 = 自动。流式常开自管的家族（视频家族）声明 `stream_roles=()` 排除在决策外。
 margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定；krea2 试点：图像足迹下驻卡 DiT 瞬态
