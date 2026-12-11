@@ -35,6 +35,7 @@ PRIVATE_WHITELIST = {
     ("tests/test_model_minimaxh3_units.py", "_DIT_RESIDENT_HEADROOM_MIB"),
     ("tests/test_model_minimaxh3_units.py", "_h3_sampling_tokens"),
     ("tests/test_model_minimaxh3_units.py", "_h3_stream_margin"),
+    ("tests/test_model_minimaxh3_units.py", "_h3_transient_mib"),
     # test_h3_dwd 是 dwd.py 内部公式专测（窗/全局注意力索引、rope/rotate 与
     # LakonLab 参照逐式对拍）——取私有名正是该测的目的
     ("tests/test_h3_dwd.py", "_global_rows"),

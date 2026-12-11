@@ -124,10 +124,14 @@ class EngineSession:
         """显存预算**预估提醒**（原 `check_budget` 门槛已降级：不是门槛，永不拒绝）。
 
         预估口径按档取：`budget_by_quant[quant]`（该档开窗实测峰），缺档回退
-        `budget_peak_mib` 标量。可用口径 = 驱动空闲 + 进程内缓存块（缓存块本进程可复用，
-        ComfyUI `get_free_memory` 同账）。预估 > 可用时落 `info["budget_advisory"]`，
-        **每会话只落一次**：分阶段装载的中途时刻是"自家驻留峰值"，空闲天然低于预估，
-        逐次比会误报（旧门槛只在首装执法的同款理由）。probe 每次刷新进 `info["budget_probe"]`。
+        `budget_peak_mib` 标量；家族钩子 `budget_transient_mib(options)` 再加**形状感知
+        瞬态项**（激活随分辨率/帧数变，ComfyUI `estimate_memory` 同概念）：预估 = 档基准 +
+        瞬态项，钩子缺席/None = 0（档基准自足）。钩子的形状输入走 options 的
+        width/height/frames（出图/出片两侧核心都已注入；预装载路径无形状 = 0）。
+        可用口径 = 驱动空闲 + 进程内缓存块（缓存块本进程可复用，ComfyUI `get_free_memory`
+        同账）。预估 > 可用时落 `info["budget_advisory"]`，**每会话只落一次**：分阶段装载的
+        中途时刻是"自家驻留峰值"，空闲天然低于预估，逐次比会误报（旧门槛只在首装执法的
+        同款理由）。probe 每次刷新进 `info["budget_probe"]`。
 
         执法语义已移交运行期：显存不够不再是装载前拒绝，而是 CUDA OOM 由 `run_guarded`
         落诊断 + 完整卸载（`vram_oom`）。提醒给 Studio/向导做"这族这档大概率跑不动"的
@@ -137,10 +141,19 @@ class EngineSession:
             return None
         probe = self.probe_vram()
         self.info["budget_probe"] = probe
-        tier = str((options or {}).get("quant") or "")
-        predicted = int((getattr(spec, "budget_by_quant", None) or {}).get(
+        opts = options or {}
+        tier = str(opts.get("quant") or "")
+        base = int((getattr(spec, "budget_by_quant", None) or {}).get(
             tier, spec.budget_peak_mib))
+        transient = 0
+        hook = getattr(spec, "budget_transient_mib", None)
+        if callable(hook):
+            declared = hook(opts)
+            transient = int(declared) if declared else 0
+        predicted = base + transient
         result = {"tier": tier, "predicted_peak_mib": predicted,
+                  "base_peak_mib": base, "transient_mib": transient,
+                  "shape": {k: opts[k] for k in ("width", "height", "frames") if k in opts},
                   "usable_mib": probe["usable_mib"], "driver_free_mib": probe["driver_free_mib"],
                   "over_mib": predicted - probe["usable_mib"]}
         if not self.info.get("budget_advised"):

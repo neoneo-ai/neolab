@@ -365,6 +365,22 @@ def _h3_sampling_tokens(frames, height, width):
     return latent_t * (height // 16) * (width // 16) // 4
 
 
+def _h3_transient_mib(options):
+    """形状感知瞬态项（MiB，`FamilySpec.budget_transient_mib` 钩子）：采样瞬态 = tokens ×
+    斜率 × 安全系数（与流式余量钩子同一线性模型，2026-12-10 四足迹标定）。形状缺失 →
+    None（核心回退 0：档基准自足）。这里**没有**越界哨兵——advisory 永是提醒不是门槛，
+    越界线性外推只影响预估值；"永不驻留"哨兵归 `_h3_stream_margin`（驻留门禁可以
+    永不满足，预估不行）。"""
+    opts = options or {}
+    frames = int(opts.get("frames") or 0)
+    height = int(opts.get("height") or 0)
+    width = int(opts.get("width") or 0)
+    if not frames or not height or not width:
+        return None
+    tokens = _h3_sampling_tokens(frames, height, width)
+    return int(_DIT_TRANSIENT_SLOPE_MIB_PER_MTOK * (tokens / 1e6) * _DIT_TRANSIENT_SAFETY)
+
+
 def _h3_stream_margin(role, options):
     if role != "dit":
         return None
@@ -377,8 +393,7 @@ def _h3_stream_margin(role, options):
     tokens = _h3_sampling_tokens(frames, height, width)
     if tokens > _DIT_RESIDENT_TOKEN_CAP:
         return _DIT_NEVER_RESIDENT_MIB
-    transient = _DIT_TRANSIENT_SLOPE_MIB_PER_MTOK * (tokens / 1e6) * _DIT_TRANSIENT_SAFETY
-    return _DIT_RESIDENT_HEADROOM_MIB + int(transient)
+    return _DIT_RESIDENT_HEADROOM_MIB + (_h3_transient_mib(options) or 0)
 
 
 def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=None):
@@ -1338,6 +1353,8 @@ MINIMAXH3 = register(FamilySpec(
     # + 头寸，按足迹门禁（证据 reports/perf/）。
     stream_roles=("dit",),
     stream_margin_mib=_h3_stream_margin,
+    # advisory 形状感知（与流式余量同一瞬态模型）：预估 = 档基准 + tokens×斜率×安全系数
+    budget_transient_mib=_h3_transient_mib,
     # TE 块组跨发住宿主内存（流式 hook），编完卸是白扔；DiT 解码前落 CPU（dit_residency
     # "cpu" = pinned 宿主影子，下一发升回不重读磁盘）；流式档下该政策位只是落账（hook
     # 布局本就是可复用状态，keep_role 不搬张量）。

@@ -100,6 +100,35 @@ def test_cpu_session_advisory_and_guard_are_noop():
     assert session.fragmentation_guard() is False
 
 
+def test_advisory_transient_hook_shapes_prediction(card):
+    """形状感知瞬态项（借 ComfyUI `estimate_memory` 的概念）：预估 = 档基准 + 钩子值，
+    基准/瞬态/形状分键落账（Studio 读 sidecar 展示）；over_mib 按合成预估算。"""
+    card["free"] = 1000 * 2**20
+    session = EngineSession(device="cuda")
+    spec = fake_spec(budget=18000, by_quant={"int8": 15000})
+    spec.budget_transient_mib = lambda opts: 2500
+    result = session.budget_advisory(spec, {"quant": "int8", "width": 832, "height": 1216})
+    assert result["predicted_peak_mib"] == 15000 + 2500
+    assert result["base_peak_mib"] == 15000          # 按档基准（不是标量 18000）
+    assert result["transient_mib"] == 2500
+    assert result["shape"] == {"width": 832, "height": 1216}
+    assert result["over_mib"] == 15000 + 2500 - 1000
+    assert session.info["budget_advisory"]["predicted_peak_mib"] == 17500
+
+
+def test_advisory_transient_hook_none_and_absent_fall_back_to_base(card):
+    """钩子给 None（形状缺失）/ 家族没挂钩子 = 瞬态项 0：档基准自足，行为与既往逐条一致。"""
+    card["free"] = 20 * GiB
+    session = EngineSession(device="cuda")
+    spec = fake_spec(budget=18000)
+    spec.budget_transient_mib = lambda opts: None
+    result = session.budget_advisory(spec, {"quant": "bf16"})
+    assert result["predicted_peak_mib"] == 18000 and result["transient_mib"] == 0
+    assert result["shape"] == {}                     # options 无形状键：不落 shape
+    bare = EngineSession(device="cuda")
+    assert bare.budget_advisory(fake_spec(budget=18000))["predicted_peak_mib"] == 18000
+
+
 # ---------------------------------------------------------------- 2 碎片守卫
 def test_fragmentation_guard_threshold(card):
     """缓存块 > 25% × 总可用 → 交还段（empty_cache）；不到阈值不清（清不是免费的）。"""

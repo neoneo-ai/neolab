@@ -82,6 +82,11 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
     """
 
     v = validate(req, spec)
+    options = dict(options or {})
+    # 请求形状进装载 options（足迹感知钩子的输入：流式余量 / 预算 advisory 瞬态项；
+    # cache_key 白名单不吃它们——与出片侧同口径，core/video.py）
+    options.setdefault("width", req.width)
+    options.setdefault("height", req.height)
     runner = StageRunner(req, spec, session, paths, options=options, progress=progress,
                          loras=v["lora"])
     # 角色集（含"无参考不装 VAE"的显存账）由家族声明，阶段机裁剪。装载顺序按家族声明切：

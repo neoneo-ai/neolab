@@ -675,10 +675,14 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
 显存预算是**预估提醒，不是门槛**（动态感知版；与 ComfyUI 装载/逐出策略的对标见
 `reports/engine-core/comfyui-loading-comparison.md`）：会话首次装载前 `budget_advisory` 探测实时显存账
 （`info["budget_probe"]`：驱动空闲 + 进程内缓存块 + allocated/reserved），预估按档取家族
-`budget_by_quant[quant]`（缺档回退 `budget_peak_mib` 标量），预估 > 可用时把
-`info["budget_advisory"]` 落进会话（**每会话一次**，Studio 读 sidecar 做提醒展示）——
-**永不拒绝**。不做门槛的理由：静态阈值看不见其他进程占用、分辨率驱动的激活需求与碎片状态；
-不够显存的真实出口是运行期 `vram_oom`（结构化诊断 + 完整卸载，不重试）。
+`budget_by_quant[quant]`（缺档回退 `budget_peak_mib` 标量），再加家族钩子
+`budget_transient_mib(options)` 的**形状感知瞬态项**（激活随分辨率/帧数变，ComfyUI
+`estimate_memory` 同概念；形状输入走 options 的 width/height/frames，出图/出片两侧核心都注入；
+钩子缺席/None = 0，档基准自足），预估 > 可用时把
+`info["budget_advisory"]` 落进会话（**每会话一次**，Studio 读 sidecar 做提醒展示；键形含
+`base_peak_mib` / `transient_mib` / `shape` 分账）——**永不拒绝**。不做门槛的理由：静态阈值看不见
+其他进程占用、分辨率驱动的激活需求与碎片状态；不够显存的真实出口是运行期 `vram_oom`
+（结构化诊断 + 完整卸载，不重试）。
 
 运行期两件执法（ComfyUI 同口径）：
 - **碎片守卫**（`fragmentation_guard`，两道边界）：进程内缓存块（reserved − allocated）
@@ -732,7 +736,17 @@ CPU 档的 pinned 缓冲由 `quant/mount.py` 的**宿主影子表**常驻复用�
 可复用状态，`promote_roles` 对流式档跳过（整副升回 = 块组全上卡，流式失去意义）。
 验证用强制开关（不进请求契约）：`NEO_DIT_STREAM` / `NEO_TE_STREAM` = `1` 强制流式、`0` 强制驻卡、
 未设 = 自动。流式常开自管的家族（视频家族）声明 `stream_roles=()` 排除在决策外。
-margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定）。
+margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定；krea2 试点：图像足迹下驻卡 DiT 瞬态
+≤250 MiB，默认余量已 ~12x 保守，四族斜率标定欠专用探针口径——sidecar 阶段快照看不见步中真峰，
+`reports/perf/p2_prefetch_krea2_20261210.json` §p3_methodology_finding）。
+
+流式预取档（`prefetch=True` 或 `NEO_STREAM_PREFETCH=1`，默认关，不进请求契约）：组 i 计算期间
+组 i+1 的权重在专用 copy stream 上从 pinned 宿主 staging 异步 DMA 上卡（双流 + event，借
+ComfyUI WF `model_prefetch` 的"单块前瞻"概念）。**峰值 ≈ 两组权重 + 激活**（比同步档多一组块，
+krea2 实测 +842 MiB；余量未含预取项前小卡慎开）。纯搬运优化：数值路径零改动，验收判据 = PNG
+逐位同（krea2 256² 实测：预取 == 同步 == 驻卡逐位，warm 步时 0.98→0.59 s ≈ 1.66x，第一发付
+一次性 pinned staging 冷启动 ~2 s、连发摊薄；证据 `reports/perf/p2_prefetch_krea2_20261210.json`）。
+默认关的原因：收益已实测但峰值头寸未进门禁余量、冷启动成本未标定——待标定批次定默认值。
 
 池政策：一发之内卸角色**不** `empty_cache()`（CUDA 段留给下一阶段与下一发复用；
 Windows 无 `expandable_segments`，每发重建段 = 采样期 `reserved` 涨到 2x、`free` 归 0），

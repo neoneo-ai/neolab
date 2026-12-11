@@ -373,6 +373,13 @@ class FamilySpec:
     # 值必须**开窗实测**（reserved 峰 + 余量）：advisory 不是门槛，但假数字会让提醒失信，
     # Studio 靠它预估"这张卡跑不跑得动这一族这一档"。
     budget_by_quant: dict = field(default_factory=dict)
+    # ---- 形状感知瞬态项钩子（advisory 形状感知，借 ComfyUI `estimate_memory` 的概念）----
+    #   budget_transient_mib(options) -> MiB | None —— None/无钩子 = 0（档基准自足，行为不变）。
+    # `session.budget_advisory` 的预估 = 档基准 + 本钩子值：激活随分辨率/帧数变化的线性模型是
+    # 家族知识（与 `stream_margin_mib` 同构：核心不写形状词表，R1）。钩子值是家族对"该形状
+    # 采样瞬态（非权重开销）"的预估；档基准的实测足迹通常是典型形状，钩子值给相对该基准的
+    # 增量（瞬态可忽略的族给 None）。advisory 永是提醒不是门槛：越界形状只抬预估、不拒请求。
+    budget_transient_mib: Callable | None = None
     # ---- 条件缓存键钩子（性能对标 2026-12-10）：家族声明"什么决定条件产出" ----
     #   condition_cache_key(req, paths, options) -> str | None —— None = 本发不缓存。
     # 阶段机在装条件角色**之前**查会话级缓存（`session.cond_cache`，LRU）：命中即跳过

@@ -199,6 +199,17 @@ def test_stage_names_are_the_shared_contract():
     assert "te" in session.loaded[1] and "vae" not in session.loaded[1]
 
 
+def test_both_media_cores_inject_shape_into_load_options():
+    """出图/出片两侧都要把请求形状注入装载 options（足迹感知钩子的输入：流式余量 /
+    预算 advisory 瞬态项；cache_key 白名单不吃它们）。一侧漏注入 = 钩子在那侧读不到
+    形状，advisory/余量静默退档基准——注入是调用点契约，形状缺失时钩子回退是家族的事。"""
+    for media, keys in (("image.py", ('"width"', '"height"')),
+                        ("video.py", ('"width"', '"height"', '"frames"'))):
+        src = (ROOT / f"src/neolab/core/{media}").read_text(encoding="utf-8")
+        for key in keys:
+            assert f"setdefault({key}" in src, f"{media} 未注入形状键 {key}"
+
+
 def test_condition_before_dit_order_is_the_te_first_contract():
     """meta 骨架家族（condition_before_dit=True，如 krea2）走"条件先装"：TE 编码→卸 TE→
     再装 DiT，避免 DiT+TE 同驻顶高 allocated 峰值（krea2 实测 22G→目标 13G）。出图/出片核心

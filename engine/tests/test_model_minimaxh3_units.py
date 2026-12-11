@@ -409,3 +409,30 @@ def test_h3_stream_margin_footprint_model():
     # 真开销 ~388，溢页元凶是并发抢显存）；≥32G 卡放行；并发上卡 = 决策时刻可用下降自动降档
     assert bench + 19_998 <= 22_839
     assert bench + 19_998 <= 46_000
+
+
+def test_h3_transient_mib_advisory_hook():
+    """advisory 形状感知瞬态项（`FamilySpec.budget_transient_mib` 钩子）：与流式余量
+    同一线性模型（margin = 头寸 + 瞬态）；缺形状 → None（核心回退 0）；**无越界哨兵**
+    ——advisory 永是提醒不是门槛，越界只抬预估（哨兵归流式余量钩子）。"""
+    from neolab.families.minimaxh3 import (_DIT_RESIDENT_HEADROOM_MIB,
+                                           _h3_stream_margin, _h3_transient_mib)
+
+    assert _h3_transient_mib({}) is None
+    assert _h3_transient_mib({"width": 480, "height": 256}) is None    # 缺 frames
+    bench_opts = {"width": 480, "height": 256, "frames": 56}
+    mid_opts = {"width": 672, "height": 352, "frames": 73}
+    t_bench, t_mid = _h3_transient_mib(bench_opts), _h3_transient_mib(mid_opts)
+    assert 0 <= t_bench < t_mid                                        # 随 token 数单调
+    # 与流式余量钩子共用同一真源：cap 内的 margin = 头寸 + 瞬态
+    assert _h3_stream_margin("dit", bench_opts) == _DIT_RESIDENT_HEADROOM_MIB + t_bench
+    # 越界形状：流式余量给哨兵，advisory 瞬态项仍是有限预估（线性外推，只影响提醒值）
+    over = {"width": 3840, "height": 2160, "frames": 362}
+    assert _h3_transient_mib(over) is not None and _h3_transient_mib(over) > t_mid
+
+
+def test_h3_spec_declares_transient_hook():
+    """h3 家族声明把瞬态模型接进 advisory（预估 = 档基准 + tokens×斜率×安全系数）。"""
+    from neolab.families.minimaxh3 import MINIMAXH3, _h3_transient_mib
+
+    assert MINIMAXH3.budget_transient_mib is _h3_transient_mib

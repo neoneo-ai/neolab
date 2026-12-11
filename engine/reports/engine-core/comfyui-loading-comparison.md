@@ -290,3 +290,21 @@ pipeline.py:126-130「DiT 先行家族不触发」）按实测修订——DiT �
   ⇒ WDDM 溢页 ⇒ 逐 GEMM 走 PCIe）。
 - 证据：`reports/M6_fix_q21.json`、`reports/M6_fix_krea2.json` + `reports/samples/M6_fix_*`
   （本地，gitignore 惯例）；探针 `reports/scratch/PROBE_{ctrl,m21,2097,kf,fix}.json`（本地）。
+
+## 8. §4 借鉴点落地状态（2026-12-10 补记）
+
+| §4 项 | 状态 | 落点与证据 |
+|---|---|---|
+| 1 阶段边界碎片守卫 | ✅ 已落地 | `session.fragmentation_guard` 两道边界（`pre_dit_load` / `post_condition`）；§7.1/§7.4 实测 |
+| 2 形状感知装载预算 | ✅ 机制已落地 | `FamilySpec.budget_transient_mib(options)` 钩子 + 出图/出片两侧核心注入 width/height/frames；advisory 预估 = 档基准 + 瞬态项（`base_peak_mib`/`transient_mib`/`shape` 分账）。h3 首发声明（与流式余量共用 2026-12-10 标定模型）；其余四族斜率待专用探针标定（sidecar 阶段快照看不见步中真峰，见 `reports/perf/p2_prefetch_krea2_20261210.json` §p3） |
+| 3 TE 常驻 CPU warm 缓存 | ✅ 已落地 | `te_residency`/`dit_residency` 三档（off/cpu/vram）+ pinned 宿主影子表；§7.3 实测 cpu = 连发甜点（12.9 s/发 vs off 20.7 s） |
+| 4 OOM 诊断钩子 | ✅ 已落地 | `session.run_guarded`：OOM = probe + `memory_summary_tail` 落 details + 完整卸载（`vram_oom`），不重试 |
+| 5 空闲口径对齐 | ✅ 已落地 | `session.probe_vram`：驱动空闲 + 进程内缓存块（ComfyUI `get_free_memory` 同账） |
+
+另：§5「权重 patching 流式装载不借鉴」的原判断已被 2026-12-07 推翻落地（块级流式自动降档，
+`reports/engine-core/block-streaming-image-families.md`）；其上再借 ComfyUI WF `model_prefetch`
+的"单块前瞻 DMA 重叠"概念（只借概念不借实现）= 流式预取档（`NEO_STREAM_PREFETCH`，默认关）：
+krea2 256² 实测 warm 步时 0.98→0.59 s（~1.66x）、PNG 逐位同、峰值 +1 组块（+842 MiB）——
+`reports/perf/p2_prefetch_krea2_20261210.json`。同窗勘定：M6_fix 时代 256²/portrait 基线
+（`e6713266…`）产於 12/7 venv 升级（torch 2.13→2.15、transformers→5.26）之前，当前参照重立为
+`500c9704…`（当日 4 腿逐位同）；升级后数值线自洽（512²/apple 对 12/7 parity 记录逐位复现）。

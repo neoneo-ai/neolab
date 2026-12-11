@@ -4,6 +4,9 @@ dtype 宽折算每参数 2 字节：plain bf16 件不翻倍、fp32 减半、1 �
 
 真实设备搬运（CPU↔GPU）与 int8 直挂 QT 的逐位对账要真卡，归 GPU 验收
 （reports/ 的流式档实测），不在 fast lane。这里只钉住家族中立的接线逻辑与估计口径。
+
+预取档（`prefetch=True` / `NEO_STREAM_PREFETCH=1`）：非 CUDA 目标退同步路径（CPU 件钉回退
+契约）；双流机制的逐位一致要真卡，`gpu` 件在真卡上跑常驻/同步/预取三跑对拍。
 """
 import sys
 from pathlib import Path
@@ -11,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+import pytest  # noqa: E402
 import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
@@ -81,6 +85,81 @@ def test_place_streaming_single_module_attr():
     m = _Tiny(2)
     handles = place_streaming(m, "cpu", ("first",))
     assert len(handles) == 2                  # 单组 × 2
+    remove_streaming(handles)
+
+
+def test_prefetch_on_cpu_degrades_to_sync_path():
+    """预取只对 CUDA 目标有意义（非 CUDA 搬运是 no-op）：显式参数在 CPU 上退同步路径，
+    handle 契约不变（每组 2 个）、数值路径不变——优化开关的失手模式是"没提速"，不是"算错"。"""
+    torch.manual_seed(0)
+    a, b = _Tiny(3), _Tiny(3)
+    b.load_state_dict(a.state_dict())
+    handles = attach_streamed_groups(list(b.blocks), device="cpu", buffer_device="cpu",
+                                     prefetch=True)
+    assert len(handles) == 6
+    x = torch.randn(2, 8)
+    with torch.no_grad():
+        assert torch.equal(a(x), b(x))
+    remove_streaming(handles)
+
+
+def test_prefetch_env_switch_ignored_without_cuda(monkeypatch):
+    """`NEO_STREAM_PREFETCH=1` 在无 CUDA 的环境同样退同步路径（验证口径与
+    `NEO_<ROLE>_STREAM` 一致：开关只影响搬运策略，不影响接线契约）。"""
+    monkeypatch.setenv("NEO_STREAM_PREFETCH", "1")
+    torch.manual_seed(0)
+    a, b = _Tiny(3), _Tiny(3)
+    b.load_state_dict(a.state_dict())
+    handles = place_streaming(b, "cpu", ("blocks",))     # 不给显式参数：环境开关说了算
+    assert len(handles) == 6
+    x = torch.randn(2, 8)
+    with torch.no_grad():
+        assert torch.equal(a(x), b(x))
+    remove_streaming(handles)
+
+
+@pytest.mark.gpu
+def test_prefetch_streaming_matches_sync_and_resident_on_cuda():
+    """预取档 GPU 逐位对拍（纯搬运优化契约）：同权重下常驻 / 同步流式 / 预取流式三跑、
+    各连发两遍（第一遍冷 staging，第二遍 pinned 复用 + 上一遍滞留 event 的消费路径），
+    输出逐位一致。真卡才跑得了（双流 + pinned + event 全在 CUDA 侧）。"""
+    torch.manual_seed(0)
+    ref = _Tiny(4)
+    sd = {k: v.clone() for k, v in ref.state_dict().items()}
+    ref.cuda()
+    x = torch.randn(2, 8, device="cuda")
+    with torch.no_grad():
+        resident = [ref(x) for _ in range(2)]
+
+    for mode, attach in (("sync", lambda m: place_streaming(m, "cuda", ("blocks",))),
+                         ("prefetch", lambda m: place_streaming(m, "cuda", ("blocks",),
+                                                                prefetch=True))):
+        m = _Tiny(4)
+        m.load_state_dict(sd)
+        handles = attach(m)
+        with torch.no_grad():
+            outs = [m(x) for _ in range(2)]
+        remove_streaming(handles)
+        for i in range(2):
+            assert torch.equal(outs[i], resident[i]), f"{mode} 第 {i} 遍与常驻不一致"
+
+
+@pytest.mark.gpu
+def test_prefetch_env_switch_drives_cuda_path(monkeypatch):
+    """`NEO_STREAM_PREFETCH=1` 在真卡上走预取路径（不给显式参数）：数值与常驻逐位同。"""
+    monkeypatch.setenv("NEO_STREAM_PREFETCH", "1")
+    torch.manual_seed(0)
+    ref = _Tiny(3)
+    sd = {k: v.clone() for k, v in ref.state_dict().items()}
+    ref.cuda()
+    x = torch.randn(2, 8, device="cuda")
+    with torch.no_grad():
+        expect = ref(x)
+    m = _Tiny(3)
+    m.load_state_dict(sd)
+    handles = place_streaming(m, "cuda", ("blocks",))
+    with torch.no_grad():
+        assert torch.equal(m(x), expect)
     remove_streaming(handles)
 
 
