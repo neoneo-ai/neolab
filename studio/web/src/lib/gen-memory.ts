@@ -26,7 +26,8 @@ export const GEN_MEMORY_COALESCE_MS = 400;
 const SEED_KEYS = [
   "family", "models", "loras", "width", "height", "steps", "cfg", "seed", "shift",
   "sampler", "scheduler", "attn", "quant", "negative",
-  "fps", "frames", "duration", "tae", "upscale", "audio", "keyframe_noise",
+  "fps", "frames", "duration", "tae", "upscale", "audio", "keyframe_noise", "plato_key",
+  "step_cache", "step_cache_threshold",
 ] as const;
 
 export interface GenStore {
@@ -69,12 +70,13 @@ export function sanitizeGenSeed(raw: unknown): GenParamSeed {
   for (const key of SEED_KEYS) {
     const v = src[key];
     if (v === undefined || v === null) continue;
-    if (key === "family" || key === "sampler" || key === "scheduler" || key === "attn" || key === "quant") {
+    if (key === "family" || key === "sampler" || key === "scheduler" || key === "attn" || key === "quant" || key === "step_cache") {
       const s = String(v);
       if (s) (out as Record<string, unknown>)[key] = s;
       continue;
     }
     if (key === "negative") { out.negative = String(v); continue; }
+    if (key === "plato_key") { out.plato_key = String(v); continue; }
     if (key === "tae" || key === "audio") {
       if (typeof v === "boolean") (out as Record<string, unknown>)[key] = v;
       continue;

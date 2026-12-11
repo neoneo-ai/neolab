@@ -424,6 +424,11 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
   if (loras && loras.length) out.loras = loras;
   // 注意力档出图出片都认（VideoRequest 也有 attn 键）：没存过落契约默认 flex
   out.attn = str("attn", "flex");
+  // TeaCache 步间缓存（出图出片请求都带）：档没存过落 off；阈值 0 = 家族默认档，不占格
+  const sc = str("step_cache", "");
+  if (sc) out.step_cache = sc;
+  const sct = num("step_cache_threshold", 0);
+  if (sct) out.step_cache_threshold = sct;
   if (video) {
     const fv = pos("fps");
     if (fv) out.fps = fv;
@@ -434,6 +439,9 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
     out.upscale = num("upscale", 0);
     out.audio = bool("audio", true);
     out.keyframe_noise = num("keyframe_noise", 0.999);
+    // Plato Keys donor 投影（出片专属，能力位门控在 composer/页面）：空 = 生产目标塔，不落盘
+    const pk = str("plato_key", "");
+    if (pk) out.plato_key = pk;
   }
   return out;
 }

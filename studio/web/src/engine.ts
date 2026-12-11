@@ -189,6 +189,9 @@ export interface Manifest {
     /** 注意力档词表（引擎按环境探测透出：缺 sageattention / sol_attn 的机器看不到那两档）；
      *  第一项 = 引擎缺省口径（attn_modes[0]，各家都是 flex） */
     attn_modes?: string[];
+    /** TeaCache 步间缓存词表（off/tea）+ 家族默认阈值（0 = 请求与家族都给不出 >0 就显式拒） */
+    step_cache_modes?: string[];
+    step_cache_default_threshold?: number;
     latent?: Record<string, number>;
   }>;
   capabilities: Record<string, Record<string, boolean>>;

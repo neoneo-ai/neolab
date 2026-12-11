@@ -29,7 +29,7 @@ export const EN: Record<string, string> = {
   "模型": "Models",
   "已存 · 不在候选": "Saved · not in list",
   "内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格；DiT 按模式的变体在下方提示）": "Kernel overrides: family + per-role weights + LoRA (only the fields you changed are sent; the mode's DiT variant is hinted below)",
-  "宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示": "width / height / fps / steps / CFG / seed / shift / sampler / scheduler / attention / DiT precision / anchor noise / TAE / upscale / audio track / negative prompt",
+  "宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 步间缓存 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示": "width / height / fps / steps / CFG / seed / shift / sampler / scheduler / attention / DiT precision / step cache / anchor noise / TAE / upscale / audio track / negative prompt",
   "生成参数读取中…": "Loading generation parameters…",
   "家族 {0} · {1}×{2}": "family {0} · {1}x{2}",
   "自定义尺寸（64~2048，全部 32 对齐）": "Custom size (64–2048, aligned to 32)",
@@ -519,6 +519,8 @@ export const EN: Record<string, string> = {
   "自动": "Auto",
   "自动（家族默认 · {0}）": "Auto (family default · {0})",
   "自动（家族默认）": "Auto (family default)",
+  "自动（完整塔）": "Auto (full tower)",
+  "空 = 完整条件塔编码（最准，装载慢吃显存）；选 key = 小号 donor 塔 + 投影冒充完整塔（省显存提速，画质轻微漂移）；donor 塔由 key 元数据记录、自动装载，文本编码器格不用动": "Empty = encode with the full condition tower (most accurate, slower to load, more VRAM); pick a key = small donor tower + projection impersonating the full tower (saves VRAM and time, slight quality drift); the donor tower is recorded in the key metadata and loaded automatically - leave the text encoder slot alone",
   "自定义（在参数里改宽高）": "Custom (set width and height in the params)",
   "自建卡最多 {0} 张，先删一张": "At most {0} custom cards - delete one first",
   "自建卡片": "Custom card",
@@ -1512,8 +1514,8 @@ export const EN: Record<string, string> = {
   "文件名标记 {0}（与 header 不吻合）": "Filename marker {0} (doesn't match the header)",
   "nvfp4（Blackwell fp4 直算）": "nvfp4 (Blackwell fp4 GEMM)",
   "bf16（反量化后前向）": "bf16 (dequantized forward pass)",
-  "宽 / 高 / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提示":
-    "Width / height / steps / CFG / seed / shift / sampler / scheduler / attention / DiT format / negative prompt",
+  "宽 / 高 / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 步间缓存 / 负向提示":
+    "Width / height / steps / CFG / seed / shift / sampler / scheduler / attention / DiT format / step cache / negative prompt",
   "引擎签名：{0} · 前缀归一后仍无匹配家族（不是文件名问题），选进请求体显式拒绝":
     "Engine signature: {0} - no family matches the keys even after ComfyUI prefix normalization; picking this file into a request is refused",
   /* ---- M16 续 · LoRA 家族过滤（引擎 header 键签名） ---- */
@@ -1909,9 +1911,12 @@ export const EN: Record<string, string> = {
   "加速 Adapter": "Acceleration adapter",
   "VDN 档（8 步蒸馏补丁）": "VDN stage (8-step distill patch)",
   "扩展（加速 Adapter）": "Extras (acceleration adapter)",
+  "扩展（donor 投影）": "Extras (donor projection)",
   "扩展（可选档）": "Extras (optional)",
   "加速 adapter 是可选扩展：默认不占这一屏；空着 = 基座直跑":
     "The acceleration adapter is an optional extra: folded away by default; an empty adapter means the base model runs as-is",
+  "donor 投影是可选扩展：默认不占这一屏；空着 = 完整条件塔":
+    "Donor projection is an optional extra: folded away by default; empty means the full condition tower runs",
   "可选扩展默认不占这一屏，点开才摆": "Optional extras stay off this screen by default; tick to expand",
   "本机没有这一家的加速 adapter（loras/ 目录 · 引擎按 header 键判族）· 空着 = 基座直跑":
     "No acceleration adapter for this family on this machine (loras/ dir · family judged by header keys) · empty means the base model runs as-is",
@@ -1927,4 +1932,25 @@ export const EN: Record<string, string> = {
   "加速 adapter 不支持全参考模式：已切回可用模式": "The acceleration adapter does not support the full-reference mode; switched back to an available mode",
   "加速 adapter 不支持全参考模式：去掉 adapter 或换文生视频 / 首尾帧":
     "The acceleration adapter does not support full-reference generation: remove the adapter or switch to text-to-video / first-last-frame",
+  /* ---- TeaCache 步间缓存（出图出片参数面板） ---- */
+  "关（跑满步）": "Off (run every step)",
+  "tea（跳步复用上一速度场）": "TeaCache (skip steps, reuse the last velocity field)",
+  "off = 跑满步（数值逐位同既往）；tea = 输入侧漂移累积过阈值就跳步、复用上一速度场（提速，画质轻微漂移）":
+    "off = every step runs (bitwise-identical to before); tea = once input-side drift accumulates past the threshold, a step is skipped and the previous velocity field is reused (faster, slight quality drift)",
+  "步间缓存": "Step cache",
+  "缓存阈值": "Cache threshold",
+  "0 = 家族默认档 {0}": "0 = family default {0}",
+  /* ---- 参数面板分组（采样 / 显存与加速 / 出片 / 提示词） ---- */
+  "显存与加速": "VRAM & speed",
+  "donor 投影": "Donor projection",
+  "步数是线性的速度杆（少一步快一步）；CFG / shift / 采样核 / 调度器 管画质与收敛；种子是复现（0 = 不固定）":
+    "Steps is the linear speed lever (one fewer step, one faster); CFG / shift / sampler / scheduler govern quality and convergence; seed is reproducibility (0 = not fixed)",
+  "DiT 档与注意力管显存（权号码制、注意力实现）；步间缓存（TeaCache）管速度（跳步复用上一速度场）；donor 投影在「模型家族」的扩展档里":
+    "DiT format and attention govern VRAM (weight quant, attention implementation); the step cache (TeaCache) governs speed (skips steps, reusing the last velocity field); donor projection lives in the model family panel's extras",
+  "fps 与音轨管成片形态，一行摆下（一般不改）；帧数与时长在「时长」chip 里选秒数（帧数按家族网格自动取）；锚点噪声按生成模式给":
+    "fps and audio track govern the output shape, one row (rarely changed); frames and duration are picked in seconds on the duration chip (frames follow the family grid); anchor noise follows the generation mode",
+  "负向提示按家族能力位铺：没有 negative_cfg 的家族不收这一组":
+    "The negative prompt follows the family capability bit: families without negative_cfg hide this group",
+  "档自动跟当前选中 DiT 文件的 header 码制事实走（与引擎执法同源），不动这一格就跟着文件走；要换别的装载路（如 bf16 反量化档）才改它":
+    "The format auto-follows the header quant fact of the selected DiT file (same source as the engine's check); leave it alone and it tracks the file; change it only to take a different loading path (e.g. the bf16 dequant path)",
 };

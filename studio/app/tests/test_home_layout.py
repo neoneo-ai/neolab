@@ -51,6 +51,8 @@ def test_preset_accepts_a_pinned_seed():
             "cfg": 1.0, "seed": 12345, "sampler": "euler", "scheduler": "simple",
             "fps": 24, "frames": 113, "duration": 5, "tae": True, "audio": False,
             "keyframe_noise": 0.999, "upscale": 2, "negative": "blurry",
+            "plato_key": "plato_keys/dual.safetensors",
+            "step_cache": "tea", "step_cache_threshold": 0.15,
             "models": {"t2v": "m.safetensors"},
             "loras": [{"path": "lora.safetensors", "strength": 0.8}]}
     got = one({"custom": [card(preset={"page": "video", "seed": seed,
@@ -60,6 +62,8 @@ def test_preset_accepts_a_pinned_seed():
     assert out["family"] == "h3" and out["quant"] == "fp8"
     assert out["steps"] == 8 and out["width"] == 1344
     assert out["seed"] == 12345 and out["frames"] == 113
+    assert out["plato_key"] == "plato_keys/dual.safetensors"
+    assert out["step_cache"] == "tea" and out["step_cache_threshold"] == 0.15
     assert out["models"] == {"t2v": "m.safetensors"}
     assert out["loras"] == [{"path": "lora.safetensors", "strength": 0.8}]
     # 预填的提示词是一段话：换行留着（与 fsutil.text 唯一的分别）

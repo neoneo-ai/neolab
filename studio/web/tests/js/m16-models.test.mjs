@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   ALL_TAG, CHIP_LIMIT, CORE_ROLES, FOLD_GROUP_LIMIT, MAIN_TAG, UNCLASSIFIED, buildTags, chipSplit, componentCandidates, componentFamilyOf, defaultQuantOf, engineVerified, familyMatch, failCodeLabel, foldGroups, groupOrder, inLoraScope,
-  loraCandidates, loraFamilyOf, loraFamilySet, pickTag, quantOf, relevantTag, rowsFor, sizeText, splitTags, summaryOf, tagId, vaeKindOf,
+  loraCandidates, loraFamilyOf, loraFamilySet, pickTag, quantOf, quantStageOfRow, QUANT_FORM_STAGE, relevantTag, rowsFor, sizeText, splitTags, summaryOf, tagId, vaeKindOf,
 } from "../../.tmp-m7/lib/models-view.js";
 import {
   autoFillGaps, familyGap, gapBadge, gapItemsOf, gapRowIndexes, gapUrl, isRepoBrowse, missingItems,
@@ -717,12 +717,35 @@ ok("出厂档 = 引擎说的 default_quant（不是词表第一项）", () => {
   assert.equal(defaultQuantOf(undefined), "", "家族没词表 = 没有档");
   assert.equal(defaultQuantOf({ quant_formats: [], default_quant: "bf16" }), "");
   const composer = srcOf("../../src/composer.ts");
-  assert.ok(composer.includes("quant.value = defaultQuantOf(fam)"),
+  assert.ok(composer.includes("const dq = defaultQuantOf(fam);") && composer.includes("quant.value = dq;"),
     "composer 的档格子出厂值没走引擎契约");
   assert.ok(!/quant\.value\s*=\s*quants\[0\]/.test(composer),
     "composer 还在拿词表第一项当出厂值（Z-Image 首发必撞红卡）");
   assert.ok(srcOf("../../src/engine.ts").includes("default_quant?: string"),
     "Manifest 类型没接住引擎的出厂档");
+});
+
+ok("DiT 档自动匹配：镜像表与引擎 FORM_QUANT 逐条一致（哪边漂了立刻红）", () => {
+  const eng = srcOf("../../../../engine/src/neolab/quant/header.py");
+  const m = /FORM_QUANT = \{([\s\S]*?)\}/.exec(eng);
+  assert.ok(m, "引擎源码没有 FORM_QUANT：镜像表失去真值出处");
+  const engPairs = new Map([...m[1].matchAll(/"([a-z0-9_]+)":\s*"([a-z0-9_]*)"/g)].map((x) => [x[1], x[2]]));
+  assert.ok(engPairs.size >= 8, `引擎 FORM_QUANT 只解析出 ${engPairs.size} 条，扫描口径可能失效`);
+  for (const [form, stage] of engPairs) {
+    if (!stage) {
+      assert.equal(QUANT_FORM_STAGE[form], undefined, `${form} 没有直挂档，镜像表不许自作主张造一枚`);
+    } else {
+      assert.equal(QUANT_FORM_STAGE[form], stage, `码制形态 ${form} 漂了：引擎档=${stage} 镜像表=${QUANT_FORM_STAGE[form]}`);
+    }
+  }
+  for (const form of Object.keys(QUANT_FORM_STAGE)) {
+    assert.ok(engPairs.get(form), `镜像表的 ${form} 不在引擎 FORM_QUANT 里`);
+  }
+  // 行级口径：只认 header 形态事实；形态判不出 = 空串（调用方落 bf16 / 出厂档兜底）
+  assert.equal(quantStageOfRow(row({ quant: "int8", quant_form: "int8_convrot" })), "int8");
+  assert.equal(quantStageOfRow(row({ quant: "int8", quant_form: "fp8_scaled" })), "fp8", "形态与 hint 不吻合时跟 header 事实");
+  assert.equal(quantStageOfRow(row({ quant: "int8", quant_form: "" })), "", "形态缺失不拿文件名 hint 猜档");
+  assert.equal(quantStageOfRow(row({ quant: "plain", quant_form: "plain" })), "", "plain 没有直挂档：空串，调用方落 bf16");
 });
 
 /* ---------------- M16 续：胶囊与家族卡收起（无关的不摆） ---------------- */

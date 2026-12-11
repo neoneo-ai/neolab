@@ -84,6 +84,24 @@ export function defaultQuantOf(fam: QuantStageInfo | undefined): string {
   return dq && quants.includes(dq) ? dq : (quants[0] ?? "");
 }
 
+/** header 形态 -> 请求档：逐字镜像引擎 `neolab/quant/header.py:FORM_QUANT` 的非空条目
+ *  （plain / gguf_fp / quantfunc 没有直挂码制档，表里不出现，调用方自己兜底）。
+ *  DiT 档自动匹配吃这一枚：选中的 DiT 文件是哪一码，档就跟到哪一码（与引擎
+ *  `registry.check_role_quant` 的执法同源）。m16 判据读引擎源码逐条钉这张表，
+ *  哪边漂了立刻红 —— 码制事实的唯一真值在引擎侧。 */
+export const QUANT_FORM_STAGE: Record<string, string> = {
+  nvfp4: "nvfp4", int8_convrot: "int8", int8_tensorwise: "int8",
+  fp8_scaled: "fp8", fp8: "fp8", gguf_q8: "int8",
+  convrot_w4a4: "int4", w4a8_int8: "int4",
+};
+
+/** 一行清单直挂得了的请求档（空串 = 没有直挂码制档：plain / gguf_fp / quantfunc / header 判不出） */
+export function quantStageOfRow(r: ModelLibraryRow): string {
+  // 只认 header 形态事实（quant_form）：形态缺失时文件名 hint 只是 hint，不拿它猜档 ——
+  // 落空串交调用方兜底（bf16 反量化档 / 家族出厂档），引擎的文件名执法兜最后一条线
+  return QUANT_FORM_STAGE[r.quant_form || ""] ?? "";
+}
+
 /** 标签条：主模型 + 全部 + 家族 + 角色 + 量化（家族/角色计数来自后端汇总，量化按码制事实现数）。
  *  用户 #标签随手动规则一起退了 —— 标签这一格现在只有引擎认得出的这几堆。 */
 export function buildTags(data: ModelLibrary): Tag[] {

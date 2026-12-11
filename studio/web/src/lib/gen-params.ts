@@ -102,6 +102,13 @@ export const ATTN_LABEL: Record<string, string> = {
   sol: t("sol（块稀疏注意力）"),
 };
 
+/** 步间缓存档的观感名：值就是引擎契约里的 step_cache 字面量（词表住家族声明
+ *  step_cache_modes，这一份只是档名 → 观感名的映射，认不出的档名原样上） */
+export const STEP_CACHE_LABEL: Record<string, string> = {
+  off: t("关（跑满步）"),
+  tea: t("tea（跳步复用上一速度场）"),
+};
+
 /** 时长档只列秒数：帧数是算出来的（谁都不该在这一行算 17n+5）。 */
 export const SECOND_CHOICES = [5, 8, 10, 12, 15];
 
@@ -131,6 +138,13 @@ export interface GenParamSeed {
   upscale?: number;
   audio?: boolean;
   keyframe_noise?: number;
+  /** 出片专属：Plato Keys donor 投影 key（空 = 生产目标塔；key 名或路径，解析口径见
+   *  engine/docs/engine_api.md「Plato Keys donor 投影」；能力位 = capabilities.plato_keys） */
+  plato_key?: string;
+  /** TeaCache 步间缓存（出图出片请求都带）：档 = 家族 step_cache_modes 词表（off/tea）；
+   *  阈值 0 = 落家族 step_cache_default_threshold（阈值是家族知识，需开窗标定） */
+  step_cache?: string;
+  step_cache_threshold?: number;
 }
 
 /** 首页自建卡里的一枚**参数预设**（版式 data/configs/home_layout.json 的 `custom[].preset`，

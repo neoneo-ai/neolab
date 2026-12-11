@@ -7,10 +7,10 @@
  */
 import { EngineError, studio, type Caps, type Manifest, type ModelLibraryRow, type ModelRow, type RoleSpecInfo } from "./engine";
 import { libraryRows } from "./lib/model-cache";
-import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates } from "./lib/models-view";
+import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates, quantStageOfRow } from "./lib/models-view";
 import { button, clear, el, modal, numberInput, select, textarea, toast } from "./ui";
 import {
-  GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, ATTN_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
+  GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, ATTN_LABEL, STEP_CACHE_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
   frameGridOf, framesForSeconds, rollSeed, secondsOfFrames, type GenParamSeed,
 } from "./lib/gen-params";
 import { t, tf } from "./lib/i18n";
@@ -784,8 +784,14 @@ export interface ModelPanelHandle {
   setFamily: (fam: string) => void;
   setRoleFilter: (role: string, fn: ((r: ModelRow) => boolean) | null) => void;
   refresh: () => void;
+  /** 当前选中的 donor 投影 key（空 = 完整条件塔）：请求体 / 存档都读这一位；
+   *  这一家没能力位（capabilities.plato_keys）或出图家族时格不存在，恒空 */
+  platoKey: () => string;
+  /** 存过的投影 key 钉回面板（画布节点 / 预设）：候选里没有补「已存 · 不在候选」一格
+   *  并展开扩展档；格不存在（出图家族 / 家族没能力位）或值为空返 false */
+  setPlatoKey: (v: unknown) => boolean;
   /** 节点存过的那一份钉回面板（画布节点重铺时用） */
-  applySeed: (seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[] }) => void;
+  applySeed: (seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[]; platoKey?: string }) => void;
   /** 收掉这颗 chip 的浮层与 document 监听（画布节点重画 / 卸节点时用） */
   dispose: () => void;
 }
@@ -806,7 +812,11 @@ export function modelPanel(o: {
   onLoaded?: () => void;
   /** 画布节点存过的那一份（内核自定义 + LoRA）：面板铺完家族出厂档之后把它钉回去，
    *  认不出签名的那发也照样列在栏里 —— 节点存的主模型不能因为模型清单没扫到就悄悄丢 */
-  seed?: { models?: Record<string, string>; loras?: { path: string; strength: number }[] };
+  seed?: { models?: Record<string, string>; loras?: { path: string; strength: number }[]; platoKey?: string };
+  /** donor 投影（Plato Keys）行：出片页给 true —— 它是模型侧资产（key 落模型根 plato_keys/，
+   *  donor 塔由 key 元数据记录），住本面板「扩展」档而不是参数面板的每发旋钮；
+   *  家族能力位 capabilities.plato_keys 门控，没验收就不摆这一行 */
+  platoKeys?: boolean;
   /** 面板里任何一格改动都通知一次（换家族 / 换角色 / LoRA 进出）：画布靠这一位把参数写回节点 */
   onChanged?: () => void;
   /** 已读到手（或**在飞**）的模型清单：给了就不另扫一发 —— 首页卡片弹窗开局就要铺面板，
@@ -827,6 +837,7 @@ export function modelPanel(o: {
     onPanelOpen: () => {
       for (const role of Object.keys(roleSelect)) fillRole(role);
       fillLoraRows();
+      if (platoSel) fillPlatoKeys(platoSel, rows);
     },
   });
   host.panel.classList.add("ns-model-panel");
@@ -849,11 +860,13 @@ export function modelPanel(o: {
   const roleSelect: Record<string, HTMLSelectElement> = {};
   const roleHint: Record<string, HTMLElement> = {};
   const roleFilter: Record<string, ((r: ModelRow) => boolean) | null> = {};
-  let advBox: HTMLElement | null = null;   // 扩展档收起体（加速 adapter 那几发住里面）
+  let advBox: HTMLElement | null = null;   // 扩展档收起体（加速 adapter / donor 投影那几发住里面）
   let advToggle: HTMLButtonElement | null = null;
   let auxBox: HTMLElement | null = null;   // VAE 档收起体（两格并一行住里面）
   let auxToggle: HTMLButtonElement | null = null;
   let auxRoleNames: string[] = [];
+  let platoSel: HTMLSelectElement | null = null;   // donor 投影下拉（platoKeys 开且家族有能力位才有）
+  let platoHint: HTMLElement | null = null;        // donor 投影的 hint 位（扫描状态随清单到手摘掉）
 
   /** 家族显示名（家族卡的 display，认不到落家族 id） */
   const displayOf = (f: string): string => o.manifest.families[f]?.display ?? f;
@@ -972,6 +985,12 @@ export function modelPanel(o: {
     auxToggle?.setAttribute("aria-expanded", "true");
   }
 
+  /** donor 投影的 hint 位：扫描期间说扫描状态，清单到手（含读取失败）就摘掉 ——
+   *  角色行那枚 hint 走 roleHint/fillRole 重铺，这行不在角色表里，自己跟一拍。 */
+  function syncPlatoHint(): void {
+    if (platoHint) platoHint.textContent = !loaded ? scanNote : "";
+  }
+
   /** 角色一格（标签 + 下拉 + hint）：三档共用同一件，`fillRole` 的候选/「自动」点名逻辑不分支 */
   function roleRow(r: RoleSpecInfo, cls = ""): HTMLElement {
     const row = el("div", { class: cls ? `ns-model-row ${cls}` : "ns-model-row" });
@@ -1024,6 +1043,8 @@ export function modelPanel(o: {
     for (const k of Object.keys(roleSelect)) { delete roleSelect[k]; delete roleHint[k]; }
     advBox = null;
     advToggle = null;
+    platoSel = null;
+    platoHint = null;
     auxBox = null;
     auxToggle = null;
     auxRoleNames = [];
@@ -1059,10 +1080,30 @@ export function modelPanel(o: {
       auxToggle = vaeToggle;
       auxRoleNames = aux.map((r) => r.role);
     }
-    if (ext.length) {
+    /* donor 投影（Plato Keys）行：模型侧资产（key 落模型根 plato_keys/，donor 塔由 key 元数据
+       记录），与加速 adapter 同住扩展档 —— 不是每发采样旋钮，不占参数面板。候选 = 清单里角色
+       `plato_keys`、模型根直挂的 `*.safetensors` 行（选项值 = 裸名，与家族侧 `_resolve_plato_key`
+       路径解析同一口径）；清单到手那一下 adoptRows / onPanelOpen 重铺（fillPlatoKeys）。
+       存过的值不在候选里照留「已存」一格（pinPlatoKey），不静默丢。纯文本 key 遇锚点/参考
+       视觉块由引擎显式拒（plato_key_invalid），前端不预 gate —— 键的模态前端读不到，错了让它明着错。 */
+    const platoOn = !!o.platoKeys && !!spec?.capabilities?.plato_keys;
+    if (ext.length || platoOn) {
       const adv = el("div", { class: "ns-model-adv", attrs: { hidden: "" } });
       for (const r of ext) adv.appendChild(roleRow(r));
-      // 扩展档的标签跟着这一家真有的角色走（加速 adapter 在不在 ext 里，标签就不一样）
+      if (platoOn) {
+        const row = el("div", { class: "ns-model-row" });
+        row.appendChild(el("label", { class: "ns-model-label", text: t("donor 投影") }));
+        const sel = select([{ value: "", label: t("自动（完整塔）") }]);
+        sel.title = t("空 = 完整条件塔编码（最准，装载慢吃显存）；选 key = 小号 donor 塔 + 投影冒充完整塔（省显存提速，画质轻微漂移）；donor 塔由 key 元数据记录、自动装载，文本编码器格不用动");
+        sel.addEventListener("change", () => { expandAdv(); o.onChanged?.(); });
+        platoSel = sel;
+        const hint = el("span", { class: "ns-model-hint", text: "" });
+        platoHint = hint;
+        row.append(sel, hint);
+        adv.appendChild(row);
+        syncPlatoHint();
+      }
+      // 扩展档的标签跟着这一家真有的东西走（加速 adapter / donor 投影在不在，标签就不一样）
       const hasAdapter = ext.some((r) => r.role === "adapter");
       const toggle = el("button", {
         class: "ns-model-adv-toggle",
@@ -1071,12 +1112,14 @@ export function modelPanel(o: {
           "aria-expanded": "false",
           title: hasAdapter
             ? t("加速 adapter 是可选扩展：默认不占这一屏；空着 = 基座直跑")
-            : t("可选扩展默认不占这一屏，点开才摆"),
+            : (platoOn
+              ? t("donor 投影是可选扩展：默认不占这一屏；空着 = 完整条件塔")
+              : t("可选扩展默认不占这一屏，点开才摆")),
         },
       }, [
         el("span", {
           class: "ns-model-adv-label",
-          text: hasAdapter ? t("扩展（加速 Adapter）") : t("扩展（可选档）"),
+          text: hasAdapter ? t("扩展（加速 Adapter）") : (platoOn ? t("扩展（donor 投影）") : t("扩展（可选档）")),
         }),
         el("span", { class: "ns-chip-caret", text: "▾" }),
       ]) as HTMLButtonElement;
@@ -1205,7 +1248,7 @@ export function modelPanel(o: {
 
   /** 节点存过的那一份钉回面板（画布生成节点）：主模型认不到候选也要列在栏里，LoRA 逐条补行。
    *  家族出厂档已经铺完，这一发只改用户真改过的那几格 —— 没存过的格保持「自动」。 */
-  function applySeed(seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[] }): void {
+  function applySeed(seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[]; platoKey?: string }): void {
     for (const [role, name] of Object.entries(seed.models || {})) {
       const sel = roleSelect[role];
       if (!sel || !name) continue;
@@ -1216,6 +1259,8 @@ export function modelPanel(o: {
     }
     if (roleSelect.adapter?.value) expandAdv();   // 种子带着加速 adapter：扩展档默认展开
     if (auxRoleNames.some((k) => roleSelect[k]?.value)) expandAux();   // 种子带着非出厂 VAE：同样展开看得见
+    // 种子带着 donor 投影：钉回模型面板扩展档（候选里没有照留「已存」一格）并展开看得见
+    if (seed.platoKey && platoSel && pinPlatoKey(platoSel, seed.platoKey)) expandAdv();
     updateBadge();
     for (const row of seed.loras ?? []) addLoraRow(row.path, Number(row.strength) || 1);
     fillLoraRows();
@@ -1233,6 +1278,8 @@ export function modelPanel(o: {
     loaded = true;
     for (const role of Object.keys(roleSelect)) fillRole(role);
     fillLoraRows();
+    if (platoSel) fillPlatoKeys(platoSel, rows);
+    syncPlatoHint();
     o.onLoaded?.();
   }
   function adoptRowsFailure(exc: unknown): void {
@@ -1241,6 +1288,7 @@ export function modelPanel(o: {
     scanNote = exc instanceof EngineError ? tf("模型列表读取失败：{0}", exc.code) : t("模型列表读取失败");
     for (const role of Object.keys(roleSelect)) fillRole(role);
     fillLoraRows();
+    syncPlatoHint();
   }
   if (Array.isArray(o.modelRows)) {
     // 清单已经在手（首页卡片弹窗开局铺好了 LoRA 候选）：回调照发一次，页面按「已加载」重铺自己的显隐
@@ -1284,6 +1332,12 @@ export function modelPanel(o: {
       const row = rows.find((r) => r.name === sel || r.path === sel);
       return String(row?.adapter_variant ?? "");
     },
+    platoKey: () => platoSel?.value ?? "",
+    setPlatoKey: (v) => {
+      if (!platoSel || !pinPlatoKey(platoSel, v)) return false;
+      expandAdv();
+      return true;
+    },
     setFamily: (next: string) => {
       // 程序侧换家族：认家族表里的名字，认不到就当没这回事（不铺一个内核不认的家族进请求体）
       if (!next || next === fam || !o.families.includes(next)) return;
@@ -1308,13 +1362,18 @@ export function modelPanel(o: {
 
 export type GenChipKind = "image" | "video";
 
-/** 胶囊组里的行（出片页按生成模式控显隐：锚点噪声 / TAE / 放大 / 音轨） */
+/** 胶囊组里的行（出片页按生成模式控显隐：锚点噪声 / TAE / 放大 / 音轨；
+ *  donor 投影住模型面板扩展档，不在这一份） */
 export interface GenParamRows {
   quant: HTMLElement;
   attn: HTMLElement;
   negative: HTMLElement;
   keyframeNoise: HTMLElement;
   audio: HTMLElement;
+  /** TeaCache 步间缓存：档位行按家族词表 step_cache_modes 显隐（只有一档收掉），
+   *  阈值行跟着档位走（off 档 / 档位行收掉时一起收，syncStepCache） */
+  stepCache: HTMLElement;
+  stepCacheThreshold: HTMLElement;
 }
 
 /** 面板里的控件本体（页面的 metaText 与显隐逻辑都读这一份现值） */
@@ -1333,6 +1392,10 @@ export interface GenParamControls {
   fps: HTMLInputElement;
   audio: HTMLSelectElement;
   keyframeNoise: HTMLInputElement;
+  /** TeaCache 步间缓存档位（出图出片共用）：词表住家族声明 step_cache_modes（H3 = off/tea），
+   *  applyFamily 重铺；阈值 0 = 落家族 step_cache_default_threshold */
+  stepCache: HTMLSelectElement;
+  stepCacheThreshold: HTMLInputElement;
   /** 时长 chip 的现值就是帧数（秒数只上壳，帧数进请求） */
   duration: HTMLSelectElement;
 }
@@ -1344,6 +1407,12 @@ export interface GenParamHost {
   family: () => string;
   frames: () => number;
   seconds: () => number;
+  /** 步间缓存的显隐联动重铺一遍（档位行/阈值行的 hidden 跟着档位走；换档、重铺家族后调） */
+  syncStepCache: () => void;
+  /** 分组标题的显隐联动：一组里的行全收掉时组标题跟着收（出片页 applyMode 按模式收行，尾上调） */
+  syncGroups: () => void;
+  /** 声明 DiT 档格被手动改过 / 存过的档钉回：自动匹配从这一刻起不再跟（用户选的算数） */
+  markQuantManual: () => void;
 }
 
 export interface GenParamChips extends GenParamHost {
@@ -1392,6 +1461,42 @@ function pinSelect(sel: HTMLSelectElement, raw: unknown): boolean {
   return true;
 }
 
+/** 把存过的投影 key 值钉进下拉：候选里没有就补一格「已存 · 不在候选」（LoRA 行同一口径）——
+ *  用户存过的显式选择不因为清单没扫到 / 文件挪了家就悄悄丢；请求照发，引擎认不出显式报
+ *  （`plato_key_missing` / `plato_key_invalid`）。 */
+function pinPlatoKey(sel: HTMLSelectElement, raw: unknown): boolean {
+  const v = String(raw ?? "").trim();
+  if (!v) return false;
+  if (!Array.from(sel.options).some((op) => op.value === v)) {
+    sel.appendChild(el("option", {
+      text: `${t("已存 · 不在候选")} · ${v.replace(/\\/g, "/").split("/").pop() || v}`,
+      attrs: { value: v },
+    }));
+  }
+  sel.value = v;
+  return true;
+}
+
+/** 重铺投影 key 下拉的候选：候选 = 模型清单里角色 `plato_keys`、模型根 `plato_keys/` 直挂的
+ *  `*.safetensors` 行（`.hiddens.pt` 快照是重解料不是 key，不进下拉；嵌套目录的裸名解析不到，
+ *  也不进）。选项值 = 裸名 —— 家族侧 `_resolve_plato_key` 的裸名解析落的正是模型根那一层。
+ *  现值保留：在候选里就直选，不在就照留「已存」一格（fillPlatoKeys 在清单到手那一下跑）。 */
+function fillPlatoKeys(sel: HTMLSelectElement, list: ModelLibraryRow[]): void {
+  const keep = sel.value;
+  const names: string[] = [];
+  for (const r of list ?? []) {
+    const name = String(r.name ?? "");
+    if ((r.role ?? "") !== "plato_keys") continue;
+    if (String(r.dir ?? "") !== "plato_keys") continue;
+    if (!/\.safetensors$/i.test(name) || names.includes(name)) continue;
+    names.push(name);
+  }
+  clear(sel);
+  sel.appendChild(el("option", { text: t("自动（完整塔）"), attrs: { value: "" } }));
+  for (const name of names) sel.appendChild(el("option", { text: name, attrs: { value: name } }));
+  pinPlatoKey(sel, keep);
+}
+
 /** 把存过的这一发钉回面板（家族出厂档铺完**之后**跑）：
  *  `genParamChips({seed})` 在构造里按 seed 铺宽高 / 步数 / 种子 / 帧数 / LoRA，末尾那一发
  *  `applyFamily()` 会把 shift、采样核、调度器、DiT 档、fps、锚点噪声按家族声明**重铺**掉，
@@ -1412,7 +1517,11 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
   if (pinSelect(c.sampler, s.sampler)) pinned.push("sampler");
   if (pinSelect(c.scheduler, s.scheduler)) pinned.push("scheduler");
   if (!rows.attn.hidden && pinSelect(c.attn, s.attn)) pinned.push("attn");
-  if (!rows.quant.hidden && pinSelect(c.quant, s.quant)) pinned.push("quant");
+  if (!rows.quant.hidden && pinSelect(c.quant, s.quant)) {
+    // 存过的档 = 用户钉过的显式选择：声明手动，自动匹配之后不再顶掉它
+    o.chips.markQuantManual();
+    pinned.push("quant");
+  }
   if (!rows.negative.hidden && typeof s.negative === "string") {
     c.negative.value = s.negative;
     pinned.push("negative");
@@ -1421,6 +1530,14 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
   if (!rows.audio.hidden && pinSelect(c.audio, s.audio === undefined ? "" : s.audio ? "true" : "false")) pinned.push("audio");
   if (!rows.keyframeNoise.hidden && pinNumber(c.keyframeNoise, s.keyframe_noise, 0.001, 1)) {
     pinned.push("keyframe_noise");
+  }
+  // donor 投影住模型面板的扩展档：存过的 key 从那里钉回（出图家族 / 能力位没验收钉不上，不算钉过）
+  if (o.chips.model.setPlatoKey(s.plato_key)) pinned.push("plato_key");
+  /* 步间缓存：先钉档（阈值行的显隐跟着档位走），再钉阈值 —— 顺序不能反。
+     档位收掉（家族词表只有一档）就不动这两格；存过的阈值认得出就照钉（0 = 家族默认档）。 */
+  if (!rows.stepCache.hidden) {
+    if (pinSelect(c.stepCache, s.step_cache)) o.chips.syncStepCache();
+    if (pinNumber(c.stepCacheThreshold, s.step_cache_threshold, 0, 10)) pinned.push("step_cache_threshold");
   }
   // 壳上的关键值（步数 / CFG / 种子 / 尺寸 / 时长）跟着钉回去的那几格重铺一遍
   o.chips.sync();
@@ -1492,11 +1609,16 @@ export function genParamChips(o: {
     { value: "segmented", label: ATTN_LABEL.segmented },
   ]);
   /* DiT 档：词表住在家族 quant_formats 里（核心不写词表），一档 = 一条装载路：
-     int8/fp8/nvfp4 = 对应码制直挂 GEMM（要对应码制的文件），bf16 = 反量化后前向。 */
+     int8/fp8/nvfp4 = 对应码制直挂 GEMM（要对应码制的文件），bf16 = 反量化后前向。
+     档默认自动匹配（syncQuantFromDit）：跟当前选中 DiT 文件的 header 码制事实走，
+     选了文件就不用再手挑档；用户真改了档（quantManual）才停跟。 */
   const quant = select([
     { value: "int8", label: QUANT_LABEL.int8 },
     { value: "bf16", label: "bf16" },
   ]);
+  let quantManual = false;
+  let ditRows: ModelLibraryRow[] = [];
+  quant.addEventListener("change", () => { quantManual = true; });
   const quantRow = paramRow(t("DiT 档"), quant);
   const attnRow = paramRow(t("注意力"), attn);
   const negative = textarea(seedIn.negative ?? "", 2);
@@ -1515,11 +1637,30 @@ export function genParamChips(o: {
   /* 家族声明的默认锚点噪声（manifest.families[].video_sampling.keyframe_noise，H3 = 0.999）：
      这一发要留的就是「锚点那一帧的加噪强度」，默认值不该由前端猜 —— 清空了这一格就落回出厂那发。 */
   keyframeNoise.addEventListener("input", () => { if (!(Number(keyframeNoise.value) > 0)) keyframeNoise.value = "0.999"; });
-  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, audio: audioRow };
+  /* donor 投影（Plato Keys）不在参数面板铺行：它是模型侧资产（key 落模型根 plato_keys/，
+     donor 塔由 key 元数据记录），住模型面板的「扩展」档（modelPanel platoKeys，家族能力位
+     capabilities.plato_keys 门控）。values()/payload() 读 model.platoKey()，
+     存档钉回走 model.setPlatoKey（applyStoredValues）。 */
+  /* TeaCache 步间缓存（出图出片共用）：档位词表住家族声明 step_cache_modes（核心不写词表，
+     applyFamily 重铺），这里先落 off 出厂；阈值 0 = 家族 step_cache_default_threshold
+     （阈值是家族知识，需开窗标定）。阈值行只在 tea 档时露出（syncStepCache）。 */
+  const stepCache = select([{ value: "off", label: STEP_CACHE_LABEL.off }]);
+  stepCache.title = t("off = 跑满步（数值逐位同既往）；tea = 输入侧漂移累积过阈值就跳步、复用上一速度场（提速，画质轻微漂移）");
+  const stepCacheRow = paramRow(t("步间缓存"), stepCache);
+  const stepCacheThreshold = numberInput(seedIn.step_cache_threshold ?? 0, { min: "0", step: "0.01" });
+  const stepCacheThresholdRow = paramRow(t("缓存阈值"), stepCacheThreshold);
+  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, audio: audioRow, stepCache: stepCacheRow, stepCacheThreshold: stepCacheThresholdRow };
   const controls: GenParamControls = {
     width, height, steps, cfg, seed, shift, sampler, scheduler, attn, quant, negative, fps, audio, keyframeNoise,
+    stepCache, stepCacheThreshold,
     duration: null as unknown as HTMLSelectElement,
   };
+  /** 步间缓存的显隐联动：档位行收掉（家族词表只有一档）或档位选 off，阈值行跟着收
+   *  （off 档不发阈值 —— 引擎 off 档恒落 None，发了也是白占一格）。 */
+  function syncStepCache(): void {
+    stepCacheThresholdRow.hidden = rows.stepCache.hidden || stepCache.value === "off";
+  }
+  stepCache.addEventListener("change", syncStepCache);
 
   const host: GenParamHost = {
     rows,
@@ -1527,6 +1668,9 @@ export function genParamChips(o: {
     family: () => model.family(),
     frames: () => Number(controls.duration.value) || 0,
     seconds: () => Number(secondsOfFrames(Number(controls.duration.value), Number(fps.value))) || 0,
+    syncStepCache,
+    syncGroups,
+    markQuantManual: () => { quantManual = true; },
   };
 
   const fams = o.families.length ? o.families : [""];
@@ -1536,6 +1680,9 @@ export function genParamChips(o: {
      构造里同步跑，`onLoaded` 那时就发 —— syncAdapterPairing 读 `model`，直着调会撞 TDZ。
      落位后开闸；构造里那一拍由构造末尾的 applyFamily() 补铺（它自己调 sync）。 */
   let pairingReady = false;
+  /* 构造末尾那一发 applyFamily 里的自动匹配不通知 onChanged（页面还没接完回调）；
+     开闸之后的自动匹配才写回画布节点存档。 */
+  let ready = false;
   const model = modelPanel({
     label: t("模型家族"),
     families: fams,
@@ -1544,7 +1691,9 @@ export function genParamChips(o: {
     title: o.title ?? (isVideo
       ? t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格；DiT 按模式的变体在下方提示）")
       : t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）")),
-    seed: { models: seedIn.models, loras: seedIn.loras },
+    seed: { models: seedIn.models, loras: seedIn.loras, platoKey: seedIn.plato_key },
+    // donor 投影行住模型面板「扩展」档（出片专属；家族能力位门控在 modelPanel 里）
+    platoKeys: isVideo,
     modelRows: o.modelRows,
     // adapter 那一格动了 = 配对档重收（调度器选项 / 步数窗口 / D7 的 TAE·放大显隐）
     onChanged: () => { if (pairingReady) syncAdapterPairing(true); o.onChanged?.(); },
@@ -1650,21 +1799,34 @@ export function genParamChips(o: {
   controls.duration.addEventListener("change", () => o.onChanged?.());
   fps.addEventListener("change", () => { fillDuration(); o.onChanged?.(); });
 
+  /* 面板按「这一格管什么」分组铺：采样（画质与步数）/ 显存与加速（模型档、TeaCache）/
+     出片（成片形态）/ 提示词。一组里的行全收掉（能力位 / 家族词表 / 生成模式）时组标题跟着收
+     （syncGroups）—— 空组标题只是噪声。donor 投影不住这里：它是模型侧资产，在模型面板扩展档。 */
+  const groupOf = (title: string, tip: string, children: HTMLElement[]): HTMLElement =>
+    el("div", { class: "ns-param-group" }, [
+      el("div", { class: "ns-param-group-title", text: title, attrs: { title: tip } }),
+      ...children,
+    ]);
   const paramBody = el("div", { class: "ns-param-body" }, [
     // 宽高不在参数面板里铺行 —— 尺寸那一档（含「自定义」弹窗）全在「尺寸」chip 里，面板不重复一份
-    el("div", { class: "ns-param-pair" }, isVideo
-      ? [paramRow("fps", fps), paramRow(t("步数"), steps)]
-      : [paramRow(t("步数"), steps), paramRow("CFG", cfg)]),
-    el("div", { class: "ns-param-pair" }, isVideo
-      ? [paramRow("CFG", cfg), paramRow(t("种子"), seed)]
-      : [paramRow(t("种子"), seed), paramRow("shift", shift)]),
-    ...(isVideo ? [el("div", { class: "ns-param-pair" }, [paramRow("shift", shift), keyframeNoiseRow])] : []),
-    paramRow(t("采样核"), sampler),
-    paramRow(t("调度器"), scheduler),
-    attnRow,
-    quantRow,
-    ...(isVideo ? [audioRow] : []),
-    negativeRow,
+    groupOf(t("采样"), t("步数是线性的速度杆（少一步快一步）；CFG / shift / 采样核 / 调度器 管画质与收敛；种子是复现（0 = 不固定）"), [
+      el("div", { class: "ns-param-pair" }, [paramRow(t("步数"), steps), paramRow("CFG", cfg)]),
+      el("div", { class: "ns-param-pair" }, [paramRow(t("种子"), seed), paramRow("shift", shift)]),
+      el("div", { class: "ns-param-pair" }, [paramRow(t("采样核"), sampler), paramRow(t("调度器"), scheduler)]),
+    ]),
+    groupOf(t("显存与加速"), t("DiT 档与注意力管显存（权号码制、注意力实现）；步间缓存（TeaCache）管速度（跳步复用上一速度场）；donor 投影在「模型家族」的扩展档里"), [
+      attnRow,
+      quantRow,
+      stepCacheRow,
+      stepCacheThresholdRow,
+    ]),
+    ...(isVideo ? [groupOf(t("出片"), t("fps 与音轨管成片形态，一行摆下（一般不改）；帧数与时长在「时长」chip 里选秒数（帧数按家族网格自动取）；锚点噪声按生成模式给"), [
+      el("div", { class: "ns-param-pair" }, [paramRow("fps", fps), audioRow]),
+      keyframeNoiseRow,
+    ])] : []),
+    groupOf(t("提示词"), t("负向提示按家族能力位铺：没有 negative_cfg 的家族不收这一组"), [
+      negativeRow,
+    ]),
     el("div", {
       class: "ns-param-foot",
       text: isVideo
@@ -1672,6 +1834,13 @@ export function genParamChips(o: {
         : t("尺寸需 32 对齐；CFG 区间与负向提示按家族能力位给"),
     }),
   ]);
+  /** 分组显隐联动：一组里的行全收掉时组标题跟着收。行的显隐写在 applyFamily / syncStepCache /
+   *  出片页 applyMode 三处，各自尾上调这一发（幂等，DOM 走查判定，不另记一份账）。 */
+  function syncGroups(): void {
+    for (const g of Array.from(paramBody.querySelectorAll<HTMLElement>(".ns-param-group"))) {
+      g.hidden = !Array.from(g.querySelectorAll(".ns-param-row")).some((r) => !(r as HTMLElement).hidden);
+    }
+  }
   /* 壳上只铺关键值（步数 / CFG / 种子），名字在 title 与面板标题里 —— 同一排胶囊把「参数 / 尺寸」这类
    *  名字全铺出来，占的是这一行最宽的位置，读到的还是同一件事。面板里的输入一动，壳上的值跟着动。
    *  CFG 被家族钉死（恒 1.0）与种子 0（= 不固定）都不铺：铺它是白占这一行最贵的一格。 */
@@ -1683,8 +1852,8 @@ export function genParamChips(o: {
     label: t("参数"),
     value: paramChipText(),
     title: isVideo
-      ? t("宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示")
-      : t("宽 / 高 / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提示"),
+      ? t("宽 / 高 / fps / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 步间缓存 / 锚点噪声 / TAE / 放大 / 音轨 / 负向提示")
+      : t("宽 / 高 / 步数 / CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 步间缓存 / 负向提示"),
     body: paramBody,
     onPanelOpen: () => paramChip.setValue(paramChipText()),
   });
@@ -1731,12 +1900,20 @@ export function genParamChips(o: {
     /* 档的可选值 = 家族声明（manifest.families[].quant_formats）：只有一档就不摆这一格。
        出厂值 = manifest.families[].default_quant（引擎按出厂 DiT 文件的 header 码制事实说的），
        不是 quant_formats[0] —— 各家词表第一档都写 int8，Z-Image 的出厂件是 plain bf16，
-       拿词表第一项当出厂值就是首发一张 `quant_file_mismatch` 红卡（档与文件码制不吻合）。 */
+       拿词表第一项当出厂值就是首发一张 `quant_file_mismatch` 红卡（档与文件码制不吻合）。
+       这一格默认就是自动的（预填出厂档），下拉只是改档入口：盘上有别号码制的文件时才换。 */
     const quants = fam?.quant_formats ?? [];
+    const dq = defaultQuantOf(fam);
     quant.replaceChildren(...quants
-      .map((q) => el("option", { text: QUANT_LABEL[q] ?? q, attrs: { value: q } })));
+      .map((q) => el("option", {
+        text: q === dq ? `${QUANT_LABEL[q] ?? q} · ${t("家族默认")}` : (QUANT_LABEL[q] ?? q),
+        attrs: { value: q },
+      })));
     quantRow.hidden = quants.length <= 1;
-    quant.value = defaultQuantOf(fam);
+    quant.value = dq;
+    // 换家族 = 新上下文：自动匹配重新开跟（出厂档在这一发重铺，旧家族的手动档不跟过来）
+    quantManual = false;
+    quant.title = t("档自动跟当前选中 DiT 文件的 header 码制事实走（与引擎执法同源），不动这一格就跟着文件走；要换别的装载路（如 bf16 反量化档）才改它");
 
     /* 注意力档词表 = 家族声明（manifest.families[].attn_modes，核心不写词表）：manifest 按
        环境探测透出（attn_probe 过滤，缺 sageattention / sol_attn 的机器看不到那两档）。
@@ -1746,6 +1923,20 @@ export function genParamChips(o: {
       .map((m) => el("option", { text: ATTN_LABEL[m] ?? m, attrs: { value: m } })));
     attnRow.hidden = attnModes.length <= 1;
     attn.value = attnModes[0] ?? "flex";
+
+    /* 步间缓存词表 = 家族声明（manifest.families[].step_cache_modes，核心不写词表）：
+       H3 = off/tea，不支持步间缓存的家族保持 ("off",) —— 只有一档就不摆这一格。
+       出厂值 = off（引擎缺省口径）；阈值 title 说破家族默认档（阈值 0 = 落
+       step_cache_default_threshold，需开窗标定；tea 档两边都给不出 >0 阈值时引擎显式拒
+       step_cache_threshold_invalid，不静默跑满步）。 */
+    const cacheModes = fam?.step_cache_modes ?? ["off"];
+    stepCache.replaceChildren(...cacheModes
+      .map((m) => el("option", { text: STEP_CACHE_LABEL[m] ?? m, attrs: { value: m } })));
+    stepCacheRow.hidden = cacheModes.length <= 1;
+    stepCache.value = cacheModes.includes("off") ? "off" : (cacheModes[0] ?? "off");
+    const cacheDef = Number(fam?.step_cache_default_threshold ?? 0);
+    stepCacheThreshold.title = cacheDef > 0 ? tf("0 = 家族默认档 {0}", cacheDef) : "";
+    syncStepCache();
 
     negativeRow.hidden = !caps.negative_cfg;
     if (isVideo) {
@@ -1761,6 +1952,28 @@ export function genParamChips(o: {
     }
     syncAdapterPairing();
     o.onFamily?.(host);
+    // 出片页的模式收行走 onFamily 的微任务（applyMode），那边尾上自己再发一次；这一发先收家族面
+    syncGroups();
+  }
+
+  /* DiT 档自动匹配：选了 DiT 文件之后档跟那一发文件的 header 码制事实走（镜像表住
+     models-view.QUANT_FORM_STAGE，与引擎 registry.check_role_quant 的执法同源）—— 挑完
+     权重不用再手挑档。派不出直挂档（plain / gguf_fp / quantfunc）落 bf16 反量化档；
+     bf16 也不在词表里落家族出厂档。用户真改了档 / 存过的档钉回之后停跟（quantManual）。 */
+  function syncQuantFromDit(): void {
+    if (quantManual) return;
+    const fam = o.manifest.families[model.family()];
+    const quants = fam?.quant_formats ?? [];
+    if (!quants.length) return;
+    const dit = model.dit();
+    const base = dit.split(/[\\/]/).pop() ?? "";
+    const row = base ? ditRows.find((r) => r.role === "dit" && r.name === base) : undefined;
+    const stage = row ? quantStageOfRow(row) || (quants.includes("bf16") ? "bf16" : "") : defaultQuantOf(fam);
+    if (stage && quants.includes(stage) && stage !== quant.value) {
+      quant.value = stage;
+      // 程序侧写值不吃事件：壳上不铺 DiT 档，但画布节点存档要知道这一动
+      if (ready) o.onChanged?.();
+    }
   }
 
   /* 蒸馏 adapter 的配对预收（manifest 面）：家族声明 `sampling.steps_by_scheduler`
@@ -1851,6 +2064,8 @@ export function genParamChips(o: {
       steps.title = defSteps >= 1 ? tf("家族默认 {0} 步", defSteps) : "";
     }
     lastAdapterSel = adapterSel;
+    // DiT 档自动匹配：每一次重铺（家族 / 权重 / adapter / 清单到手）跟一遍选中文件的码制事实
+    syncQuantFromDit();
     // 程序侧写值不吃事件：壳上的关键值胶囊要自己回填，否则胶囊步数落后于面板
     if (userDriven) paramChip.setValue(paramChipText());
     /* 弹窗里说破：DiT 下拉为甚变少（adapter 配对）+ 未验档警告 —— 弹窗开着的时候
@@ -1888,9 +2103,22 @@ export function genParamChips(o: {
       v.duration = host.seconds();
       v.audio = rows.audio.hidden ? false : audio.value === "true";
       v.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+      // 投影 key 读模型面板扩展档（能力位没验收那格不存在，恒空）：空 = 生产目标塔，
+      // 不落盘（存一颗空键与「没存过」是同一回事，档里不占格）
+      const pk = model.platoKey().trim();
+      if (pk) v.plato_key = pk;
     }
     // 注意力档出图出片都随节点走（VideoRequest 也有 attn 键）：只有一档时这一格收掉，不落盘
     if (!rows.attn.hidden) v.attn = attn.value;
+    // 步间缓存同一条口径：档位收掉（家族词表只有一档）不落盘；阈值只在 tea 档时有意义，
+    // 0 = 家族默认档不落盘（存一颗 0 与「没存过」是同一回事，档里不占格）
+    if (!rows.stepCache.hidden) {
+      v.step_cache = stepCache.value;
+      if (!rows.stepCacheThreshold.hidden) {
+        const th = Number(stepCacheThreshold.value);
+        if (th > 0) v.step_cache_threshold = th;
+      }
+    }
     return v;
   }
 
@@ -1913,12 +2141,25 @@ export function genParamChips(o: {
       scheduler: scheduler.value,
       shift: Number(shift.value),
     };
+    // 步间缓存出图出片请求都带（引擎 ImageRequest / VideoRequest 同一条词表与阈值口径）：
+    // 档位收掉（家族词表只有一档）不发这颗键；阈值只在 tea 档且 >0 时发（0 = 家族默认档，
+    // 不发让引擎落 step_cache_default_threshold）
+    if (!rows.stepCache.hidden) {
+      out.step_cache = stepCache.value;
+      if (!rows.stepCacheThreshold.hidden) {
+        const th = Number(stepCacheThreshold.value);
+        if (th > 0) out.step_cache_threshold = th;
+      }
+    }
     if (isVideo) {
       out.frames = host.frames();
       out.fps = Number(fps.value);
       out.quant = quant.value;
       out.audio = caps.audio ? true : audio.value === "true";
       out.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+      // Plato Keys：模型面板扩展档没那格（家族没验收能力位）或空着 = 不发这颗键，走生产目标塔
+      const pk = model.platoKey().trim();
+      if (pk) out.plato_key = pk;
       // 注意力档随请求体下发（引擎按家族 attn_modes 验收）：只有一档时这一格收掉，不发引擎没声明的值
       if (!rows.attn.hidden) out.attn = attn.value;
       return out;
@@ -1930,10 +2171,25 @@ export function genParamChips(o: {
     return out;
   }
 
+  /* 模型清单与模型面板同源（libraryRows 有在飞去重，不会多扫一发）：行一到就让 DiT 档
+     自动匹配跟一遍选中文件的码制事实；投影 key 候选的重铺在模型面板那一侧
+     （adoptRows / onPanelOpen → fillPlatoKeys）。清单没到手 / 读不到时档停在家族出厂档，
+     不挡面板其余格（模型面板自己有读取失败的提示位）。 */
+  const rowsPromise: Promise<ModelLibraryRow[]> = Array.isArray(o.modelRows)
+    ? Promise.resolve(o.modelRows)
+    : (o.modelRows ?? libraryRows(true));
+  rowsPromise
+    .then((list) => {
+      ditRows = list ?? [];
+      syncQuantFromDit();
+    })
+    .catch(() => { /* 清单读不到：档停在出厂档 */ });
+
   // 建完就把家族出厂档铺进面板并回填壳上：初始那一格显的是家族出厂的 8 步，不是代码里的 25 步
   applyFamily();
   paramChip.setValue(paramChipText());
   syncSizeChip();
+  ready = true;
 
   return {
     chips: { model: model.el, size: sizeChip.el, duration: isVideo ? durChip.el : null, param: paramChip.el },
@@ -1943,6 +2199,9 @@ export function genParamChips(o: {
     family: () => model.family(),
     frames: host.frames,
     seconds: host.seconds,
+    syncStepCache,
+    syncGroups,
+    markQuantManual: host.markQuantManual,
     values,
     payload,
     sync: () => {

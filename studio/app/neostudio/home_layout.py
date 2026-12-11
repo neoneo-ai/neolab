@@ -70,13 +70,15 @@ GEN_ROLE_MAX = 32
 GEN_PATH_MAX = 300
 # 参数键白名单与前端 `GenParamSeed`（web/src/lib/gen-params.ts）逐字一致：多收一键就是往请求体里
 # 塞一颗内核不认的键。范围照引擎契约（engine/docs/engine_api.md）给，超界的预设发出去必失败。
-GEN_TEXT_KEYS = ("family", "sampler", "scheduler", "attn", "quant", "negative")
-GEN_TEXT_MAX = {"negative": 800, "family": 64, "sampler": 32, "scheduler": 32, "attn": 16, "quant": 16}
+GEN_TEXT_KEYS = ("family", "sampler", "scheduler", "attn", "quant", "negative", "plato_key", "step_cache")
+GEN_TEXT_MAX = {"negative": 800, "family": 64, "sampler": 32, "scheduler": 32, "attn": 16,
+                "quant": 16, "plato_key": GEN_PATH_MAX, "step_cache": 8}
 GEN_NUM_KEYS = {
     "width": (64, 2048, 0), "height": (64, 2048, 0),
     "steps": (1, 100, 0), "cfg": (0.0, 30.0, 2), "seed": (-1, 9000000000000000, 0),
     "shift": (0.0, 20.0, 3), "fps": (1, 64, 0), "frames": (5, 999, 0),
     "duration": (1, 60, 0), "upscale": (1, 4, 0), "keyframe_noise": (0.0, 2.0, 3),
+    "step_cache_threshold": (0.0, 10.0, 3),
 }
 GEN_BOOL_KEYS = ("tae", "audio")
 # DiT 档：逐字照前端 QUANT_LABEL（web/src/lib/gen-params.ts）。认不出的一律不收，不静默落成一档。

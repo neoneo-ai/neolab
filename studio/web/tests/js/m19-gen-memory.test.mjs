@@ -52,6 +52,8 @@ async function main() {
       loras: [{ path: "L/a.safetensors", strength: 0.7 }, { path: "", strength: 1 }, null],
       models: { dit: "a.safetensors", vae: "" },
       tae: "true", audio: true, keyframe_noise: 0.999,
+      plato_key: "plato_keys/dual.safetensors",
+      step_cache: "tea", step_cache_threshold: "0.15",
     });
     assert.equal(seed.family, "krea2");
     assert.equal(seed.junk, undefined);
@@ -67,6 +69,9 @@ async function main() {
     assert.equal(seed.tae, undefined, "非布尔的 tae 不落（落进去就是一个字符串键）");
     assert.equal(seed.audio, true);
     assert.equal(seed.keyframe_noise, 0.999);
+    assert.equal(seed.plato_key, "plato_keys/dual.safetensors", "投影 key 是字符串键，原样留住");
+    assert.equal(seed.step_cache, "tea", "步间缓存档是字符串键，原样留住");
+    assert.equal(seed.step_cache_threshold, 0.15, "步间缓存阈值是数值键，数字字符串要落数");
   });
 
   /* ---------- 2. 出图 / 出片各占一格 ---------- */

@@ -1455,6 +1455,23 @@ body.shell-native #win-controls {
   min-width: 0;
 }
 
+/* 参数面板的分组标题：行按「这一格管什么」分堆（采样 / 显存与加速 / 出片 / 提示词）；
+   一组里的行全收掉时标题跟着收（composer.syncGroups 写 hidden）—— 空组标题只是噪声 */
+.ns-param-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ns-param-group[hidden] {
+  display: none;
+}
+
+.ns-param-group-title {
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+
 .ns-param-hint {
   font-size: 11px;
   color: var(--ns-faint);

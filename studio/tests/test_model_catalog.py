@@ -174,7 +174,14 @@ def test_engine_catalog_urls_match_live_repos(engine_catalog):
         item = index[key]
         assert all(not s["path"] for s in item["sources"]), \
             f"{key} 是引擎侧重打包件，公开仓库没有 → 必须是整仓浏览口（path 空）"
+    # 目录角色条目豁免尾段落位规则：vdn_stage 记录的是官方发布目录原样（8 条源文件 =
+    # 分支主文件 + config/adapter/spec 等配套溯源），路径与哈希逐条核过线上仓库（2026-12
+    # MS/HF 两侧复核、八件大小逐字节一致）—— 记的是溯源与配套直链，不是「该角色落位的
+    # 那一颗文件」。尾段规则防的是编造直链（落位名清单不认），目录角色本就没有单落位
+    # 文件一说（files = 分支主文件，其余七件是官方目录配套），豁免不放松防编造初衷。
     for item in cat["items"]:
+        if item["role"] == "vdn_stage":
+            continue
         for src in item["sources"]:
             if src["path"]:
                 tail = src.get("dest_name") or src["path"].split("/")[-1]

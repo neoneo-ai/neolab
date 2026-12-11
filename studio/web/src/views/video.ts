@@ -243,6 +243,9 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     rows.audio.hidden = !caps.audio;
     host.controls.audio.value = caps.audio ? "true" : "false";   // 双流家族恒出音轨；不出音轨的家族默认静音
     rows.negative.hidden = !caps.negative_cfg;
+    // 按模式收完行（锚点噪声 / 音轨 / 负向）：分组标题的显隐跟着走一遍
+    // （donor 投影已随模型面板扩展档走，能力位门控在 modelPanel 里，不在这一份）
+    host.syncGroups();
   }
 
   let jobId: string | null = null;
