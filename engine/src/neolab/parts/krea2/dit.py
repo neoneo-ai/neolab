@@ -350,6 +350,26 @@ class Krea2DiT(nn.Module):
         self.tproj = nn.Sequential(
             nn.GELU(approximate="tanh"),
             nn.Linear(f, f * 6, bias=True, device=device, dtype=dtype))
+        # RoPE 频率表缓存（见 `_cached_freqs`）：键是结构元组（纯形状，零 sync），值在采样设备上。
+        self._freqs_cache: dict = {}
+        self._freqs_cache_cap = 16
+
+    def _cached_freqs(self, ids, b, txtlen, h, w, ref_latents):
+        """RoPE 频率表按结构键缓存：freqs 只依赖 ids 的形状（图像网格 h/w + 文本长 txtlen +
+        各参考网格），每请求恒定，`rope()` 却每步在 CPU 上跑 fp64 einsum 再搬回卡（本文件
+        `rope`）。缓存命中即复用同一张量——逐位同（同值），省每步开销，也是 CUDA graph 捕获的
+        前置（CPU 搬移进不了图）。实测见 reports/dit_compile_spike.md。键不含设备：模型实例
+        单设备（会话内采样恒在采样设备），meta 单测每发新建实例，天然隔离。上限 LRU（超员逐最旧）。"""
+        key = (b, txtlen, h, w,
+               tuple((r.shape[-2], r.shape[-1]) for r in (ref_latents or ())))
+        cache = self._freqs_cache
+        if key in cache:
+            return cache[key]
+        freqs = self.pe_embedder(ids)
+        cache[key] = freqs
+        if len(cache) > self._freqs_cache_cap:
+            cache.pop(next(iter(cache)))
+        return freqs
 
     def process_img(self, x, index=0):
         """[B,C,H,W] -> (tokens, 3 轴位置 ids)；H/W 必须已是 patch 的倍数（VAE /8 x patch 2 -> /16）。
@@ -405,7 +425,7 @@ class Krea2DiT(nn.Module):
         # 位置：文本位全 0，图像位 (index, h_idx, w_idx)
         txtpos = torch.zeros(b, txtlen, 3, device=context.device, dtype=torch.float32)
         combined = torch.cat((context, img), dim=1)
-        freqs = self.pe_embedder(torch.cat((txtpos, imgpos), dim=1))
+        freqs = self._cached_freqs(torch.cat((txtpos, imgpos), dim=1), b, txtlen, h, w, ref_latents)
         if timestep_zero_index is not None:
             timestep_zero_index += txtlen  # 序列里文本在前，切点要跟着后移
         for block in self.blocks:

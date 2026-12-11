@@ -223,6 +223,33 @@ def test_no_reference_forward_is_unchanged(monkeypatch):
     assert seen["tvec_rows"] == 1 and seen["zero_index"] is None
 
 
+def test_rope_freqs_cache_is_bitwise_and_keyed_by_shape():
+    """RoPE 频率表缓存契约（纯 CPU，不需权重文件）：同结构键命中复用 -> 输出逐位同非缓存；
+    不同文本长 = 不同键（不串味）。缓存是纯 memoization，freqs 同值 -> 前向逐位不变。"""
+    cfg = small_cfg()
+    model = Krea2DiT(cfg, device="cpu", dtype=torch.float32)
+    x = torch.randn(1, 16, 4, 6)
+    t = torch.tensor([0.5])
+    ctx5 = torch.randn(1, 5, cfg["txtlayers"] * cfg["txtdim"])
+    with torch.no_grad():
+        out1 = model(x, t, ctx5)          # 首算：缓存 miss
+        out2 = model(x, t, ctx5)          # 二算：同键命中
+    assert torch.equal(out1, out2), "缓存命中必须逐位同非缓存路径"
+    assert len(model._freqs_cache) == 1, "同键只一条缓存"
+    ctx7 = torch.randn(1, 7, cfg["txtlayers"] * cfg["txtdim"])
+    with torch.no_grad():
+        out3 = model(x, t, ctx7)          # 文本长 5->7：新键
+    assert len(model._freqs_cache) == 2, "不同文本长是新键，不复用旧 freqs"
+    assert out3.shape == out1.shape
+    # 参考网格变化也进键（同 token 数不同 h/w 不串味）
+    model._freqs_cache.clear()
+    x2 = torch.randn(1, 16, 6, 4)        # h=3,w=2（与上面 h=2,w=3 同 token 数 6，不同网格）
+    with torch.no_grad():
+        model(x2, t, ctx5)
+        model(x, t, ctx5)
+    assert len(model._freqs_cache) == 2, "图像网格 (h,w) 不同 = 不同键"
+
+
 def test_fp8_quantized_tensor_keeps_scale_and_orig_dtype():
     """b4 契约：fp8 权重留在量化域，`.weight_scale` 挂在量化参数里，dequant 目标 dtype 是 bf16。"""
     q = torch.zeros(8, 8, dtype=torch.float8_e4m3fn)
