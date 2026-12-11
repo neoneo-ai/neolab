@@ -160,28 +160,32 @@ def test_capability_matrix_snapshot():
                   "controlnet": False, "outpaint": False, "mask_edit": False, "video": False,
                   "audio": False, "t2va": False, "keyframe_anchors": False,
                   "references": False, "ref_images": False, "ref_videos": False,
-                  "ref_audios": False, "latent_upscale": False, "distill_adapter": False, "vdn": False},
+                  "ref_audios": False, "latent_upscale": False, "distill_adapter": False,
+                  "vdn": False, "plato_keys": False},
         # minimax_h3：pi-Flow 蒸馏 adapter 刀落地（pi_flow 调度 + adapter 角色 + 配对校验）
-        # → `distill_adapter` 位开（LoRA 面照旧）
+        # → `distill_adapter` 位开（LoRA 面照旧）；Plato Keys donor TE 投影接线 → `plato_keys` 位开
         "minimax_h3": {"t2i": False, "edit_multi_ref": False, "img2img": False,
                        "negative_cfg": False, "lora": True, "tae_preview": True,
                        "controlnet": False, "outpaint": False, "mask_edit": False,
                        "video": True, "audio": True, "t2va": True, "keyframe_anchors": True,
                        "references": True, "ref_images": True, "ref_videos": True,
-                       "ref_audios": True, "latent_upscale": True, "distill_adapter": True, "vdn": True},
+                       "ref_audios": True, "latent_upscale": True, "distill_adapter": True,
+                       "vdn": True, "plato_keys": True},
         "qwen21": {"t2i": True, "edit_multi_ref": True, "img2img": False,
                    "negative_cfg": True, "lora": True, "tae_preview": False,
                    "controlnet": False, "outpaint": False, "mask_edit": False, "video": False,
                    "audio": False, "t2va": False, "keyframe_anchors": False,
                    "references": False, "ref_images": False, "ref_videos": False,
-                   "ref_audios": False, "latent_upscale": False, "distill_adapter": False, "vdn": False},
+                    "ref_audios": False, "latent_upscale": False, "distill_adapter": False,
+                    "vdn": False, "plato_keys": False},
         # MOSS（M10 第三刀）：识别/装载/前向/条件已落地 + LoRA 注入刀落地 → `lora` 位开
         "moss": {"t2i": True, "edit_multi_ref": False, "img2img": True,
                  "negative_cfg": True, "lora": True, "tae_preview": False,
                  "controlnet": False, "outpaint": False, "mask_edit": False, "video": False,
                  "audio": False, "t2va": False, "keyframe_anchors": False,
                  "references": False, "ref_images": False, "ref_videos": False,
-                 "ref_audios": False, "latent_upscale": False, "distill_adapter": False, "vdn": False},
+                  "ref_audios": False, "latent_upscale": False, "distill_adapter": False,
+                  "vdn": False, "plato_keys": False},
         # Z-Image（M-Z2）：DiT-only + LoRA 注入刀落地（bake + 旁路，双钩齐）→ `lora` 位开；
         # 出图全链仍要 TE/AE 的面（图生图 / 高清 / 补画 / refiner）未接，其余位关
         "z_image": {"t2i": True, "edit_multi_ref": False, "img2img": False,
@@ -189,7 +193,8 @@ def test_capability_matrix_snapshot():
                     "controlnet": False, "outpaint": False, "mask_edit": False, "video": False,
                     "audio": False, "t2va": False, "keyframe_anchors": False,
                     "references": False, "ref_images": False, "ref_videos": False,
-                    "ref_audios": False, "latent_upscale": False, "distill_adapter": False, "vdn": False}}
+                    "ref_audios": False, "latent_upscale": False, "distill_adapter": False,
+                    "vdn": False, "plato_keys": False}}
 
 
 def test_video_family_declares_video_contract():

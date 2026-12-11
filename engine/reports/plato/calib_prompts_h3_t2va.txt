@@ -1,0 +1,718 @@
+integrated_multimodal_description: [Shot 1] Live-action cinematic realism with a Hasselblad X2D 100C medium-format aesthetic, natural skin tones and smooth highlight roll-off. A young woman in a damp wool coat sits by the window of a moving night train, 35mm framing at eye level, condensation softening the glass. As the carriage rocks, her heavy eyelids lift slowly, gaze traveling from the reflected city lights to the rain streaking outward; brows ease, jaw unclenches, one slow blink, then a steadier breath as the train finds its rhythm. The camera pushes in with small amplitude at slow speed toward her eyes, motivated by the quiet shift from fatigue to resolve, while warm 3200K carriage light and cool 5600K window light model her face from opposite sides. Rain hiss and the rhythmic clack of wheels fill the near field. The woman with a calm, breathy voice (S1) says: <d>[Chinese] 我会回来。</d> while her lips move naturally in sync.
+
+overall_soundscape: A low, continuous rumble of train on tracks with occasional rail joints, soft rain tapping the window, faint muffled carriage ambience and the rustle of her coat.
+
+non_diegetic_music: A sparse piano figure with long sustained notes, slow tempo, restrained dynamics that swell gently only at her final line.
+
+===
+integrated_multimodal_description: [Shot 1] Documentary-style realism, crisp 2K delivery and natural 180-degree-shutter motion blur. In a sunlit specialty cafe, a barista's hands tilt a ceramic cup while a steady stream of micro-foam falls from a thin gooseneck kettle, blooming into a rosetta latte art pattern on the crema. The camera arcs slowly clockwise around the cup at macro range, keeping the pour centered, motivated by the craft reveal; steam curls upward through a shaft of 4300K window light from camera-left, and the glossy crema catches a soft rim highlight. Milk meets espresso with a gentle ripple, the foam settling with a slight lag. Fine milk-steam hiss and the soft click of the cup onto the saucer are captured close.
+
+overall_soundscape: Close milk-steaming hiss, a thin pour stream, the ceramic clink of the cup set down, and a low room tone of espresso machine idle.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Nature-documentary realism, long-lens compression and subtle film grain. A red fox moves through deep fresh snow at the edge of a pine forest, its breath visible in cold morning air. Acting on the scent of prey beneath the crust, it first shifts weight, ears rotating forward, then launches with a bound, front paws punching into the snow that sprays outward with real inertia; hind legs kick, the body extends, and it settles into a slow stalk, tail swishing once. The camera tracks right at a measured speed matching the fox pace, shoulder-level, maintaining natural foreground parallax of snow-laden branches. Low golden 3000K sidelight rakes the fur, each guard hair catching highlight, shadows retaining detail.
+
+overall_soundscape: Soft crunchy snow under paws, wind through pine needles, a distant raven call, and the fox's faint exhale.
+
+non_diegetic_music: Light strings with a curious, probing motif, slow tempo, dynamics kept under the soundscape.
+
+===
+integrated_multimodal_description: [Shot 1] Aerial timelapse realism over a downtown intersection at night, 24mm wide establishing view with deep depth of field. Traffic streams in every direction, headlight and taillight trails accumulating into continuous ribbons of white and red as cars accelerate through the green phase and brake into the red; the crosswalk signal cycles, pedestrians pause then surge in synchronized waves. The camera holds a static high vantage with a very slow pedestal-up drift, motivated by the reveal of the grid's scale, while neon signs and storefront practicals cast colored pools on wet asphalt. Reflections shift consistently with each moving light source.
+
+overall_soundscape: A synthesized city hum, layered tire hiss on wet road, distant sirens, and the faint rhythm of crosswalk signals.
+
+non_diegetic_music: A pulsing electronic bed, steady mid tempo, slowly building filter density across the cycle.
+
+===
+integrated_multimodal_description: [Shot 1] Commercial-style realism, high micro-contrast and rich material texture. A chef in a white jacket tilts a hot stainless sauté pan toward the flame; alcohol vapor ignites into a controlled burst of orange flame that licks the food, then subsides as the pan moves away, the sear hissing and a little oil atomizing. The camera trucks left at a measured speed maintaining shoulder-level framing, motivated by following the pan's arc; warm 3200K kitchen practicals and a cool 5600K extraction-hood fill shape the steel highlights, and the flame casts a synchronized flickering dynamic light across the chef's face and nearby pans. Deglazing steam and the sharp roar-then-hiss of flambé are captured in sync.
+
+overall_soundscape: A fierce but brief flame whoosh, active sear and sizzle, metal pan handled on the burner, and kitchen extract fan hum.
+
+non_diegetic_music: Brisk percussive cooking-show rhythm with brushed drums, matching the action tempo.
+
+===
+integrated_multimodal_description: [Shot 1] Live-action cinematic realism on a dark theater stage. A prima ballerina in a pale chiffon gown executes a grand jeté, first coiling her weight into the supporting leg, then launching, the leap suspending her at the apex before the landing absorbs through a pointed foot and a bent knee, tutu fabric trailing with a slight delay. The camera arcs slowly around her at a safe distance, motivated by the isolation of the single spotlight, a hard 5000K key from above-front carving her against black, rim light separating gown from shadow, floor reflections tracking her position. Her expression is focused, gaze fixed on an imaginary point downstage.
+
+overall_soundscape: A single breathy landing thud through the stage floor, the rustle of chiffon, and vast quiet auditorium room tone.
+
+non_diegetic_music: A lone cello line with piano, slow adagio, dynamics swelling only at the leap's apex.
+
+===
+integrated_multimodal_description: [Shot 1] Aerial travel-film realism at sunrise over the valleys of Cappadocia. Dozens of hot air balloons in primary colors rise in staggered unison, burners firing every few seconds with a visible heat shimmer and a soft whoosh that ripples the envelope fabric; the baskets sway gently as burners reload, silk and rope responding to each burst with realistic lag. The camera tracks forward slowly between two balloon envelopes at their altitude, motivated by the immersive scale, while low 2800K sunrise light rakes the fairy chimneys below and long shadows stretch across the valley floor.
+
+overall_soundscape: Repeated burner roars with fabric flapping between them, creaking baskets, and high-altitude wind.
+
+non_diegetic_music: Warm ambient folk with a soaring melody, moderate tempo, uplifting but restrained.
+
+===
+integrated_multimodal_description: [Shot 1] Documentary realism, 50mm natural portrait framing. In a sun-dappled European stone square, an old man in a worn tweed coat scatter handfuls of grain, pigeons exploding upward in a coordinated burst then wheeling back to land around his feet, pecking with quick head bobs. He first scans the flock, then tosses grain in a wide arc, wings beating with visible air pressure; the camera holds static at his eye level, motivated by quiet observation, dappled 5200K light filtering through plane trees shifting the bright/dark balance as pigeons pass. Feather ruffles and his slow breathing anchor the moment.
+
+overall_soundscape: A rush of pigeon wingbeats, cooing calls, grain scattering on stone, and the man's soft exhale.
+
+non_diegetic_music: Gentle accordion waltz, slow tempo, nostalgic and light under the ambience.
+
+===
+integrated_multimodal_description: [Shot 1] Live-action cinematic realism, 24mm environmental establishing. A coastal passenger train emerges from a dark rock tunnel into bright ocean light, the change crossing the frame as exposure adjusts; the camera tracks alongside the train at a matching speed on a parallel cliff road, motivated by the parallel motion, salt spray misting the foreground. Sunlight rakes the carriages in moving highlights, the sea beyond glinting 5600K, tunnel darkness giving way to blown-but-rolled highlight sky. Wheel clack and the doppler-ish rush of the pass are synchronized to the visual.
+
+overall_soundscape: Rhythmic wheel-on-rail clack, a pressure whoosh as the train exits the tunnel, wind and surf below, gull calls.
+
+non_diegetic_music: Driving mid-tempo orchestral figure with strings and French horns, evoking open road.
+
+===
+integrated_multimodal_description: [Shot 1] Night street realism, shallow depth and strong bokeh. A saxophonist in a long coat plays on a neon-lit sidewalk, cheeks and instrument glinting, fingers moving precisely over the keys, body swaying with the phrasing; his breath drives visible cold-air puffs. The camera drifts in a slow handheld arc around him, motivated by the music, magenta and cyan 6500K neon practicals rimming his silhouette while a warm 3000K shopwindow fill preserves facial shadow detail; reflections of the neon shift on the wet ground as he moves. A light rain starts, drops hitting his shoulders and the sax bell.
+
+overall_soundscape: A mellow saxophone line close-mic'd, rain on fabric and pavement, distant traffic, and faint crowd murmur.
+
+non_diegetic_music: The sax itself carries the melody; a soft upright-bass and brush-drum groove underneath, slow swing.
+
+===
+integrated_multimodal_description: [Shot 1] Live-action cinematic realism at golden hour. A child in a red rain boot releases a helium balloon into a sunset sky, the string slipping from their hand; the balloon tumbles once caught by an updraft, then rises steadily, the child's gaze tracking upward, a small asymmetrical smile forming, waves slowly. The camera pulls out and pedestals up at a measured speed, motivated by the release, following the balloon against a 2900K orange-pink sky that rims the child's hair and the balloon's curve; clouds drift with parallax.
+
+overall_soundscape: A gust of evening wind, the faint squeak of balloon rubber, distant children playing, and the child's soft laugh.
+
+non_diegetic_music: Warm acoustic guitar with light strings, gentle rising motion, resolving calmly.
+
+===
+integrated_multimodal_description: [Shot 1] Architectural-documentary realism, static wide with deep focus. Inside a cathedral, shafts of stained-glass light cut through dusty air, motes drifting and twinkling as they enter and leave each beam; the light is 5800K daylight colored by ruby and cobalt glass pooling on the stone floor. Nothing else moves but the dust and the slow creep of a shadow from a passing cloud outside, the camera holding perfectly static, motivated by contemplation, volumetric beams rendering with physically plausible density and no artificial oversharpening.
+
+overall_soundscape: A vast reverberant room tone, faint footsteps echoing from a distant aisle, and the creak of old wood.
+
+non_diegetic_music: A distant choral chant, unaccompanied, slow and immersive in the reverb.
+
+===
+integrated_multimodal_description: [Shot 1] Action-documentary realism, tracking shot. A team of huskies powers a sled across a frozen lake, snow spraying from running paws in rhythmic bursts; the lead dog shifts direction, the harness lines tightening then slackening with each stride, the sled runner carving a track and kicking up a low powder plume. The camera tracks alongside at a matching speed, motivated by the drive, low 3400K late-afternoon sun backlighting the snow spray into glitter, musher's breath visible, muscle and fur responding to effort.
+
+overall_soundscape: Rapid paw-steps on packed snow, jingling harness hardware, the musher's commands and brake scrape, wind over ice.
+
+non_diegetic_music: Driving percussive folk with a steady gallop rhythm, matching the sled cadence.
+
+===
+integrated_multimodal_description: [Shot 1] Macro abstract realism, extreme shallow depth of field. Drops of oil paint in crimson, cobalt and gold fall into clear liquid in a slow-motion cascade, blooming into tendrils that curl and braid with fluid dynamics, surface tension holding dome shapes before they collapse; colors mix at the boundaries with realistic diffusion, no plastic oversharpening. The camera holds a static macro position with a barely perceptible push-in, motivated by the blooms, cool 5500K backlight transmitting through the liquid so each color reads saturated, highlights rolling off smoothly.
+
+overall_soundscape: Soft liquid droplet impacts and a low watery ambience, very quiet and intimate.
+
+non_diegetic_music: Impressionistic piano with sustained pedal, slow and meditative.
+
+===
+integrated_multimodal_description: [Shot 1] Landscape-documentary realism, static wide with telephoto compression. A thunderstorm cells over open plains at dusk, lightning forks illuminating the cloud base in strobing 6500K blue-white flashes that reveal anvil structure, rain sheets advancing as a dark textured wall under 2700K sunset rim on the horizon; the camera holds static, motivated by the spectacle, motion blur on rain streaks consistent with 24fps. Thunder rolls with visible lag after each flash.
+
+overall_soundscape: Deep rolling thunder with close rumbles, sustained heavy rain, and wind gusting across the plains.
+
+non_diegetic_music: Low ominous strings and timpani rolls, slow build, dynamics tracking the storm intensity.
+
+===
+integrated_multimodal_description: [Shot 1] Craft-documentary realism, close on hands. A potter centers a lump of wet clay on a spinning wheel, hands wet and pressing with controlled force; the clay wobbles, then aligns under the pressure and rises into a symmetric cylinder as the walls thin, water slipping between finger and clay. The camera holds a static close framing at wheel height, motivated by the tactile process, warm 3300K studio side-light raking the wet surface to reveal throwing rings and material texture, shadows retaining detail. The wheel's hum and the squish of clay are synchronized.
+
+overall_soundscape: A steady electric wheel hum, wet clay squish, occasional water drip, and the potter's measured breathing.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Nature-documentary realism, wide static with slow pan. At dusk a starling murmuration shifts across a pale sky, thousands of birds turning as one fluid body, the flock compressing and expanding in wave-like pulses, individual birds tracking neighbors with realistic separation; roosting direction is consistent, no random scattering. The camera pans slowly right following the flock's drift, motivated by the motion, 4800K twilight light silhouetting the birds against gradient sky, density variations reading clearly.
+
+overall_soundscape: A soft collective wing-rustle like distant rain, wind at altitude, and sparse evening birdsong.
+
+non_diegetic_music: Shimmering high strings with a flowing arpeggio, tempo mirroring the flock's pulses.
+
+===
+integrated_multimodal_description: [Shot 1] Live-action cinematic realism, golden-hour tracking. A vintage convertible cruises a sunlit country road, dust trailing behind the rear wheels in a low golden plume, the driver's hair and the car's paint responding to airflow; the camera tracks alongside from a following car at a matching speed, motivated by the journey, low 3000K sun flaring occasionally into the lens with a correctly directional flare, long shadows sweeping across dry grass, heat shimmer rising from asphalt.
+
+overall_soundscape: An engine rumble with exhaust note, wind buffeting, tire on gravel, and a loose strap flapping.
+
+non_diegetic_music: Upbeat retro surf-rock with reverb guitar, driving mid tempo, carefree.
+
+===
+integrated_multimodal_description: [Shot 1] Underwater-documentary realism, slow lateral pan. Over a coral reef, parrotfish and anthias weave between branches while caustic light networks dance on the sand and coral, each ray refracting with surface motion; a sea turtle glides through frame, flippers undulating with graceful lag, bubbles rising and widening as pressure drops. The camera pans slowly with the turtle, motivated by its path, cool 7000K filtered sunlight from above coloring the scene teal, reds absorbed with depth, particulate matter catching light.
+
+overall_soundscape: Muffled underwater ambience, occasional bubble streams, and distant clicking from shrimp.
+
+non_diegetic_music: Airy ambient pads with a slow evolving texture, no strong rhythm.
+
+===
+integrated_multimodal_description: [Shot 1] Night-market realism, handheld following. A street-food vendor works a roaring wok under a hanging bulb, vegetables tossed in a controlled arc that catches the flame as they leave the pan, steam and oil mist backlit by 3200K practicals and neighboring neon signage; a red neon sign reading "营业中" glows above the doorway, text held verbatim. The camera moves in a motivated handheld follow behind a customer approaching, slight shake justified by the crowd, warm key from the wok and cool neon fill balancing the face, reflections on the wet counter tracking the light.
+
+overall_soundscape: A fierce wok flare, metal spatula on steel, sizzle, chatter of the market, and scooters passing.
+
+non_diegetic_music: Lively street-market percussion with a bright folk melody, upbeat and busy.
+
+===
+integrated_multimodal_description: [Shot 1] Nature-documentary realism, long-lens static on a cliff. A snow leopard stands on a wind-battered ledge at dawn, thick rosetted fur rippling in gusts, tail curling for balance, its gaze locked on a distant movement; ears flick, then it shifts weight and melts into a low stalk along the rock, powerful shoulders moving smoothly. The camera holds a static telephoto framing, motivated by the rare close view, cold 6000K snow-light with a warm 3200K sunrise edge on the ridge, breath steaming, every muscle and hair strand resolved without oversharpening.
+
+overall_soundscape: High wind over rock, occasional snow sluff, and the leopard's soft chuffing.
+
+non_diegetic_music: Sparse cold ambient with a single sustained note, vast and quiet.
+
+===
+integrated_multimodal_description: [Shot 1] Craft-documentary realism, close on the glory hole. A glassblower gathers molten glass on a punty, the orb glowing 1600K orange-white and shifting as it rotates; using jacks and a block of wood the artisan shapes the neck, the viscous material sagging under gravity then holding, sparks and heat shimmer rising, the surface skinning then re-clearing as it turns. The camera holds a static close framing, motivated by the transformation, the furnace glow as dominant key with a cool 5600K workshop fill, the artisan's face lit from below by the hot metal, protective eyewear reflecting the orb.
+
+overall_soundscape: A steady furnace roar, the scrape of jacks on glass, metal tools clinking, and the artisan's controlled breath.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Live-action realism, slow lateral pan in morning mist. In a park by a lake, an elderly man practices tai chi, weight shifting before each slow arm curve, palms parting the mist that drifts with his motion, silk robe trailing a beat behind the movement; his gaze leads each gesture, breathing synchronized, the water behind him still except for ripples from a passing fish. The camera pans slowly left following the flow, motivated by the grace, soft diffused 5400K overcast light with no hard shadows, mist rendering volumetric and gentle.
+
+overall_soundscape: Calm water lapping, birdsong at dawn, rustle of the robe, and slow steady breathing.
+
+non_diegetic_music: Meditative guzheng and flute, slow tempo, sparse and spacious.
+
+===
+integrated_multimodal_description: [Shot 1] Sci-fi realism inside a space station module. An astronaut in a detailed EVA suit floats weightless toward a panel of switches, pushing off a handrail and drifting with realistic inertia, tether and cables lagging behind each correction; tools and a clipboard tumble slowly, the astronaut catching one with a precise grab. The camera drifts with the astronaut in a zero-g float, motivated by the movement, cool 6000K panel lighting mixed with warm 3000K module accents, metal and polycarbonate materials reading correctly, no artificial gravity cues.
+
+overall_soundscape: A constant fan hum, suit breathing in the helmet, occasional velcro and tool clinks conducted through the hull.
+
+non_diegetic_music: Ambient electronic drone with subtle rhythmic pulses, weightless and steady.
+
+===
+integrated_multimodal_description: [Shot 1] Night-rain realism, tracking through a narrow alley. A traveler with a transparent umbrella walks a Tokyo alley strung with paper lanterns, puddles reflecting red and gold 2800K lantern light and a cyan vending-machine glow; raindrops splash from the umbrella edge in rhythm with steps, steam rising from a vent, the traveler's coat responding to a gust. The camera tracks backward ahead of the traveler at a walking pace, motivated by the reveal of the alley, wet-asphalt reflections shifting consistently with each light source, shallow depth isolating the figure.
+
+overall_soundscape: Steady rain on umbrella and pavement, footsteps in shallow water, a distant train, and faint shop chatter.
+
+non_diegetic_music: Mellow city-pop with electric piano, slow-to-mid tempo, warm and nostalgic.
+
+===
+integrated_multimodal_description: [Shot 1] Action-sports realism, slow-motion tracking. A mountain biker launches off a dirt jump, the bike compressing then extending, rider absorbing landing with legs as shock, a roost of dirt spraying backward with real inertia; hair and jersey flap in airflow, suspension cycling through the compression. The camera tracks alongside in a slow-motion arc, motivated by the peak of the jump, hard 5500K midday sun with crisp shadow, motion blur believable at the bike's speed, dust catching backlight.
+
+overall_soundscape: Tire roar on takeoff, a thud of landing through suspension, dirt spray, and wind.
+
+non_diegetic_music: Heavy percussive breakbeat synced to the jump, drops on the landing.
+
+===
+integrated_multimodal_description: [Shot 1] Live-action cinematic realism, static wide in an empty theater. A solo ballerina rises onto pointe in a single pool of 5200K spotlight on a dark stage, the tutu catching a soft rim as she balances, core engaged, one slow arm extension; her gaze holds a fixed point, expression serene and controlled, rosette of the shoe pressing into the floor with a subtle shift of weight. The camera holds static, motivated by the isolation, deep shadow retaining detail, a faint haze making the spotlight beam volumetric, floor reflection tracking her.
+
+overall_soundscape: A single en pointe balance creak, the rustle of tulle, and enormous quiet hall reverb.
+
+non_diegetic_music: A delicate music-box melody with strings, slow and fragile.
+
+===
+integrated_multimodal_description: [Shot 1] Documentary realism, static wide at dawn. A lone fisherman in a wooden rowboat drifts on a mirror-still lake shrouded in mist, the hull's reflection and the far treeline duplicated in the water, a slow ripple from a rising fish breaking the symmetry; he casts a line in a smooth loop, the line unrolling with realistic lag, then settles, breath visible in 2700K-first-light air. The camera holds static, motivated by the stillness, cool 6200K mist with a warm dawn edge on the water, volumetric fog layering the depth.
+
+overall_soundscape: Gentle water lapping the hull, a line cutting air, a distant loon, and early-morning wind.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Product/sci-fi realism, macro with precise focus. A slim robotic arm assembles a circuit board, a vacuum nozzle picking a chip and placing it with sub-millimeter accuracy, tiny LEDs blinking to life in sequence as solder points register; the arm's joints move with servo precision, cables flexing, the board's copper traces glinting. The camera holds a static macro framing with a shallow focal plane racking to the placed chip, motivated by the precision, cool 6000K clean-room light with colored LED accents, metal and silicone materials reading correctly.
+
+overall_soundscape: Fine servo whirrs, a soft pneumatic pick-place click, and clean-room ventilation hum.
+
+non_diegetic_music: Minimal electronic pulse with arpeggiated synth, steady and technological.
+
+===
+integrated_multimodal_description: [Shot 1] Landscape realism, static wide with slow timelapse. Aurora borealis ripples over a frozen fjord, green and violet curtains twisting with solar wind, their glow reflected in the still ice and on snow; stars wheel slowly behind, the light dancing with physically plausible speed, no strobing. The camera holds static, motivated by the spectacle, the aurora as dominant 5500K-green key painting the snow, deep blue night retaining shadow detail, ice texture crisp without oversharpening.
+
+overall_soundscape: A deep silence of cold night, faint ice creaking, and a thin high-altitude wind.
+
+non_diegetic_music: Expansive ambient synth pads, slow evolving shimmer, no percussion.
+
+===
+integrated_multimodal_description: [Shot 1] Street-food documentary realism, close on hands. A noodle vendor pulls dough into hand-struck noodles, the mass slamming the board in a rhythmic percussive action that scatters flour, then stretching and folding with elastic rebound, strands separating as the hands work; steam from a pot behind rises through warm 3400K light, the vendor's forearms flexing with effort. The camera holds a static close framing, motivated by the craft, flour dust catching backlight, motion blur believable on the strikes. The vendor says in an off-screen voiceover: <d>[Chinese] 面好了。</d> while the on-screen hands keep working and lips remain closed.
+
+overall_soundscape: Rhythmic dough slaps on wood, a boil of water, metal ladle on pot, and market bustle.
+
+non_diegetic_music: Brisk folk percussion with a clapper rhythm matching the noodle strikes.
+===
+integrated_multimodal_description: [Shot 1] Nature-documentary realism, telephoto with deep focus. A golden eagle rides a thermal over a rocky mountain ridge, wings flat and barely flapping, primary feathers splaying to vent turbulence; its head makes a small stabilizing correction as the ridge wind gusts, tail fanning to steer. The camera tracks in a slow arc beneath and ahead of the bird, motivated by the soar, low 3200K late sun rimming the wing edge while cool 6000K sky fill keeps shadow detail on the underwings, valley haze layering the depth.
+
+overall_soundscape: High wind over rock, a faint wing-whistle on the thermal, and distant raptor call.
+
+non_diegetic_music: Soaring strings with a wide dynamic swell, slow and majestic.
+
+===
+integrated_multimodal_description: [Shot 1] Marine-documentary realism, waterline framing. A humpback whale breaches from dark ocean swell, the massive body arcing clear of the surface with real inertia, pectoral fins spreading, then falling back so the impact throws a plume of spray and a sheet of water off the fluke; the blowhole exhales a misty burst at the apex. The camera holds a static waterline position with a slight tilt-up following the arc, motivated by the breach, cool 6200K overcast light with the wet skin catching specular highlights, foam and spray rendering with believable gravity and drag.
+
+overall_soundscape: A huge water displacement crash, the whale's exhaled blow, spray settling, and open-ocean wind.
+
+non_diegetic_music: Deep percussive hits synced to the breach, then a sustained low cello.
+
+===
+integrated_multimodal_description: [Shot 1] Macro nature realism, shallow focus on a rainforest branch. A panther chameleon grips a leafy branch, the prehensile tail coiling around a twig for balance, its color-shifting skin cycling from green to teal as it tracks an unseen target; the eye rotates independently, then locks, and the tongue fires with a fast ballistic stretch to catch an insect, recoil settling the body. The camera pushes in with small amplitude at slow speed, motivated by the hunt, diffused 5500K canopy light with dappled highlights on wet leaves, dew droplets refracting.
+
+overall_soundscape: Light rain on foliage, a quick tongue-flick snap, and dense jungle ambience with insects.
+
+non_diegetic_music: Playful marimba figures, light and curious, matching the eye's darts.
+
+===
+integrated_multimodal_description: [Shot 1] Wildlife-documentary realism, low tracking shot. A wolf pack runs through deep snow in a open tundra, legs driving with visible shoulder rotation, breath pluming in cold air, tails line-straight for speed; one wolf breaks trail and the pack flows around a snow drift with realistic inertia and spacing, no collisions. The camera tracks alongside at a matching speed on a parallel ridge, motivated by the run, low 3000K winter sun raking the snow spray into glitter, each animal's fur and muscle responding to effort.
+
+overall_soundscape: Rhythmic paw-crunch in snow, heavy panting, wind across open tundra, and a distant howl.
+
+non_diegetic_music: Driving tribal drums with a running rhythm, low horns, urgent and steady.
+
+===
+integrated_multimodal_description: [Shot 1] Night nature realism, static wide on a shoreline. Bioluminescent plankton light up each wave that touches a dark sandy beach, cyan-blue flashes propagating through the swirling water as each break releases light; a figure walks the shore, footsteps stirring glowing ripples that bloom and fade with the disturbance, the wake trailing sparks. The camera holds static with a slow pedestal-down toward the waterline, motivated by the glow, the plankton as the only light source (cool 7000K cyan) against near-black sand and sky, reflections consistent with each wave.
+
+overall_soundscape: Gentle waves washing ashore, a receding hiss over pebbles, and night wind.
+
+non_diegetic_music: Ambient synth pads with shimmering high textures, slow and otherworldly.
+
+===
+integrated_multimodal_description: [Shot 1] Macro slow-motion realism. A hummingbird hovers at a red trumpet flower, wings a blurred figure-eight beating ~50 times per second, body stable against the breeze; it inserts its bill into the corolla, then darts to the next bloom, the iridescent throat feathers flashing green to magenta as the head turns, tiny tail feathers adjusting pitch. The camera holds a static macro framing with a subtle rack to the beak, motivated by the feed, soft 5600K greenhouse-equivalent light with the wings catching motion blur and the petal velvety texture resolved without oversharpening.
+
+overall_soundscape: A rapid wing hum, a delicate flower rustle, and a high thin chirp.
+
+non_diegetic_music: Light pizzicato strings with a flitting motif, quick and dainty.
+
+===
+integrated_multimodal_description: [Shot 1] Savanna-documentary realism, wide static at dusk. A lion pride rests on dry golden grass, the lioness rising to stretch with a slow spine arch and claw dig into the earth, two cubs tumbling over each other in play, the male's mane stirring in a warm evening breeze; dust motes rise in the low light as they settle back down. The camera holds static with a very slow pan across the pride, motivated by observation, 3100K setting sun backlighting dust and manes into rim light, long shadows stretching, grass swaying with real wind lag.
+
+overall_soundscape: Warm evening wind in grass, cub play-whines, a low lion grunt, and distant birds settling.
+
+non_diegetic_music: Warm low brass and hand drums, slow and regal under the ambience.
+
+===
+integrated_multimodal_description: [Shot 1] Antarctic-documentary realism, telephoto static. An emperor penguin colony on packed ice, adults balanced on heels with brood pouches, a chick wobbles trying to stand and tumbles onto the ice, flippers flapping for balance before it rights itself; nearby adults shuffle and huddle against wind, snow drifting across the surface in gusts. The camera holds a static telephoto framing, motivated by the chick's effort, cool 6500K polar light with soft overcast diffusion, ice reflecting pale blue into shadow, breath and snow gusts rendering with correct density.
+
+overall_soundscape: A colony of braying calls, flippers slapping ice, wind across snow, and cracking ice shelves.
+
+non_diegetic_music: Sparse cold ambient with a single high flute, vast and quiet.
+
+===
+integrated_multimodal_description: [Shot 1] Autumn-forest realism, low tracking. A red deer crosses a sun-dappled forest floor covered in fallen leaves, hooves pressing and kicking up leaf litter that scatters with realistic friction, ears rotating to sounds, then it pauses, nostrils flaring, before bounding onward with powerful hindquarters extending and flexing; antlers catch light through the canopy. The camera tracks low alongside at walking pace, motivated by the crossing, shafts of 4800K morning light through amber leaves, volumetric haze, every leaf response physically grounded.
+
+overall_soundscape: Hooves on leaf litter, a branch snap, forest birdsong, and wind through canopy.
+
+non_diegetic_music: Gentle acoustic folk with a walking tempo, warm and rustic.
+
+===
+integrated_multimodal_description: [Shot 1] Underwater-documentary realism, slow push-in. An octopus blends against a coral head, skin cells rapidly shifting texture and color from smooth to spiky, matching the coral's pattern; it crawls along the reef with a liquid gait, arms exploring crevices with independent curl, siphon jetting a small burst to reposition, ink-sack held tight. The camera pushes in slowly, motivated by the camouflage reveal, cool 6800K filtered water light with caustics dancing on the skin, reds absorbed at depth, matte texture reading clearly.
+
+overall_soundscape: Muffled underwater ambience, a siphon jet, and faint reef crackle from snapping shrimp.
+
+non_diegetic_music: Eerie ambient with delayed piano notes, slow and mysterious.
+
+===
+integrated_multimodal_description: [Shot 1] Nature-documentary realism, high-speed then real-time. A peregrine falcon stoops from cloud height, wings swept back into a teardrop shape, diving at speed with air ripping past; it folds into a vertical plunge, then at the last moment spreads wings partially to pull up, talons extending to strike a pigeon mid-air, the impact a burst of feathers that tumble with drag. The camera tilts down following the stoop then holds as the strike completes, motivated by the hunt, 5800K high-altitude sun with the falcon silhouetted then detail-resolved, motion blur believable at speed.
+
+overall_soundscape: A rushing wind scream on the stoop, a sharp wing-whick on pull-up, the impact thud and flutter.
+
+non_diegetic_music: Tense rising strings that cut to silence at the strike.
+
+===
+integrated_multimodal_description: [Shot 1] Sport-documentary realism, static wide on a climbing wall. A climber in a tank top reaches for the next hold, chalked fingers wrapping the edge, weight shifting onto the left foot smeared on the wall before a dynamic lunge to a sloper with the right, core engaging as the body swings then stabilizes; a crash pad sits below, belay rope trailing. The camera holds static at mid-height, motivated by the route, cool 5500K gym lighting with warm accent on the wall, skin and cotton texture crisp, sweat and chalk dust catching light.
+
+overall_soundscape: Chalk claps, shoes squeaking on holds, heavy controlled breathing, and rope handling.
+
+non_diegetic_music: Driving indie rock with a steady beat, energetic and focused.
+
+===
+integrated_multimodal_description: [Shot 1] Action realism, low tracking in an empty bowl. A skateboarder carves the transition of a concrete bowl, pushing into the vert with speed, then extending along the coping, the board's trucks leaning and rebounding, wheels humming on smooth concrete; a 540 spin launches off the lip, spot landing with knee compression absorbing impact, then rolling away. The camera tracks low alongside matching speed, motivated by the line, late 3400K sun skimming the concrete for long shadows, grip-tape and paint texture resolved, motion blur on the spin.
+
+overall_soundscape: Wheel hum on concrete, a sharp clack of the landing, board roll-away, and wind.
+
+non_diegetic_music: Lo-fi hip-hop beat with a deep bassline, relaxed but propulsive.
+
+===
+integrated_multimodal_description: [Shot 1] Dawn realism, tracking along a bridge. A group of marathon runners passes in a steady stream, each stride showing heel strike, midfoot roll and toe-off with real rhythm, arms driving, breath visible in cool air, race bibs fluttering; their shadows stretch long across the bridge deck as the sun rises behind them. The camera tracks parallel at jogging pace, motivated by the flow, 3000K sunrise backlight rimming the runners with cool 5600K sky fill, road texture and sweat detail consistent.
+
+overall_soundscape: Rhythmic footfalls on pavement, layered breathing, a few cheers, and morning city ambience.
+
+non_diegetic_music: Uplifting anthemic rock with a driving drum, building with the sun.
+
+===
+integrated_multimodal_description: [Shot 1] Medical-documentary realism, over-shoulder macro. A surgical team in blue scrubs performs laparoscopic surgery, the surgeon's hands manipulating long instruments with precise micro-movements, monitor showing magnified internal view, assistants passing sutures; the team exchanges a glance and nods, instruments tracking steadily, no trembling. The camera holds a static over-shoulder framing focused on the hands and screen, motivated by the precision, cool 6000K surgical lights with the screen glow on masks, sterile steel and drape texture crisp, shadow detail preserved.
+
+overall_soundscape: Steady instrument clicks, monitor beeps, mask-filtered conversation, and ventilation hum.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Craft-documentary realism, close on the forge. A blacksmith pulls a glowing orange blade from the forge and lays it on the anvil, hammer striking with controlled force, the steel spreading and sparking on each blow, then quenching into a water tank with a burst of steam; the metal cools from white to cherry to dark, surface scale flaking. The camera holds a static close framing at anvil height, motivated by the process, the 1500K-hot metal as dominant key with cool 5600K workshop fill, sparks arcing with gravity, the smith's face lit from below by the work.
+
+overall_soundscape: Ringing hammer on steel, a roar of the forge, the hiss of quench steam, and the smith's breath.
+
+non_diegetic_music: Heavy bluesy guitar with a hammer-blues rhythm, gritty and slow.
+
+===
+integrated_multimodal_description: [Shot 1] Street realism, static wide in a subway station. A violinist in a worn coat plays on a tiled platform, eyes closed, bow drawing long strokes across the strings, body swaying with the phrasing; commuters flow past in a blur, a few slowing to drop coins into the open case, the sound bouncing off the tiled walls. The camera holds static at a distance, motivated by the contrast of stillness and flow, cool 5000K fluorescent station light with a warm 3000K accent on the violin, motion blur on the passing crowd, reflections on the wet tiles.
+
+overall_soundscape: A expressive violin line, station announcements, rushing train and crowd footsteps, coins dropping.
+
+non_diegetic_music: The violin carries it; a soft ambient pad underneath, melancholic.
+
+===
+integrated_multimodal_description: [Shot 1] Urban-art realism, lateral dolly. A street artist stands back from a half-finished mural, spray can hissing as she fills a color field, then steps left to judge the composition, tilting her head, and adds a fine detail line with a brush; paint drips slightly down the wall, the figure's movements deliberate and spaced. The camera dollies laterally with her, motivated by the reveal of the artwork, warm 4300K streetlight and cool 6000K overcast fill, aerosol mist catching light, brick and paint texture resolved.
+
+overall_soundscape: Spray-can hiss and rattle, a brush on brick, distant traffic, and the artist's humming.
+
+non_diegetic_music: Mellow lo-fi beat with a jazzy piano loop, laid-back.
+
+===
+integrated_multimodal_description: [Shot 1] Sport-cinematic realism, slow motion to real-time. A basketball player takes a contested jump shot at the buzzer, rising with arm fully extended, wrist flexing, the ball leaving the fingers with backspin; the camera follows the ball's arc in slow motion then snaps to real-time as it drops through the net, the player's landing absorbing with a bent knee, teammates rushing in, net snapping with realistic drag. The camera tracks the ball then whips to the landing, motivated by the shot, bright 5600K arena lights with the crowd in bokeh, sweat and jersey mesh detail, motion blur on the arc.
+
+overall_soundscape: Bounce and dribble, a swish through net, buzzer horn, and a crowd roar erupting.
+
+non_diegetic_music: Triumphant hip-hop beat dropping exactly at the swish.
+
+===
+integrated_multimodal_description: [Shot 1] Sports-replay realism, underwater-to-above split. A swimmer dives from the block, entering the water with a clean pinentry that minimizes splash, then streams underwater in a streamlined glide, bubble trail tightening, before breaking the surface for a freestyle stroke with full arm recovery and bilateral breathing; lane lines ripple from the entry. The camera follows the dive below the surface then rises above with the swimmer, motivated by the glide, cool 6200K pool light with caustics on the swimmer and lane ropes, entry splash and underwater bubbles rendering with correct physics.
+
+overall_soundscape: A sharp entry slap, muffled underwater rush, surface stroke breathing, and pool echo.
+
+non_diegetic_music: Pulsing electronic beat with a clean drop at the surface break.
+
+===
+integrated_multimodal_description: [Shot 1] City timelapse realism, static high angle. The Shibuya scramble crossing at midday, thousands of pedestrians streaming in every direction on a green phase, then freezing as the light changes and surging on the next, umbrellas and bags creating texture; traffic flows around the perimeter, neon signs and car reflections animating the wet-looking asphalt. The camera holds a static high vantage with a very slow zoom-out, motivated by the scale of flow, mixed 4000K-6500K signage light, crowd motion timelapsed but each person's path continuous.
+
+overall_soundscape: A dense crowd hum, distant traffic, and crossing signal chimes.
+
+non_diegetic_music: Energetic electronic with a driving beat matching the crowd pulse.
+
+===
+integrated_multimodal_description: [Shot 1] Travel realism, slow tracking along a canal. A gondola poles through a narrow Venetian canal at dawn, the oar dipping with a smooth stroke that propels and then glides, the boat rocking slightly; mist lifts off the water, pastel facades reflected in the still surface broken by the wake, a waterbus passing in the distance. The camera tracks alongside the gondola at low speed, motivated by the glide, soft 4500K early light with warm facade reflections and cool water, ripple physics consistent with the oar stroke.
+
+overall_soundscape: An oar dip and glide, water lapping, a distant engine, and morning birds.
+
+non_diegetic_music: Romantic accordion and strings, slow and nostalgic.
+
+===
+integrated_multimodal_description: [Shot 1] Skyline timelapse realism, static wide at sunset. The Manhattan skyline as the sun sets behind, clouds streaming and shadow racing across the buildings, windows lighting up in sequence as dusk falls, the river in front carrying reflected orange to blue gradient with boat wakes; aircraft lights blink on final approach. The camera holds static with a subtle push-in, motivated by the light change, 3200K sunset shifting to 5800K blue hour, cloud motion timelapsed but building lights cascading plausibly.
+
+overall_soundscape: A city hum, wind at height, and distant boat horns.
+
+non_diegetic_music: Cinematic ambient build with slow strings, swelling into blue hour.
+
+===
+integrated_multimodal_description: [Shot 1] Road-documentary realism, dashboard-adjacent tracking. A two-lane desert highway stretches to the horizon, heat shimmer rising off the asphalt in waves, a lone truck approaching and passing with a whoosh that rattles the mirrors, road markings rhythmically passing; scrub and red rock walls slide past, sky vast and clear. The camera tracks forward from a following vehicle at speed, motivated by the journey, harsh 5800K midday sun with strong contrast, heat-haze distortion layered, dust trailing the truck.
+
+overall_soundscape: Engine hum, a truck pass whoosh, wind, and tire on hot asphalt.
+
+non_diegetic_music: Sparse desert blues with slide guitar, slow and wide.
+
+===
+integrated_multimodal_description: [Shot 1] City realism, tracking along a canal. An Amsterdam canal scene at morning, cyclists riding past in a steady stream on the towpath, a cargo bike loaded with boxes weaving gently, canal boats moored and rocking slightly, reflections of stepped-gable houses rippling in the water; a tram crosses a bridge in the background. The camera tracks parallel at walking pace, motivated by the canal life, soft 5200K overcast light with warm brick reflections, water ripples consistent with each passing boat.
+
+overall_soundscape: Bicycle bells and freehub ticks, canal water lap, tram rail clatter, and morning chatter.
+
+non_diegetic_music: Cheerful accordion-folk with a cycling rhythm, light and breezy.
+
+===
+integrated_multimodal_description: [Shot 1] Urban realism, static platform framing. A Tokyo subway platform as a train arrives, the express speeding through without stopping in a rush of wind that lifts newspapers and loosens hair, then a local train gliding in to a precise stop, doors chiming and sliding open, passengers shuffling in and out in an orderly flow; the platform screen doors reflect the motion. The camera holds static at platform edge, motivated by the arrival rhythm, cool 6000K station light with warm carriage interior glow, motion blur on the express, reflections tracking.
+
+overall_soundscape: An express whoosh, door chime and slide, station announcement, and orderly footsteps.
+
+non_diegetic_music: Minimal electronic pulse synced to the train rhythm.
+
+===
+integrated_multimodal_description: [Shot 1] Lifestyle realism, slow push-in on a rooftop cafe. Patrons at a Paris rooftop cafe sit at small marble tables, coffee steam rising, a waiter threading between chairs with a tray, a woman reads and lowers her page, gesturing with her croissant; the Eiffel Tower rises above the zinc rooftops in the background, laundry and chimneys dotting the skyline. The camera pushes in slowly with small amplitude, motivated by the intimate scene, warm 4000K morning sun with soft shadow, café-glass and zinc texture resolved, depth layering foreground to tower.
+
+overall_soundscape: Cup clinks, low conversation, a steam-wand hiss from inside, and city ambience.
+
+non_diegetic_music: Light French jazz with piano and brush drums, relaxed.
+
+===
+integrated_multimodal_description: [Shot 1] Night spectacle realism, static wide. The Dubai fountain show erupts in synchronized jets of water reaching high into the dark sky, lit by color-changing LED that washes the plumes from cyan to magenta, water falling back in ripple rings; surrounding towers reflect the light, a crowd watches from the promenade, mist drifting from the basin. The camera holds static with a slow tilt following the highest jets, motivated by the spectacle, the fountains as dominant dynamic light source with colored spill on nearby facades, droplet motion and mist rendering with gravity and wind lag.
+
+overall_soundscape: Powerful water jets, a crashing fall, mist sprays, and a crowd gasp.
+
+non_diegetic_music: Orchestral-pop build with cymbals and synth, swelling with the show.
+
+===
+integrated_multimodal_description: [Shot 1] Heritage-documentary realism, slow aerial dolly. The Roman Forum at golden hour, broken columns and ancient foundations casting long shadows across dry grass, tourists walking the paths in small groups, a bird lifting off an arch; the Palatine hill greenery behind, the city modern skyline faint on the horizon. The camera dollies slowly forward above the ruins, motivated by the scale of history, warm 3000K low sun raking the stone to reveal texture, long shadows, dust in the air catching light.
+
+overall_soundscape: Wind over stone, footsteps on gravel, distant traffic, and birdsong.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Garden realism, static with slow pan in rain. A classical Suzhou garden in soft rain, water dripping from upturned eaves into a lotus pond, ripples spreading and merging, koi moving under lily pads, a moon-gate bridge framing a pavilion; rain falls in fine threads, the rockery and bamboo darkened by wetness, mist softening the background. The camera pans slowly across the garden, motivated by the scroll-like composition, cool 6000K overcast rain light with muted saturation, wet-stone and water reflections consistent, no hard shadows.
+
+overall_soundscape: Steady rain on water and leaves, drips into the pond, and a distant temple bell.
+
+non_diegetic_music: Meditative guzheng with soft flute, slow and spacious.
+
+===
+integrated_multimodal_description: [Shot 1] Natural-disaster documentary realism, static telephoto. A volcanic eruption builds, a lava fountain erupting from a vent in rhythmic bursts that throw incandescent blobs trailing sparks, the fountain collapsing and rebuilding; ash rises into a dark cloud lit from within by lightning, lava flows slowly down the slope with a cracked crust glowing orange beneath. The camera holds static at a safe distance, motivated by the spectacle, the 1400K lava as dominant light against 6500K ash-lit sky, spark trajectories following gravity, heat shimmer rising.
+
+overall_soundscape: Deep explosive roars, lava spatter, cracking rock, and hissing gas.
+
+non_diegetic_music: Ominous low brass and percussion, slow build with sudden hits.
+
+===
+integrated_multimodal_description: [Shot 1] Polar documentary realism, static wide. A glacier front calves into the sea, a massive ice section cracking and toppling, the impact throwing up a spray of water and a wave radiating across the surface; ice blocks tumble and rotate as they float, the glacier face calving aft with smaller falls, meltwater streams feeding the sea. The camera holds static from a distance, motivated by the calving, cool 6300K polar light with the ice glowing blue in cracks, wave propagation and ice tumble rendering with real mass and buoyancy.
+
+overall_soundscape: A deep ice crack, a thundering calving crash, wave slap, and settling ice.
+
+non_diegetic_music: Vast ambient drone with sudden percussive hits at the calving.
+
+===
+integrated_multimodal_description: [Shot 1] Landscape realism, slow tilt up a gorge. A tall waterfall plunges into a mist-filled gorge, water breaking into spray that drifts upward and catches light, a double rainbow forming in the mist at the falls base; mossy rock walls rise on both sides, ferns dripping, sunlight shafting down through the gorge mouth. The camera tilts slowly up from the pool to the fall's crest, motivated by the reveal, mixed 5500K shaft light and cool mist fill, spray density volumetric, water motion continuous with drag and gravity.
+
+overall_soundscape: A powerful water roar, spray hiss, and echo in the gorge.
+
+non_diegetic_music: Soaring strings with a waterfall-like cascade figure, majestic.
+
+===
+integrated_multimodal_description: [Shot 1] Desert realism, static wide at sunset. Sand dunes stretch to the horizon, wind blowing a thin veil of sand from the ridgelines in streamers, the sharp dune crest casting a hard shadow line that shifts as the sun lowers; footprints in the foreground sand catch the low light, a lizard darts across. The camera holds static with a very slow pan, motivated by the shifting light, 2900K sun raking the dunes to amplify texture, shadow lines crisp, airborne sand catching backlight.
+
+overall_soundscape: Wind over sand, a hissing streamer, and desert silence.
+
+non_diegetic_music: Sparse ambient with a duduk melody, wide and lonely.
+
+===
+integrated_multimodal_description: [Shot 1] Aerial landscape realism, slow forward dolly. A river winds through a forest of peak-autumn color, maple red and gold against still green pines, the water reflecting the canopy in places and breaking into white riffles in others; mist hangs in the low bends, a heron lifts off from a sandbar. The camera dollies slowly forward above the river, motivated by the winding path, soft 5000K overcast light saturating the foliage, water reflections and riffle motion consistent, depth layering.
+
+overall_soundscape: A flowing river, a heron wingbeat, wind in treetops, and forest birds.
+
+non_diegetic_music: Pastoral strings with a gentle flowing theme, warm.
+
+===
+integrated_multimodal_description: [Shot 1] Seascape realism, static wide with telephoto compression. A thunderstorm over the open ocean, lightning striking the water in distant forks that illuminate wave crests, rain curtains advancing under a shelf cloud, huge swells rolling in from the horizon with whitecaps flicking off in the wind; the sky is lit from within by flashes. The camera holds static, motivated by the storm's scale, 6500K blue-white lightning against 5800K grey sea, wave motion and spray rendering with wind, lightning lagging thunder visually.
+
+overall_soundscape: Distant thunder rolls, wind over water, and heavy rain hiss.
+
+non_diegetic_music: Dark orchestral with timpani, turbulent and building.
+
+===
+integrated_multimodal_description: [Shot 1] Winter village realism, slow tracking. A snowbound Nordic village at blue hour, cabins with warm 2700K window light glowing against the snow, chimney smoke rising straight in still cold air, a path shoveled clean, reindeer tracks in the lane; aurora faint green above the treeline, snow drifting softly. The camera tracks slowly along the village lane, motivated by the warmth against cold, dominant warm practical windows vs cool 7000K twilight snow, smoke and snow drift with correct lag, reflections on icy patches.
+
+overall_soundscape: Soft wind, snow crunch, a distant reindeer bell, and creaking cold.
+
+non_diegetic_music: Quiet ambient with a music-box melody and soft choir, hushed.
+
+===
+integrated_multimodal_description: [Shot 1] Garden realism, static with slow motion petals. A cherry-blossom temple at full bloom, petals detaching in a slow drift, swirling down past the curved roof tiles onto a stone basin and moss, a visitor's sleeve catching a petal; the branches form a pink canopy against a clear sky, wind gusting petals into a temporary blizzard then settling. The camera holds static with a subtle tilt following falling petals, motivated by the drift, soft 5400K spring light, petal translucency and motion with air drag, no oversharpening.
+
+overall_soundscape: A light wind gust, petals brushing, a temple bell, and distant visitors.
+
+non_diegetic_music: Delicate koto and shakuhachi, gentle and ephemeral.
+
+===
+integrated_multimodal_description: [Shot 1] Product-macro realism, rotating close-up. A luxury watch movement under a loupe, balance wheel oscillating rapidly, hairspring breathing, jewel bearings glinting ruby, the rotor spinning with each wrist-position change, gears meshing with precise tooth engagement; engraved bridges and Geneva stripes catch the light. The camera holds a static macro with a slow arc around the movement, motivated by the craft, cool 5800K light with sharp specular highlights on polished steel and soft fill in the recesses, metal and ruby texture resolved, depth of field shallow but focal plane tracking.
+
+overall_soundscape: A fine balance-wheel tick, rotor spin whir, and clean-room silence.
+
+non_diegetic_music: Refined classical with a ticking clockwork rhythm, elegant.
+
+===
+integrated_multimodal_description: [Shot 1] Food-macro realism, static close. Coffee beans fall into a grinder throat in a slow cascade, then the burrs engage and crushed beans erupt into a fine pile, aromatic dust motes rising, the grind texture changing from whole to coarse to fine as the shot progresses; oils glisten on the fragments. The camera holds a static macro framing on the grind exit, motivated by the texture, warm 3500K light raking the beans to show grind gradation, dust catching backlight, motion with gravity and scatter.
+
+overall_soundscape: Beans clattering, a grinder whir, and the soft fall of grounds.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Commercial realism, slow orbit on a product. A perfume bottle on a wet reflective surface, light refracting through the cut glass and colored liquid, a mist of fragrance spraying in slow motion as a catchplate catches it, droplets beading and sliding down the glass; the orbit reveals the facets and engraved logo, text held verbatim. The camera arcs slowly around the bottle, motivated by the product reveal, controlled 4500K key with colored rim and deep fill, glass caustics and mist droplets rendering with refraction and gravity.
+
+overall_soundscape: A fine mist spray, a soft click, and a luxurious silence bed.
+
+non_diegetic_music: Sleek minimal electronic with a sensuous bass, slow and premium.
+
+===
+integrated_multimodal_description: [Shot 1] Food-commercial realism, slow motion pour. Melted chocolate pours from a jug into a mold in a thick glossy ribbon, folding over on itself with viscous drag, surface tension forming a smooth pool that slowly levels, bubbles rising and popping; the stream's thickness and sheen read clearly, highlights rolling along the fold. The camera holds a static close with a slow tilt following the pour, motivated by the texture, warm 3800K light with a soft key and rim on the gloss, chocolate viscosity and specular roll-off physically believable.
+
+overall_soundscape: A thick pour glug, soft plops, and kitchen ambience.
+
+non_diegetic_music: Warm jazzy piano with a smooth groove, indulgent.
+
+===
+integrated_multimodal_description: [Shot 1] Beverage-macro realism, static close. Whiskey pours into a tilted glass in a thin amber stream, hitting the surface and swirling, creating a foam ring and slow legs running down the inside; the pour then slows to a drip, ice cubes already in the glass shifting as the level rises, light refracting through the liquor and crystal. The camera holds static macro, motivated by the pour, warm 3200K backlight transmitting through the amber liquid, glass caustics and foam detail crisp, fluid motion with correct surface tension.
+
+overall_soundscape: A pour glug, ice clink, and a final drip.
+
+non_diegetic_music: Smoky slow jazz with brushed drums, relaxed.
+
+===
+integrated_multimodal_description: [Shot 1] Time-lapse realism, static macro. A flower bud opens in time-lapse, petals unfurling segment by segment with smooth continuous motion, stamens emerging and straightening, the bloom reaching full openness against a soft background; dew on the petals evaporates as light warms, color deepening. The camera holds static macro with a very slow push-in, motivated by the bloom, warming 4500K-to-5500K light across the sequence, petal motion timelapsed but each stage continuous, no flicker or crawling.
+
+overall_soundscape: A quiet room tone with faint ambient air.
+
+non_diegetic_music: Gentle growing ambient with rising piano, blooming gently.
+
+===
+integrated_multimodal_description: [Shot 1] Sci-fi realism, tracking through a night market. A cyberpunk street market under rain, holographic signage in Japanese and Chinese floating above stalls, neon reflecting in puddles, a vendor's stall glowing with synthetic food under heat lamps, steam and light rain mixing; pedestrians with transparent umbrellas pass, a drone Delivery unit hovers past, the traveler's coat reflecting the multicolor glow. The camera tracks forward through the market, motivated by the immersion, dense practical neon (magenta/cyan/amber) with volumetric rain and steam, reflections shifting consistently, shallow depth on the traveler.
+
+overall_soundscape: Rain on umbrellas, market chatter, hologram hum, and a hovering drone.
+
+non_diegetic_music: Dark synthwave with a driving bass pulse, neon-noir.
+
+===
+integrated_multimodal_description: [Shot 1] Sci-fi realism, cockpit POV. An astronaut pilot in a detailed flight suit sits in a spaceship cockpit, hands on controls, Earth rotating slowly below the curved viewport with cloud systems and a thin atmosphere limb glowing; instrument panels blink with status lights, a HUD overlay projecting faint data on the glass, the ship making a subtle attitude adjustment with the Earth drifting accordingly. The camera holds a static cockpit POV with a slight sway, motivated by the flight, cool 6000K panel light mixed with warm 3000K Earth-glare and the blue Earth as key, reflections on the canopy, zero-g calm.
+
+overall_soundscape: Steady life-support hum, panel beeps, a thruster whisper, and controlled breathing.
+
+non_diegetic_music: Ambient cinematic drone with a slow heroic theme, weightless.
+
+===
+integrated_multimodal_description: [Shot 1] Fantasy realism, tracking with the creature. A dragon banks over a mountain castle at dusk, leathern wings beating with deep slow strokes that push air visibly, the long neck extending and tail counterbalancing each turn, scales catching 3000K sunset light and fire-glow from the castle braziers; a wingtip nearly grazes a tower as it circles. The camera tracks alongside the dragon, motivated by the flight, warm firelight and cool dusk sky, wing membrane translucency, air displacement and scale response physically grounded, no clipping through stone.
+
+overall_soundscape: Deep wingbeats, a distant roar, fire crackle, and wind at height.
+
+non_diegetic_music: Epic orchestral with brass and choir, soaring and powerful.
+
+===
+integrated_multimodal_description: [Shot 1] Sci-fi warmth realism, static wide. A humanoid robot tends a community garden, metal fingers gently pruning a tomato branch with careful force, watering can tilted so the stream arcs onto soil without splashing, solar panels on its shoulder glinting; bees visit flowers, the robot's head tilts to inspect a bloom, movements smooth and servo-quiet. The camera holds static at garden level, motivated by the tenderness, warm 4300K afternoon sun with cool 6000K metal reflections, brushed-metal and petal texture, gentle motion with inertia.
+
+overall_soundscape: A soft servo whir, water on soil, bee hum, and birdsong.
+
+non_diegetic_music: Gentle marimba and strings, kind and unhurried.
+
+===
+integrated_multimodal_description: [Shot 1] Sci-fi UI realism, slow push into a hologram. A city digital-twin interface hovers as a translucent hologram, buildings rendered as glowing wireframe and solid blocks, traffic flow shown as moving light streams, data panels sliding into view with graphs; an operator's hand swipes and a district zooms in, layers separating, the hologram's light casting on the dark room. The camera pushes in slowly toward the hologram, motivated by the data reveal, cool 6000K holographic glow as the dominant light with colored data accents, volumetric projection, reflections on the console glass.
+
+overall_soundscape: UI chimes, a low projector hum, and soft key taps.
+
+non_diegetic_music: Clean electronic with arpeggiated data blips, precise.
+
+===
+integrated_multimodal_description: [Shot 1] Surf realism, tracking the wave. A surfer drops down the face of a barreling wave, the lip throwing over in a tube of water, the surfer carving inside the barrel with weight on the back foot, spray lifting from the rail; the wave pitches and the surfer exits with a speed check, board trailing a mist of spray, water surface tension and lip dynamics believable. The camera tracks alongside and slightly ahead inside the wave, motivated by the ride, cool 6200K filtered sunlight through the lip glowing turquoise, water rendering with foam, drag and gravity.
+
+overall_soundscape: A rushing wave roar, water spray, board hum, and the surfer's breath.
+
+non_diegetic_music: Upbeat instrumental surf rock with reverb, energetic.
+
+===
+integrated_multimodal_description: [Shot 1] Sport realism, tracking a climb. A cyclist in a team kit grinds up a mountain switchback, torso low, pedals pulling through the stroke, breath controlled, the road tightening ahead with pine forest on either side; a support car follows at a distance, heat shimmer off the tarmac, jersey flapping in the airflow. The camera tracks from the car at matching speed, motivated by the effort, hard 5700K high-mountain sun with crisp shadow, carbon and skin texture, motion with realistic speed and lean.
+
+overall_soundscape: Freehub ticking, tire on tarmac, controlled breathing, and wind.
+
+non_diegetic_music: Driving cinematic percussion with strings, determined and climbing.
+
+===
+integrated_multimodal_description: [Shot 1] Gymnastics realism, static side framing. A gymnast mounts the balance beam, rising to a hold on one hand then pressing to stand, extending into a scale with the free leg lifting high and arms opening, core rigid, then a turn on one foot with spot-fixed gaze before dismounting to a stuck landing; chalk dust rises from the beam. The camera holds static at beam height, motivated by the precision, bright 5500K arena light with the beam as a clean focal line, leotard and muscle detail, motion with balance and control, landing absorbing impact.
+
+overall_soundscape: A chalk clap, beam contact taps, a landing thud, and arena hush.
+
+non_diegetic_music: Tense minimal strings with a heartbeat pulse, resolving on the stick.
+
+===
+integrated_multimodal_description: [Shot 1] Sport-close realism, slow motion on foil. Two fencers engage, one launching a lunge with the blade extending and recoiling, the other parrying with a crisp deflection, blades ringing on contact, footwork resetting distance; masks reflect the strip lights, a touch registers on the scoring box. The camera holds a static close with slow motion on the blade action, motivated by the duel, cool 5600K strip lighting with metallic blade highlights, mesh mask and jacket texture, motion with real speed and snap.
+
+overall_soundscape: A blade ring on parry, footwork on strip, mask breathing, and a touch buzzer.
+
+non_diegetic_music: Staccato strings with a fencing rhythm, tense and quick.
+
+===
+integrated_multimodal_description: [Shot 1] Festival realism, slow motion color burst. At Holi, a crowd throws colored powder into the air, clouds of magenta, yellow and green blooming and drifting, people laughing with colors streaked on faces and clothes, powder settling on hair and skin; a child runs through a color cloud, the pigment catching light and swirling with air currents. The camera moves slowly through the crowd in slow motion, motivated by the joy, bright 5600K daylight saturating the colors, powder rendering with drag and suspension, skin and fabric stains accumulating.
+
+overall_soundscape: Laughter and shouts, powder throws, music from speakers, and drum beats.
+
+non_diegetic_music: Festive Bollywood-style drums and melody, bright and celebratory.
+
+===
+integrated_multimodal_description: [Shot 1] Ceremony realism, static respectful framing. A Japanese tea master performs a tea ceremony, whisking matcha in a black bowl with precise rapid strokes that froth the green surface, then rotating the bowl before offering it; movements are deliberate and economical, steam rising from the whisk, the tatami room calm with a scroll and flower arrangement. The camera holds static at a respectful distance, motivated by the ritual, soft 4800K shoji-diffused light with muted natural palette, ceramic and whisk texture, motion controlled and continuous.
+
+overall_soundscape: A whisk on ceramic, water pouring, sliding shoji, and quiet room tone.
+
+non_diegetic_music: N/A.
+
+===
+integrated_multimodal_description: [Shot 1] Dance realism, low tracking on heels. A flamenco dancer strikes the floor with her heel in sharp percussive taps, skirt ruffling with each turn, arms folding and extending with defined fingers, body isolating between fluid arms and staccato feet; sparks of motion from the tableau, the gaze fierce and fixed. The camera tracks low around her, motivated by the footwork, warm 3500K stage light with deep shadow and a rim on the dancer, skirt fabric and shoe impact rendering with weight, motion blur on fast turns.
+
+overall_soundscape: Rapid heel taps, hand claps, skirt swish, and guitar strumming.
+
+non_diegetic_music: Flamenco guitar and palmas, passionate and rhythmic.
+
+===
+integrated_multimodal_description: [Shot 1] Craft realism, close on the workbench. A Venetian mask artisan paints a leather plague-doctor mask, fine brush adding gold leaf to the beak with steady hands, glass lenses set into the eye holes, feathers and wax details pressed into place; the half-finished masks hang around the workshop, tools laid out precisely. The camera holds a static close on the hands and mask, motivated by the craftsmanship, warm 3400K workshop lamp with a cool window fill, gold leaf shimmer, leather and feather texture resolved.
+
+overall_soundscape: A brush on leather, tool clinks, and quiet workshop ambience.
+
+non_diegetic_music: Baroque harpsichord and lute, elegant and old-world.
+
+===
+integrated_multimodal_description: [Shot 1] Market realism, tracking through the souk. A Moroccan spice market, mounds of saffron, sumac and paprika in conical heaps, a shopkeeper scooping spice into paper with a metal scoop, dust motes in sunbeams slanting through the souk roof; vendors call prices, dried fruits and olives in woven baskets, the camera moving through the narrow stalls. The camera tracks forward through the souk, motivated by the abundance, warm 3200K sunbeams through dust with cool shade between stalls, spice powder texture and airborne dust catching light.
+
+overall_soundscape: Vendor calls, scooping spice, basket rustle, and souk murmur.
+
+non_diegetic_music: Middle Eastern oud and percussion, warm and bustling.
+
+===
+integrated_multimodal_description: [Shot 1] Bazaar realism, slow pan at dusk. A Turkish bazaar at dusk, ornate glass lanterns in brass frames glowing warm among rows of lamps, a shopkeeper hanging a new lantern, customers browsing textiles and ceramics; the light spills onto the stone floor and shop signs, smoke from a nearby tea house drifting. The camera pans slowly across the lantern rows, motivated by the glow, dominant 2800K lantern light with cool 6000K evening shade, glass and brass reflections, hanging lanterns swaying slightly.
+
+overall_soundscape: Market chatter, metal lantern clinks, a tea-house glass, and distant call to prayer.
+
+non_diegetic_music: Turkish saz and ney melody, warm and hypnotic.
+
+===
+integrated_multimodal_description: [Shot 1] Carnival realism, tracking the parade. A Brazilian carnival parade, dancers in feathered headdresses and bead-heavy costumes moving to a samba band, floats passing with elaborate decorations, the crowd dancing along; a performer's costume feathers ripple with each step, sweat glistening, confetti and streamers in the air. The camera tracks alongside the parade at dancer height, motivated by the energy, bright 5500K daylight with saturated costume colors, feather and bead motion with drag, crowd energy continuous.
+
+overall_soundscape: Samba drums and brass, whistle blows, crowd dancing, and streamer snaps.
+
+non_diegetic_music: Samba with percussion and brass, relentless and joyful.
+
+===
+integrated_multimodal_description: [Shot 1] Abstract macro realism, static overhead. Drops of ink and food coloring fall into a shallow tray of clear oil, each drop blooming into fractal tendrils that curl and braid, colors separating and recombining with surface tension holding dome shapes before merging; gold and teal against black, slow-motion diffusion. The camera holds static overhead macro, motivated by the patterns, cool 5600K backlight transmitting through the liquid so colors glow, no oversharpening, fluid dynamics with realistic viscosity and mixing.
+
+overall_soundscape: Soft droplet impacts and a quiet liquid bed.
+
+non_diegetic_music: Impressionistic ambient piano with sustained textures.
+
+===
+integrated_multimodal_description: [Shot 1] Light-painting realism, static long-exposure feel in motion. A person moves a handheld LED light through a dark room, painting ribbons of colored light that hang in the air as glowing trails; they trace a spiral, then a figure-eight, the trails fading slowly, the light source flaring at direction changes, sparks of dust catching the beam. The camera holds static with the light trails as the subject, motivated by the drawing, the LEDs as the only light (RGB shifting) against black, trails rendering with persistence and falloff, no ambient spill.
+
+overall_soundscape: A soft electronic hum of the lights, faint footsteps, and room silence.
+
+non_diegetic_music: Ambient synth with glowing pads and a slow pulse.
+
+===
+integrated_multimodal_description: [Shot 1] Smoke-art realism, backlit static. Colored smoke puffs are released into a beam of light, forming slow-rising plumes that braid and dissolve, magenta and cyan swirling with turbulence, vortices shedding rings as the plumes rise; a fan directs gentle cross-currents that bend and stretch the smoke, density fading at the edges. The camera holds static backlit, motivated by the forms, hard 6000K backlight making the smoke volumetric and luminous against black, turbulence and diffusion physically plausible, no artificial sharpening.
+
+overall_soundscape: A fan hum, soft smoke release puffs, and quiet air.
+
+non_diegetic_music: Ethereal ambient with drifting chimes, slow and dreamlike.
+
+===
+integrated_multimodal_description: [Shot 1] Macro nature realism, static with slow rack. Ice crystals form on a window pane in time-lapse, fractal dendrites branching outward with symmetric growth, feathery patterns filling the glass, frost flowers blooming from edges; light refracts through the crystal facets, a drop of condensation freezing mid-slide. The camera holds static macro with a slow rack from whole pane to a crystal cluster, motivated by the growth, cool 6200K window light transmitting through the ice, crystalline structure resolved, growth continuous without flicker.
+
+overall_soundscape: A quiet cold room tone, faint ice crackle, and wind outside.
+
+non_diegetic_music: Crystalline ambient with high bell tones, sparse and cold.
+
+===
+integrated_multimodal_description: [Shot 1] Heritage realism, tracking alongside the train. A steam locomotive crosses a high valley viaduct, piston rods driving the wheels in synchronized strokes, steam puffs releasing with each exhaust beat, a plume of smoke and spark trail from the funnel drifting back; the driver's cab glows, the train maintaining speed through the curve, wheels rail-clacking rhythmically. The camera tracks parallel from a parallel track at matching speed, motivated by the power, warm 3300K firebox glow and cool 5800K daylight, steam and spark motion with inertia, metal and coal texture.
+
+overall_soundscape: Rhythmic wheel clack, piston chuff, steam exhaust, and a whistle.
+
+non_diegetic_music: Orchestral steam-era march with brass, driving and proud.
+
+===
+integrated_multimodal_description: [Shot 1] Aviation realism, tracking from another aircraft. A vintage biplane flies over a turquoise coast, fixed landing gear down, propeller disc a blur, the upper wings casting a moving shadow on the water; the pilot glances over the gunship sight, fabric covering rippling slightly in airflow, a trail of exhaust drifting back. The camera tracks alongside from a following seaplane at matching speed and altitude, motivated by the flight, bright 5700K sun with sea glare, prop blur and fabric response believable, wake of the coast water below.
+
+overall_soundscape: A radial engine drone, wind, propeller whump, and radio chatter.
+
+non_diegetic_music: Cheerful big-band jazz with a soaring melody, vintage.
+
+===
+integrated_multimodal_description: [Shot 1] Industrial realism, static wide at night. A container port at night, gantry cranes moving containers in a choreographed rhythm, a spreader locking onto a box and lowering it onto a ship, stack yards lit in rows, a pilot boat guiding a container ship into berth with searchlight beams sweeping; reflections on the black water, indicator lights blinking. The camera holds static high wide, motivated by the machine ballet, cool 5500K floodlights with warm 3000K ship lights, crane motion with heavy inertia, water reflections tracking each light.
+
+overall_soundscape: Crane motors, container clunks, ship horn, and water lap.
+
+non_diegetic_music: Industrial ambient with a mechanical pulse, steady.
+
+===
+integrated_multimodal_description: [Shot 1] Travel realism, tracking a sidecar. A motorcycle with a sidecar rides a coastal road, the sidecar passenger leaning into turns to balance, the rig leaning as a unit through curves, salt spray misting from the sea on tight bends; the passenger's scarf streams, the motorcycle's lean angle and suspension responding to the road, a lighthouse passing in the background. The camera tracks from a following vehicle at speed, motivated by the ride, warm 3400K late sun with cool sea fill, lean dynamics and spray rendering with physics, road texture continuous.
+
+overall_soundscape: Engine and exhaust, wind buffeting, spray hiss, and tire on tarmac.
+
+non_diegetic_music: Upbeat rockabilly with a touring rhythm, free.
+
+===
+integrated_multimodal_description: [Shot 1] Sailing realism, tracking the fleet. A regatta of sailboats races downwind, sails full and backing slightly as gusts hit, crews hiking out on trapeze wires to balance, boats surfing down wave faces then skimming up, spray flying from the foils; one boat attempts a gybe, the sail crossing with a snap, crew coordinating. The camera tracks alongside the leading boat at speed, motivated by the race, bright 6000K sun with sea glare, sail fabric luff and sheet motion with wind, hull speed and wake believable.
+
+overall_soundscape: Water rush under hulls, sheet and winch clunks, sail snap, and crew calls.
+
+non_diegetic_music: Driving sea-shanty rhythm with accordion and drums, spirited.
+
+===
+integrated_multimodal_description: [Shot 1] Night desert realism, static wide under stars. A camel caravan crosses a star-drenched dune field at night, the camels' silhouettes moving in single file, a guide's lantern casting a warm pool of light and long shadows, the Milky Way arching overhead, sand blowing in a thin stream from the crests; footprints fill with stardust shimmer. The camera holds static wide with a slow tilt to the sky, motivated by the vastness, cool 6500K starlight and moon with warm 2800K lantern, dune texture and star field resolved, caravan motion steady.
+
+overall_soundscape: Wind over sand, camel bells, faint footsteps, and deep desert silence.
+
+non_diegetic_music: Mystical ambient with a frame drum and drone, vast and timeless.
+
+===
+integrated_multimodal_description: [Shot 1] Adventure realism, tracking the kayak. A kayaker runs a whitewater rapids, the boat slicing through standing waves, paddle digging andprying with each stroke to steer, water bursting over the bow and peeling off the hull; the kayak hits a drop and lands with a spray, the paddler bracing with a sweep stroke to stabilize, eddies swirling behind rocks. The camera tracks alongside from a riverbank at speed, motivated by the run, cool 6000K overcast river light with spray catching highlights, water rendering with foam, drag and turbulence, boat motion responsive.
+
+overall_soundscape: Rushing rapids, paddle strokes, a hull slap on waves, and the paddler's breath.
+
+non_diegetic_music: Percussive folk with a paddling rhythm, urgent and bright.
+
+===
+integrated_multimodal_description: [Shot 1] Winter sport realism, tracking the snowboarder. A snowboarder carves down a powder slope, edge cutting through fresh snow that sprays in a fan behind the board, then launches off a roll and grabs the board mid-air, rotating slightly before landing with knee compression and riding away; jacket and hair flap in airflow, breath pluming. The camera tracks alongside at speed then follows the jump arc, motivated by the line, hard 5600K high-altitude sun with snow glare, powder spray and board edge rendering with physics, landing absorbing impact.
+
+overall_soundscape: Board edge on snow, a jump launch, landing thud through powder, and wind.
+
+non_diegetic_music: Energetic electronic with a clean drop on the landing.

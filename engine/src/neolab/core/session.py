@@ -72,7 +72,9 @@ class EngineSession:
 
         少一项就会跨请求复用错权重：`quant`/`attn` 改变装载出来的模型，`dtype` 改变所有常驻
         张量，LoRA 改变权重本身 —— 只按 (家族, 路径) 建键时，换了 quant/attn 的第二发请求
-        会直接复用上一发装载好的模型（P2 修的正是这条）。
+        会直接复用上一发装载好的模型（P2 修的正是这条）。`plato_key` 改变条件角色装的是
+        哪座塔（donor 投影塔 vs 目标塔）—— 不进键则 plato 请求会复用上一发的目标塔资产
+        （静默走错生产路，且 embeds 缓存身份对不上）。
         """
         opts = dict(options or {})
         lora = tuple(sorted(
@@ -81,7 +83,8 @@ class EngineSession:
             for s in (opts.get("lora") or [])))
         return (spec.id, str(self.device), str(self.dtype),
                 tuple(sorted((r, str(p)) for r, p in paths.items())),
-                str(opts.get("quant", "")), str(opts.get("attn", "")), lora)
+                str(opts.get("quant", "")), str(opts.get("attn", "")), lora,
+                str(opts.get("plato_key", "")))
 
     def cond_cache_get(self, key):
         """条件缓存读取（LRU：命中即移到队尾 = 最近使用）。返回缓存的条件 dict 或 None。

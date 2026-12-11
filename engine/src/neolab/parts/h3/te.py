@@ -96,6 +96,80 @@ def load_text_encoder(path=TE_PATH, device="cpu", dtype=torch.bfloat16):
     return model, dtype
 
 
+def donor_config_from_header(shapes, rope_theta=5_000_000.0, rms_norm_eps=1e-5):
+    """从 header 形状反解 Qwen3-VL donor 配置（动态编码器定尺寸，借 tela 的口径）。
+
+    header 给不出的（rope_theta / rms_norm_eps：ComfyUI safetensors 不带 config）落家族默认，
+    GPU 标定时须对 donor 原 config.json 校一校 —— 错了影响 donor 表征质量，但标定与施加
+    用同一发 donor、同一份配置，投影映射自洽（保真度由 donor 容量定，不由 rope_theta 绝对值定）。
+
+    判据全走形状（键名尾巴会变、形状不变）：embed_tokens[vocab, hidden]、q_proj[q_out, hidden]
+    （q_out = heads*head_dim）、q_norm[head_dim]、k_proj[kv_out, hidden]、gate_proj[ffn, hidden]、
+    层数 = 最大 `model.layers.N.` 的 N+1。缺任一件 = 不是 Qwen3-VL 文本塔，显式拒。
+    """
+    embed = shapes.get("model.embed_tokens.weight")
+    if not embed or len(embed) != 2:
+        raise ValueError("donor header 无 model.embed_tokens.weight[vocab, hidden]（不是 Qwen3-VL 文本塔）")
+    vocab_size, hidden_size = int(embed[0]), int(embed[1])
+    layer_ids = [int(k.split(".")[2]) for k in shapes if k.startswith("model.layers.")]
+    if not layer_ids:
+        raise ValueError("donor header 无 model.layers.*（不是 Qwen3-VL 文本塔）")
+    num_layers = max(layer_ids) + 1
+    q = shapes.get("model.layers.0.self_attn.q_proj.weight")
+    k = shapes.get("model.layers.0.self_attn.k_proj.weight")
+    q_norm = shapes.get("model.layers.0.self_attn.q_norm.weight")
+    gate = shapes.get("model.layers.0.mlp.gate_proj.weight")
+    if not (q and k and q_norm and gate):
+        raise ValueError("donor header 缺 layer-0 的 q_proj/k_proj/q_norm/gate_proj 形状（反解不出配置）")
+    head_dim = int(q_norm[0])
+    num_attention_heads = int(q[0]) // head_dim
+    num_key_value_heads = int(k[0]) // head_dim
+    intermediate_size = int(gate[0])
+    return dict(
+        vocab_size=vocab_size, hidden_size=hidden_size, num_hidden_layers=num_layers,
+        num_attention_heads=num_attention_heads, num_key_value_heads=num_key_value_heads,
+        head_dim=head_dim, intermediate_size=intermediate_size,
+        rope_theta=rope_theta, rms_norm_eps=rms_norm_eps, tie_word_embeddings=False,
+    )
+
+
+def load_donor_encoder(path, device="cpu", dtype=torch.bfloat16, rope_theta=5_000_000.0):
+    """装载小号 Qwen3-VL donor 条件器（配置从 header 反解，权重经 iter_weights 反量化落地）。
+
+    返回 (model, dtype, d_source)；d_source = donor hidden 维（plato 投影的输入维，
+    4B=2560 / 8B=4096）。donor 有真 `model.norm`（与 32B 截断版不同），conditioning 仍取
+    末层未归一化 hidden（与 `encode_prompt` 钩子同源）。量化 donor（int8/fp8）由 iter_weights
+    反量化到 dtype；缺参显式拒（不静默半装）。
+    """
+    from transformers import Qwen3VLTextConfig, Qwen3VLTextModel
+
+    header = read_header(path)
+    shapes = {k: tuple(v["shape"]) for k, v in header.items() if k != "__metadata__"}
+    cfg = donor_config_from_header(shapes, rope_theta=rope_theta)
+    model = build_empty(lambda: Qwen3VLTextModel(Qwen3VLTextConfig(**cfg)),
+                        device=device, dtype=dtype)
+
+    model_keys = set(model.state_dict())
+    seen = set()
+    for key, tensor in iter_weights(path, out_dtype=dtype):
+        if not key.startswith("model."):
+            continue  # lm_head / mtp.* 与纯文本 conditioning 无关
+        target = key[len("model."):]
+        if target.startswith("visual."):
+            continue  # donor 文件是整模（model.visual.*）；Plato 文本支只用文本塔，视觉塔与 conditioning 无关
+        if target not in model_keys:
+            raise KeyError(f"donor key {key} -> {target} not in Qwen3VLTextModel")
+        set_param(model, target, tensor)
+        seen.add(target)
+    # 缺参显式拒；rotary/inv_freq 是计算出来的 buffer（盘上无、不进数值路径），不算缺
+    missing = sorted(k for k in (model_keys - seen)
+                     if "rotary" not in k and "inv_freq" not in k)
+    if missing:
+        raise KeyError(f"donor: {len(missing)} params not filled, e.g. {missing[:4]}")
+    model.eval()
+    return model, dtype, cfg["hidden_size"]
+
+
 def attach_layer_streaming(model, device="cuda", buffer_device="cpu"):
     """逐层上卡前向，算完回 CPU：50 层 bf16 单层 ~1GB，与整模 50GB 解耦。"""
 
@@ -113,8 +187,13 @@ def attach_layer_streaming(model, device="cuda", buffer_device="cpu"):
 
 
 @torch.no_grad()
-def encode_prompt(model, tokenizer, prompt, device="cuda"):
-    """prompt 原文 → (1, N, 5120) 第 50 层未归一化 hidden + token ids。"""
+def encode_prompt(model, tokenizer, prompt, device="cuda", plato_key=None):
+    """prompt 原文 → (1, N, D) 末层未归一化 hidden + token ids。
+
+    无 plato_key = 32B target 路（D=5120，第 50 层 hidden）。带 plato_key（路径或已载 dict）=
+    donor 路：捕获 donor 末层 hidden 后经 `plato.apply_plato_key` 投进 5120-d 目标空间（D=5120）。
+    两条路共用同一钩子（`model.layers[-1]` 输出 = 末层、final-norm 前的未归一化 hidden），口径一致。
+    """
     ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
     if not ids:
         ids = [151643]
@@ -137,7 +216,22 @@ def encode_prompt(model, tokenizer, prompt, device="cuda"):
     finally:
         handle.remove()
     model.embed_tokens.to("cpu")
-    return captured["h"], ids
+    hidden = captured["h"]
+    if plato_key is not None:
+        hidden = _apply_plato(hidden, plato_key)
+    return hidden, ids
+
+
+def _apply_plato(hidden, plato_key):
+    """plato_key = 路径（str）或已载 dict -> donor hidden 投进 target 条件空间。
+
+    同资产（parts/h3）内 import，不跨零件（R7）；惰性 import 避免给 te 加重的顶层依赖。
+    """
+    from neolab.parts.h3.plato import apply_plato_key, load_plato_key
+
+    if isinstance(plato_key, str):
+        plato_key = load_plato_key(plato_key)
+    return apply_plato_key(hidden, plato_key)
 
 
 def free_text_encoder(model):

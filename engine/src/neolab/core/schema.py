@@ -109,8 +109,14 @@ class GenerateRequest:
     residency: str = ""
     # 解码前 DiT 的落档（M21 批次 3，纯政策位、不改数值）："" = 用家族声明的默认档；
     # "off" = 解码前卸掉（既往行为，下一发重读磁盘）/ "cpu" = 落 CPU 常驻（下一发 pinned 升回）/
-    # "vram" = 留卡上。落档进 sidecar 的 `metrics.dit_residency`。
+    # "vram" = 留卡上（零搬运，解码期显存不腾；是否划算按该族解码峰值自己量）。落档进 sidecar 的
+    # `metrics.dit_residency`。
     dit_residency: str = ""
+    # TeaCache 步间缓存（可移植 sampler 封装，机制在 core/sampler.py）："off" = 跑满步
+    # （数值路径逐位同既往）/ "tea" = 输入侧潜变量距离累积跳步、命中复用上一速度场。合法档在
+    # 家族 step_cache_modes；threshold=0 = 落家族 step_cache_default_threshold（需开窗标定）。
+    step_cache: str = "off"
+    step_cache_threshold: float = 0.0
 
 
     def to_dict(self):
@@ -158,6 +164,13 @@ class VideoRequest:
     ref_images: list = field(default_factory=list)   # 有序参考图（<=9）
     ref_videos: list = field(default_factory=list)   # 有序参考视频（<=3，第一个即源视频）
     ref_audios: list = field(default_factory=list)   # 有序参考音频（<=3）
+    # TeaCache 步间缓存（与出图请求同一条词表/口径，见 GenerateRequest.step_cache）
+    step_cache: str = "off"
+    step_cache_threshold: float = 0.0
+    # Plato Keys donor TE 投影（能力位：家族 capabilities.plato_keys）：标定 key 文件路径。
+    # 解析规则住家族（绝对路径 > 模型根相对 > 模型根 plato_keys/ 子目录找裸名）；donor 塔
+    # 由 key metadata 记录的文件解析。空 = 生产目标塔（32B TE）。
+    plato_key: str = ""
 
     def to_dict(self):
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -206,6 +219,26 @@ class PreloadRequest:
         return cls(**known)
 
 
+def resolve_step_cache_threshold(req, spec):
+    """step_cache 档 + 阈值 -> 采样器消费的阈值（None = 关，跑满步、数值逐位同既往）。
+
+    档位词表执法（在不在家族 step_cache_modes）由 validate / validate_video 做；这里只落阈值：
+    请求 step_cache_threshold>0 优先，否则落家族 step_cache_default_threshold；
+    要 tea 而两边都给不出 >0 阈值 = 显式拒（不静默跑满步、让 metrics 说谎）。
+    """
+    mode = str(getattr(req, "step_cache", "off") or "off")
+    if mode == "off":
+        return None
+    req_t = float(getattr(req, "step_cache_threshold", 0.0) or 0.0)
+    fam_t = float(getattr(spec, "step_cache_default_threshold", 0.0) or 0.0)
+    thresh = req_t if req_t > 0 else fam_t
+    if thresh <= 0:
+        raise EngineError("step_cache_threshold_invalid",
+                          f"step_cache={mode!r} 需要 >0 阈值：请求 step_cache_threshold 与家族 "
+                          f"step_cache_default_threshold 都给不出（阈值是家族知识，需开窗标定）")
+    return thresh
+
+
 def validate(req, spec):
     """请求 + 家族 spec -> 归一化的可执行参数。能力位不足 = 显式失败。"""
     if spec.media != "image":
@@ -238,6 +271,13 @@ def validate(req, spec):
         raise EngineError("residency_unsupported",
                           f"dit_residency 合法值 {list(RESIDENCY_STAGES)}"
                           f"（空串 = 家族默认档），收到 {req.dit_residency!r}")
+    if req.step_cache not in spec.step_cache_modes:
+        raise EngineError("step_cache_unsupported",
+                          f"{spec.id} 验收 step_cache {list(spec.step_cache_modes)}，"
+                          f"收到 {req.step_cache!r}")
+    if float(req.step_cache_threshold) < 0:
+        raise EngineError("request_invalid",
+                          f"step_cache_threshold={req.step_cache_threshold} 不能为负（0 = 落家族默认档）")
     shift = spec.sampling.shift if req.shift is None else float(req.shift)
 
     if not spec.sampling.cfg_min <= req.cfg <= spec.sampling.cfg_max:
@@ -264,7 +304,8 @@ def validate(req, spec):
         pass  # 翻译表在 Neo-Studio 侧查；这里只作为 manifest 的清单出口
     return {"req": req, "spec": spec, "shift": shift, "grid": (lh, lw),
             "tokens": spec.latent.tokens(req.height, req.width), "lora": loras,
-            "quant": req.quant, "attn": req.attn}
+            "quant": req.quant, "attn": req.attn,
+            "step_cache_threshold": resolve_step_cache_threshold(req, spec)}
 
 
 def resolve_family(req, header_keys):
@@ -314,6 +355,17 @@ def validate_video(req, spec):
     if req.attn not in spec.attn_modes:
         raise EngineError("attn_unsupported",
                           f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
+    if req.step_cache not in spec.step_cache_modes:
+        raise EngineError("step_cache_unsupported",
+                          f"{spec.id} 验收 step_cache {list(spec.step_cache_modes)}，"
+                          f"收到 {req.step_cache!r}")
+    if float(req.step_cache_threshold) < 0:
+        raise EngineError("request_invalid",
+                          f"step_cache_threshold={req.step_cache_threshold} 不能为负（0 = 落家族默认档）")
+    if str(getattr(req, "plato_key", "") or "").strip() and not spec.capabilities.plato_keys:
+        raise EngineError("plato_unsupported",
+                          f"{spec.id} 未验收 plato_key（donor TE 投影标定 key；能力位 = "
+                          f"capabilities.plato_keys，词表/机制/账目住家族侧）")
     shift = float(req.shift) if req.shift is not None else float(vs.get("shift_video",
                                                                         spec.sampling.shift))
     shift_audio = float(vs.get("shift_audio", shift))
@@ -374,7 +426,7 @@ def validate_video(req, spec):
          "grid": (lt, lh, lw), "tokens": video_tokens,
          "decoded_frames": spec.latent.video_frames(lt), "fps": int(req.fps),
          "anchors": anchors, "keyframe_noise": float(req.keyframe_noise),
-         "refs": refs}
+         "refs": refs, "step_cache_threshold": resolve_step_cache_threshold(req, spec)}
     # 家族级配对校验（adapter ⇔ scheduler ⇔ steps ⇔ 基座架构档）：规则住家族声明，
     # 核心只保证在装载前调用——拒绝不白装权重。
     validate = getattr(spec, "validate_request", None)

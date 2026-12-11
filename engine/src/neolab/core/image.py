@@ -107,7 +107,8 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
                                                 runner.dtype),
                      x, sigmas, req.sampler, progress=progress,
                      check_determinism=req.check_determinism, device=runner.device,
-                     cancel=cancel, trace=step_trace(session), seed=req.seed)
+                     cancel=cancel, trace=step_trace(session), seed=req.seed,
+                     step_cache_threshold=v["step_cache_threshold"])
         res["sigmas"] = sigmas
         return res
 
@@ -152,6 +153,9 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         "trajectory": res["trajectory"], "step_seconds": res["step_seconds"],
         "mean_step_seconds": res["mean_step_seconds"],
         "first_step_bitwise": res["first_step_bitwise"],
+        # TeaCache 步间缓存落账：跳了几步是省时的证据（off 时 skipped=0、threshold=None）
+        "cache_skipped": res.get("cache_skipped", 0),
+        "cache_threshold": res.get("cache_threshold"),
         "peak_bytes": session.info["peak_bytes"], "condition_seconds": round(runner.cond_sec, 3),
         # 条件缓存命中账（家族声明 `condition_cache_key` 才有）：True = 本发跳过 TE 升回/
         # 编码/落档整段，condition_seconds 只剩缓存升回（~ms）

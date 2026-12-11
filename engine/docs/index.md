@@ -15,6 +15,7 @@
 | 宪法 | [`architecture.md`](architecture.md) | **分层与依赖方向的唯一权威**；改代码前先读；`tests/test_architecture.py` 按它执法（R1–R5 + 棘轮基线） |
 | 契约 | [`engine_api.md`](engine_api.md) | HTTP 路由、CLI 参数面与退出码、家族识别（基模 / LoRA / TE / VAE）、显存窗口 |
 | 家族 | [`z_image.md`](z_image.md) | Z-Image 的识别面、DiT 几何、采样链、LoRA、性能账 |
+| 机制 | [`plato_keys.md`](plato_keys.md) | Plato Keys（H3 条件塔 donor 投影）：原理、key 格式、标定管线、当前账 |
 | 运行 | [`../RUNTIME.md`](../RUNTIME.md) | 解释器、三个环境变量、测试 lane 与资源门禁、启动期 import 预算 |
 | 证据 | [`../reports/index.md`](../reports/index.md) | 验收报告与判定表按模块归档；旧里程碑名对照；运行时落点清单 |
 | 技能 | [`../skills/neolab/SKILL.md`](../skills/neolab/SKILL.md) | agent 任务式 cookbook：出图/出片/查询/常驻服务/取件/预装载/显存窗口的可复制配方（Kilo 经根 `kilo.json` 的 `skills.paths` 自动加载；契约权威仍是 `engine_api.md`） |
@@ -31,7 +32,7 @@
 | 量化与挂载基座 | `src/neolab/quant/`（header · mount · sidecar · model_index · dequant · gguf · anatomy） | `architecture.md` §2 `quant/` | `reports/quant/` |
 | 引擎核心运行时 | `src/neolab/core/`（api · schema · registry · manifest · sampler · image · video · image_prep · server · jobs · cli · session · pipeline · timing · catalog · acquire · wizard） | `architecture.md` §2 `core/` + `engine_api.md` | `reports/engine-core/` |
 | 家族插件 | `src/neolab/families/`（base · minimaxh3 · qwen21 · krea2 · moss · z_image） | `architecture.md` §4「加一个家族要动哪几个文件」+ `engine_api.md`「家族识别」 | 按家族分目录，见下 |
-| ├ H3 视频 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | — | `reports/h3/` |
+| ├ H3 视频 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | `plato_keys.md` | `reports/h3/` + `reports/plato/` |
 | ├ 图像（krea2 / q21 / flux2） | `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | — | `reports/images/` |
 | ├ MOSS-Image | `families/moss.py` + `parts/moss/` | — | `reports/moss/` |
 | └ Z-Image | `families/z_image.py` + `parts/z_image/` | `z_image.md` | `reports/spike/` + `reports/perf/` |

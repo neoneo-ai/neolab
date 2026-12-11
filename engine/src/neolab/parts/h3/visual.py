@@ -76,10 +76,19 @@ def vision_cfg_from_header(shapes):
 
     `patch_embed.proj.weight` 是 conv3d `[out, in, temporal, patch, patch]`；merger 的 fc1 入参维
     = `hidden * spatial_merge_size**2`，开方得 merge。`num_heads` 只能取官方值（qkv 键是合并权重）。
+    deepstack 段数从 header 反解（`deepstack_merger_list` 条数）；段索引只有 3 段实测口径
+    (8,16,24)（32B target 与 8B donor 同 topology、tela 的 header fallback 同值），
+    其它段数 = 无实测口径，显式拒不猜。
     """
     v = {k: tuple(s) for k, s in shapes.items() if k.startswith("visual.")}
     depth = max(int(k.split(".")[2]) for k in v if k.startswith("visual.blocks.")) + 1
     hidden = v["visual.blocks.0.norm1.weight"][0]
+    ds_count = len({int(k.split(".")[2]) for k in v
+                    if k.startswith("visual.deepstack_merger_list.")})
+    if ds_count != len(DEEPSTACK_INDEXES):
+        raise ValueError(
+            f"vision deepstack 拓扑不认识：merger {ds_count} 段 != 实测口径 {len(DEEPSTACK_INDEXES)} 段"
+            f"（depth={depth}；索引表只有 32B/8B 的 depth-27 拓扑实测值）")
     return dict(
         depth=depth,
         hidden_size=hidden,
@@ -102,6 +111,23 @@ def vision_cfg_from_path(path=TE_PATH):
                                    if k != "__metadata__" and "shape" in v})
 
 
+def donor_vision_cfg(path):
+    """donor 整模文件（视觉键带 `model.` 前缀）的 header 反解 vision_config。
+
+    target 32B 文件的视觉键是裸 `visual.*`（ComfyUI 命名），donor 整模转换件是
+    `model.visual.*` —— 剥前缀复用同一条反解。无 `model.visual.*` = 不是整模文件，显式拒。
+    """
+    header = read_header(path)
+    shapes = {}
+    for k, v in header.items():
+        if k == "__metadata__" or not k.startswith("model.visual.") or "shape" not in v:
+            continue
+        shapes[k[len("model."):]] = v["shape"]        # model.visual.X -> visual.X
+    if not shapes:
+        raise ValueError(f"donor 件无 model.visual.* 键（不是整模文件，装不了视觉塔）：{path}")
+    return vision_cfg_from_header(shapes)
+
+
 def te_full_config(path=TE_PATH):
     """全条件器 config：50 层 text（截断）+ 反解出的 vision + mrope section。"""
     from transformers.models.qwen3_vl.configuration_qwen3_vl import (
@@ -117,6 +143,36 @@ def te_full_config(path=TE_PATH):
                         vision_config=Qwen3VLVisionConfig(**vision_cfg_from_header(shapes)))
     cfg.image_token_id = TOKEN_IDS[IMAGE_PAD]
     cfg.video_token_id = TOKEN_IDS["<|video_pad|>"]
+    cfg.vision_start_token_id = TOKEN_IDS[VISION_START]
+    cfg.vision_end_token_id = TOKEN_IDS[VISION_END]
+    return cfg
+
+
+def donor_full_config(path, rope_theta=5_000_000.0, rms_norm_eps=1e-5):
+    """donor 全条件器 config：text（header 反解）+ vision（`model.visual.*` 反解）+ mrope。
+
+    mrope_section [24,20,20] 钉死 head_dim=128（和 64 = head_dim/2，与 32B target 的
+    `te_full_config` 同源）；donor head_dim != 128 = 显式拒（section 反解不出、不猜）。
+    rope_theta / rms_norm_eps header 给不出，落家族默认（标定工具 `--rope-theta` 是校核入口）。
+    """
+    from neolab.parts.h3.te import donor_config_from_header
+    from transformers.models.qwen3_vl.configuration_qwen3_vl import (
+        Qwen3VLConfig, Qwen3VLTextConfig, Qwen3VLVisionConfig)
+
+    header = read_header(path)
+    shapes = {k: tuple(v["shape"]) for k, v in header.items()
+              if k != "__metadata__" and "shape" in v}
+    text_dict = donor_config_from_header(shapes, rope_theta=rope_theta, rms_norm_eps=rms_norm_eps)
+    if text_dict["head_dim"] != 128:
+        raise ValueError(f"donor head_dim={text_dict['head_dim']} != 128："
+                         f"mrope_section [24,20,20] 钉死 head_dim=128，显式拒")
+    text_cfg = dict(text_dict,
+                    rope_scaling={"rope_type": "default", "mrope_interleaved": True,
+                                  "mrope_section": [24, 20, 20]})
+    cfg = Qwen3VLConfig(text_config=Qwen3VLTextConfig(**text_cfg),
+                        vision_config=Qwen3VLVisionConfig(**donor_vision_cfg(path)))
+    cfg.image_token_id = TOKEN_IDS[IMAGE_PAD]
+    cfg.video_token_id = TOKEN_IDS[VIDEO_PAD]
     cfg.vision_start_token_id = TOKEN_IDS[VISION_START]
     cfg.vision_end_token_id = TOKEN_IDS[VISION_END]
     return cfg
@@ -187,6 +243,61 @@ def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16, quant="int8")
                   torch.ones(tuple(norm.weight.shape), dtype=dtype, device="cpu"))
     model.eval()
     return model, {"quant": quant, "int8_weights": codes, "params": len(seen)}
+
+
+def load_donor_full(path, device="cpu", dtype=torch.bfloat16, rope_theta=5_000_000.0):
+    """装配 donor 整模（visual + language_model），供视觉支标定 / 后续生产 donor 路。
+
+    donor 文件键布局（8B int8_convrot 实测 1258 键）：`model.visual.*` / `model.layers.*` /
+    `model.embed_tokens.*` / `model.norm.weight` / `lm_head.*`，无 mtp / expert。映射：
+    `model.visual.*` 原样（Qwen3VLModel.visual 同名），其余 `model.*` ->
+    `model.language_model.*`；lm_head 跳过（H3 条件只读 hidden，不走 vocab 投影）。
+    权重全量经 iter_weights 反量化到 dtype（donor bf16 ~17.5 GiB 常驻；标定 sequential
+    跑在 target 释放后，有余量）；骨架走 meta、put_param 逐张量落地（与 load_te_full
+    的 int8 档同一套路，免整副骨架实体化的装载瞬态）。缺参显式拒（rotary/inv_freq
+    是计算出来的 buffer，不算缺）。返回 (model, stats)：num_layers / d_source 供钩子
+    层数与投影维数校核。
+    """
+    from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLForConditionalGeneration
+
+    cfg = donor_full_config(path, rope_theta=rope_theta)
+    model = build_empty(lambda: Qwen3VLForConditionalGeneration(cfg),
+                        device=device, dtype=dtype, param_device="meta")
+    del model.lm_head
+    model_keys = set(model.state_dict())
+    seen = set()
+    for key, tensor in iter_weights(path, out_dtype=dtype):
+        if key.startswith("model.visual."):
+            target = key
+        elif key.startswith("model."):
+            target = "model.language_model." + key[len("model."):]
+        else:
+            continue  # lm_head.* 与 MiniMax-H3 的条件出口无关
+        if target not in model_keys:
+            raise KeyError(f"donor key {key} -> {target} not in Qwen3VL full model")
+        put_param(model, target, tensor, dtype=dtype)
+        seen.add(target)
+    missing = sorted(k for k in (model_keys - seen)
+                     if "rotary" not in k and "inv_freq" not in k)
+    if missing:
+        raise KeyError(f"donor(full): {len(missing)} params not filled, e.g. {missing[:4]}")
+    model.eval()
+    return model, {"num_layers": int(cfg.text_config.num_hidden_layers),
+                   "d_source": int(cfg.text_config.hidden_size),
+                   "params": len(seen)}
+
+
+def check_vision_geometry(cfg_left, cfg_right, left="target", right="donor"):
+    """行对齐前提校验：两塔 patchify 几何必须全同（patch / temporal / in_ch / merge）。
+
+    几何不同 = 视觉块 token 数不同 = donor/target 的 hidden 行对不齐，标定即无效；
+    调用方（标定工具）在收数前执法，不合显式拒。
+    """
+    for field in ("patch_size", "temporal_patch_size", "in_channels", "spatial_merge_size"):
+        if cfg_left[field] != cfg_right[field]:
+            raise ValueError(
+                f"视觉几何不合：{left}.{field}={cfg_left[field]} != {right}.{field}={cfg_right[field]}"
+                f"（行对齐前提不成立，显式拒标定）")
 
 
 def attach_te_streaming(model, device="cuda", buffer_device="cpu"):

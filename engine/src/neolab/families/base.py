@@ -161,6 +161,11 @@ class Capabilities:
     # （全量/pruned 各一套 adapter 件，家族 `validate_request` 执法）。角色名住家族声明
     # （`FamilySpec.plugins` 表），核心只按声明迭代、调钩子。
     vdn: bool = False
+    # Plato Keys（donor TE 投影）：请求带 plato_key（标定 key 文件路径）时，条件段改装
+    # key metadata 记录的小号 donor 塔、hidden 投影回目标条件空间（机制住家族 parts，
+    # 账目住 docs/plato_keys.md）。不支持的家族保持 False —— 请求带 plato_key 就显式拒
+    # （与 attn_modes/step_cache_modes 同口径：核心不写词表、只按声明验收）。
+    plato_keys: bool = False
 
     def to_dict(self):
         return {f: getattr(self, f) for f in self.__dataclass_fields__}
@@ -337,6 +342,14 @@ class FamilySpec:
     # 不可用 = 显式 `attn_unsupported`，不静默回退。词表（attn_modes）与透出（本钩子）分离：
     # 核心 schema 按全量词表验收，环境可用性是家族自己的事。
     attn_probe: Callable | None = None
+    # ---- TeaCache 步间缓存词表（可移植 sampler 封装，机制在 core/sampler.py）----
+    # req.step_cache 的合法值。不支持步间缓存的家族保持默认 ("off",) —— 请求 tea 就显式失败，
+    # 而不是"收下、静默跑满步"（与 attn_modes 同口径：核心不写词表、只按声明验收）。
+    # "tea" = 输入侧相邻潜变量相对 L1 距离逐步累积，低于阈值则跳步复用上一速度场（首末步恒算，
+    # 累积过阈强制重算）。阈值取 req.step_cache_threshold，0 = 落 step_cache_default_threshold
+    # （本族实测默认档，需开窗标定——机制可移植，阈值是家族知识）。
+    step_cache_modes: tuple = ("off",)
+    step_cache_default_threshold: float = 0.0
     # ---- 阶段机的角色名声明（P3）：核心/阶段机不写角色字面量，只读这里 ----
     # 参考图专用条件角色：请求带 refs 才装（VAE 编码参考潜变量），无参考时不装（显存账）。
     # 家族没有参考编码能力就给空元组 —— 核心不猜"vae 大概是编码用的"。
@@ -415,6 +428,8 @@ class FamilySpec:
                 "capabilities": self.capabilities.to_dict(),
                 "quant_formats": list(self.quant_formats),
                 "attn_modes": attn_modes,
+                "step_cache_modes": list(self.step_cache_modes),
+                "step_cache_default_threshold": self.step_cache_default_threshold,
                 "budget_peak_mib": self.budget_peak_mib,
                 "budget_by_quant": dict(self.budget_by_quant)}
 

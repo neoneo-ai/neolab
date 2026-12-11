@@ -48,4 +48,7 @@ reports/perf/comfyui_cmp/*.mp4
 # 冒烟跑的计时账（运行时 append 的机器账本，与 reports/engine/timings.jsonl 同源不同落点；
 # sidecar json 是验收证据照旧入库，这一份不进）
 reports/perf/smoke/timings.jsonl
+# plato 视觉支标定参考图（scripts/spike/make_calib_vision_images.py 确定性重画，~13MB 不入库；
+# 语料 reference_images: 字段按相对路径引用，跑标定前先执行生成器）
+data/calib_vision/
 

@@ -53,9 +53,11 @@ from neolab.parts.h3.tae import load_tae
 from neolab.parts.h3.te import load_tokenizer, te_meta
 from neolab.parts.h3.te import te_signature as h3_te_signature
 from neolab.parts.h3.visual import (VISION_MEAN, VISION_STD, attach_te_streaming,
-                                   build_presentation, build_ref_presentation, encode_presentation,
-                                   load_te_full, patchify_image, reference_pixels,
-                                   vision_cfg_from_path)
+                                    build_presentation, build_ref_presentation,
+                                    check_vision_geometry, donor_vision_cfg, encode_presentation,
+                                    load_donor_full, load_te_full, patchify_image, reference_pixels,
+                                    vision_cfg_from_path)
+from neolab.parts.h3.plato import SCHEMA_RIDGE, apply_plato_key, load_plato_key, resolve_meta_path
 from neolab.media.refs import decode_audio, decode_video_frames, normalize_video_frames, sample_video_blocks
 from neolab.parts.h3.upscaler import latent_stats, load_upscaler
 from neolab.parts.h3.vae import load_audio_vae, load_video_vae, vae_kind as h3_vae_kind
@@ -396,6 +398,74 @@ def _h3_stream_margin(role, options):
     return _DIT_RESIDENT_HEADROOM_MIB + (_h3_transient_mib(options) or 0)
 
 
+def _resolve_plato_key(value):
+    """plato_key 路径解析：绝对路径 > CWD 相对 > 模型根相对 > 模型根 plato_keys/ 子目录找裸名。
+
+    找不到显式拒并列出全部候选（不猜、不静默退回目标塔）。模型根唯一真源 = registry.MODEL_ROOT。
+    """
+    from neolab.core import registry
+
+    p = Path(str(value))
+    if p.is_absolute():
+        candidates = [p]
+    else:
+        candidates = [Path.cwd() / p, registry.MODEL_ROOT / p,
+                      registry.MODEL_ROOT / "plato_keys" / p.name]
+    for c in candidates:
+        if c.is_file():
+            return c
+    raise EngineError("plato_key_missing",
+                      f"plato_key 文件找不到（候选：{'、'.join(str(c) for c in candidates)}）")
+
+
+def _load_te_donor(tok, plato_key_value, te_path, device, dtype):
+    """Plato Keys donor 分支：装 key 元数据记录的小号 donor 塔，代替 32B 目标塔。
+
+    key 是标定产物（`tools/calibrate_plato_key.py`，账目见 docs/plato_keys.md）：元数据里记录
+    donor 路径，**可分发口径**解析（相对 = 当前模型根相对、绝对 = 原样；不在就显式拒，不猜不抄）。donor 整模（visual + language_model，bf16
+    反量化 ~17.5 GiB host 常驻）与目标塔同一流式档（attach_te_streaming）；assets 身份字段
+    （te_path/te_layer/te_vision/te_quant）全部换 donor 身份 —— text_embeds/_ref_presentation
+    两个消费者不改道就走 donor，投影由它们在 encode 后按 assets["plato"] 补（tag 路由）。
+
+    执法闸（都在重载装载之前/之后立刻做，不合显式拒）：key schema 只认 ridge；donor 塔
+    patchify 几何必须与目标塔全同（标定的行对齐前提，目标塔只读 header 不装权重）；key 的
+    d_source 必须与 donor hidden 一致（key 与 donor 不是同一发 = 拒）。
+    """
+    key_file = _resolve_plato_key(plato_key_value)
+    key = load_plato_key(key_file)
+    schema = str(key.get("schema") or SCHEMA_RIDGE)
+    if schema != SCHEMA_RIDGE:
+        raise EngineError("plato_key_invalid",
+                          f"plato key（{key_file.name}）schema={schema!r} 不验收 —— 本引擎只走 "
+                          f"ridge（procrustes 是后续面，口径见 parts/h3/plato.py）")
+    from neolab.core import registry
+    donor_raw = str((key.get("metadata") or {}).get("donor") or "").strip()
+    donor_path = resolve_meta_path(donor_raw, registry.MODEL_ROOT)
+    if donor_path is None:
+        raise EngineError("plato_donor_missing",
+                          f"plato key（{key_file.name}）元数据 donor（{donor_raw!r}）在本机找不到："
+                          f"相对按模型根（{registry.MODEL_ROOT}）解析、绝对原样 —— key 若是在"
+                          f"别的机器/根下标的，把件放到记录处或重标（tools/calibrate_plato_key.py）")
+    check_vision_geometry(vision_cfg_from_path(str(te_path)), donor_vision_cfg(donor_path))
+    donor, dstats = load_donor_full(donor_path, device="cpu", dtype=dtype)
+    d_key = int(key["weight"].shape[1])
+    if d_key != int(dstats["d_source"]):
+        raise EngineError("plato_key_invalid",
+                          f"plato key d_source {d_key} != donor hidden {dstats['d_source']}"
+                          f"（key 与 donor 不是同一发）")
+    return ({"tokenizer": tok, "te": donor,
+             "te_vision": donor_vision_cfg(donor_path),
+             # embeds 缓存的 TE 身份：哪座 donor / 什么 dtype / 第几层 + key 文件身份
+             # （名:大小:mtime —— 原地重标自动作废旧缓存，见 _te_fingerprint）
+             "te_path": donor_path, "te_dtype": str(dtype), "te_quant": "donor",
+             "te_layer": int(dstats["num_layers"]),
+             "plato": key, "plato_path": str(key_file)},
+            {"resident_bytes": resident_bytes(donor),
+             "file_bytes": Path(donor_path).stat().st_size, "quantized": 0,
+             "plato_key": str(key_file), "plato_donor": donor_path,
+             "plato_key_bytes": int(key_file.stat().st_size)})
+
+
 def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=None):
     """分阶段装载（显存账）：条件阶段 TE/视频 VAE，采样阶段 DiT，解码阶段双 VAE/TAE/upscaler。"""
     options = dict(options or {})
@@ -404,24 +474,33 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
     assets, stats = {}, {}
     if "te" in roles:
         tok = load_tokenizer()
-        # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
-        # 视觉塔只 ~0.9GB，常驻开销相对文本塔可忽略，所以无条件装。
-        # 装载档默认 int8 码直挂：常驻 ~24 GiB（bf16 反量化档是 ~48 GiB），且装载免掉
-        # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（sidecar 自证）。
-        te_quant = str(options.get("te_quant", "int8"))
-        te, te_stats = load_te_full(str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
-        attach_te_streaming(te, device=device, buffer_device="cpu")
-        assets.update({"tokenizer": tok, "te": te,
-                       "te_vision": vision_cfg_from_path(str(paths["te"])),
-                       # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 什么装载档 / 第几层）：
-                       # 任一变了，缓存里的 hidden 就不是本次能用的东西，键里必须带
-                       "te_path": str(paths["te"]), "te_dtype": str(dtype),
-                       "te_quant": te_stats["quant"],
-                       "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])})
-        stats["te"] = {"resident_bytes": resident_bytes(te),
-                       "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1,
-                       "te_quant": te_stats["quant"],
-                       "te_int8_weights": te_stats["int8_weights"]}
+        plato_key = str(options.get("plato_key") or "").strip()
+        if plato_key:
+            # Plato Keys donor 分支：装 key 元数据记录的小号 donor 塔代替 32B 目标塔
+            # （执法闸与身份字段全在 _load_te_donor；会话资产缓存键吃 options 的 plato_key）
+            te_assets, te_stats = _load_te_donor(tok, plato_key, paths["te"],
+                                                 device=device, dtype=dtype)
+            assets.update(te_assets)
+            stats["te"] = te_stats
+        else:
+            # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
+            # 视觉塔只 ~0.9GB，常驻开销相对文本塔可忽略，所以无条件装。
+            # 装载档默认 int8 码直挂：常驻 ~24 GiB（bf16 反量化档是 ~48 GiB），且装载免掉
+            # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（sidecar 自证）。
+            te_quant = str(options.get("te_quant", "int8"))
+            te, te_stats = load_te_full(str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
+            attach_te_streaming(te, device=device, buffer_device="cpu")
+            assets.update({"tokenizer": tok, "te": te,
+                           "te_vision": vision_cfg_from_path(str(paths["te"])),
+                           # embeds 缓存的 TE 身份（哪份权重 / 什么 dtype / 什么装载档 / 第几层）：
+                           # 任一变了，缓存里的 hidden 就不是本次能用的东西，键里必须带
+                           "te_path": str(paths["te"]), "te_dtype": str(dtype),
+                           "te_quant": te_stats["quant"],
+                           "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])})
+            stats["te"] = {"resident_bytes": resident_bytes(te),
+                           "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1,
+                           "te_quant": te_stats["quant"],
+                           "te_int8_weights": te_stats["int8_weights"]}
     if "video_vae" in roles:
         vae = load_video_vae(str(paths["video_vae"]), device=device)
         assets["video_vae"] = vae
@@ -531,11 +610,20 @@ def _te_fingerprint(assets):
     缓存命中会**完全跳过 TE**（省 32B 装载），所以键里必须带 TE 身份：换了 TE 文件、
     换了 dtype、换了装载档（int8 码直挂 vs bf16 反量化）、换了取层，hidden 的生产者就变了，
     复用旧 embeds = 静默错条件。
+
+    Plato Keys donor 分支：te_* 身份段自然是 donor 塔（te_path=donor 件、q=donor、layer=36），
+    另加 key 身份段 `|plato=名:大小:mtime` —— 原地重标（同名不同内容）自动作废旧缓存，
+    与 TE 身份的「名级」口径不同：key 是标定可再生产物，重标频率高，账要更硬。
     """
-    return (f"|te={Path(str(assets.get('te_path', '?'))).name}"
-            f"|dt={assets.get('te_dtype', '?')}"
-            f"|q={assets.get('te_quant', '?')}"
-            f"|layer={assets.get('te_layer', '?')}")
+    fp = (f"|te={Path(str(assets.get('te_path', '?'))).name}"
+          f"|dt={assets.get('te_dtype', '?')}"
+          f"|q={assets.get('te_quant', '?')}"
+          f"|layer={assets.get('te_layer', '?')}")
+    key_path = assets.get("plato_path")
+    if key_path:
+        st = Path(str(key_path)).stat()
+        fp += f"|plato={Path(str(key_path)).name}:{st.st_size}:{int(st.st_mtime)}"
+    return fp
 
 
 def _embeds_cache_path(assets, prompt, anchors, height, width):
@@ -549,6 +637,22 @@ def _embeds_cache_path(assets, prompt, anchors, height, width):
     key += "|vis=" + ",".join(f"{m:.6f}/{s:.6f}" for m, s in zip(VISION_MEAN, VISION_STD))
     key += _te_fingerprint(assets)
     return EMBEDS_CACHE / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:16] + ".pt")
+
+
+def _apply_plato(assets, hidden, tags):
+    """donor 分支投影：assets["plato"] 为 None = 目标塔路直通（no-op，数值逐位同既往）。
+
+    dual key 按 tag 路由：tag==0（视觉块行）走 vision 仿射、其余走文本仿射；纯文本 key 遇
+    视觉块（fl2va 锚点 / ref2va 参考）= 显式拒 —— key 只承载它标定语料覆盖的形态，
+    不静默投错。ValueError 转 EngineError（用户侧条件，退出码走家族口径）。
+    """
+    plato = assets.get("plato")
+    if plato is None:
+        return hidden
+    try:
+        return apply_plato_key(hidden, plato, tags)
+    except ValueError as exc:
+        raise EngineError("plato_key_invalid", str(exc)) from exc
 
 
 def text_embeds(assets, req, device, images):
@@ -588,6 +692,7 @@ def text_embeds(assets, req, device, images):
     grid_thw = torch.tensor(grids, dtype=torch.long) if grids else None
     hidden = encode_presentation(assets["te"], assets["tokenizer"], ids, pixel_values, grid_thw,
                                  int(assets["te_layer"]), device, torch.bfloat16)
+    hidden = _apply_plato(assets, hidden, tags)
     emb, tag_t = hidden.detach().cpu(), torch.as_tensor(tags, dtype=torch.long)
     cache.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"embeds": emb, "tags": tag_t, "ids": ids, "shapes": shapes}, cache)
@@ -708,6 +813,7 @@ def _ref_presentation(assets, req, media, device):
     hidden = encode_presentation(assets["te"], assets["tokenizer"], ids, pixel_values, grid_thw,
                                  int(assets["te_layer"]), device, torch.bfloat16,
                                  pixel_values_videos=pv_videos, video_grid_thw=v_grid)
+    hidden = _apply_plato(assets, hidden, tags)
     emb, tag_t = hidden.detach().cpu(), torch.as_tensor(tags, dtype=torch.long)
     cache.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"embeds": emb, "tags": tag_t, "ids": ids}, cache)
@@ -1335,6 +1441,7 @@ MINIMAXH3 = register(FamilySpec(
                               lora=True, tae_preview=True, latent_upscale=True,
                               distill_adapter=True,
                               vdn=True,
+                              plato_keys=True,
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
     # attn 档词表：flex = 原生最优（默认）/ sage = INT8 稠密 SDPA（pip sageattention 可选
@@ -1344,6 +1451,11 @@ MINIMAXH3 = register(FamilySpec(
     # （validate_request + load_assets 两道执法），不静默回退。
     attn_modes=("flex", "sage", "sol"),
     attn_probe=_attn_mode_available,
+    # TeaCache 步间缓存（可移植 sampler 封装，机制在 core/sampler.py）：H3 是 20 步视频家族，
+    # 跳步收益最大。阈值为**起点档、需开窗标定**——metrics.cache_skipped 是判跳多/跳少的依据；
+    # 双流（视频+音频）门控取两流残差的最大值（音频也稳才跳 = 保守、护语音）。
+    step_cache_modes=("off", "tea"),
+    step_cache_default_threshold=0.1,
     budget_peak_mib=16000,
     # 足迹感知驻留快路（2026-12-10 标定，模型见 `_h3_stream_margin`）：DiT 参与核心降档
     # 决策——margin 钩子按请求足迹（latent_t × patch 格）估采样瞬态，est + margin <= 可用

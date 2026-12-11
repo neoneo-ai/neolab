@@ -29,6 +29,12 @@ PRIVATE_IMPORT = re.compile(r"from\s+(neolab[\w\.]*)\s+import\s+(?P<names>\([^)]
 PRIVATE_WHITELIST = {
     ("tests/test_engine_video.py", "_ref_layout"),
     ("tests/test_engine_video.py", "_ref_audio_rows"),
+    # Plato Keys 生产接线契约专测：donor 分支的 key 解析 / embeds 缓存身份 / tag 路由投影
+    # 就是被测对象本身（与 test_model_minimaxh3_units 的驻留余量专测同一理由）
+    ("tests/test_plato_wiring.py", "_resolve_plato_key"),
+    ("tests/test_plato_wiring.py", "_te_fingerprint"),
+    ("tests/test_plato_wiring.py", "_embeds_cache_path"),
+    ("tests/test_plato_wiring.py", "_apply_plato"),
     ("tests/test_model_minimaxh3_units.py", "_inject_quant"),
     # 足迹感知驻留余量模型专测：margin 常量与推导函数就是被测对象本身
     ("tests/test_model_minimaxh3_units.py", "_DIT_NEVER_RESIDENT_MIB"),

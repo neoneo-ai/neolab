@@ -121,6 +121,9 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
     options.setdefault("width", req.width)
     options.setdefault("height", req.height)
     options.setdefault("frames", req.frames)
+    # Plato Keys：条件段 donor 投影的请求级旋钮（家族按 capabilities.plato_keys 验收；
+    # 会话资产缓存键吃它 —— plato 请求与目标塔请求不得互用装载资产，见 session.cache_key）
+    options.setdefault("plato_key", getattr(req, "plato_key", ""))
     runner = StageRunner(req, spec, session, paths, options=options, progress=progress)
     # 装载顺序按家族声明切（同 image 核心）：meta 骨架家族走"条件先装 TE→编码→卸→再装 DiT"，
     # 默认保留"DiT 先装"（吸收整块骨架 2x 装载瞬态，见 pipeline 模块 docstring）。
@@ -145,7 +148,7 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
                                                     runner.device, runner.dtype),
             prep["streams"], [sigmas_v, sigmas_a], req.sampler, progress=progress,
             check_determinism=req.check_determinism, device=runner.device, cancel=cancel,
-            trace=step_trace(session))
+            trace=step_trace(session), step_cache_threshold=v["step_cache_threshold"])
         res["sigmas_video"], res["sigmas_audio"], res["meta"] = sigmas_v, sigmas_a, prep["meta"]
         return res
 
@@ -213,6 +216,9 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "trajectory": res["trajectory"], "step_seconds": res["step_seconds"],
         "mean_step_seconds": res["mean_step_seconds"],
         "first_step_bitwise": res["first_step_bitwise"],
+        # TeaCache 步间缓存落账（与出图侧同口径）：跳了几步是省时的证据
+        "cache_skipped": res.get("cache_skipped", 0),
+        "cache_threshold": res.get("cache_threshold"),
         "peak_bytes": session.info["peak_bytes"], "condition_seconds": round(runner.cond_sec, 3),
         "stage_seconds": session.stage_seconds(),
         # 逐段计时账：出片与出图同一份 span 名（阶段机在 pipeline.py 里打）
@@ -223,6 +229,8 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "te_freed_bytes": runner.te_freed, "te_residency": runner.te_residency,
         "dit_freed_bytes": runner.dit_freed, "dit_residency": runner.dit_residency,
         "dit_pinned": runner.dit_pinned,
+        # Plato Keys 落账（sidecar 证据）：本发条件走的是哪把 donor 投影 key（None = 目标塔）
+        "plato_key": str(getattr(req, "plato_key", "") or "") or None,
         # 装载档落账（与出图侧同一条口径）：核心自动降档的显式证据；None = 本发没走
         # 核心决策（角色没装，或家族流式自管——`stream_roles=()` 排除在决策外）。
         "dit_load_mode": session.info.get("dit_load_mode"),

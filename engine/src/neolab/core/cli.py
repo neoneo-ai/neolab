@@ -248,6 +248,8 @@ _VALUE_FLAGS = {
     "frames": "frames", "fps": "fps", "upscale": "upscale",
     "first_frame": "first_frame", "last_frame": "last_frame",
     "keyframe_noise": "keyframe_noise",
+    "step_cache": "step_cache", "step_cache_threshold": "step_cache_threshold",
+    "plato_key": "plato_key",
 }
 _MULTI_FLAGS = {
     "ref": "refs", "ref_image": "ref_images", "ref_video": "ref_videos",
@@ -385,6 +387,9 @@ def _add_generation_flags(sp, video=False):
     sp.add_argument("--out-prefix", dest="out_prefix")
     sp.add_argument("--quant", help="DiT 装载档；缺省 = 落该族出厂档（读出厂件的码制事实）")
     sp.add_argument("--attn", help="注意力实现；合法值看该家族 attn_modes")
+    sp.add_argument("--step-cache", help="步间缓存档（TeaCache）；合法值看该家族 step_cache_modes（off/tea）")
+    sp.add_argument("--step-cache-threshold", dest="step_cache_threshold", type=float,
+                    help="步间缓存阈值（0 = 落家族默认档；阈值越高跳步越激进、越省但越糙）")
     sp.add_argument("--check-determinism", dest="check_determinism", action="store_true",
                     help="首步双前向自检（出厂关）")
     if video:
@@ -404,6 +409,10 @@ def _add_generation_flags(sp, video=False):
                         help="有序参考视频（<=3，第一个即源视频）")
         sp.add_argument("--ref-audio", dest="ref_audio", action="append", default=None,
                         help="有序参考音频（<=3）")
+        sp.add_argument("--plato-key", dest="plato_key",
+                    help="Plato Keys donor TE 投影标定 key（绝对路径 / 模型根相对 / 裸名落模型根 "
+                         "plato_keys/ 子目录；需家族验收 plato_keys 能力位，donor 塔由 key 元数据解析"
+                         "（元数据记模型根相对路径，跨机器可移植））")
     else:
         sp.add_argument("--ref", action="append", default=None,
                         help="参考图路径（可重复，顺序即条件顺序）")

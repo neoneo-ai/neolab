@@ -666,11 +666,12 @@
         "model.safetensors"
       ],
       "size_gb": 6.2,
-      "vram_gb": 0,
-      "note": "VDN-H3 stage-dmd hybrid attention patch (8-step contract er_sde/beta, merge-only). Official directory structure kept as-is; gap criterion = branch main file (3.99GB). Repo adapter config name is adapter_spec.json, local disk has adapter_config.json (content identical hash, loader accepts both names). turbo_pruned_curve_fl2va = pruned pairing conversion artifact (not in official repo, provenance in its manifest, R1.5 reverse lossless). Fetch = huggingface-cli download OpenVDN/vdn-minimax-h3 --include stage-dmd-step-250/*.",
+      "vram_gb": 24,
+      "note": "VDN-H3 stage-dmd hybrid attention patch (8-step contract er_sde/beta, merge-only). Official directory structure kept as-is; gap criterion = branch main file (3.99GB). Repo adapter config name is adapter_spec.json, local disk has adapter_config.json (content identical hash, loader accepts both names). turbo_pruned_curve_fl2va = pruned pairing conversion artifact (not in official repo, provenance in its manifest, R1.5 reverse lossless). Fetch = huggingface-cli download OpenVDN/vdn-minimax-h3 --include stage-dmd-step-250/*. Dual-sourced 2026-12: OpenVDN/vdn-minimax-h3 exists on ModelScope with all 8 files byte-identical in size (MS repo/files API re-checked). vram_gb = 24 = card tier for the patched DiT flow (merge-only, rides on DiT; same convention as pi-H3 adapters).",
       "sources": [
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -680,6 +681,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -689,6 +691,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -698,6 +701,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -707,6 +711,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -716,6 +721,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -725,6 +731,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",
@@ -734,6 +741,7 @@
         },
         {
           "source": [
+            "modelscope",
             "huggingface"
           ],
           "repo": "OpenVDN/vdn-minimax-h3",

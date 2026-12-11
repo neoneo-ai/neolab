@@ -1,4 +1,8 @@
-"""GPU 显存窗口：跑 GPU 任务前把显存腾出来，跑完必把 LLM 恢复回去（Strata 控制口 8080）。
+"""GPU 显存窗口：跑 GPU 任务前把显存腾出来，跑完必把 LLM 恢复回去（Strata/Basalt 控制口 8080）。
+使用前提：
+    Strata/Basalt占用大量GPU，若GPU本身空闲直接执行，不需要改脚本封装
+规则：（必须严格遵守）
+    脚本封装的命令执行过程中，GPU窗口期间，不能做任何其他事情，包括更新文档，查看日志等,都会导致Strata/Basalt重新load，占用GPU，必须暂停会话直到窗口结束
 
 用法：
   python scripts/harness/gpu_window.py -- python scripts/harness/m6_engine_smoke.py --family=krea2 --size=576x576 --steps=8
@@ -40,7 +44,7 @@
      可用内存掉到 1 GB 级。6.5 GB 的模型装载因此被 page cache 饥饿拖成十几分钟（实测 13.8 s -> 829 s）。
      → 用 `--settle-ram-gb=N` 等它还出来、`--min-free-ram-gb=N` 等不到就别开跑（report 落
      `ram_at_window` / `ram_after_settle` / `top_ws_at_window` / `window_watch`）。
-  2. 窗口期间 Strata 会自己把模型搬回卡上（实测跑到一半 nvidia-smi used 从 ~14 GB 跳到 ~18 GB，
+  2. 窗口期间 Strata/basalt 会自己把模型搬回卡上（实测跑到一半 nvidia-smi used 从 ~14 GB 跳到 ~18 GB，
      基准腿卡在显存挤压里 3 分钟不前进，读盘量 0、CPU 不涨）。
      → **窗口期只跑本地脚本**：不要在 Strata 的界面/会话里操作。工具会监拍并在 report 落
      `window_dirty=True`（脏线 = 卡总量 - min_free_mib + 2000 MiB 余量；要按本腿预算卡就显式给
@@ -469,10 +473,14 @@ def main():
             rep["top_ws_after_settle"] = top_ws_procs()
             print(f"[window] RAM 沉降后 可用={(ram or {}).get('avail_phys_gb')}GB "
                   f"(目标 {opts['settle_ram_gb']}GB) 最大进程={rep['top_ws_after_settle'][:3]}", flush=True)
-        if (opts["min_free_ram_gb"] > 0 and rep.get("ram_after_settle", rep.get("ram_at_window"))
-                and rep["ram_after_settle"]["avail_phys_gb"] < opts["min_free_ram_gb"]
+        # 门禁判据的 ram 字典：沉降过用 ram_after_settle，没沉降（--settle-ram-gb=0）用 ram_at_window。
+        # 既往 bug：条件用 .get(..., ram_at_window) 兜底、体内却直取 rep["ram_after_settle"]，
+        # 只给 --min-free-ram-gb 不给 --settle-ram-gb 时 KeyError。统一取一次、条件与消息同源。
+        _ram_gate = rep.get("ram_after_settle") or rep.get("ram_at_window")
+        if (opts["min_free_ram_gb"] > 0 and _ram_gate
+                and _ram_gate["avail_phys_gb"] < opts["min_free_ram_gb"]
                 and not opts["allow_dirty"]):
-            die(f"host 内存不干净：可用 {rep['ram_after_settle']['avail_phys_gb']}GB < "
+            die(f"host 内存不干净：可用 {_ram_gate['avail_phys_gb']}GB < "
                 f"{opts['min_free_ram_gb']}GB（Strata 没把内存还出来；要硬跑加 --allow-dirty）")
 
         if opts["engine_session_unload"]:

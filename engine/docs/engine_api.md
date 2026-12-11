@@ -96,12 +96,16 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
   `vdn_stage`）没有简写位，一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 =
   引擎侧显式拒（`model_role_unknown`）。`vdn_stage` 是**目录角色**（解析对象 = 官方发布目录，
   `resolve_model` 收 is_dir；相对名只在角色目录直挂候选里找）。
-- 出图与出片共有：`--attn`（注意力实现，合法值看该家族 `attn_modes`）。
+- 出图与出片共有：`--attn`（注意力实现，合法值看该家族 `attn_modes`）、
+  `--step-cache` / `--step-cache-threshold`（TeaCache 步间缓存，合法值看该家族
+  `step_cache_modes`；阈值 0 = 落家族默认档）。
   出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--residency`
   `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--no-audio`
-  `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）。
+  `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）、
+  `--plato-key`（Plato Keys donor TE 投影标定 key；需家族验收 `plato_keys` 能力位，
+  口径见 `docs/plato_keys.md`）。
   子命令只声明自己契约里存在的字段（出片侧没有 `--residency`/`--dit-residency`：
-  `VideoRequest` 没这两字段）。
+  `VideoRequest` 没这两字段；出图侧没有 `--plato-key`：`GenerateRequest` 没这字段）。
 - 运行控制：`--timeout`（秒，0 = 不限；**吃整发墙钟**，含排队与装载）`--poll` `--progress`
   `--detach`（需 `--base-url`）`--dry-run`（本地解析 + 校验，不入队不占显存）`--brief` `--pretty`
   `--traceback`；本地另有 `--device auto|cuda|cpu`（auto = 看 `torch.cuda.is_available()`）
@@ -154,6 +158,8 @@ neolab job <job_id>
 | `out_prefix`       | string  | `"engine"`| 产物文件名前缀                                   |
 | `check_determinism`| bool    | false    | 首步双前向逐位自检（出厂**关**：既往默认开 = 每发为自检多跑一次首步前向）。关掉不改任何数值轨迹，自证要显式传 `true` |
 | `attn`             | string  | `"flex"` | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`；minimax_h3 = `flex`/`sage`/`sol`，见「注意力后端（sage / sol）」） |
+| `step_cache`       | string  | `"off"` | TeaCache 步间缓存档：合法值在家族 `step_cache_modes` 内（越表 = `step_cache_unsupported`）；`"tea"` 需阈值 > 0（请求与家族都给不出 = `step_cache_threshold_invalid`） |
+| `step_cache_threshold` | float | 0.0 | 步间缓存阈值（0 = 落家族 `step_cache_default_threshold`；越高跳步越激进、越省但越糙） |
 | `quant`            | string  | `"int8"` | DiT 装载档：合法值在家族 `quant_formats` 内（krea2 = `int8`/`fp8`/`nvfp4`，qwen21 = `int8`/`bf16`） |
 | `residency`        | string  | `""`     | 条件塔驻留档（政策位，纯装载/驻留，不改数值）：`""` = 家族声明的默认档，`"off"`/`"cpu"`/`"vram"` = 显式要求；越表 = `residency_unsupported`。会话按显存余量自动降级（vram→cpu→off），**落档**在 `metrics.te_residency` |
 | `dit_residency` | string | `""`   | 解码前 DiT 落档（同一套词表与同一条降级链）：`""` = `FamilySpec.dit_residency`；**落档**在 `metrics.dit_residency`，释放/常驻字节在 `dit_freed_bytes`，CPU 档的 pinned 缓冲字节在 `session.host_shadow_bytes` |
@@ -668,8 +674,9 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
 
 ## 会话复用（缓存键与动态显存调度）
 
-会话按 `(家族, device, dtype, 权重路径集, quant, attn, LoRA 指纹)` 建键——装载产物由这些共同
-决定，少一项就会跨请求复用错权重（换了 `quant`/`attn` 的第二发会直接复用上一发装载好的模型）。
+会话按 `(家族, device, dtype, 权重路径集, quant, attn, LoRA 指纹, plato_key)` 建键——装载产物由这些共同
+决定，少一项就会跨请求复用错权重（换了 `quant`/`attn` 的第二发会直接复用上一发装载好的模型；
+`plato_key` 改变条件角色装的是哪座塔——donor 投影塔 vs 目标塔，空串与缺席同键）。
 键变即整会话卸载重装，不做部分失效。
 
 显存预算是**预估提醒，不是门槛**（动态感知版；与 ComfyUI 装载/逐出策略的对标见
@@ -891,6 +898,9 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 | `ref_audios`       | list   | `[]`      | ≤3；需要 `references=True` + `ref_audios=True`，必须伴随图/视频 |
 | `out_prefix`       | string | `"engine"`| 产物文件名前缀                                             |
 | `check_determinism`| bool   | false     | 首步双前向逐位自检（出厂关，口径同出图请求）              |
+| `step_cache`       | string | `"off"`   | TeaCache 步间缓存档：合法值在家族 `step_cache_modes` 内（越表 = `step_cache_unsupported`；与出图请求同一条词表口径） |
+| `step_cache_threshold` | float | 0.0   | 步间缓存阈值（0 = 落家族 `step_cache_default_threshold`；越高跳步越激进、越省但越糙） |
+| `plato_key`        | string | `""`      | Plato Keys donor TE 投影标定 key（见下「Plato Keys donor 投影」；需 `plato_keys=True`，越能力位 = `plato_unsupported`） |
 
 
 未知字段 = `request_field_unknown`。参考面拆两条能力位：锚点走 `keyframe_anchors`（已验收），
@@ -929,6 +939,26 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
   `ref_video_invalid` / `ref_audio_not_found` / `ref_audio_invalid` 的正文随错误码返回）。
 - 参考视频若取自同 prompt/seed 的出片，"带参考 vs 无参考" 的 delta 会很小（模型本来就收敛到同一
   内容），这是机制自证而非条件失效；G5 对视频参考用**换参考**（A vs B）做强判据。
+
+### Plato Keys donor 投影（`plato_key`）
+
+`plato_key` = 标定 key 文件路径（**模型根 `plato_keys/` 下的产物**，`tools/calibrate_plato_key.py`
+标定、原理与质量账见 `docs/plato_keys.md`）。给了 key，条件段就不装 32B 目标塔，改装 key 元数据
+记录的 8B donor 塔，hidden 经学出来的仿射映射投影回 5120-d 条件空间 —— 省装载时间与 host 常驻，
+换的是近似（当前 dual key 实测 holdout：文本 0.876 / 视觉 0.949）。元数据 donor/target 记**可分发
+口径**（模型根下记根相对路径，换机器按当前模型根解析），key 与标定快照因此跨机器移植。
+
+- **路径解析**（家族执法）：绝对路径 > CWD 相对 > 模型根相对 > 裸名落模型根 `plato_keys/` 子目录；
+  找不到 = `plato_key_missing`（消息列全部候选）。
+- **执法闸**（装载前/装载后立刻做，不静默降级）：家族没验收 `plato_keys` = `plato_unsupported`；
+  key schema 非 ridge / key 的 d_source 与 donor 不合 / 纯文本 key 遇视觉块（锚点、参考）=
+  `plato_key_invalid`；key 元数据无 donor 路径、或记录处（相对 = 当前模型根相对、绝对 = 原样）
+  本机没件 = `plato_donor_missing`；donor 塔 patchify 几何与目标塔不合 = 显式拒（`check_vision_geometry`）。
+- **缓存身份**：embeds 磁盘缓存键掺 key 身份（名:大小:mtime —— 原地重标自动作废旧缓存）；
+  会话资产缓存键掺 `plato_key`（plato 请求与目标塔请求不得互用装载资产，见「会话复用」）。
+- **落账**：`metrics.plato_key` = 本发用的 key 路径（null = 目标塔路）；donor 分支的装载账
+  （resident/file bytes）照旧进 `stats.te`。
+- **能力位**：manifest `capabilities.plato_keys`（minimax_h3 = true，其余家族 false）。
 
 ### 帧网格口径（写死，UI 侧照此生成候选）
 
@@ -971,6 +1001,12 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `scheduler_unsupported`   | scheduler 不在家族 schedulers 内         |
 | `kernel_unsupported`      | 采样核心未实现该 kernel                  |
 | `attn_unsupported`        | `attn` 越出家族 `attn_modes` 声明，或请求可选核（sage/sol）而环境不可用（details 带原因） |
+| `step_cache_unsupported`  | `step_cache` 越出家族 `step_cache_modes` 声明      |
+| `step_cache_threshold_invalid` | 要 `tea` 档而请求与家族都给不出 >0 阈值（不静默跑满步） |
+| `plato_unsupported`       | 请求带 `plato_key` 而家族未验收 `plato_keys` 能力位 |
+| `plato_key_missing`       | plato_key 文件找不到（消息列全部解析候选）        |
+| `plato_key_invalid`       | key schema 非 ridge / key 与 donor 的 d_source 不合 / 纯文本 key 遇视觉块（锚点、参考） |
+| `plato_donor_missing`     | plato key 元数据未记录 donor 路径，或记录处（相对 = 模型根相对、绝对 = 原样）本机没件 |
 | `cfg_out_of_range`        | cfg 越出家族区间                         |
 | `capability_unsupported`  | 负 prompt / CFG / 多参考 / LoRA 能力位不足|
 | `size_not_aligned`        | 尺寸不满足 latent 对齐                   |

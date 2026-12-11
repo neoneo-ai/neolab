@@ -296,7 +296,7 @@ def _stats_flush(traj):
 
 
 def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determinism=False,
-                   device=None, cancel=None, trace=None, seed=None):
+                   device=None, cancel=None, trace=None, seed=None, step_cache_threshold=None):
     """多流串行采样：`step_fn(step, sigmas_this_step, xs) -> [v...]`（与 `xs` 同序同形）。
 
     `xs` 是推进中的**当前**流值（step_fn 不得就地改它）。返回 {x, trajectory, step_seconds,
@@ -306,6 +306,11 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
     `seed` 只对随机 kernel（`er_sde`）有意义：写进每条流各自的生成器（第 j 条流用 `seed + j`），
     同一 seed 逐位可复现；`euler` 忽略它。kernel 是"工厂 -> 逐步函数"，状态（er_sde 的上一步 x0）
     按流独立，不跨流共享。
+    `step_cache_threshold`（TeaCache 步间缓存，家族中立）：None 或 <=0 = 关（数值路径逐位同既往）；
+    >0 = 开。判据 = 相邻步潜变量的相对 L1 距离（输入侧、前向前可算、零额外前向）逐步累积，
+    累积值 < 阈值则**跳步**：不调 step_fn、复用上一已算速度场推进 Euler（dt 仍取本步 sigma 差）。
+    首步（i=0）与末步（i=nsteps-1，落 x0）恒算；累积过阈即强制重算并清零。返回 dict 带
+    `cache_skipped` / `cache_threshold` 落账（跳了几步是省时的证据，不藏状态）。
     """
     if kernel not in STEP_KERNELS:
         raise EngineError("kernel_unsupported",
@@ -328,18 +333,41 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
     xs = [x.clone() for x in xs]
     traj, per_step = [], []
     deterministic = None
+    # TeaCache 步间缓存：threshold=None/<=0 = 关（下面 cache_on=False，循环体逐位同既往）。
+    # 状态全在 CPU 侧分支，张量克隆只在 cache_on 时发生 —— 关着时零额外显存、零额外同步。
+    cache_on = step_cache_threshold is not None and float(step_cache_threshold) > 0
+    cache_prev_xs, cache_last_vs, cache_accum, cache_skipped = None, None, 0.0, 0
     # 推理模式由核心兜底：家族 predict 若漏了 no_grad，autograd 图会逐步累积爆显存
     with torch.no_grad():
         for i in range(nsteps):
             t0 = time.perf_counter()
             sig = [float(s[i]) for s in sigmas_list]
-            vs = step_fn(i, sig, xs)
-            if len(vs) != n:
-                raise EngineError("streams_mismatch",
-                                  f"step_fn 第 {i + 1} 步返回 {len(vs)} 条速度场，要 {n} 条")
-            if check_determinism and i == 0:
-                vs2 = step_fn(i, sig, xs)
-                deterministic = all(bool(torch.equal(a, b)) for a, b in zip(vs, vs2))
+            skip = False
+            if cache_on and 0 < i < nsteps - 1 and cache_last_vs is not None:
+                resid = 0.0
+                for j in range(n):
+                    prev = cache_prev_xs[j]
+                    resid = max(resid, float((xs[j] - prev).abs().sum())
+                                / (float(prev.abs().sum()) + 1e-12))
+                cache_accum += resid
+                if cache_accum < step_cache_threshold:
+                    skip = True
+                    cache_skipped += 1
+            if skip:
+                vs = cache_last_vs
+            else:
+                vs = step_fn(i, sig, xs)
+                if len(vs) != n:
+                    raise EngineError("streams_mismatch",
+                                      f"step_fn 第 {i + 1} 步返回 {len(vs)} 条速度场，要 {n} 条")
+                if check_determinism and i == 0:
+                    vs2 = step_fn(i, sig, xs)
+                    deterministic = all(bool(torch.equal(a, b)) for a, b in zip(vs, vs2))
+                if cache_on:
+                    cache_last_vs = [v.detach().clone() for v in vs]
+                    cache_accum = 0.0
+            if cache_on:
+                cache_prev_xs = [x.detach().clone() for x in xs]
             for j, x in enumerate(xs):
                 xs[j] = kerns[j](x, vs[j], sigmas_list[j][i], sigmas_list[j][i + 1])
             if device is not None and torch.cuda.is_available():
@@ -356,22 +384,24 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
     return {"x": xs, "trajectory": _stats_flush(traj),
             "step_seconds": [round(s, 3) for s in per_step],
             "mean_step_seconds": round(sum(per_step) / len(per_step), 3) if per_step else 0.0,
-            "first_step_bitwise": deterministic, "peak_bytes": int(peak)}
+            "first_step_bitwise": deterministic, "peak_bytes": int(peak),
+            "cache_skipped": cache_skipped, "cache_threshold": step_cache_threshold}
 
 
 
 def sample(step_fn, x, sigmas, kernel, progress=None, check_determinism=False,
-           device=None, cancel=None, trace=None, seed=None):
+           device=None, cancel=None, trace=None, seed=None, step_cache_threshold=None):
     """串行采样循环，返回 {x, trajectory, step_seconds, mean_step_seconds,
     first_step_bitwise, peak_bytes}。`sigmas` 末端是 0（最后一步直接落 x0）。
 
     `trace(i, allocated, reserved)` 每步回调显存读数（大尺寸跑的显存账，24G 卡要这个证据）。
     `seed` 只喂随机 kernel（er_sde）；单流 = `sample_streams` 的 N=1 特例（图像家族走这条，
-    出图口径逐位不变）。
+    出图口径逐位不变）。`step_cache_threshold` 同 `sample_streams`（None/<=0 = 关，逐位同既往）。
     """
     res = sample_streams(lambda i, sig, xs: [step_fn(xs[0], sig[0])], [x], [sigmas], kernel,
                          progress=progress, check_determinism=check_determinism,
-                         device=device, cancel=cancel, trace=trace, seed=seed)
+                         device=device, cancel=cancel, trace=trace, seed=seed,
+                         step_cache_threshold=step_cache_threshold)
     res["x"] = res["x"][0]
     res["trajectory"] = [row[0] for row in res["trajectory"]]
     return res
