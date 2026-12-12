@@ -228,6 +228,13 @@ def test_rope_freqs_cache_is_bitwise_and_keyed_by_shape():
     不同文本长 = 不同键（不串味）。缓存是纯 memoization，freqs 同值 -> 前向逐位不变。"""
     cfg = small_cfg()
     model = Krea2DiT(cfg, device="cpu", dtype=torch.float32)
+    # `RMSNorm.scale` / `mod.lin` / `last.modulation.lin` 是 torch.empty 初值（生产装载必整体
+    # 覆盖，骨架不为它们付初始化钱）；无权重单测拿到的是未初始化内存——垃圾值随分配器状态
+    # 变（实测：独立进程恰为零页、pytest 下可为全 NaN，而 torch.equal 对 NaN 恒 False）。
+    # 显式置零 = 恒等调制，确定性不靠运气；freqs 缓存契约（只依赖形状）不受影响。
+    for name, p in model.named_parameters():
+        if name.endswith(".scale") or name.endswith(".lin"):
+            p.data.zero_()
     x = torch.randn(1, 16, 4, 6)
     t = torch.tensor([0.5])
     ctx5 = torch.randn(1, 5, cfg["txtlayers"] * cfg["txtdim"])
