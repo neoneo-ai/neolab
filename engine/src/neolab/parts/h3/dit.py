@@ -173,29 +173,43 @@ def _pin_fp32(model, path=None):
 def _qt_maker(entry, dtype):
     """一条量化条目 -> 「按行索引造 QuantizedTensor」的工厂。
 
-    行索引（LongTensor）统一表达三种取法：整条（arange(n)）、qkv 三分（连续段）、
+    行索引（LongTensor）统一表达三种取法：整条（`None` = 免拷贝直引）、qkv 三分（连续段）、
     SwiGLU 行交换（前后半对调）。scale 侧跟着同一套行索引走，逐组 scale 与逐行 scale
     都是行维，w4a8 的 `correction` 是 `[groups, rows]`（列维 = 行维）。
+
+    `idx=None`（P1b-3）：整行直挂，跳过 `index_select` 的整趟 memcpy——条目张量是本次
+    装载新读的私有堆缓冲（`dequant.py:read` 的 frombuffer），QT 直接持有无别名风险；
+    qkv/fc1 的拆行与换序仍走 index_select（那才是真拷贝）。
     """
     kind = entry[0]
     if kind == "int8":
         _, _, qdata, scale, convrot, group = entry
-        return lambda idx: qt_from(qdata.index_select(0, idx), scale.index_select(0, idx),
-                                   dtype, convrot, group)
+        return lambda idx: qt_from(
+            qdata if idx is None else qdata.index_select(0, idx),
+            scale if idx is None else scale.index_select(0, idx),
+            dtype, convrot, group)
     if kind == "w4a4":
         _, _, qdata, scale, convrot_group = entry
-        return lambda idx: qt_w4a4_from(qdata.index_select(0, idx), scale.index_select(0, idx),
-                                        dtype, convrot_group)
+        return lambda idx: qt_w4a4_from(
+            qdata if idx is None else qdata.index_select(0, idx),
+            scale if idx is None else scale.index_select(0, idx),
+            dtype, convrot_group)
     if kind == "w4a8":
         _, _, qdata, s_rel, s_ch, codebook, correction, group_size, convrot_group = entry
         return lambda idx: qt_w4a8_from(
-            qdata.index_select(0, idx), s_rel.index_select(0, idx), s_ch.index_select(0, idx),
-            codebook, (correction.index_select(1, idx) if correction is not None else None),
+            qdata if idx is None else qdata.index_select(0, idx),
+            s_rel if idx is None else s_rel.index_select(0, idx),
+            s_ch if idx is None else s_ch.index_select(0, idx),
+            codebook,
+            (correction if correction is None or idx is None
+             else correction.index_select(1, idx)),
             dtype, group_size, convrot_group)
     if kind == "nvfp4":
         _, _, qdata, block, global_scale = entry
-        return lambda idx: qt_nvfp4_from(qdata.index_select(0, idx), block.index_select(0, idx),
-                                         global_scale, dtype)
+        return lambda idx: qt_nvfp4_from(
+            qdata if idx is None else qdata.index_select(0, idx),
+            block if idx is None else block.index_select(0, idx),
+            global_scale, dtype)
     return None
 
 
@@ -231,7 +245,6 @@ def _inject_quant(model, path, dtype, keep_int4=False, keep_nvfp4=False):
         if maker is None:
             raise KeyError(f"未认的量化条目 {kind}：{key}")
         rows = int(entry[2].shape[0])
-        idx_all = torch.arange(rows)
         if key.endswith(".attn.qkv_proj.weight"):
             assert len(targets) == 3, targets
             third = rows // 3
@@ -247,7 +260,7 @@ def _inject_quant(model, path, dtype, keep_int4=False, keep_nvfp4=False):
         else:
             if len(targets) != 1:
                 raise KeyError(f"{kind} key {key} mapped to {len(targets)} targets")
-            attach_qt(model, targets[0], maker(idx_all))
+            attach_qt(model, targets[0], maker(None))
             injected.add(targets[0])
     return injected, pruned_seen
 
@@ -281,8 +294,10 @@ class H3QtStreaming:
 
     52 个块组（50 transformer_blocks + token_refiner + norm_out）**全部**挂 pre/post hook：
     `resident` 集合里的块两个 hook 直接放行（权重常驻卡上、零搬运），其余块算前上卡、
-    算完回宿主。宿主 QT 全部 pin（既是流式 DMA 源，也是降档目标）。这样常驻块数能在
-    会话内动态调整：
+    算完回宿主。**pin 是懒的**（2026-12-12 P1a）：构造时不页锁定，`rebalance` 定档后只把
+    被流块（非 resident）的宿主 QT pin 起来——它们每发都升回，pinned DMA 是热路径；
+    常驻块的宿主副本保持 pageable（D2：promote 是一次性动作，整副 19.5 GiB 页锁定的
+    装载成本远大于差价）。这样常驻块数能在会话内动态调整：
 
       · `rebalance(budget_mib)`：按字节预算重选常驻前缀（形状变了 K 跟着变，不重建会话）；
       · `offload()` / `promote()`：解码前把常驻子集落 CPU、下一发升回（只动常驻子集，
@@ -303,17 +318,13 @@ class H3QtStreaming:
         self._bytes = {id(b): resident_bytes(b) for b in self.blocks}
         self._per_block = {}
         self._pinned = True
-        pin_host = torch.device(device).type != "cpu"
+        self._pin_host = torch.device(device).type != "cpu"
+        self._pin_tried = set()
         for block in self.blocks:
             entries = []
             for m in block.modules():
                 w = m.__dict__.get("weight")
                 if isinstance(w, QuantizedTensor):
-                    if pin_host and not w.is_pinned():
-                        w = _pin_host_qt(w)
-                        m.weight = w
-                    if pin_host:
-                        self._pinned = self._pinned and bool(w.is_pinned())
                     entries.append((m, w))
             self._per_block[id(block)] = entries
         self.resident = set()
@@ -339,6 +350,30 @@ class H3QtStreaming:
         for m, qt in self._per_block[id(block)]:
             if isinstance(m.__dict__.get("weight"), QuantizedTensor):
                 m.weight = qt
+
+    def _pin_block(self, block):
+        """被流块的宿主 QT 页锁定（幂等，只由 `rebalance` 对非 resident 块调用）。
+
+        pinned 宿主副本既是流式升回的 DMA 源，也是降档落点；`_pin_tried` 保证同一块
+        只 pin 一次（`rebalance` 每发起点都调）。adapter 把 QT 覆盖成 bf16 Parameter
+        （D5 类型守卫）的条目不再走流式 DMA，跳过不 pin——页锁定配额不浪费在死副本上。
+        pin 失败（Windows 锁页配额）记进 `_pinned`，随 `offload()` 透出，不静默。
+        """
+        bid = id(block)
+        if not self._pin_host or bid in self._pin_tried:
+            return
+        self._pin_tried.add(bid)
+        updated = []
+        for m, qt in self._per_block[bid]:
+            if m.__dict__.get("weight") is not qt:
+                updated.append((m, qt))
+                continue
+            pinned = _pin_host_qt(qt)
+            if pinned is not qt:
+                m.weight = pinned
+            self._pinned = self._pinned and bool(pinned.is_pinned())
+            updated.append((m, pinned))
+        self._per_block[bid] = updated
 
     def _pre(self, mod, inputs):
         if mod in self.resident:
@@ -401,10 +436,18 @@ class H3QtStreaming:
             self._to_device(block)
         self.resident = target
         self._on_device = bool(target)
+        for block in self.blocks:
+            if block not in target:
+                self._pin_block(block)
         return len(target)
 
     def offload(self):
-        """常驻子集落 CPU（解码前腾卡）；返回 (搬走字节, 宿主是否 pinned)。"""
+        """常驻子集落 CPU（解码前腾卡）；返回 (搬走字节, 宿主是否 pinned)。
+
+        `pinned` = 「pin 尝试全部成功」（P1a 懒 pin 口径）：被流块的宿主副本已页锁定、
+        没有失败的尝试；cpu 档（无 pin 需求）恒 True。常驻块宿主副本 pageable 不影响
+        这个标志——它们不走流式 DMA 热路径（D2）。
+        """
         freed = 0
         for block in self.resident:
             self._to_host(block)
