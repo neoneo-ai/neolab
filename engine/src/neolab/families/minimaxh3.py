@@ -30,8 +30,8 @@ import torch
 from PIL import Image
 
 from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentSpec,
-                                  PluginSpec, RoleSpec, SamplingSpec, register,
-                                  validate_plugins)
+                                  PluginSpec, RoleSpec, SamplingSpec, default_attn_for,
+                                  register, validate_plugins)
 from neolab.core import timing
 from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
@@ -332,7 +332,7 @@ def validate_request(req, v):
     validate_plugins(MINIMAXH3, req, v, models, dit_default=dit_default,
                      variant_of=variant_of)
     # attn 档环境执法（sage/sol 可选依赖；词表外的档核心 schema 已拒，这里拒"词表内但环境不可用"）
-    _check_attn_available(str(getattr(req, "attn", "flex")))
+    _check_attn_available(str(getattr(req, "attn", "")) or default_attn_for(MINIMAXH3))
 
 
 
@@ -510,6 +510,13 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                                "file_bytes": Path(paths["te"]).stat().st_size, "quantized": 1,
                                "te_quant": te_stats["quant"],
                                "te_int8_weights": te_stats["int8_weights"]}
+    elif "te_path" not in assets and paths.get("te") and not str(options.get("plato_key") or "").strip():
+        # 命中 embeds 缓存跳过 TE 装载时，仍要落 TE 身份（embeds 缓存键靠它，见
+        # condition_role_filter）；只读 header，便宜。失败就留空——text_embeds 会显式拒。
+        try:
+            assets.update(_te_identity(paths, options, dtype))
+        except Exception:
+            pass
     if "video_vae" in roles:
         with timing.span(options, "family.load.video_vae"):
             vae = load_video_vae(str(paths["video_vae"]), device=device)
@@ -599,7 +606,7 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             # validate_request 已在入队前执法过一道，这里兜住不走 validate 的路径（预装载）；
             # sol / sage(comfy_kitchen 路径) 在装载期换引擎自有处理器（模型态改动），会话缓存键
             # 含 attn（不同档的模型不互相复用）；sage(pip 路径) 无装载期动作（后端切换在 predict 上下文）。
-            attn = str(options.get("attn", "flex"))
+            attn = str(options.get("attn") or default_attn_for(MINIMAXH3))
             _check_attn_available(attn)
             attn_kernel = {"flex": "native", "sage": "pip-sage",
                            "sol": "comfy_kitchen-sol"}.get(attn, attn)
@@ -644,6 +651,17 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
 
 # ---------------- 条件（G3 门：只读参照公式，prompt -> 第 50 层未归一化 hidden + 打包布局） --------
 
+def _te_identity(paths, options, dtype):
+    """非 donor 的 TE 身份段（哪份权重 / dtype / 装载档 / 取第几层）。
+
+    与 `load_assets` 装载 TE 时写进 `assets` 的值逐字一致；TE **未装载**（命中 embeds 缓存
+    跳过装载）时也靠它算出同一把缓存键——装与不装算出的是同一条路径，缓存命中判定才可信。
+    """
+    return {"te_path": str(paths["te"]), "te_dtype": str(dtype),
+            "te_quant": str(options.get("te_quant", "int8")).lower(),
+            "te_layer": int(te_meta(str(paths["te"]))["num_hidden_layers"])}
+
+
 def _te_fingerprint(assets):
     """embeds 缓存的 TE 身份段：哪份 TE 权重、什么 dtype、什么装载档、取第几层 hidden。
 
@@ -677,6 +695,34 @@ def _embeds_cache_path(assets, prompt, anchors, height, width):
     key += "|vis=" + ",".join(f"{m:.6f}/{s:.6f}" for m, s in zip(VISION_MEAN, VISION_STD))
     key += _te_fingerprint(assets)
     return EMBEDS_CACHE / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:16] + ".pt")
+
+
+def condition_role_filter(req, paths, options, roles, dtype):
+    """命中 embeds 磁盘缓存时不装 32B TE（省 ~11s/次冷启；`families/base.condition_role_filter`）。
+
+    保守边界（宁可不省，不可错）：
+      - 无参考（t2va / fl2va 锚点）：`text_embeds` 的缓存键覆盖锚点视觉块，命中即文本嵌入
+        可直接读盘，TE 完全不参与；
+      - ref2va（带 refs）：`ref_embeds` 是另一把缓存键，保留 TE（这里不催它）；
+      - plato donor 塔：身份走 key 元数据（非 `_te_identity`），保留 TE。
+    探测失败 / 键不可算 = 原样返回 roles（正确性优先，不因装载优化砸作业）。
+    """
+    roles = tuple(roles)
+    if "te" not in roles:
+        return roles
+    try:
+        if str(options.get("plato_key") or "").strip():
+            return roles
+        if _ref_specs(req):
+            return roles
+        ident = _te_identity(paths, options, dtype)
+        anchors = tuple((kind, p) for kind, p in
+                        (("first", req.first_frame), ("last", req.last_frame)) if str(p).strip())
+        if _embeds_cache_path(ident, req.prompt, anchors, req.height, req.width).is_file():
+            return tuple(r for r in roles if r != "te")
+    except Exception:
+        return roles
+    return roles
 
 
 def _apply_plato(assets, hidden, tags):
@@ -1199,7 +1245,7 @@ def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
     # sage(comfy_kitchen 路径)/sol/flex -> 不进上下文（sol 的稀疏处理器与 int8 处理器
     # 都已在装载期换上，这里只定未换块的稠密后端）。NEOLAB_MINIMAX_ATTN 可强制指定
     # （测试位）；不可用的档显式拒，不静默回退。
-    backend = _resolve_attn_backend(str(getattr(req, "attn", "") or "flex"))
+    backend = _resolve_attn_backend(str(getattr(req, "attn", "")) or default_attn_for(MINIMAXH3))
     # sol sink：条件前缀行 = packed 序列连续头部（text + 锚点/参考行；家族内部约定
     # num_text + n_cond_v + n_cond_a），逐发给 sol 处理器算 sink_blocks/sink_q；
     # 非 sol 模型不挂（sol_sink 退出恢复原值，会话复用零残留）。
@@ -1493,12 +1539,12 @@ MINIMAXH3 = register(FamilySpec(
                               plato_keys=True,
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
-    # attn 档词表：flex = 原生最优（默认）/ sage = INT8 稠密 SDPA（pip sageattention 可选
-    # 增强，缺席走 comfy_kitchen int8_attention）/ sol = comfy_kitchen sol_attn 块稀疏。
-    # 两档都只依赖 comfy-kitchen（钉版硬依赖）：manifest 只透出当前环境可用的档
-    # （attn_probe 便宜探测过滤）；显式请求不可用的档 = attn_unsupported
-    # （validate_request + load_assets 两道执法），不静默回退。
-    attn_modes=("flex", "sage", "sol"),
+    # attn 档词表（按优先级序，缺省取首个可用档 = default_attn_for）：sage = INT8 稠密 SDPA
+    # （默认；pip sageattention 可选增强，缺席走 comfy_kitchen int8_attention）/ flex = 原生最优
+    # / sol = comfy_kitchen sol_attn 块稀疏。两档都只依赖 comfy-kitchen（钉版硬依赖）：
+    # manifest 只透出当前环境可用的档（attn_probe 便宜探测过滤）；显式请求不可用的档 =
+    # attn_unsupported（validate_request + load_assets 两道执法），不静默回退。
+    attn_modes=("sage", "flex", "sol"),
     attn_probe=_attn_mode_available,
     # TeaCache 步间缓存（可移植 sampler 封装，机制在 core/sampler.py）：H3 是 20 步视频家族，
     # 跳步收益最大。阈值为**起点档、需开窗标定**——metrics.cache_skipped 是判跳多/跳少的依据；
@@ -1540,6 +1586,7 @@ MINIMAXH3 = register(FamilySpec(
     cfg_from_header=cfg_from_header,
     load_assets=load_assets,
     condition=condition,
+    condition_role_filter=condition_role_filter,
     prepare_latent=None,
     predict=None,
     decode=None,

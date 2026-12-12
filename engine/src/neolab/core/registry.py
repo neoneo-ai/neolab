@@ -490,6 +490,9 @@ def family_of_request(req, registry_roles=ROLE_DIRS):
 def resolve_request(req, registry_roles=ROLE_DIRS):
     """(spec, paths)：显式家族直接取 spec；auto 家族必须有 models.dit 供 header 反解。"""
     spec = family_of_request(req, registry_roles=registry_roles)
+    if not getattr(req, "attn", ""):
+        from neolab.families.base import default_attn_for
+        req.attn = default_attn_for(spec)   # 空 = 家族首个可用档（执行体拿到的总是具体档）
     name = req.models.get("dit")
     paths = resolve_models(req, spec)
     if name:

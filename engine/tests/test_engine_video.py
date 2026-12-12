@@ -200,6 +200,34 @@ def test_stream_rows_match_packed_indices(tmp_path, monkeypatch):
     assert m7._te_fingerprint({"te_quant": "int8"}) == "|te=?|dt=?|q=int8|layer=?"
 
 
+def test_condition_role_filter_skips_te_on_embeds_cache_hit(tmp_path, monkeypatch):
+    """命中 embeds 磁盘缓存 → 条件阶段不装 TE（省冷启 ~11s+ 与 32B 内存争用）。
+
+    保守边界：未命中 / 带参考（ref2va 的 ref 缓存另算）/ plato donor 都保留 TE。"""
+    import neolab.families.minimaxh3 as m7
+
+    req = vreq()
+    monkeypatch.setattr(m7, "EMBEDS_CACHE", tmp_path)
+    ident = {"te_path": "te"}
+    monkeypatch.setattr(m7, "_te_identity", lambda paths, options, dtype: ident)
+    opts = {"quant": "int8"}
+    roles = ("te", "video_vae")
+    # 未命中：保留 TE
+    assert m7.condition_role_filter(req, {}, opts, roles, torch.float32) == roles
+    # 写入缓存（同一 _embeds_cache_path 键）→ 命中：丢 te，只留其它条件角色
+    cache = m7._embeds_cache_path(ident, req.prompt, (), req.height, req.width)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"embeds": torch.zeros(1, 1, 8), "tags": torch.zeros(1, dtype=torch.long),
+                "ids": [0]}, cache)
+    assert m7.condition_role_filter(req, {}, opts, roles, torch.float32) == ("video_vae",)
+    # 带参考（ref2va）：ref 缓存另算，保守保留 TE
+    monkeypatch.setattr(m7, "_ref_specs", lambda r: [{"kind": "image", "path": "x"}])
+    assert m7.condition_role_filter(req, {}, opts, roles, torch.float32) == roles
+    # plato donor：身份走 key 元数据，保留 TE
+    monkeypatch.setattr(m7, "_ref_specs", lambda r: [])
+    assert m7.condition_role_filter(req, {}, {"plato_key": "k"}, roles, torch.float32) == roles
+
+
 def test_sample_streams_is_family_agnostic():
     """多流循环：N 条流共用一次 step_fn，每流独立 sigma 表，首步速度场逐位判自洽。"""
     g = torch.Generator().manual_seed(0)

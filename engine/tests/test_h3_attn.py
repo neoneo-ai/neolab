@@ -108,7 +108,7 @@ def test_sol_sink_context_sets_and_restores():
 def test_minimax_h3_declares_sage_sol_vocabulary():
     # 静态词表（核心 schema 验收口径）：flex / sage / sol 三档都在
     assert set(MINIMAXH3.attn_modes) == {"flex", "sage", "sol"}
-    assert MINIMAXH3.attn_modes[0] == "flex"      # 默认档 = flex（预装载落首档）
+    assert MINIMAXH3.attn_modes[0] == "sage"      # 优先级首档 = sage（缺省取首个可用档；不可用回落 flex）
     assert callable(MINIMAXH3.attn_probe)         # 透出过滤钩子在位
 
 
@@ -132,7 +132,7 @@ def test_exposure_matches_probe_in_current_env():
 # ---------- VideoRequest 带 attn 位 ----------
 
 def test_video_request_carries_attn():
-    assert VideoRequest(prompt="x").attn == "flex"           # 默认档
+    assert VideoRequest(prompt="x").attn == ""               # 空 = 家族首个可用档（schema 校验前落值）
     assert VideoRequest.from_dict({"prompt": "x", "attn": "sage"}).attn == "sage"
     with pytest.raises(EngineError):
         VideoRequest.from_dict({"prompt": "x", "bogus": 1})  # 未知字段仍显式拒
@@ -149,6 +149,16 @@ def test_validate_video_rejects_unknown_attn():
 def test_validate_video_accepts_flex():
     v = validate_video(VideoRequest(prompt="x", family="minimax_h3", attn="flex"), MINIMAXH3)
     assert v["req"].attn == "flex"
+
+
+def test_validate_video_defaults_empty_attn_to_first_available():
+    # 空 attn = 家族首个可用档（H3 优先级序 sage → flex → sol；本机 sage 可用即落 sage）
+    req = VideoRequest(prompt="x", family="minimax_h3")
+    validate_video(req, MINIMAXH3)
+    expected = next((m for m in MINIMAXH3.attn_modes if MINIMAXH3.attn_probe(m)),
+                    MINIMAXH3.attn_modes[0])
+    assert req.attn == expected
+    assert req.attn in MINIMAXH3.attn_modes
 
 
 def test_validate_video_rejects_unavailable_optional_attn():

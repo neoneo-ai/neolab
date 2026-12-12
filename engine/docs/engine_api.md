@@ -157,7 +157,7 @@ neolab job <job_id>
 | `lora`             | list    | `[]`     | `[{path, strength}]`，strength ∈ [-2,2]；需要 `lora=True` |
 | `out_prefix`       | string  | `"engine"`| 产物文件名前缀                                   |
 | `check_determinism`| bool    | false    | 首步双前向逐位自检（出厂**关**：既往默认开 = 每发为自检多跑一次首步前向）。关掉不改任何数值轨迹，自证要显式传 `true` |
-| `attn`             | string  | `"flex"` | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`；minimax_h3 = `flex`/`sage`/`sol`，见「注意力后端（sage / sol）」） |
+| `attn`             | string  | `""`（空 = 家族首个可用档） | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`；minimax_h3 = `sage`/`flex`/`sol`，缺省取首个可用档 = **sage**，见「注意力后端（sage / sol）」） |
 | `step_cache`       | string  | `"off"` | TeaCache 步间缓存档：合法值在家族 `step_cache_modes` 内（越表 = `step_cache_unsupported`）；`"tea"` 需阈值 > 0（请求与家族都给不出 = `step_cache_threshold_invalid`） |
 | `step_cache_threshold` | float | 0.0 | 步间缓存阈值（0 = 落家族 `step_cache_default_threshold`；越高跳步越激进、越省但越糙） |
 | `quant`            | string  | `"int8"` | DiT 装载档：合法值在家族 `quant_formats` 内（krea2 = `int8`/`fp8`/`nvfp4`，qwen21 = `int8`/`bf16`） |
@@ -180,14 +180,14 @@ neolab job <job_id>
 
 ## 注意力后端（sage / sol，minimax_h3 可选核）
 
-`attn` 档词表住家族 `attn_modes`，核心只按声明验收。除原生 SDPA 档外，minimax_h3（pi-H3 家族）
+`attn` 档词表住家族 `attn_modes`（按优先级序），核心只按声明验收；请求 `attn` 留空时取家族**首个可用档**（`default_attn_for`，minimax_h3 在环境有 comfy_kitchen int8 / pip sage 时 = `sage`，否则 `flex`）。除原生 SDPA 档外，minimax_h3（pi-H3 家族）
 有两档可选注意力核——**都只依赖 `comfy-kitchen`（钉版硬依赖，`constraints/gpu-deps.txt` 在列），
 无需新装包**；pip `sageattention` 是可选增强，不是必需。
 
 | 档 | 核 | 依赖 | 装载/前向动作 |
 | --- | --- | --- | --- |
-| `flex` | 原生最优后端（cuDNN 优先，热子核 `NEOLAB_MINIMAX_HOT_PATH`） | 无（PyTorch 原生） | 默认档 |
-| `sage` | INT8 稠密 SDPA，双核路径：pip `sageattention>=2.1.1` 在位 -> diffusers 原生 sage 后端（`attention_dispatch`）；缺席 -> `comfy_kitchen.int8_attention`（SageAttention2 式：signed INT8 Q/K/V + block-Hadamard 旋转） | comfy-kitchen（钉版）；pip `sageattention` 可选 | pip 路径：模型侧零改动，`attention_backend("sage")` 上下文切后端；ck 路径：装载期给 `transformer_blocks` + `token_refiner` 换引擎自有 int8 处理器 |
+| `flex` | 原生最优后端（cuDNN 优先，热子核 `NEOLAB_MINIMAX_HOT_PATH`） | 无（PyTorch 原生） | 原生回退档（sage 不可用时；`default_attn_for` 取首个可用） |
+| `sage` | INT8 稠密 SDPA，双核路径：pip `sageattention>=2.1.1` 在位 -> diffusers 原生 sage 后端（`attention_dispatch`）；缺席 -> `comfy_kitchen.int8_attention`（SageAttention2 式：signed INT8 Q/K/V + block-Hadamard 旋转） | comfy-kitchen（钉版）；pip `sageattention` 可选 | pip 路径：模型侧零改动，`attention_backend("sage")` 上下文切后端；ck 路径：装载期给 `transformer_blocks` + `token_refiner` 换引擎自有 int8 处理器；**缺省档**（环境可用时） |
 | `sol`  | `comfy_kitchen.sol_attn` 块稀疏注意力（arXiv 2607.24027，CUDA sm_80+） | comfy-kitchen（钉版） | 装载期给 `transformer_blocks[2:]` 换引擎自有 sol 处理器（pi-H3 模型卡配方：前 2 块稠密）；条件前缀行走 sink 精确通道 |
 
 - **核路径选择**（sage）：pip 路径优先（模型侧零改动、既有已验行为），pip 包缺席自动落
@@ -952,7 +952,7 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 | `models`           | dict   | `{}`      | role -> 相对模型文件名（`dit/te/video_vae/audio_vae/tae/upscaler/lora/adapter`） |
 | `lora`             | list   | `[]`      | 需要 `lora=True`                                           |
 | `quant`            | string | `"int8"`  | DiT 装载档：合法值在家族 `quant_formats` 内（H3 = `int8`/`bf16`；`int8` = int8-GEMM 直算，`bf16` = 反量化后前向） |
-| `attn`             | string | `"flex"`  | 注意力实现：合法值在家族 `attn_modes` 内（minimax_h3 = `flex`/`sage`/`sol`，见「注意力后端（sage / sol）」；越表 = `attn_unsupported`） |
+| `attn`             | string | `""`（空 = 家族首个可用档） | 注意力实现：合法值在家族 `attn_modes` 内（minimax_h3 = `sage`/`flex`/`sol`，缺省 = **sage**（环境可用时），见「注意力后端（sage / sol）」；越表 = `attn_unsupported`） |
 | `tae`              | bool   | false     | taeh3 预览解码（跳过视频 VAE），需要 `tae_preview=True`；`false` 时解码阶段不装 TAE 角色 |
 | `upscale`          | float  | 0.0       | latent 空间上采样倍数，需要 `latent_upscale=True`；`0` = 不升且不装上采样角色，负数 = `request_invalid` |
 | `audio`            | bool   | true      | 双流家族必须出音轨（`audio=False` 无意义）                 |

@@ -403,6 +403,11 @@ class FamilySpec:
     # 量化档等）都必须进键；拿不准就给 None（宁可不缓存，不可缓存错）。会话换模型集 /
     # 整卸（`unload`）都会清缓存，跨请求不残留。
     condition_cache_key: Callable | None = None
+    # 装载条件角色前的裁剪钩子（可选）：`condition_role_filter(req, paths, options, roles, dtype)
+    # -> roles`。用于「命中条件产物缓存就跳过重角色」的优化（如命中 TE 磁盘 embeds 缓存时不装
+    # 32B TE）。正确性由家族负责，拿不准就原样返回 roles；阶段机只在 `load(..., "condition_load")`
+    # 之前调用一次（会话级 cond 缓存命中时不调用）。
+    condition_role_filter: Callable | None = None
 
 
     def role(self, name):
@@ -467,6 +472,28 @@ def detect_family(keys):
 # 顺序不表意（第一项一律 int8），拿 `quant_formats[0]` 当出厂档就是让 UI 首发填一份与出厂件
 # 码制不吻合的档 —— 引擎会在解析期显式拒（`quant_file_mismatch`），拒得对，是填值错。
 PLAIN_STAGE_ORDER = ("bf16", "fp8", "int8", "int4", "nvfp4")
+
+
+def default_attn_for(spec):
+    """家族首个可用 attn 档（按 `attn_modes` 优先级序，`attn_probe` 过滤环境不可用）。
+
+    请求 `attn` 留空 = 走这里（schema 校验前落值；与 `default_quant_for` 同一条「缺省落
+    家族事实」口径）。词表与探测都住家族：核心只按序取第一个探测通过的档，不写档名字面量；
+    家族没声明 `attn_probe` 就取 `attn_modes[0]`。环境缺档 = manifest 本就不透出，显式请求
+    不可用档仍由家族 `validate_request` 显式拒（本函数只管缺省落值，不做请求面执法）。
+    """
+    modes = list(getattr(spec, "attn_modes", ()) or ())
+    if not modes:
+        return ""
+    probe = getattr(spec, "attn_probe", None)
+    if probe is not None:
+        for mode in modes:
+            try:
+                if probe(mode):
+                    return str(mode)
+            except Exception:
+                continue
+    return str(modes[0])
 
 
 def default_quant_for(spec):

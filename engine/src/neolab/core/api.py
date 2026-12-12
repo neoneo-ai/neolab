@@ -12,7 +12,7 @@ import torch
 
 import neolab.families  # noqa: F401  import 即注册家族插件
 from neolab.core import registry
-from neolab.families.base import FAMILIES, EngineError, default_quant_for
+from neolab.families.base import FAMILIES, EngineError, default_attn_for, default_quant_for
 from neolab.core.image import generate, write_sidecar
 from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
@@ -165,7 +165,7 @@ class EngineAPI:
         if not pre.quant:
             pre.quant = default_quant_for(spec)
         if not pre.attn and spec.attn_modes:
-            pre.attn = str(spec.attn_modes[0])
+            pre.attn = default_attn_for(spec)   # 首个可用档（与生成请求缺省落值同一条）
         paths = registry.resolve_models(pre, spec)
         return pre, spec, paths
 

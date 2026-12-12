@@ -113,6 +113,14 @@ class StageRunner:
         base = tuple(r for r in declared if r not in sampling and r not in ref)
         return base + ref if getattr(self.req, "refs", None) else base
 
+    def _condition_roles_for_load(self, roles):
+        """装载条件角色前按家族钩子裁剪（可选，纯装载优化；会话 cond 缓存命中时不走这里）。"""
+        hook = getattr(self.spec, "condition_role_filter", None)
+        if hook is None:
+            return tuple(roles)
+        filtered = hook(self.req, self.paths, self.options, tuple(roles), self.dtype)
+        return tuple(filtered) if filtered is not None else tuple(roles)
+
     def decode_roles(self):
         """解码阶段的角色集：家族声明的角色 ∩ 已解析的路径，再按请求开关裁剪
         （`decode_role_flags`：TAE 预览 / latent 升档是请求级开关，核心只查声明的开关字段）。"""
@@ -175,6 +183,7 @@ class StageRunner:
             cached = self.session.cond_cache_get(cache_key)
             if cached is not None:
                 return self._condition_from_cache(cached)
+        roles = self._condition_roles_for_load(roles)
         self.load(roles, "condition_load")
         if self.progress is not None:
             self.progress("condition", 0, self.req.steps)

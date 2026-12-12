@@ -5,7 +5,7 @@
 """
 from dataclasses import dataclass, field
 
-from neolab.families.base import EngineError, get_family
+from neolab.families.base import EngineError, default_attn_for, get_family
 
 # Neo-Studio 里存在、引擎 v1 明确不接的 ComfyUI 节点。翻译表命中即报 node_unsupported，
 # 不做"悄悄丢掉这个节点"的降级（v1 能力矩阵是唯一真值）。
@@ -101,7 +101,7 @@ class GenerateRequest:
     # 的账面成本之一。关掉不改任何数值路径（`first_step_bitwise` 只是不再自检，轨迹逐位不变）；
     # 需要自证的脚本与测试显式传 `check_determinism=True`。
     check_determinism: bool = False
-    attn: str = "flex"          # 注意力实现：合法值在家族 attn_modes 里（核心不写词表）
+    attn: str = ""              # 注意力实现：合法值在家族 attn_modes 里（核心不写词表）；空 = 家族首个可用档
     quant: str = "int8"         # DiT 装载档：合法值在家族 quant_formats 里（核心不写词表）
     # 条件塔驻留档（M21 性能，纯政策位、不改数值）："" = 用家族声明的默认档；
     # "off" = 编完即卸（既往行为）/ "cpu" = 落 CPU 常驻 / "vram" = 留在卡上。
@@ -152,8 +152,8 @@ class VideoRequest:
     # 首步双前向自检：出厂关（口径与出图请求同一条，见 GenerateRequest.check_determinism）
     check_determinism: bool = False
     quant: str = "int8"           # int8 / bf16（DiT 装载档，家族 quant_formats 验收）
-    attn: str = "flex"            # 注意力实现：合法值在家族 attn_modes 里（核心不写词表）；
-                                  # 视频侧此前无此位（接可选注意力核时补上，与出图同一条词表口径）
+    attn: str = ""                # 注意力实现：合法值在家族 attn_modes 里（核心不写词表）；
+                                  # 空 = 家族首个可用档（validate 前落值，与出图同一条词表口径）
     tae: bool = False             # 预览解码（跳过视频 VAE）；需家族验收 tae_preview
     upscale: float = 0.0          # latent 空间上采样倍数（0 = 不升）
     audio: bool = True            # 家族出音轨（双流）；False 需要家族支持静音出流
@@ -256,6 +256,8 @@ def validate(req, spec):
     if req.scheduler not in spec.sampling.schedulers:
         raise EngineError("scheduler_unsupported",
                           f"{spec.id} 家族已实现 scheduler {list(spec.sampling.schedulers)}，收到 {req.scheduler!r}")
+    if not req.attn:                     # 空 = 家族首个可用档（显式给定的档原样验收）
+        req.attn = default_attn_for(spec)
     if req.attn not in spec.attn_modes:
         raise EngineError("attn_unsupported",
                           f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
@@ -352,6 +354,8 @@ def validate_video(req, spec):
     if req.quant not in spec.quant_formats:
         raise EngineError("quant_unsupported",
                           f"{spec.id} 验收 quant {list(spec.quant_formats)}，收到 {req.quant!r}")
+    if not req.attn:                     # 空 = 家族首个可用档（显式给定的档原样验收）
+        req.attn = default_attn_for(spec)
     if req.attn not in spec.attn_modes:
         raise EngineError("attn_unsupported",
                           f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
