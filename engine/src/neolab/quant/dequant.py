@@ -7,10 +7,15 @@
 dequant 复用 comfy_kitchen eager 实现（Apache，纯 torch，CPU 可跑）。
 """
 import json
-import mmap
+import warnings
 from pathlib import Path
 
 import torch
+
+# f.read 返回的 bytes 是只读缓冲，torch 会警告"buffer 不可写"。这是私有副本、引擎从不原地写，
+# 而每副模型 300+ 张量各刷一行会把 stderr 淹没 —— 只过滤这条精确消息，不屏蔽其它警告。
+warnings.filterwarnings("ignore", message=r"The given buffer is not writable.*",
+                        category=UserWarning)
 
 from neolab.quant.header import (data_base, entry_span, is_nvfp4_entry, layer_spec,
                                  nvfp4_full_precision_layers, parse_quant, quant_keys,
@@ -198,13 +203,17 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
     layers = quant_layers_meta(header)
     full_fp = nvfp4_full_precision_layers(header)
     with open(path, "rb") as f:
-        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         off0 = data_base(path)
-
         def read(k):
             info = header[k]
             s, e = entry_span(info)
-            t = torch.frombuffer(bytearray(mm[off0 + s: off0 + e]), dtype=DTYPES[info["dtype"]])
+            # 顺序读：header 键已按 data_offsets 排好（实测 1601/1601 单调），f.seek 到当前位
+            # 即纯顺序 IO。Windows 下 mmap 逐段切片只有 ~1.3 GiB/s，文件句柄顺序读实测
+            # 3.67 GiB/s（25 GiB 全文件 6.9 s）—— 这里不再 mmap。
+            # 注：直读 pinned（逐张量 cudaHostAlloc 或单 arena readinto）实测都更慢
+            # （装载 14.9 s → 23-24 s，Windows ReadFile→锁页比 page-cache 读慢），不走。
+            f.seek(off0 + s)
+            t = torch.frombuffer(f.read(e - s), dtype=DTYPES[info["dtype"]])
             return t.reshape(list(info["shape"]))
 
         try:
@@ -296,7 +305,7 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
                 else:
                     yield ("fp", key, (w.float() * scale.reshape(-1)[0]).to(dtype))
         finally:
-            mm.close()
+            f.close()
 
 
 def iter_weights(path, out_dtype=torch.bfloat16):
@@ -305,17 +314,17 @@ def iter_weights(path, out_dtype=torch.bfloat16):
     quantfunc_reject(path, header)
     keys = [k for k in header if k != "__metadata__" and not is_sidecar(k)]
     with open(path, "rb") as f:
-        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         off0 = data_base(path)
-
         def read(k):
             info = header[k]
             s, e = info["data_offsets"]
-            t = torch.frombuffer(bytearray(mm[off0 + s: off0 + e]), dtype=DTYPES[info["dtype"]])
+            # 顺序读（同 iter_entries）：句柄顺序读 > Windows mmap 逐段切片。
+            f.seek(off0 + s)
+            t = torch.frombuffer(f.read(e - s), dtype=DTYPES[info["dtype"]])
             return t.reshape(list(info["shape"]))
 
         try:
             for k in keys:
                 yield k, dequant_group(read, header, k, out_dtype)
         finally:
-            mm.close()
+            f.close()

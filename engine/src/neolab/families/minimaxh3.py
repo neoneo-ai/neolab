@@ -243,10 +243,11 @@ PIXEL_MEAN = (0.485, 0.456, 0.406)
 PIXEL_STD = (0.229, 0.224, 0.225)
 ANCHOR_ENCODE_SEED = 42          # 官方：锚点编码的 generator 固定 seed 42
 EMBEDS_CACHE = Path("reports") / "embeds"
-# 视频 VAE 默认吃 int8 码制那发（2.95GB 文件 vs fp16 4.85GB）：**默认省的是读盘，不是显存** ——
-# `parts/h3/vae.py:load_video_vae` 是 build_empty(dtype=fp16) + iter_weights(out_dtype=fp16)，
-# int8 码在装载时反量化成 fp16 前向，常驻显存与 fp16 那发一样；量化直算核（quant/mount.py:attach_qt）
-# 只挂 Linear.weight，VAE 是 conv 为主，引擎里没有 int8 卷积直算路。要 fp16 原文件在「视频 VAE」行显式选。
+# 视频 VAE 默认吃 int8 码制那发（2.95GB 文件 vs fp16 4.85GB），**码直挂 int8 GEMM**：
+# `parts/h3/vae.py:load_video_vae` 走 `iter_entries` + `attach_qt`，36 个 transformer 块的
+# to_qkv/to_out/w1/w2（144 条 2D 权重）保持 int8 码直接前向，不再 CPU 反量化成 fp16；
+# conv/norm 等非量化项照常 fp16。int8 档常驻 ~2.4GB（vs fp16 4.85GB），装载免反量化。
+# 要 fp16 原文件在「视频 VAE」行显式选（那发走 plain 注入，无量化码）。
 VIDEO_VAE_FILE = "minimax_h3_video_vae_int8_convrot.safetensors"
 VIDEO_VAE_DEFAULT = rf"F:\models\vae\{VIDEO_VAE_FILE}"
 # 剪枝版把时间嵌入 MLP 换成查表（`adaln_t_table` [table_size, rank-8]）：`dit.load_transformer`

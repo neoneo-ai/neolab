@@ -85,12 +85,8 @@ def test_family_of_te_and_vae_is_not_a_dit_family():
 
 
 def test_video_vae_factory_default_is_the_int8_file():
-    """视频 VAE 出厂档 = int8 码制那发文件（2.95GB 读盘 vs fp16 4.85GB）。
-
-    口径要说清：默认省的是**读盘**，不是显存 —— `parts/h3/vae.py:load_video_vae` 按
-    build_empty(dtype=fp16) + iter_weights(out_dtype=fp16) 装载，int8 码在装载时反量化成
-    fp16 前向；量化直算核（quant/mount.py:attach_qt）只挂 Linear.weight，VAE 以 conv 为主，
-    引擎没有 int8 卷积直算路。要 fp16 原文件在 UI「视频 VAE」行显式选。
+    """视频 VAE 出厂档 = int8 码制那发文件（2.95GB），且**码直挂**：144 条 2D 权重
+    （to_qkv/to_out/w1/w2）保持 int8 前向，不反量化；conv/norm 等非量化项照常 fp16。
     出厂档与锚点编码兜底路径必须同源（写死两处是漂移温床）。
     """
     spec = next(r for r in MINIMAXH3.roles if r.role == "video_vae")
