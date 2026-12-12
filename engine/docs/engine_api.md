@@ -795,8 +795,20 @@ partial residency（2026-12-11，MiniMax-H3 int8 起）：流式档不再二选�
 解码前 `keep_role` 只把常驻子集落 CPU、下一发升回同一子集（流式块本来就在宿主）。
 预算缺失（家族不消费该键）= 保守全流（旧行为）。控制器只搬权重位置，不改计算顺序/dtype
 （驻留/流式/partial 三档逐位同）。
-验证用强制开关（不进请求契约）：`NEO_DIT_STREAM` / `NEO_TE_STREAM` = `1` 强制流式、`0` 强制驻卡、
-未设 = 自动。流式常开自管的家族（视频家族）声明 `stream_roles=()` 排除在决策外。
+ 验证用强制开关（不进请求契约）：`NEO_DIT_STREAM` / `NEO_TE_STREAM` = `1` 强制流式、`0` 强制驻卡、
+ 未设 = 自动。流式常开自管的家族（视频家族）声明 `stream_roles=()` 排除在决策外。
+ `NEO_<ROLE>_RESIDENT_BUDGET_MIB`（如 `NEO_DIT_RESIDENT_BUDGET_MIB`，整数 MiB）= 强制 partial
+ 预算，覆盖"可用 − margin"自动值（装载期与每发起点 rebalance 同一口径），用于"门禁若放行 K
+ 会怎样"的对照实验；非法值显式拒（`residency_unsupported`）。2026-12-12 实测（reports/perf/
+ h3_video_bench_20261212-150458.json，864x480x73/20 步 int8）：强制 K=52 全驻留反而比门禁
+ 自动的 partial 47/52 慢（mean_step 2.69-2.76 vs 2.08-2.26 s，采样期 free_mib=0、WDDM 溢页），
+ 三档产物 sha 逐位同——margin 模型的保守头寸是性能最优而非仅安全，勿放宽。
+ `NEO_VRAM_SIM_MIB`（整数 MiB）= 模拟总显存（小卡对照验证，不进请求契约）：门禁 / advisory /
+ 驻留降级 / 池交还的决策端读数按 used 守恒钳制（free = cap − 真实 used，下限 0），24G 卡由此
+ 走 16G/12G 小卡的降档决策路径；**只模拟决策不模拟物理**（分配仍落真卡，不产生小卡真机的
+ OOM / 溢页）。非法值显式拒。同轮实测 cudaMallocAsync 后端（`PYTORCH_CUDA_ALLOC_CONF=
+ backend:cudaMallocAsync`）不缩池（reserved 22176 vs 原生 22000）、free 仍 0、步时更慢且不稳
+ （reports/perf/h3_video_bench_20261212-164817.json）——分配器后端不是驻留溢页的瓶颈。
 margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定；krea2 试点：图像足迹下驻卡 DiT 瞬态
 ≤250 MiB，默认余量已 ~12x 保守，四族斜率标定欠专用探针口径——sidecar 阶段快照看不见步中真峰，
 `reports/perf/p2_prefetch_krea2_20261210.json` §p3_methodology_finding）。

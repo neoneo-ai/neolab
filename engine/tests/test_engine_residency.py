@@ -194,6 +194,79 @@ def test_streaming_env_override_forces_mode(monkeypatch, tmp_path):
     assert opts["dit_streaming"] is True and session.info["dit_load_mode"] == "block_stream"
 
 
+def test_resident_budget_env_override(monkeypatch, tmp_path):
+    """`NEO_<ROLE>_RESIDENT_BUDGET_MIB` = 验证用强制预算：覆盖自动值（可用 − margin），
+    装载期与每发起点的 rebalance 同一口径；非法值显式失败（不静默忽略）。"""
+    from safetensors.torch import save_file
+
+    from neolab.core.session import STREAM_MARGIN_MIB
+    from neolab.families.base import EngineError
+
+    p = tmp_path / "m.safetensors"
+    save_file({"w": torch.zeros(100)}, str(p))
+    spec = types.SimpleNamespace(stream_roles=("dit",))
+    session = EngineSession(device="cpu")
+    monkeypatch.setattr(session, "cuda", lambda: True)
+    monkeypatch.setattr(session, "probe_vram", lambda: {"usable_mib": 10_000})
+
+    assert session._residency_budget_mib(spec, {}, "dit") == 10_000 - STREAM_MARGIN_MIB
+
+    monkeypatch.setenv("NEO_DIT_RESIDENT_BUDGET_MIB", "4242")
+    assert session._residency_budget_mib(spec, {}, "dit") == 4242
+    # 装载期口径同值（流式档的 budget 键走同一函数）
+    monkeypatch.setenv("NEO_DIT_STREAM", "1")
+    opts = session._streaming_options(spec, {"quant": "int8"}, {"dit": p}, ("dit",))
+    assert opts["dit_streaming"] is True and opts["dit_resident_budget_mib"] == 4242
+
+    monkeypatch.setenv("NEO_DIT_RESIDENT_BUDGET_MIB", "-5")
+    assert session._residency_budget_mib(spec, {}, "dit") == 0   # 负预算夹到 0（全流故障安全）
+
+    monkeypatch.setenv("NEO_DIT_RESIDENT_BUDGET_MIB", "abc")
+    with pytest.raises(EngineError):
+        session._residency_budget_mib(spec, {}, "dit")
+
+
+def test_vram_sim_cap_clamps_decision_readings(monkeypatch):
+    """`NEO_VRAM_SIM_MIB` = 模拟总显存（验证旋钮）：决策端读数钳制、used 守恒
+    （free = cap − used，下限 0）；>= 真实 total 或未设 = 不钳制；非法值显式失败。
+    只模拟决策不模拟物理——分配仍落真卡，门禁/降档/池阈值按小卡算。"""
+    from neolab.families.base import EngineError
+
+    session = EngineSession(device="cuda")
+    monkeypatch.setattr(session, "cuda", lambda: True)
+    # 假卡：total 24427 MiB、free 22839（used 1588）；缓存块 = reserved − allocated = 200
+    monkeypatch.setattr(torch.cuda, "mem_get_info",
+                        lambda dev=None: (22839 * 2**20, 24427 * 2**20))
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda dev=None: 100 * 2**20)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda dev=None: 300 * 2**20)
+
+    probe = session.probe_vram()
+    assert (probe["total_mib"], probe["driver_free_mib"], probe["usable_mib"]) == (
+        24427, 22839, 22839 + 200)
+    assert session.free_vram_mib() == 22839
+
+    monkeypatch.setenv("NEO_VRAM_SIM_MIB", "16384")
+    probe = session.probe_vram()
+    # used 守恒：free = 16384 − 1588 = 14796；usable 跟着钳制值走
+    assert (probe["total_mib"], probe["driver_free_mib"]) == (16384, 14796)
+    assert probe["usable_mib"] == 14796 + 200
+    assert session.free_vram_mib() == 14796
+
+    monkeypatch.setenv("NEO_VRAM_SIM_MIB", "32768")     # >= 真实 total = 不钳制
+    probe = session.probe_vram()
+    assert (probe["total_mib"], probe["driver_free_mib"]) == (24427, 22839)
+
+    monkeypatch.setenv("NEO_VRAM_SIM_MIB", "1000")      # used 超模拟容量 → free 夹 0
+    probe = session.probe_vram()
+    assert (probe["total_mib"], probe["driver_free_mib"]) == (1000, 0)
+
+    monkeypatch.setenv("NEO_VRAM_SIM_MIB", "abc")
+    with pytest.raises(EngineError):
+        session.probe_vram()
+    with pytest.raises(EngineError):
+        session.free_vram_mib()
+
+
 def test_stream_margin_hook_overrides_default_margin(monkeypatch, tmp_path):
     """足迹感知余量：家族钩子声明值替换核心默认余量，且钩子收到 options（足迹输入）；
     小余量驻卡 / 大余量流式 两向都按声明值判。"""

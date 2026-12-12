@@ -65,10 +65,35 @@ class EngineSession:
     def cuda(self):
         return self.device.startswith("cuda") and torch.cuda.is_available()
 
+    # 验证用模拟旋钮（不进请求契约）：`NEO_VRAM_SIM_MIB` = 模拟总显存（MiB）。
+    # 门禁 / advisory / 驻留降级 / 池交还的决策端全读下面三个钳制过的读数，24G 卡
+    # 由此走 16G/12G 小卡的**决策路径**（降档判据、partial K、池交还阈值都按小卡算）。
+    # 口径 = used 守恒：钳制后 free = cap − (真实 total − 真实 free)，下限 0——同一份
+    # 占用放到小卡上的剩余，与小卡真机一致。**只模拟决策，不模拟物理**：分配仍落在
+    # 真卡上（不产生小卡真机的 OOM / WDDM 溢页），用于"门禁会选哪档、那档多快"的对照。
+    # 未设 / cap >= 真实 total = 不钳制。非法值显式失败，不静默忽略。
+    def _sim_vram_cap_mib(self):
+        env = os.environ.get("NEO_VRAM_SIM_MIB")
+        if env is None:
+            return None
+        try:
+            return int(env)
+        except ValueError:
+            raise EngineError("residency_unsupported",
+                              f"NEO_VRAM_SIM_MIB={env!r} 不是整数 MiB")
+
+    def _clamp_vram_mib(self, total_mib, free_mib):
+        cap = self._sim_vram_cap_mib()
+        if cap is None or cap >= total_mib:
+            return total_mib, free_mib
+        used = max(0, total_mib - free_mib)
+        return cap, max(0, cap - used)
+
     def free_vram_mib(self):
         if not self.cuda():
             return 0
-        return torch.cuda.mem_get_info()[0] // 2**20
+        free, total = torch.cuda.mem_get_info()
+        return self._clamp_vram_mib(total // 2**20, free // 2**20)[1]
 
     def cache_key(self, spec, paths, options=None):
         """会话缓存键：装载产物由 (家族, device/dtype, 权重路径集, 请求档, LoRA) 共同决定。
@@ -122,9 +147,10 @@ class EngineSession:
         reserved = torch.cuda.memory_reserved(self.device)
         mib = lambda v: int(v // 2**20)
         cache = mib(reserved - allocated)
-        return {"cuda": True, "driver_free_mib": mib(driver_free), "total_mib": mib(total),
+        total_mib, free_mib = self._clamp_vram_mib(mib(total), mib(driver_free))
+        return {"cuda": True, "driver_free_mib": free_mib, "total_mib": total_mib,
                 "allocated_mib": mib(allocated), "reserved_mib": mib(reserved),
-                "cache_blocks_mib": cache, "usable_mib": mib(driver_free) + cache}
+                "cache_blocks_mib": cache, "usable_mib": free_mib + cache}
 
     def budget_advisory(self, spec, options=None):
         """显存预算**预估提醒**（原 `check_budget` 门槛已降级：不是门槛，永不拒绝）。
@@ -283,9 +309,21 @@ class EngineSession:
         与 `_decide_stream_mode` 同一 margin 口径（钩子缺席回核心默认）：margin 已经含
         激活瞬态 + 头寸，所以预算只覆盖权重（root + 常驻块）。预算缺失/非 CUDA = 0
         （家族保守全流，旧行为）。
+
+        `NEO_<ROLE>_RESIDENT_BUDGET_MIB`（如 NEO_DIT_RESIDENT_BUDGET_MIB）= 验证用强制
+        预算（整数 MiB），覆盖自动计算值——与 `NEO_DIT_STREAM` 同一验证口径，不进请求
+        契约；用于"门禁若放行 K 会怎样"的对照实验与逐位对账。非法值显式失败，不静默忽略。
         """
         if not self.cuda():
             return 0
+        env = os.environ.get(f"NEO_{role.upper()}_RESIDENT_BUDGET_MIB")
+        if env is not None:
+            try:
+                return max(0, int(env))
+            except ValueError:
+                raise EngineError(
+                    "residency_unsupported",
+                    f"NEO_{role.upper()}_RESIDENT_BUDGET_MIB={env!r} 不是整数 MiB")
         margin = STREAM_MARGIN_MIB
         hook = getattr(spec, "stream_margin_mib", None)
         if callable(hook):
@@ -664,7 +702,9 @@ class EngineSession:
         """
         if not self.cuda():
             return False
-        total = int(torch.cuda.mem_get_info()[1] or 0)
+        free, total = torch.cuda.mem_get_info()
+        # 模拟旋钮同口径：池交还阈值按模拟卡容量算（peak 是真实字节，比较对象钳制）
+        total = self._clamp_vram_mib(total // 2**20, free // 2**20)[0] * 2**20
         if total and int(self.info.get("peak_bytes", 0)) < fraction * total:
             return False
         gc.collect()

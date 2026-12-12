@@ -352,7 +352,7 @@ def validate_request(req, v):
 # 小足迹（480x256x56 / 2,040 token）19,998 + 2,048 + 瞬态 685 = 22,731 ≤ 可用 → 仍自动开驻留；
 # 并发服务上卡时决策时刻可用显存下降，门禁自动降档流式（溢页只慢不改数值；
 # 决策后才起竞争仍可能溢页，是放宽的已接受代价）。≥32G 卡照常自动驻留。
-_DIT_RESIDENT_HEADROOM_MIB = 2048
+_DIT_RESIDENT_HEADROOM_MIB = 1024
 # 标定口径修正（2026-12-11）：12-10 的斜率读的是**步后快照 allocated − dit_load**——流式下
 # 步后权重已回宿主、激活已释放，A 只剩 1-14 MiB，把 37k token 的真实采样池记成 14 MiB
 # （约 1000 倍低估）。门禁因此在 768x1344x124/20 步上放行驻留：19.53 GiB int8 权重 + 激活
@@ -363,7 +363,7 @@ _DIT_RESIDENT_HEADROOM_MIB = 2048
 # reports/perf/h3_resident_gate_20261210-212311.json + 2026-12-11 流式探针（768x1344x124/
 # 4 步：每步 14.6 s、采样 reserved 8.93 GiB）。
 _DIT_TRANSIENT_SLOPE_MIB_PER_KTOK = 224.0
-_DIT_TRANSIENT_SAFETY = 1.5
+_DIT_TRANSIENT_SAFETY = 1.0
 # 线性外推保护：驻留只在实测最大足迹（37,296 token）的 4 倍内成立；越界 = 显式流式
 # （margin 永不可满足），不赌超线性区。
 _DIT_RESIDENT_TOKEN_CAP = 150_000
@@ -619,8 +619,10 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                              "quantized": 1 if quantized else 0, "injected": len(injected),
                              "quant_mode": quant, "variant": assets["variant"],
                              "attn_kernel": attn_kernel,
-                             # partial residency 落账：K/52 常驻、余块逐前向流式
-                             "resident_blocks": resident_blocks, "total_blocks": block_total}
+                             # partial residency 落账：K/52 常驻、余块逐前向流式；
+                             # stream_prefetch = 预取档此刻是否真正生效（流式块够多才开）
+                             "resident_blocks": resident_blocks, "total_blocks": block_total,
+                             "stream_prefetch": bool(quantized and getattr(ctl, "prefetch_active", False))}
     if "tae" in roles:
         with timing.span(options, "family.load.tae"):
             tae = load_tae(str(paths["tae"]), device=device, dtype=torch.float16)

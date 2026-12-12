@@ -10,10 +10,11 @@ from pathlib import Path
 
 import torch
 
-from neolab.families.base import EngineError
 from neolab.core.pipeline import StageRunner, step_trace
 from neolab.core.sampler import sample
 from neolab.core.schema import validate
+from neolab.core.spill_watch import spill_hook
+from neolab.families.base import EngineError
 
 
 def image_stats(img):
@@ -111,7 +112,8 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
                      x, sigmas, req.sampler, progress=progress,
                      check_determinism=req.check_determinism, device=runner.device,
                      cancel=cancel, trace=step_trace(session), seed=req.seed,
-                     step_cache_threshold=v["step_cache_threshold"])
+                     step_cache_threshold=v["step_cache_threshold"],
+                     step_hook=spill_hook(device=runner.device))
         res["sigmas"] = sigmas
         return res
 

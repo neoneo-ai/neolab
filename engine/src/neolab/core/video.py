@@ -15,10 +15,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from neolab.families.base import EngineError
 from neolab.core.pipeline import StageRunner, require_media_hooks, step_trace
 from neolab.core.sampler import sample_streams, time_shift_sigma
 from neolab.core.schema import validate_video
+from neolab.core.spill_watch import spill_hook
+from neolab.families.base import EngineError
 
 
 def video_stats(frames, waveform):
@@ -161,7 +162,8 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
                                                     runner.device, runner.dtype),
             prep["streams"], [sigmas_v, sigmas_a], req.sampler, progress=progress,
             check_determinism=req.check_determinism, device=runner.device, cancel=cancel,
-            trace=step_trace(session), step_cache_threshold=v["step_cache_threshold"])
+            trace=step_trace(session), step_cache_threshold=v["step_cache_threshold"],
+            step_hook=spill_hook(device=runner.device))
         res["sigmas_video"], res["sigmas_audio"], res["meta"] = sigmas_v, sigmas_a, prep["meta"]
         return res
 

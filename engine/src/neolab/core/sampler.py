@@ -296,7 +296,8 @@ def _stats_flush(traj):
 
 
 def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determinism=False,
-                   device=None, cancel=None, trace=None, seed=None, step_cache_threshold=None):
+                   device=None, cancel=None, trace=None, seed=None, step_cache_threshold=None,
+                   step_hook=None):
     """多流串行采样：`step_fn(step, sigmas_this_step, xs) -> [v...]`（与 `xs` 同序同形）。
 
     `xs` 是推进中的**当前**流值（step_fn 不得就地改它）。返回 {x, trajectory, step_seconds,
@@ -311,6 +312,8 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
     累积值 < 阈值则**跳步**：不调 step_fn、复用上一已算速度场推进 Euler（dt 仍取本步 sigma 差）。
     首步（i=0）与末步（i=nsteps-1，落 x0）恒算；累积过阈即强制重算并清零。返回 dict 带
     `cache_skipped` / `cache_threshold` 落账（跳了几步是省时的证据，不藏状态）。
+    `step_hook(i, step_seconds)` 每步计时后回调一次（溢页看门狗等逐步监测；默认 None =
+    零行为变化）。hook 抛的异常（如 `vram_spill`）原样穿透采样循环 = 显式失败。
     """
     if kernel not in STEP_KERNELS:
         raise EngineError("kernel_unsupported",
@@ -372,7 +375,8 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
                 xs[j] = kerns[j](x, vs[j], sigmas_list[j][i], sigmas_list[j][i + 1])
             if device is not None and torch.cuda.is_available():
                 torch.cuda.synchronize(device)  # 每步计时要等 GPU，否则 s/step 是排队假数
-            per_step.append(time.perf_counter() - t0)
+            dt = time.perf_counter() - t0
+            per_step.append(dt)
             traj.append([_stream_stats(xs[j], vs[j]) for j in range(n)])
             if progress is not None:
                 progress("denoise", i + 1, nsteps)
@@ -380,6 +384,8 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
                 trace(i, torch.cuda.memory_allocated(device), torch.cuda.memory_reserved(device))
             if cancel is not None and cancel():
                 raise EngineError("job_cancelled", f"第 {i + 1} 步被取消")
+            if step_hook is not None:
+                step_hook(i, dt)
     peak = torch.cuda.max_memory_allocated(device) if (device and torch.cuda.is_available()) else 0
     return {"x": xs, "trajectory": _stats_flush(traj),
             "step_seconds": [round(s, 3) for s in per_step],
@@ -390,18 +396,20 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
 
 
 def sample(step_fn, x, sigmas, kernel, progress=None, check_determinism=False,
-           device=None, cancel=None, trace=None, seed=None, step_cache_threshold=None):
+           device=None, cancel=None, trace=None, seed=None, step_cache_threshold=None,
+           step_hook=None):
     """串行采样循环，返回 {x, trajectory, step_seconds, mean_step_seconds,
     first_step_bitwise, peak_bytes}。`sigmas` 末端是 0（最后一步直接落 x0）。
 
     `trace(i, allocated, reserved)` 每步回调显存读数（大尺寸跑的显存账，24G 卡要这个证据）。
     `seed` 只喂随机 kernel（er_sde）；单流 = `sample_streams` 的 N=1 特例（图像家族走这条，
     出图口径逐位不变）。`step_cache_threshold` 同 `sample_streams`（None/<=0 = 关，逐位同既往）。
+    `step_hook` 同 `sample_streams`（默认 None = 零行为变化）。
     """
     res = sample_streams(lambda i, sig, xs: [step_fn(xs[0], sig[0])], [x], [sigmas], kernel,
                          progress=progress, check_determinism=check_determinism,
                          device=device, cancel=cancel, trace=trace, seed=seed,
-                         step_cache_threshold=step_cache_threshold)
+                         step_cache_threshold=step_cache_threshold, step_hook=step_hook)
     res["x"] = res["x"][0]
     res["trajectory"] = [row[0] for row in res["trajectory"]]
     return res
