@@ -7,6 +7,8 @@
 dequant 复用 comfy_kitchen eager 实现（Apache，纯 torch，CPU 可跑）。
 """
 import json
+import queue
+import threading
 import warnings
 from pathlib import Path
 
@@ -21,7 +23,7 @@ from neolab.quant.header import (data_base, entry_span, is_nvfp4_entry, layer_sp
                                  nvfp4_full_precision_layers, parse_quant, quant_keys,
                                  quant_layers_meta, read_header, strip_model_prefix,
                                  strip_prefix_key)
-from neolab.quant.sidecar import is_sidecar
+from neolab.quant.sidecar import QUANT_SIDECAR, is_sidecar
 
 DTYPES = {
     "BOOL": torch.bool, "U8": torch.uint8, "I8": torch.int8,
@@ -163,6 +165,108 @@ def dequant_group(mm_read, header, key, out_dtype=torch.bfloat16):
     raise ValueError(f"unsupported quant format {fmt} on {key}")
 
 
+# ---------------- iter_entries 的 reader 线程装载流水 ----------------
+# 装载原本是「读一段、反序列化/挂载一段」串行：25 GiB 的 TE 侧句柄顺序读实测 3.67 GiB/s，
+# 整段装载却要 14.9 s —— IO 与主线程的活（json 解析、frombuffer、家族挂载）不重叠。
+# 这里把读搬进 daemon 线程：按「基键 + 附属键」分组取字节，主线程仍按 header 基键序消费，
+# 产出序列与顺序读逐位一致。字节级流控（`_ByteGate`）把在途队列钉在 1 GiB，
+# reader 线程不会抢跑把整副读进内存。
+
+_READER_LIMIT = 1 << 30        # 队列里「已读未消费」字节的封顶（1 GiB）
+_READER_JOIN = 5.0             # stop 后主线程等 reader 线程退场的上限（秒）
+
+
+class _ReaderStopped(Exception):
+    """主线程已退场（生成器被 close/抛错）：reader 线程据此安静退出，不再往队列放东西。"""
+
+
+class _ByteGate:
+    """字节级流控：reserve 等空间、release 还空间、stop 唤醒所有等待者退出。
+
+    `reserve` 在队列空时恒放行一组 —— 单组可以大于封顶，不放行就死锁：
+    主线程没 bundle 可消费，reader 线程没空间可读。
+    """
+
+    def __init__(self, limit):
+        self._cond = threading.Condition()
+        self._limit = limit
+        self._used = 0
+        self._queued = 0
+        self._stopped = False
+
+    def reserve(self, nbytes):
+        with self._cond:
+            while self._queued and self._used + nbytes > self._limit and not self._stopped:
+                self._cond.wait()
+            if self._stopped:
+                raise _ReaderStopped()
+            self._used += nbytes
+            self._queued += 1
+
+    def release(self, nbytes):
+        with self._cond:
+            self._used -= nbytes
+            self._queued -= 1
+            self._cond.notify_all()
+
+    def stop(self):
+        with self._cond:
+            self._stopped = True
+            self._cond.notify_all()
+
+
+def _read_plan(header, keys):
+    """读取计划分组：每个基键一组 = 基键 + 它的量化附属键（组内按 offset 排序）。
+
+    附属键不都排在基键之前（TE 侧实测 sidecar→基键 offset 差最大 ~27 GB），整副文件
+    靠不住纯顺序读；按键归属分组，组内成员顺序读、组间跳转。
+    """
+    plan = []
+    for k in keys:
+        base = k.removesuffix(".weight")
+        names = {k}
+        for sfx in QUANT_SIDECAR:
+            for cand in (k + sfx, base + sfx):
+                if cand in header:
+                    names.add(cand)
+        members, total = [], 0
+        for name in names:
+            s, e = entry_span(header[name])
+            members.append((name, s, e))
+            total += e - s
+        members.sort(key=lambda m: m[1])
+        plan.append((k, members, total))
+    return plan
+
+
+def _read_worker(path, plan, off0, gate, bundles):
+    """reader 线程：独占文件句柄，按计划取字节组放进队列 —— `(group, None)` / `(None, exc)`。
+
+    任何异常原样送回主线程重抛（不静默降级）；短读（文件截断）显式抛 OSError；
+    正常读完放 `(None, None)`。顺序 IO 口径沿用此前实测：Windows 句柄顺序读 3.67 GiB/s
+    快于 mmap 逐段切片（~1.3 GiB/s）；直读 pinned 实测更慢（ReadFile→锁页比 page-cache
+    读慢），不走。
+    """
+    try:
+        with open(path, "rb") as f:
+            for _k, members, nbytes in plan:
+                gate.reserve(nbytes)
+                group = {}
+                for key, s, e in members:
+                    f.seek(off0 + s)
+                    blob = f.read(e - s)
+                    if len(blob) != e - s:
+                        raise OSError(f"safetensors 截断：{key} 短读 "
+                                      f"{len(blob)} != {e - s} 字节")
+                    group[key] = blob
+                bundles.put((group, None))
+        bundles.put((None, None))
+    except _ReaderStopped:
+        pass
+    except BaseException as exc:      # noqa: BLE001 - 主线程侧重抛，这里不处理
+        bundles.put((None, exc))
+
+
 def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
                  keep_nvfp4=False, strip_prefix=False, device=None, keep_int4=False):
     """流式产出条目，保留量化域（供 GPU int8/fp8/fp4 GEMM 直接用）：
@@ -189,6 +293,9 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
     `device` 就是重量化的计算设备。
 
     quantfunc 容器（ComfyUI-QuantFunc）显式拒绝：本引擎没有那套运行时，读进来就是静默错值。
+
+    装载走 reader 线程流水（见 `_ByteGate`/`_read_worker`）：产出序与顺序读逐位一致；
+    截断文件显式抛 OSError，不静默降级。
     """
     if str(path).lower().endswith(".gguf"):
         from neolab.quant.gguf import iter_gguf_entries
@@ -202,22 +309,27 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
     # ComfyUI 官方 fp8_scaled / nvfp4 把量化表写在 __metadata__ 的层表里，没有逐键 .comfy_quant
     layers = quant_layers_meta(header)
     full_fp = nvfp4_full_precision_layers(header)
-    with open(path, "rb") as f:
-        off0 = data_base(path)
-        def read(k):
-            info = header[k]
-            s, e = entry_span(info)
-            # 顺序读：header 键已按 data_offsets 排好（实测 1601/1601 单调），f.seek 到当前位
-            # 即纯顺序 IO。Windows 下 mmap 逐段切片只有 ~1.3 GiB/s，文件句柄顺序读实测
-            # 3.67 GiB/s（25 GiB 全文件 6.9 s）—— 这里不再 mmap。
-            # 注：直读 pinned（逐张量 cudaHostAlloc 或单 arena readinto）实测都更慢
-            # （装载 14.9 s → 23-24 s，Windows ReadFile→锁页比 page-cache 读慢），不走。
-            f.seek(off0 + s)
-            t = torch.frombuffer(f.read(e - s), dtype=DTYPES[info["dtype"]])
-            return t.reshape(list(info["shape"]))
+    # reader 线程流水装载：IO 取下一组字节的同时，主线程反序列化/挂载当前组；
+    # 产出序 = header 基键序，与顺序读逐位一致（sha 级对账不受影响）。
+    plan = _read_plan(header, keys)
+    off0 = data_base(path)
+    gate = _ByteGate(_READER_LIMIT)
+    bundles = queue.Queue()
+    prod = threading.Thread(target=_read_worker, args=(path, plan, off0, gate, bundles),
+                            daemon=True, name="neolab-quant-reader")
+    prod.start()
+    try:
+        for k, _members, nbytes in plan:
+            group, err = bundles.get()
+            if err is not None:
+                raise err
 
-        try:
-            for k in keys:
+            def read(key, _group=group):
+                info = header[key]
+                t = torch.frombuffer(_group[key], dtype=DTYPES[info["dtype"]])
+                return t.reshape(list(info["shape"]))
+
+            try:
                 key = strip_prefix_key(k, prefix)
                 base = k.removesuffix(".weight")
                 quant_key, scale_key = quant_keys(header, k)
@@ -304,8 +416,11 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
                     yield ("fp8", key, w, scale)
                 else:
                     yield ("fp", key, (w.float() * scale.reshape(-1)[0]).to(dtype))
-        finally:
-            f.close()
+            finally:
+                gate.release(nbytes)
+    finally:
+        gate.stop()
+        prod.join(timeout=_READER_JOIN)
 
 
 def iter_weights(path, out_dtype=torch.bfloat16):

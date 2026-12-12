@@ -240,6 +240,39 @@ def test_iter_entries_strip_prefix(tmp_path):
                                           strip_prefix=True)) == {"p.weight", "n.weight"}
 
 
+def test_iter_entries_early_break_stops_reader(monkeypatch, tmp_path):
+    """调用方提前 break（生成器 close）：reader 线程必须干净退场——不挂主线程、不留线程。"""
+    import threading
+
+    import neolab.quant.dequant as dq
+
+    # 流控封顶调小：小文件 reader 线程一瞬间就读完，测不到 stop 路径；
+    # 16 组 × 8 字节 + 64 字节封顶，主线程消费第一组时 reader 必卡在 reserve 上。
+    monkeypatch.setattr(dq, "_READER_LIMIT", 64)
+    tensors = {f"w{i}.weight": torch.ones(4, dtype=torch.bfloat16) for i in range(16)}
+    path = tmp_path / "early.safetensors"
+    write_safetensors(path, tensors)
+
+    gen = dq.iter_entries(path, torch.float32)
+    assert next(gen)[1] == "w0.weight"
+    gen.close()                        # 模拟 break：GeneratorExit -> finally stop + join
+    assert not [t for t in threading.enumerate() if t.name == "neolab-quant-reader"]
+
+
+def test_iter_entries_truncated_file_raises(tmp_path):
+    """截断文件：reader 线程短读显式抛 OSError，主线程侧原样重抛（不静默降级）。"""
+    import neolab.quant.dequant as dq
+
+    tensors = {f"w{i}.weight": torch.ones(4096, dtype=torch.bfloat16) for i in range(8)}
+    path = tmp_path / "trunc.safetensors"
+    write_safetensors(path, tensors)
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])       # 拦腰截断：前几组完整，后面必短读
+
+    with pytest.raises(OSError):
+        list(dq.iter_entries(path, torch.float32))
+
+
 @pytest.mark.heavy
 def test_nvfp4_w4a4_activation_quant_path():
     """W4A4 快路：激活侧现量化成 fp4 进核（钉在 aten.mm/addmm），不再逐次反量化权重。
