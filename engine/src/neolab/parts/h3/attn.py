@@ -250,6 +250,60 @@ class MiniMaxHInt8AttnProcessor:
         return _h3_out(attn, out.transpose(1, 2), query)
 
 
+def _h3_rotary_table(rotary_emb, dtype):
+    """diffusers 的 (cos, sin)[S, rot_dim] -> `rms_rope_split_half_` 的 freqs_cis。
+
+    与 ComfyUI `rope_rotation_table` 同构：取每对的前半角，堆 [c,-s,s,c] 成
+    [1, S, 1, rot_dim/2, 2, 2]。模型把 48 份角度复制成 96 的两半，故 `[:, :half]`
+    就是逐对角度（数值校验：与 diffusers `norm+_apply_rotary_emb` 差 ≤ bf16 舍入）。
+    """
+    import torch
+    cos, sin = rotary_emb
+    half = cos.shape[-1] // 2
+    c = cos[:, :half]
+    s = sin[:, :half]
+    table = torch.stack([c, -s, s, c], dim=-1).reshape(1, cos.shape[0], 1, half, 2, 2)
+    return table.to(dtype)
+
+
+class MiniMaxHFusedAttnProcessor:
+    """原生处理器骨架 + comfy_kitchen `rms_rope_split_half_`（flex 档融合版）。
+
+    把原生 `norm_q`/`norm_k` + 两次 `_apply_rotary_emb`（内部各 2 次 `cat`）替换成
+    一次融合核（per-head RMSNorm + split-half RoPE），注意力核仍是同一 SDPA（走当前
+    `attention_backend` 上下文，与原生 flex 完全同核）。数值与原处理器差 ≤ bf16 舍入。"""
+
+    _attention_backend = None
+    _parallel_config = None
+
+    def __call__(self, attn, hidden_states, rotary_emb=None, attention_mask=None):
+        import torch
+        import comfy_kitchen as ck
+        from diffusers.models.attention_dispatch import dispatch_attention_fn
+        if getattr(attn, "fused_projections", False):
+            query, key, value = attn.to_qkv(hidden_states).chunk(3, dim=-1)
+        else:
+            query = attn.to_q(hidden_states)
+            key = attn.to_k(hidden_states)
+            value = attn.to_v(hidden_states)
+        query = query.unflatten(-1, (attn.heads, -1))
+        key = key.unflatten(-1, (attn.heads, -1))
+        value = value.unflatten(-1, (attn.heads, -1))
+        if rotary_emb is not None and query.dtype in (torch.bfloat16, torch.float16):
+            table = _h3_rotary_table(rotary_emb, query.dtype)
+            # q_scale/k_scale 走 detach（Parameter 恒 requires_grad；核的 in-place 检查把
+            # readonly 权重也纳入 requires_grad 判定——ComfyUI 用 cast_to 拿非梯度副本同理）。
+            query, key = ck.rms_rope_split_half_(
+                query, key, table, attn.norm_q.weight.detach(), attn.norm_k.weight.detach(),
+                epsilon=float(attn.norm_q.eps), rot_dim=int(rotary_emb[0].shape[-1]))
+        else:                                  # 无 rope / fp32：退回原生两步（同一数值路径）
+            query, key = _h3_rope(attn.norm_q(query), attn.norm_k(key), rotary_emb)
+        out = dispatch_attention_fn(
+            query, key, value, attn_mask=attention_mask, dropout_p=0.0, is_causal=False,
+            backend=self._attention_backend, parallel_config=self._parallel_config)
+        return _h3_out(attn, out, query)
+
+
 # ---------- 装载期施加（模型态改动；会话缓存键含 attn，不同档模型不互相复用） ----------
 
 def _h3_attn_targets(model, kernel, device):
@@ -312,4 +366,69 @@ def apply_int8_attn(model, device):
     for block in blocks + ref_blocks:
         block.attn.set_processor(MiniMaxHInt8AttnProcessor())
     model._neolab_attn = "sage-ck"
+    return model
+
+
+_FUSED_BLOCK_DONE = False
+
+
+def _install_fused_block():
+    """把 diffusers `MiniMaxH3TransformerBlock.forward` 换成融合版（进程内一次，幂等）。
+
+    `rms_adaln` 把 norm+调制合成一次核（替代 norm + index_select + mul + add）；
+    门控残差用 `addcmul`（替代 index_select + mul + add）。数值与原生同式（差在 bf16
+    舍入），仅 `NEO_H3_FUSED` 开时施加。"""
+    global _FUSED_BLOCK_DONE
+    if _FUSED_BLOCK_DONE:
+        return
+    import torch
+    import comfy_kitchen as ck
+    from diffusers.models.transformers.transformer_minimax_h3 import MiniMaxH3TransformerBlock
+
+    def forward(self, hidden_states, temb, adaln_indices, rotary_emb, attention_mask=None):
+        shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = self.adaln_proj(temb)
+        idx = adaln_indices
+        h = ck.rms_adaln(hidden_states, scale_msa.index_select(0, idx),
+                         shift_msa.index_select(0, idx), eps=float(self.norm1.eps))
+        attn_out = self.attn(h, rotary_emb, attention_mask)
+        hidden_states = torch.addcmul(hidden_states, gate_msa.index_select(0, idx), attn_out)
+        h = ck.rms_adaln(hidden_states, scale_mlp.index_select(0, idx),
+                         shift_mlp.index_select(0, idx), eps=float(self.norm2.eps))
+        ff_out = self.ff(h)
+        hidden_states = torch.addcmul(hidden_states, gate_mlp.index_select(0, idx), ff_out)
+        return hidden_states
+
+    MiniMaxH3TransformerBlock.forward = forward
+    _FUSED_BLOCK_DONE = True
+
+
+def apply_fused_attn(model, device):
+    """flex 档融合版（2026-12-12）：全部 transformer_blocks + token_refiner.refiner_blocks
+    换 `MiniMaxHFusedAttnProcessor`——用 comfy_kitchen `rms_rope_split_half_` 把
+    norm_q/norm_k + 两次 `_apply_rotary_emb`（含 4 次 `cat`）融合成一次核；注意力仍是
+    同一 SDPA（当前 attention_backend 上下文）。标 `_neolab_attn="fused-flex"`。"""
+    import comfy_kitchen as ck
+    if not hasattr(ck, "rms_rope_split_half_"):
+        raise EngineError("attn_unsupported",
+                          "fused flex：comfy_kitchen 无 rms_rope_split_half_ 融合核")
+    blocks = list(getattr(model, "transformer_blocks", None) or [])
+    if not blocks:
+        raise EngineError("attn_unsupported",
+                          "fused flex：模型没有 transformer_blocks（结构以 diffusers "
+                          "MiniMaxH3Transformer3DModel 为准）")
+    attn0 = blocks[0].attn
+    for attr in ("to_q", "norm_q", "norm_k", "to_out", "heads", "head_dim"):
+        if not hasattr(attn0, attr):
+            raise EngineError("attn_unsupported",
+                              f"fused flex：transformer_blocks[0].attn 缺 {attr} 面")
+    dev_type = getattr(device, "type", None) or str(device).split(":", 1)[0]
+    if dev_type != "cuda":
+        raise EngineError("attn_unsupported", f"fused flex 要 CUDA（计算设备 {device}）",
+                          details={"attn": "fused", "device": str(device)})
+    refiner = getattr(model, "token_refiner", None)
+    ref_blocks = list(getattr(refiner, "refiner_blocks", None) or [])
+    for block in blocks + ref_blocks:
+        block.attn.set_processor(MiniMaxHFusedAttnProcessor())
+    _install_fused_block()
+    model._neolab_attn = "fused-flex"
     return model

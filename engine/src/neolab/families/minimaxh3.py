@@ -37,9 +37,9 @@ from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
-from neolab.parts.h3.attn import (apply_int8_attn, apply_sol_attn, int8_attention_available,
-                                  sage_backend_available, sage_package_available, sol_available,
-                                  sol_sink)
+from neolab.parts.h3.attn import (apply_fused_attn, apply_int8_attn, apply_sol_attn,
+                                  int8_attention_available, sage_backend_available,
+                                  sage_package_available, sol_available, sol_sink)
 from neolab.quant.mount import int4_supported, nvfp4_supported
 from neolab.families.minimaxh3_adapter import (PI_FLOW_STEPS, adapter_stats_empty,
                                                 apply_adapters, check_adapter_request,
@@ -615,6 +615,10 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             elif attn == "sage" and not sage_backend_available()[0]:
                 apply_int8_attn(model, device=device)    # pip 缺席 -> comfy_kitchen int8 核路径
                 attn_kernel = "comfy_kitchen-int8"
+            elif attn == "flex" and os.environ.get("NEO_H3_FUSED", "1") != "0":
+                # flex 融合版：rms_rope_split_half_ 替换 norm_q/k+rope（同 SDPA；NEO_H3_FUSED=0 关）
+                apply_fused_attn(model, device=device)
+                attn_kernel = "fused-flex"
             # LoRA 不在装载期注入（P2 生命周期）：注入只发生在 apply_loras，卸钩只发生在
             # release_loras —— 装载期注入会随会话缓存跨请求残留，下一发 lora=[] 静默继承上一发的 LoRA。
             assets["dit"] = model

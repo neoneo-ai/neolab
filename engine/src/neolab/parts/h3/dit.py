@@ -493,19 +493,18 @@ class H3QtStreaming:
     def _post(self, mod, inputs, output):
         if mod in self.resident:
             return output
+        from comfy_kitchen.tensor.base import QuantizedTensor
         if self._prefetch_active:
-            from comfy_kitchen.tensor.base import QuantizedTensor
-            # 预取档的 offload 语义：被流块的大 QT 交还宿主 = 丢设备副本（零拷贝、无 host
-            # 同步）；小块 params/buffers（KB 级）常驻卡上、不再每步 D2H。上一版预取没收益的
-            # 元凶就是 `_to_host` 里的 `block.to("cpu")`——那是一次同步 D2H，会把 host 卡到
-            # 本块计算完成，预取的 H2D 根本没机会与计算重叠。
-            # 交还前在 copy stream 排一个「等本块计算完成」的屏障：被释放的设备块若被后续
-            # H2D 复用，一定发生在本块计算之后（计算流自身 FIFO 复用天然安全）。
+            # 预取档：被流块的**大 QT 交还宿主 = 丢设备副本**（零拷贝）；小块 params/buffers
+            # 常驻卡上、不再每步 D2H（大块 params 常驻只在预取档做——24G 同步档若也常驻，
+            # 3 个被流块的 adaln 等大 params 会把 reserved 顶到 ~22.2GB、free=0 溢页）。
+            # 交还前在 copy stream 排「等本块计算完成」屏障，防被释放设备块被后续 H2D 复用。
             self._copy_stream.wait_stream(torch.cuda.current_stream())
             for m, qt in self._per_block[id(mod)]:
                 if isinstance(m.__dict__.get("weight"), QuantizedTensor):
                     m.weight = qt
             return output
+        # 同步档：整块交还宿主（含 params），保头寸；pageable D2H 由计算流同步天然有序。
         self._to_host(mod)
         return output
 
