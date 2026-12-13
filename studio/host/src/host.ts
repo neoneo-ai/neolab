@@ -1,25 +1,34 @@
 /**
- * 入口：参数 → 数据目录 → 就绪行口径对齐 Python launcher（阶段 0 形态）。
+ * 入口：参数 → 数据目录 → 就绪行口径对齐 Python launcher（批次 6 起全量）。
  *
- * 与参照 launcher 的差异（记账，批次 6 收口）：
- * - 不打 `NEO_READY {json}`、不写 handoff 握手文件（桌面壳接入是批次 6）；
- * - 不拉引擎（批次 7 的 engine_link 子进程）；`engine_state` 照实报 failed。
+ * 顺序是硬要求：握手与就绪行**在 bind 之后**出（旧写法在 bind 之前写握手，
+ * 窗口抢在端口之前出现，第一发请求就是「连接被拒」）。
+ *
+ * 两条就绪口径：
+ *   `NEO_READY {json}`   给机器（桌面壳逐行读 stdout，只认这行拿 host/port/token）
+ *   握手文件             给壳侧（run/desktop_handoff.json，壳读 port 后导航）
  *
  * 用法：
- *   tsx src/host.ts --port 8765            （开发）
- *   node dist/host.js --port 8765          （构建后）
+ *   tsx src/host.ts --port 8765                （开发）
+ *   node dist/host.js --port 8765              （构建后）
+ *   tsx src/host.ts --port 8765 --no-handoff   （浏览器直连：不写桌面握手）
  */
 import net from 'node:net'
+import * as handoff from './core/handoff.ts'
 import * as paths from './core/paths.ts'
 import { bootSnapshot } from './core/settings.ts'
+import { statusPayload } from './core/startup.ts'
 import { APP_VERSION } from './core/version.ts'
 import { createStudioHost } from './app.ts'
 
 interface HostArgs {
   host?: string
-  port?: number
   listen?: string
+  port?: number
+  device?: string
+  token?: string
   dataDir?: string
+  noHandoff?: boolean
   version?: boolean
 }
 
@@ -28,16 +37,19 @@ function parseArgs(argv: string[]): HostArgs {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--host') out.host = argv[++i]
-    else if (arg === '--port') out.port = parseInt(argv[++i] ?? '', 10)
     else if (arg === '--listen') out.listen = argv[++i]
+    else if (arg === '--port') out.port = parseInt(argv[++i] ?? '', 10)
+    else if (arg === '--device') out.device = argv[++i]
+    else if (arg === '--token') out.token = argv[++i]
     else if (arg === '--data-dir') out.dataDir = argv[++i]
+    else if (arg === '--no-handoff') out.noHandoff = true
     else if (arg === '--version') out.version = true
     else throw new Error(`不认识的参数：${arg}`)
   }
   return out
 }
 
-/** 判「有没有人在听」只看端口：与参照实现同口径（0.0.0.0 探测落回环）。 */
+/** 判「有没有人在听」只看端口：与参照实现同口径。 */
 function portBusy(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = net.connect({ host: host === '0.0.0.0' ? '127.0.0.1' : host, port })
@@ -52,7 +64,10 @@ function portBusy(host: string, port: number): Promise<boolean> {
   })
 }
 
-/** 端口被占时由系统顺延（requested_port 的语义留给批次 6 的握手）。 */
+/**
+ * 端口被占时由系统顺延。`--port 0`（壳语义「系统给个端口」）在桌面口径里不是真的 0：
+ * 握手与壳都要一个能直接打的端口，落回基准端口顺延探测。
+ */
 async function pickPort(host: string, requested: number, tries = 20): Promise<number> {
   const base = requested > 0 ? requested : paths.DEFAULT_PORT
   for (let offset = 0; offset < tries; offset += 1) {
@@ -60,6 +75,25 @@ async function pickPort(host: string, requested: number, tries = 20): Promise<nu
     if (!(await portBusy(host, candidate))) return candidate
   }
   throw new Error(`端口 ${base}..${base + tries - 1} 全部被占用`)
+}
+
+/**
+ * 就绪播报：一行给机器，一行给人看。端口是探测到的那一个（撞了顺延），
+ * requested_port 留原值；握手只等 bind —— 引擎此刻还没接（批次 7），照实说，绝不写假进度。
+ */
+function emitReady(host: string, port: number, mode: string, requestedPort: number, generation: number, token: string): void {
+  const engineState = statusPayload().state
+  const payload = {
+    host,
+    port,
+    token,
+    generation,
+    requested_port: requestedPort,
+    listen: mode,
+    engine_state: engineState,
+  }
+  console.log('NEO_READY ' + JSON.stringify(payload))
+  console.log(`[neo-studio] http://${host}:${port}/  listen=${mode}  engine_state=${engineState}`)
 }
 
 async function main(): Promise<void> {
@@ -81,12 +115,23 @@ async function main(): Promise<void> {
   // 监听档：设置页的 listen 决定绑回环还是全部网卡（放开局域网时回环一起带上）。
   const mode = args.listen || String(cfg.listen || 'loopback')
   const host = args.host || (mode === 'lan' ? '0.0.0.0' : '127.0.0.1')
-  const requested = Number.isFinite(args.port) ? (args.port as number) : parseInt(process.env.NEO_STUDIO_PORT || '', 10) || 0
+  // argparse 同口径：缺省 = DEFAULT_PORT（不是 0）；显式 --port 0 才留 0（壳语义「系统给个端口」）
+  const requested = args.port !== undefined ? (args.port as number)
+    : (parseInt(process.env.NEO_STUDIO_PORT || '', 10) || paths.DEFAULT_PORT)
   const port = await pickPort(host, requested)
+  const token = args.token || handoff.newToken()
 
-  const app = await createStudioHost({ boot })
+  const app = await createStudioHost({ boot, host, port, token, device: args.device })
   await app.studio.http.listen(host, port)
-  console.log(`[neo-studio] http://${host}:${port}/  listen=${mode}  engine_state=failed（阶段 0：引擎未接入，批次 7）`)
+
+  // 握手与就绪行在 bind 之后出：壳接上就能直接打接口。
+  let generation = 0
+  if (!args.noHandoff) {
+    const payload = handoff.writeHandoff(port, requested, token)
+    generation = Math.trunc(Number(payload.generation ?? 0))
+    console.log(`[neo-studio] handoff generation=${generation} port=${port}`)
+  }
+  emitReady(host, port, mode, requested, generation, token)
 
   let closing = false
   const shutdown = async (): Promise<void> => {

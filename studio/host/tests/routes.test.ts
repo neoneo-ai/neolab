@@ -645,6 +645,74 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(cancel.json()).toMatchObject({ success: true, cancelled: false })
   })
 
+  // ---------------- 批 6：配对与闸门 ----------------
+
+  it('authGateAllows：非 API 路径 / 回环 / token 逐字相等才放行', async () => {
+    const { authGateAllows } = await import('../src/kernel/studio.ts')
+    expect(authGateAllows('192.168.1.5', '/pair', '', 'tok')).toBe(true) // 非 API 路径
+    expect(authGateAllows('192.168.1.5', '/', '', 'tok')).toBe(true)
+    expect(authGateAllows('127.0.0.1', '/studio/info', '', 'tok')).toBe(true) // 回环放行
+    expect(authGateAllows('::1', '/engine/health', '', 'tok')).toBe(true)
+    expect(authGateAllows('::ffff:127.0.0.1', '/studio/info', '', 'tok')).toBe(true) // IPv4-mapped 回环
+    expect(authGateAllows('192.168.1.5', '/studio/info', 'wrong', 'tok')).toBe(false)
+    expect(authGateAllows('192.168.1.5', '/engine/health', '', 'tok')).toBe(false)
+    expect(authGateAllows('192.168.1.5', '/studio/pair', 'tok', 'tok')).toBe(true)
+  })
+
+  it('GET /studio/pair：回环档数据（出码基址 + 长期直链 + 网卡顺序）', async () => {
+    host!.studio.host = '127.0.0.1'
+    host!.studio.port = 18999
+    host!.studio.token = 'pairtest'
+    const res = await inject('GET', '/studio/pair')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({
+      listen: 'loopback',
+      lan_ip: '',
+      lan_ips: [],
+      loopback_url: 'http://127.0.0.1:18999/',
+      pair_base: 'http://127.0.0.1:18999/pair',
+      direct_url: 'http://127.0.0.1:18999/?neo_token=pairtest',
+      ttl: 300,
+      note: '局域网监听未开启：只有本机能访问',
+    })
+  })
+
+  it('POST /studio/pair/token：回环监听显式拒（不退回 127.0.0.1 的假码）', async () => {
+    host!.studio.host = '127.0.0.1'
+    const res = await inject('POST', '/studio/pair/token', {})
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toEqual({
+      error: {
+        code: 'pair_listen_disabled',
+        message: '局域网监听未开启：设置里把监听切成全部网卡并保存后重开服务',
+      },
+    })
+  })
+
+  it('GET /pair：验中一次性令牌才交长期 token；用过的码单独报', async () => {
+    host!.studio.port = 18999
+    host!.studio.token = 'longtoken'
+    // 没带 token：403 落地页，错误码原样上屏
+    const missing = await inject('GET', '/pair')
+    expect(missing.statusCode).toBe(403)
+    expect(String(missing.headers['content-type'])).toContain('text/html')
+    expect(missing.headers['cache-control']).toBe('no-store')
+    expect(missing.body).toContain('pair_token_missing')
+    expect(missing.body).toContain('二维码已过期或链接无效')
+    // 验中：200 + 跳转地址带长期 token
+    const issued = host!.studio.pairing.issue()
+    const ok = await inject('GET', `/pair?token=${String(issued.pair_token)}`)
+    expect(ok.statusCode).toBe(200)
+    expect(ok.body).toContain('配对成功')
+    expect(ok.body).toContain('pair_ok')
+    expect(ok.body).toContain('neo_token=longtoken')
+    expect(ok.body).toContain('location.replace(')
+    // 用过即作废：与「从来没这枚码」分开报
+    const used = await inject('GET', `/pair?token=${String(issued.pair_token)}`)
+    expect(used.statusCode).toBe(403)
+    expect(used.body).toContain('pair_token_used')
+  })
+
   it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
     const status = await inject('GET', '/studio/pose/status')
     expect(status.statusCode).toBe(200)

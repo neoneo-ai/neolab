@@ -45,7 +45,17 @@
   sock_read 空闲看门狗 + timeout_total 总闸。vitest 314/314、parity 80/84 对齐 + 0 意外；
   抓出一处真 bug：BAD_FILE_CHARS 漏 /g（Python re.sub 全换、JS 默认只换首个）+
   /g 的 .test() 有 lastIndex 状态——拆成替换/检查两版正则）
-- [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）
+- [x] 批 6 边界（pairing / handoff / auth 闸门 / launcher 口径）：一次性配对令牌
+  （5 分钟 TTL、用过即作废、missing/invalid/used/expired 四码分开）、网卡排序出码
+  （私网档位 + 虚拟网卡压后 + preferred 置顶，ipconfig 中英文标题行都认）、桌面握手文件
+  （generation 递增、token_sha256、键序逐字）、NEO_READY 就绪行（bind 之后出，
+  requested_port 留原值）、auth 闸门（onRequest 时机含未注册路径、非回环对端要
+  X-Neo-Token / ?neo_token、::ffff: 回环映射归一）、host.ts 全参数
+  （--listen/--token/--no-handoff/--device，token 缺省自建同 `token or new_token()`）。
+  台架新增 text 模式 + outputs/inputs/pair 三探针 + NEO_READY/握手文件结构检查。
+  vitest 328/328、parity 85/89 对齐 + 0 意外（预期 4 = 引擎四发）。
+  归批 7：`/engine/uploads` multipart、stream.py（SSE 作业事件）、`/studio/startup/progress` SSE
+  —— 三条都吃引擎句柄/轮询，与 engine_link 同批落。
 - [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理；届时摘掉 parity 台架的 expected 标记）
 - [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）
 ---

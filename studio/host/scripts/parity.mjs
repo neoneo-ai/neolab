@@ -16,6 +16,7 @@
  * - 退出码：0 = 没有意外差异（deviation 记账不算），1 = 有意外差异，2 = 台架自身出错。
  */
 import { spawn, execFile } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -140,8 +141,9 @@ function makeNormalizer(refData, nodeData, refPort, nodePort) {
     variants.push([win, tag], [posix, tag], [win.toUpperCase(), tag], [posix.toUpperCase(), tag])
   }
   const VOLATILE_KEYS = new Set(['elapsed_ms'])
-  // 握手 token 是随机会话密钥（每次启动重新生成）：设计上就不跨栈相等，归一时整枚剥掉。
-  const TOKEN_RE = /&neo_token=[0-9a-f]{8,}/g
+  // 握手 token 是随机会话密钥（每次启动重新生成）：设计上就不跨栈相等，归一时整枚剥掉
+  // （`?neo_token=` 与 `&neo_token=` 两种拼法都吃）。
+  const TOKEN_RE = /[?&]neo_token=[0-9a-f]{8,}/g
   const walk = (value, key) => {
     if (typeof value === 'string') {
       let out = value.replace(TOKEN_RE, '')
@@ -373,6 +375,13 @@ const PROBES = [
   { name: 'media-list-output', method: 'GET', path: '/studio/media/list?id=output', mode: 'strict' },
   { name: 'media-list-gallery', method: 'GET', path: '/studio/media/list?id=gallery', mode: 'strict' },
   { name: 'media-list-input', method: 'GET', path: '/studio/media/list?id=input', mode: 'strict' },
+  // 批 1 补探针：素材清单（夹具 mtime 钉死，modified 无跨栈竞态；跑在 take/delete 之前）
+  { name: 'outputs', method: 'GET', path: '/studio/outputs', mode: 'strict' },
+  { name: 'inputs', method: 'GET', path: '/studio/inputs', mode: 'strict' },
+  // 批 6：配对（回环档数据是确定性的；direct_url 里的 token 归一时剥掉）
+  { name: 'pair-get', method: 'GET', path: '/studio/pair', mode: 'strict' },
+  { name: 'pair-token-loopback', method: 'POST', path: '/studio/pair/token', body: {}, mode: 'strict' },
+  { name: 'pair-redeem-missing', method: 'GET', path: '/pair', mode: 'text' },
   { name: 'media-kind-material', method: 'GET', path: '/studio/media/kind?tab=material&kind=image', mode: 'strict' },
   { name: 'media-kind-output', method: 'GET', path: '/studio/media/kind?tab=output', mode: 'strict' },
   { name: 'media-asset-file', method: 'GET', path: '/studio/media/asset?id=output/样本.png&mode=file', mode: 'binary' },
@@ -461,6 +470,16 @@ async function runProbe(probe, refBase, nodeBase, normalize) {
     entry.status = refRes.status === nodeRes.status ? 'status-match' : 'status-diff'
     entry.refBody = refRes.json ?? refRes.text
     entry.nodeBody = nodeRes.json ?? nodeRes.text
+    return entry
+  }
+  if (probe.mode === 'text') {
+    // 落地页那类纯文本响应：状态 + 逐字全文（页面里没有易变位）
+    const same = refRes.status === nodeRes.status && refRes.text === nodeRes.text
+    entry.status = same ? 'match' : 'diff'
+    if (!same) {
+      entry.detail = `status ${refRes.status}/${nodeRes.status}`
+        + (refRes.text === nodeRes.text ? '' : '；正文不同')
+    }
     return entry
   }
   if (probe.mode === 'binary') {
@@ -557,6 +576,58 @@ async function runSmokeWeb(base, label, waitEngineMs) {
     const parts = [String(exc.stdout || ''), String(exc.stderr || '')].filter(Boolean)
     return { label, ok: false, output: parts.join('\n') || String(exc.message || '') }
   }
+}
+
+// ---------------- 就绪行与握手文件（批 6：两条就绪口径） ----------------
+
+/**
+ * `NEO_READY {json}` 是桌面壳唯一认的握手行；握手文件（run/desktop_handoff.json）
+ * 给壳侧导航。两栈各生成各的随机 token —— 键集 / 端口 / sha256 对账，token 本身不跨栈比。
+ */
+function checkReadyAndHandoff(refLogText, nodeLogText, nodeData, nodePort) {
+  const issues = []
+  const notes = []
+  const grab = (text) => {
+    const m = /NEO_READY (\{.*\})/.exec(text)
+    if (!m) return null
+    try {
+      return JSON.parse(m[1])
+    } catch {
+      return null
+    }
+  }
+  const refReady = grab(refLogText)
+  const nodeReady = grab(nodeLogText)
+  if (!nodeReady) issues.push('Node 栈没打 NEO_READY 就绪行')
+  if (!refReady) issues.push('参照栈没打 NEO_READY 就绪行')
+  if (nodeReady && refReady) {
+    const refKeys = Object.keys(refReady).sort().join(',')
+    const nodeKeys = Object.keys(nodeReady).sort().join(',')
+    if (refKeys !== nodeKeys) issues.push(`NEO_READY 键集不齐：ref=${refKeys} node=${nodeKeys}`)
+    notes.push(`engine_state：ref=${refReady.engine_state} node=${nodeReady.engine_state}（批次 7 engine_link 前按预期有差）`)
+    notes.push(`generation：ref=${refReady.generation} node=${nodeReady.generation}（参照栈 --no-handoff 恒 0）`)
+    notes.push('token：两栈各生成各的随机会话密钥，不跨栈比')
+  }
+  const handoffPath = path.join(nodeData, 'run', 'desktop_handoff.json')
+  if (!fs.existsSync(handoffPath)) {
+    issues.push('Node 栈没写握手文件 run/desktop_handoff.json')
+  } else {
+    try {
+      const h = JSON.parse(fs.readFileSync(handoffPath, 'utf8'))
+      if (h.schema_version !== 1) issues.push(`握手 schema_version=${h.schema_version}（要 1）`)
+      if (h.kind !== 'tauri') issues.push(`握手 kind=${h.kind}（要 tauri）`)
+      if (h.port !== nodePort) issues.push(`握手 port=${h.port}（要 ${nodePort}）`)
+      if (!(Number(h.generation) >= 1)) issues.push(`握手 generation=${h.generation}（要 ≥1）`)
+      if (nodeReady) {
+        if (h.token !== nodeReady.token) issues.push('握手文件 token 与 NEO_READY 不一致')
+        const expect = crypto.createHash('sha256').update(String(nodeReady.token), 'utf8').digest('hex')
+        if (h.token_sha256 !== expect) issues.push('握手 token_sha256 校验不过')
+      }
+    } catch (exc) {
+      issues.push(`握手文件读不出：${String(exc)}`)
+    }
+  }
+  return { issues, notes, nodeReady, refReady }
 }
 
 // ---------------- 主流程 ----------------
@@ -664,6 +735,10 @@ async function main() {
       ...report.statics.filter((s) => s.status !== 'match'),
     ]
     const expectedDiffs = report.probes.filter((p) => !OK.has(p.status) && p.expected)
+    // 就绪行与握手文件（批 6）：结构判据不过 = 意外差异
+    report.ready = checkReadyAndHandoff(refLog.join(''), nodeLog.join(''), nodeData, nodePort)
+    for (const issue of report.ready.issues) unexpected.push({ name: 'ready', status: 'diff', detail: issue })
+    for (const note of report.ready.notes) console.log(`  · ${note}`)
     report.summary = {
       probes: report.probes.length,
       matched: report.probes.filter((p) => OK.has(p.status)).length,

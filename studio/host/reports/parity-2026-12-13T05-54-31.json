@@ -1,18 +1,18 @@
 {
- "generated_at": "2026-12-13T05:43:35.556Z",
+ "generated_at": "2026-12-13T05:54:31.449Z",
  "smoke": null,
  "stacks": {
   "ref": {
    "base": "http://127.0.0.1:18860",
    "port": 18860,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\ref-data",
-   "pid": 30948
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\ref-data",
+   "pid": 32464
   },
   "node": {
    "base": "http://127.0.0.1:18861",
    "port": 18861,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\node-data",
-   "pid": 5144
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\node-data",
+   "pid": 27552
   }
  },
  "probes": [
@@ -35,7 +35,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 120,
+   "ms": 129,
    "status": "match"
   },
   {
@@ -46,7 +46,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 75,
+   "ms": 76,
    "status": "match"
   },
   {
@@ -68,7 +68,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 10,
+   "ms": 11,
    "status": "match"
   },
   {
@@ -79,7 +79,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 4,
    "status": "match"
   },
   {
@@ -112,7 +112,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 4,
    "status": "match"
   },
   {
@@ -123,7 +123,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -134,7 +134,7 @@
    "expected": false,
    "refStatus": 404,
    "nodeStatus": 404,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -145,7 +145,7 @@
    "expected": false,
    "refStatus": 403,
    "nodeStatus": 403,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -156,7 +156,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 908,
+   "ms": 892,
    "status": "match",
    "deviation": [
     {
@@ -234,7 +234,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 5859,
+   "ms": 5878,
    "status": "match",
    "deviation": [
     {
@@ -18201,7 +18201,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 4,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18234,18 +18234,18 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 5,
+   "ms": 4,
    "status": "match",
    "deviation": [
     {
      "key": "id",
-     "ref": "canvas-1a26dedb151",
-     "node": "canvas-1a26dedb153"
+     "ref": "canvas-1a26df7b371",
+     "node": "canvas-1a26df7b373"
     },
     {
      "key": "updated",
-     "ref": 1797140623.6975527,
-     "node": 1797140623.699
+     "ref": 1797141279.6021106,
+     "node": 1797141279.603
     }
    ]
   },
@@ -18257,7 +18257,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 8,
+   "ms": 10,
    "status": "match"
   },
   {
@@ -18268,13 +18268,13 @@
    "expected": false,
    "refStatus": 201,
    "nodeStatus": 201,
-   "ms": 8,
+   "ms": 9,
    "status": "match",
    "deviation": [
     {
      "key": "skill.modified",
-     "ref": 1797140623,
-     "node": 1797140623
+     "ref": 1797141279,
+     "node": 1797141279
     }
    ]
   },
@@ -18286,13 +18286,13 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 2,
    "status": "match",
    "deviation": [
     {
      "key": "skill.modified",
-     "ref": 1797140623,
-     "node": 1797140623
+     "ref": 1797141279,
+     "node": 1797141279
     }
    ]
   },
@@ -18304,7 +18304,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18320,8 +18320,8 @@
    "deviation": [
     {
      "key": "recipe.updated",
-     "ref": 1797140623.7236545,
-     "node": 1797140623.724
+     "ref": 1797141279.6301801,
+     "node": 1797141279.631
     }
    ]
   },
@@ -18338,8 +18338,8 @@
    "deviation": [
     {
      "key": "recipe.updated",
-     "ref": 1797140623.7236545,
-     "node": 1797140623.724
+     "ref": 1797141279.6301801,
+     "node": 1797141279.631
     }
    ]
   },
@@ -18406,7 +18406,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18417,7 +18417,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18472,8 +18472,8 @@
        "source": "custom",
        "tags": [],
        "size": 6,
-       "modified": 1797140623,
-       "_mtime": 1797140623,
+       "modified": 1797141279,
+       "_mtime": 1797141279,
        "has_cover": false,
        "cover_v": 0
       }
@@ -18484,8 +18484,8 @@
        "source": "custom",
        "tags": [],
        "size": 6,
-       "modified": 1797140623,
-       "_mtime": 1797140623,
+       "modified": 1797141279,
+       "_mtime": 1797141279,
        "has_cover": false,
        "cover_v": 0
       }
@@ -18512,7 +18512,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18534,7 +18534,7 @@
    "expected": false,
    "refStatus": 404,
    "nodeStatus": 404,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18545,7 +18545,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 5,
    "status": "match"
   },
   {
@@ -18556,7 +18556,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 4,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18615,6 +18615,61 @@
    "status": "match"
   },
   {
+   "name": "outputs",
+   "method": "GET",
+   "path": "/studio/outputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "inputs",
+   "method": "GET",
+   "path": "/studio/inputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "pair-get",
+   "method": "GET",
+   "path": "/studio/pair",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pair-token-loopback",
+   "method": "POST",
+   "path": "/studio/pair/token",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 409,
+   "nodeStatus": 409,
+   "ms": 0,
+   "status": "match"
+  },
+  {
+   "name": "pair-redeem-missing",
+   "method": "GET",
+   "path": "/pair",
+   "mode": "text",
+   "expected": false,
+   "refStatus": 403,
+   "nodeStatus": 403,
+   "ms": 0,
+   "status": "match"
+  },
+  {
    "name": "media-kind-material",
    "method": "GET",
    "path": "/studio/media/kind?tab=material&kind=image",
@@ -18622,7 +18677,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 4,
    "status": "match"
   },
   {
@@ -18644,7 +18699,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 4,
    "status": "match"
   },
   {
@@ -18655,7 +18710,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 11,
+   "ms": 12,
    "status": "match"
   },
   {
@@ -18688,7 +18743,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 1,
+   "ms": 0,
    "status": "match"
   },
   {
@@ -18710,7 +18765,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18721,7 +18776,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 147,
+   "ms": 157,
    "status": "match"
   },
   {
@@ -18732,7 +18787,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 117121,
+   "ms": 115541,
    "status": "status-match",
    "refBody": {
     "success": true,
@@ -18761,7 +18816,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 1221,
+   "ms": 1285,
    "status": "status-match",
    "refBody": {
     "success": true,
@@ -18778,12 +18833,12 @@
     "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
     "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
     "index_cached": true,
-    "index_path": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\ref-data\\cloud\\_index.json",
+    "index_path": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\ref-data\\cloud\\_index.json",
     "generated_at": "2026-11-20T05:50:21Z",
     "dirs_cached": 3,
     "files_cached": 746,
     "items_total": 3087,
-    "cache_dir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\ref-data\\cloud",
+    "cache_dir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\ref-data\\cloud",
     "sync_interval_hours": 24
    },
    "nodeBody": {
@@ -18801,12 +18856,12 @@
     "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
     "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
     "index_cached": true,
-    "index_path": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\node-data\\cloud\\_index.json",
+    "index_path": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\node-data\\cloud\\_index.json",
     "generated_at": "2026-11-20T05:50:21Z",
     "dirs_cached": 3,
     "files_cached": 746,
     "items_total": 3087,
-    "cache_dir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\node-data\\cloud",
+    "cache_dir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\node-data\\cloud",
     "sync_interval_hours": 24
    }
   },
@@ -18818,12 +18873,12 @@
    "expected": false,
    "refStatus": 201,
    "nodeStatus": 201,
-   "ms": 10,
+   "ms": 8,
    "status": "match",
    "deviation": [
     {
      "key": "modified",
-     "ref": 1797140742,
+     "ref": 1797141396,
      "node": 1767225600
     }
    ]
@@ -18858,7 +18913,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 4,
    "status": "match"
   },
   {
@@ -18869,7 +18924,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18880,7 +18935,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18891,7 +18946,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18913,7 +18968,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18924,7 +18979,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18957,7 +19012,7 @@
    "expected": false,
    "refStatus": 403,
    "nodeStatus": 403,
-   "ms": 2,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18979,7 +19034,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 36,
+   "ms": 35,
    "status": "match",
    "deviation": [
     {
@@ -19208,7 +19263,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 100,
+   "ms": 99,
    "status": "match",
    "deviation": [
     {
@@ -19505,18 +19560,18 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 79,
+   "ms": 71,
    "status": "shape-ok",
    "ref": {
-    "ram_used_mb": 78866,
+    "ram_used_mb": 79623,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23288,
+    "vram_used_mb": 23320,
     "vram_total_mb": 24455
    },
    "node": {
-    "ram_used_mb": 78889,
+    "ram_used_mb": 79642,
     "ram_total_mb": 95859,
-    "vram_used_mb": 22869,
+    "vram_used_mb": 22900,
     "vram_total_mb": 24455
    }
   },
@@ -19528,7 +19583,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 93,
+   "ms": 78,
    "status": "shape-ok",
    "ref": {
     "source": "nvml",
@@ -19536,15 +19591,15 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 23288,
+      "mem_used_mb": 23320,
       "mem_total_mb": 24455,
       "util_pct": 1,
-      "mem_util_pct": 19,
-      "temp_c": 36,
-      "power_w": 27,
+      "mem_util_pct": 13,
+      "temp_c": 38,
+      "power_w": 27.8,
       "power_limit_w": 575,
       "fan_pct": 0,
-      "clock_mhz": 405,
+      "clock_mhz": 450,
       "pcie_gen": 1,
       "pcie_gen_max": 5,
       "pcie_width": 8,
@@ -19553,9 +19608,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 78895,
+    "ram_used_mb": 79642,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23288,
+    "vram_used_mb": 23320,
     "vram_total_mb": 24455
    },
    "node": {
@@ -19564,15 +19619,15 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 22869,
+      "mem_used_mb": 22900,
       "mem_total_mb": 24455,
       "util_pct": 1,
-      "mem_util_pct": 19,
-      "temp_c": 36,
-      "power_w": 27,
+      "mem_util_pct": 13,
+      "temp_c": 38,
+      "power_w": 27.8,
       "power_limit_w": 575,
       "fan_pct": 0,
-      "clock_mhz": 405,
+      "clock_mhz": 450,
       "pcie_gen": 1,
       "pcie_gen_max": 5,
       "pcie_width": 8,
@@ -19581,9 +19636,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 78891,
+    "ram_used_mb": 79641,
     "ram_total_mb": 95859,
-    "vram_used_mb": 22869,
+    "vram_used_mb": 22900,
     "vram_total_mb": 24455
    }
   },
@@ -19600,7 +19655,7 @@
    "refBody": {
     "state": "ready",
     "engine_ready": true,
-    "elapsed_ms": 126814,
+    "elapsed_ms": 125292,
     "stage": "引擎就绪",
     "stages": [
      {
@@ -19616,22 +19671,22 @@
      {
       "phase": "torch",
       "text": "引擎依赖就绪（torch 2.15.0）",
-      "ms": 1081
+      "ms": 1074
      },
      {
       "phase": "api",
       "text": "引擎模块就绪",
-      "ms": 1890
+      "ms": 1868
      },
      {
       "phase": "init",
       "text": "正在初始化引擎",
-      "ms": 1890
+      "ms": 1868
      },
      {
       "phase": "ready",
       "text": "引擎就绪",
-      "ms": 1891
+      "ms": 1868
      }
     ],
     "engine_unavailable": null,
@@ -19654,18 +19709,18 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 503,
-   "ms": 94,
+   "ms": 129,
    "status": "status-diff",
    "refBody": {
     "ok": true,
     "device": "cuda",
     "cuda": true,
-    "vram_free_mib": 21619,
+    "vram_free_mib": 21621,
     "session": {
      "device": "cuda",
      "dtype": "torch.bfloat16",
      "loaded": null,
-     "vram_free_mib": 21619
+     "vram_free_mib": 21621
     },
     "families": [
      "krea2",
@@ -19674,7 +19729,7 @@
      "qwen21",
      "z_image"
     ],
-    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T05-43-35-D0wCvC\\ref-data\\output"
+    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T05-54-31-BS2ury\\ref-data\\output"
    },
    "nodeBody": {
     "error": {
@@ -19691,7 +19746,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 503,
-   "ms": 6,
+   "ms": 7,
    "status": "status-diff",
    "refBody": {
     "version": "1.2",
@@ -20588,7 +20643,7 @@
    "expected": false,
    "refStatus": 403,
    "nodeStatus": 403,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   }
  ],
@@ -20615,16 +20670,42 @@
   }
  ],
  "summary": {
-  "probes": 84,
-  "matched": 80,
+  "probes": 89,
+  "matched": 85,
   "statics": 2,
   "staticsMatched": 2,
   "unexpected": 0,
   "expectedDiffs": 4,
   "deviationEntries": 45
  },
+ "ready": {
+  "issues": [],
+  "notes": [
+   "engine_state：ref=starting node=failed（批次 7 engine_link 前按预期有差）",
+   "generation：ref=0 node=1（参照栈 --no-handoff 恒 0）",
+   "token：两栈各生成各的随机会话密钥，不跨栈比"
+  ],
+  "nodeReady": {
+   "host": "127.0.0.1",
+   "port": 18861,
+   "token": "62371b573c8e1e02dda337ab098ec69d60cd2bd8fe58c3cd9ea0590356439a29",
+   "generation": 1,
+   "requested_port": 18861,
+   "listen": "loopback",
+   "engine_state": "failed"
+  },
+  "refReady": {
+   "host": "127.0.0.1",
+   "port": 18860,
+   "token": "3752a5d7b09ecac0fe8937e1db03d29af0fc28dedd4bbd32aa6ea3077841a6bd",
+   "generation": 0,
+   "requested_port": 18860,
+   "listen": "loopback",
+   "engine_state": "starting"
+  }
+ },
  "logs": {
-  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"192270b6f85659b7adb1a76b624f4e4d9403af3c5214f130274fbb7a21e3afe4\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
-  "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=failed（阶段 0：引擎未接入，批次 7）\n[skills] 保存 custom/rt（1 字）\n[skills] 删除 custom/rt\n[prompts] 保存 custom/测试（2 字）\n[prompts] 删除 custom/测试：txt\n(node:14960) Warning: Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.\n(Use `node --trace-warnings ...` to show where the warning was created)\n[prompt_mirror] 镜像 3 处目录：+746 −0 封面 746\n"
+  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"3752a5d7b09ecac0fe8937e1db03d29af0fc28dedd4bbd32aa6ea3077841a6bd\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
+  "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] handoff generation=1 port=18861\nNEO_READY {\"host\":\"127.0.0.1\",\"port\":18861,\"token\":\"62371b573c8e1e02dda337ab098ec69d60cd2bd8fe58c3cd9ea0590356439a29\",\"generation\":1,\"requested_port\":18861,\"listen\":\"loopback\",\"engine_state\":\"failed\"}\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=failed\n[skills] 保存 custom/rt（1 字）\n[skills] 删除 custom/rt\n[prompts] 保存 custom/测试（2 字）\n[prompts] 删除 custom/测试：txt\n(node:15404) Warning: Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.\n(Use `node --trace-warnings ...` to show where the warning was created)\n[prompt_mirror] 镜像 3 处目录：+746 −0 封面 746\n"
  }
 }

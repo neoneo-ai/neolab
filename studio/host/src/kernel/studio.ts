@@ -6,12 +6,39 @@ import {
   type SettingsSnapshot,
 } from '../core/settings.ts'
 import type { EngineProvider } from '../core/engine_provider.ts'
+import * as handoff from '../core/handoff.ts'
+import { PairingStore } from '../core/pairing.ts'
 import * as paths from '../core/paths.ts'
-import { HttpApi } from './http.ts'
+import { HttpApi, sendErr } from './http.ts'
 
 export interface StudioKernelConfig {
   /** 启动时设置快照（设置页 `restart_required` 逐格比对的基线）；入口在启动时算好交进来。 */
   boot?: SettingsSnapshot | null
+  /** 实际监听地址（入口 pick_port 之后交进来；配对路由的 listen 档读它）。 */
+  host?: string
+  /** 实际监听端口（撞了顺延后的那一个）；直链拼址读它。 */
+  port?: number
+  /** 桌面壳下发的握手 token；缺省自建（参照实现 `token or handoff.new_token()` 同口径）。 */
+  token?: string
+  /** 引擎设备档（批次 7 engine_link 消费；先收着不消费）。 */
+  device?: string
+}
+
+// 非回环对端必须带 token 的两类路径（参照实现 service.py 的 API_PATHS）。
+const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
+const API_PATHS = ['/engine/', '/studio/']
+
+/**
+ * 闸门判据（纯函数，判据可直打）：非 API 路径放行；回环对端放行；
+ * 其余必须 X-Neo-Token 头或 ?neo_token= 与握手 token 逐字相等。
+ * IPv4-mapped 回环（::ffff:127.0.0.1）归一成点分四段再比。
+ */
+export function authGateAllows(peer: string, urlPath: string, given: string, token: string): boolean {
+  if (!API_PATHS.some((prefix) => urlPath.startsWith(prefix))) return true
+  let ip = peer
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7)
+  if (LOOPBACK.has(ip)) return true
+  return given === token
 }
 
 /** 配置缝：`ctx.studio.config` —— 参照实现 settings.py 的读写面 + 启动快照。 */
@@ -39,16 +66,25 @@ export class StudioService extends Service {
    * 在那之前恒 null —— 吃它的路由如实出「引擎未就绪」形态，不假装有数据。
    */
   engine: EngineProvider | null = null
-  /**
-   * 握手 token 缝：批次 6 的 handoff 接入后填真 token；在那之前恒空串 ——
-   * 回环对端不吃 token 校验（参照实现同口径），直链拼址在干净数据根下不带 token。
-   */
-  token = ''
+  /** 握手 token：缺省自建（参照实现同口径），入口可用 --token 下发壳的那一枚。 */
+  token: string
+  /** 实际监听地址 / 端口：配对路由与直链拼址读这两枚（launcher 探测顺延后交进来）。 */
+  host: string
+  port: number
+  /** 引擎设备档：批次 7 消费。 */
+  device: string
+  /** 一次性配对令牌仓库（进程内，重启即失效 —— 配对本来就是即时动作）。 */
+  readonly pairing: PairingStore
 
   constructor(ctx: Context, config: StudioKernelConfig = {}) {
     super(ctx, 'studio')
     this.boot = config.boot ?? null
     this.paths = paths
+    this.host = config.host ?? '127.0.0.1'
+    this.port = config.port ?? 0
+    this.token = config.token || handoff.newToken()
+    this.device = config.device ?? 'cuda'
+    this.pairing = new PairingStore()
     this.http = new HttpApi()
     // Fastify 生命周期挂进 fiber 的 effect：内核卸载时收服务，不留半个监听。
     ctx.effect(() => () => this.http.close(), 'studio-http-close')
@@ -58,5 +94,26 @@ export class StudioService extends Service {
       update: (patch: Record<string, unknown>) => settingsUpdate(patch),
       bootSnapshot: settingsBootSnapshot,
     }
+    this.installAuthHook()
+  }
+
+  /**
+   * 非回环对端必须带 token；回环放行（本机浏览器直连）。桌面端口不是谁都能打的转发器。
+   * 挂在 onRequest（路由解析之前）：未注册的 /engine/、/studio/ 路径也先过这道门
+   * —— aiohttp 中间件的同款时机。`<img src>` / EventSource 发不出请求头，
+   * 产物直链与进度流走查询参数（X-Neo-Token 头优先）。
+   */
+  private installAuthHook(): void {
+    this.http.app.addHook('onRequest', (req, reply, done) => {
+      const url = String(req.url ?? '/')
+      const urlPath = url.split('?')[0] || '/'
+      const headerToken = String(req.headers['x-neo-token'] ?? '')
+      const queryToken = new URLSearchParams(url.split('?')[1] ?? '').get('neo_token') ?? ''
+      if (!authGateAllows(String(req.ip ?? ''), urlPath, headerToken || queryToken, this.token)) {
+        sendErr(reply, 'token_required', '该端口需要桌面握手 token', 403)
+        return
+      }
+      done()
+    })
   }
 }
