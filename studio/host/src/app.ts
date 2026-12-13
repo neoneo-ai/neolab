@@ -14,6 +14,7 @@ import { staticPlugin } from './plugins/static.ts'
 import { libraryPlugin } from './plugins/library.ts'
 import { homeLayoutPlugin } from './plugins/home_layout.ts'
 import { filesPlugin } from './plugins/files.ts'
+import { modelsPlugin } from './plugins/models.ts'
 
 export interface StudioHost {
   root: Context
@@ -32,6 +33,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(libraryPlugin),
     root.plugin(homeLayoutPlugin),
     root.plugin(filesPlugin),
+    root.plugin(modelsPlugin),
     root.plugin(engineGatePlugin),
     root.plugin(staticPlugin),
   ]

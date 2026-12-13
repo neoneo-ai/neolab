@@ -5,6 +5,7 @@ import {
   update as settingsUpdate,
   type SettingsSnapshot,
 } from '../core/settings.ts'
+import type { EngineProvider } from '../core/engine_provider.ts'
 import * as paths from '../core/paths.ts'
 import { HttpApi } from './http.ts'
 
@@ -33,6 +34,11 @@ export class StudioService extends Service {
   readonly config: ConfigService
   readonly http: HttpApi
   readonly boot: SettingsSnapshot | null
+  /**
+   * 引擎数据缝：批次 7 的 engine_link（引擎 HTTP 子进程）接入后填真数据源；
+   * 在那之前恒 null —— 吃它的路由如实出「引擎未就绪」形态，不假装有数据。
+   */
+  engine: EngineProvider | null = null
 
   constructor(ctx: Context, config: StudioKernelConfig = {}) {
     super(ctx, 'studio')

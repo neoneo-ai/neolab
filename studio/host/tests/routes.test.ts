@@ -278,4 +278,91 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(ranged.headers['content-range']).toBe('bytes 2-5/8')
     expect(ranged.rawPayload.length).toBe(4)
   })
+
+  // ---------------- 批 2：模型库（引擎数据缝未接入 = 空清单如实报） ----------------
+
+  it('GET /studio/models：无引擎形态 —— 空清单 + engine_ready=false，不假装有模型', async () => {
+    const res = await inject('GET', '/studio/models')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.engine_ready).toBe(false)
+    expect(body.model_root).toBe(paths.modelRoot())
+    expect(body.models).toEqual([])
+    expect(body.families).toEqual([])
+    expect(body.total).toBe(0)
+    expect(body.main_count).toBe(0)
+    expect(body.identified).toBe(0)
+  })
+
+  it('GET /studio/models?lite=1：挂上假数据源后字段集 = LITE_KEYS（缝接通即出数）', async () => {
+    const { LITE_KEYS } = await import('../src/core/model_families.ts')
+    host!.studio.engine = {
+      async models() {
+        return [{ path: path.join(paths.modelRoot(), 'qwen21', 'a.safetensors'), role: 'dit', size_gb: 1, engine_family: 'qwen21' }]
+      },
+      async manifest() {
+        return { families: { qwen21: {} } }
+      },
+    }
+    const res = await host!.studio.http.app.inject({ method: 'GET', url: '/studio/models?lite=1' })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.engine_ready).toBe(true)
+    expect(body.total).toBe(1)
+    expect(Object.keys(body.models[0])).toEqual([...LITE_KEYS])
+    expect(body.models[0].family).toBe('qwen21')
+    expect(body.models[0].supported).toBe(true)
+    host!.studio.engine = null
+  })
+
+  it('GET /studio/models/gaps：假清单 catalog × 空清单 = 全缺，按家族汇总', async () => {
+    const lab = path.join(tmp, 'lab')
+    fs.mkdirSync(path.join(lab, 'src', 'neolab', 'core', 'catalog'), { recursive: true })
+    fs.writeFileSync(path.join(lab, 'src', 'neolab', 'core', 'catalog', 'models.json'), JSON.stringify({
+      version: 1,
+      items: [{
+        id: 'dit-main', family: 'qwen21', role: 'dit', kind: 'main',
+        category: 'diffusion_models/QwenImage2.1', files: ['main.safetensors'],
+        sources: [{ source: 'modelscope', repo: 'A/B', path: 'x' }],
+      }],
+    }), 'utf8')
+    process.env.NEO_ENGINE_LAB = lab
+    paths.resetPathCache()
+
+    const res = await inject('GET', '/studio/models/gaps')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.version).toBe(1)
+    expect(body.items).toHaveLength(1)
+    expect(body.items[0].present).toBe(false)
+    expect(body.missing_total).toBe(1)
+    expect(body.families[0]).toMatchObject({ family: 'qwen21', missing: 1, blocking: true })
+  })
+
+  it('POST /studio/models/scan：默认只清负判定，重扫回空清单形态', async () => {
+    // 落点全部隔离进 tmp：真 studio/reports 的签名缓存一个字节都不动
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install2')
+    process.env.NEO_ENGINE_LAB = path.join(tmp, 'lab2')
+    paths.resetPathCache()
+    const cacheFile = paths.familyCachePath()
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true })
+    fs.writeFileSync(cacheFile, JSON.stringify({
+      [`${paths.modelRoot()}/a.safetensors`]: 'unsupported(family_unsupported)',
+      [`${paths.modelRoot()}/b.safetensors`]: 'qwen21',
+    }), 'utf8')
+
+    const res = await inject('POST', '/studio/models/scan', {})
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.cleared).toBe(1) // 只清认不出的
+    expect(body.kept).toBe(1) // 已认出的留下
+    expect(body.all).toBe(false)
+    expect(body.listing.engine_ready).toBe(false)
+    expect(JSON.parse(fs.readFileSync(cacheFile, 'utf8'))).toEqual({
+      [`${paths.modelRoot()}/b.safetensors`]: 'qwen21',
+    })
+  })
 })

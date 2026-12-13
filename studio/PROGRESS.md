@@ -10,13 +10,16 @@
 - [x] 阶段 0 骨架（Cordis 内核 + 薄缝层 + 七条只读路由 + 引擎闸门 + 静态托管 + parity 台架）—— `742cdcf`
 - [x] 批 1 纯逻辑/文件层（files / uploads / library / timing_ledger / home_layout 移植；
   outputs / inputs / 版式三条路由 + `/engine/inputs` 直链；请求体改收原始字符串逐路由解析，
-  对齐 aiohttp `request.json()` 语义；vitest 104/104、parity 19/23 对齐 + 0 意外）
-- [ ] 批 2 只读服务（model_catalog / model_families）
-- [ ] 批 3 有状态（task_center / canvas / prompts / skills / recipes / pose / media_dirs）
-- [ ] 批 4 媒体/预览（preview / media / prompt_mirror）
-- [ ] 批 5 重 I/O（llm / stream / cloud）
+  对齐 aiohttp `request.json()` 语义；vitest 104/104、parity 19/23 对齐 + 0 意外）—— `5d1c14f`
+- [x] 批 2 只读服务（model_catalog / model_families 移植 + 模型库三条路由；引擎数据走
+  `ctx.studio.engine` 缝 —— 批次 7 前恒 null = 空清单如实报；vitest 128/128、parity 22/26 对齐
+  + 0 意外。记账：`/studio/models/scan` 对真实签名缓存有副作用，parity 探针不直打、单测隔离覆盖；
+  caps 两枚键属引擎就绪态竞态面，按偏差记账）
+- [ ] 批 3 有状态（task_center / canvas / prompts / skills / recipes / pose —— 参照实现约 2700 行）
+- [ ] 批 4 媒体/预览（preview / media / prompt_mirror —— media 参照实现 988 行）
+- [ ] 批 5 重 I/O（llm / stream / cloud / **model_hub** —— model_hub 原计划批次漏列，归这里）
 - [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）
-- [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理）
+- [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理；届时摘掉 parity 台架的 expected 标记）
 - [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）
 ---
 ## 2026-12-13 · studio Node 宿主阶段 0：骨架、缝层与 parity 台架（分支 feat/studio-node-host）

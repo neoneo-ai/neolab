@@ -264,9 +264,27 @@ const PROBES = [
   { name: 'home-layout-reset', method: 'POST', path: '/studio/home/layout/reset', body: {}, mode: 'strict' },
   { name: 'inputs-file-missing', method: 'GET', path: '/engine/inputs/nope.png', mode: 'strict' },
   { name: 'inputs-file-traversal', method: 'GET', path: '/engine/inputs/%2e%2e%2fwin.ini', mode: 'strict' },
+  // 批 2：模型库。引擎数据缝批次 7 才接入 —— 参照栈引擎就绪出全量清单，
+  // Node 侧如实出空清单：除 success/model_root 外全部按预期差异记账。
+  {
+    name: 'models', method: 'GET', path: '/studio/models', mode: 'strict', expected: true,
+    deviation: ['engine_ready', 'models', 'families', 'roles', 'quants', 'quant_forms',
+      'sources', 'fail_codes', 'identified', 'unrecognized', 'engine_families', 'main_count', 'total'],
+  },
+  {
+    name: 'models-lite', method: 'GET', path: '/studio/models?lite=1', mode: 'strict', expected: true,
+    deviation: ['engine_ready', 'models', 'engine_families', 'main_count', 'total'],
+  },
+  {
+    name: 'gaps', method: 'GET', path: '/studio/models/gaps', mode: 'strict', expected: true,
+    deviation: ['items', 'families', 'missing_total', 'required_missing', 'missing_gb'],
+  },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
-    deviation: ['engine_ready', 'image_families', 'video_families', 'engine_version', 'notes', 'loras'],
+    // frames_grid_note / nodes_unsupported 只在「引擎就绪档」出现：参照栈探针时刻的
+    // 引擎状态是竞态的（装配快慢），这两枚与 engine_ready 同属引擎 manifest 依赖面。
+    deviation: ['engine_ready', 'image_families', 'video_families', 'engine_version', 'notes',
+      'loras', 'frames_grid_note', 'nodes_unsupported'],
   },
   {
     name: 'info', method: 'GET', path: '/studio/info', mode: 'strict',
