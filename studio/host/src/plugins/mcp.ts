@@ -41,16 +41,16 @@ function buildServer(svc: StudioService): Server {
         isError: true,
       }
     }
-    const params = (args ?? {}) as Record<string, unknown>
-    const started = Date.now()
-    try {
-      const payload = await tool.run(svc, params)
-      auditToolCall(tool.name, true, 'ok', Date.now() - started, params)
-      return {
-        content: [{ type: 'text', text: JSON.stringify(payload) }],
-        structuredContent: payload,
-      }
-    } catch (exc) {
+      const params = (args ?? {}) as Record<string, unknown>
+      const started = Date.now()
+      try {
+        const payload = await tool.run(svc, params)
+        auditToolCall(tool.name, true, 'ok', Date.now() - started, params, tool.auditDetail?.(payload, params))
+        return {
+          content: [{ type: 'text', text: JSON.stringify(payload) }],
+          structuredContent: payload,
+        }
+      } catch (exc) {
       // 显式工具失败 = isError + 与路由同源的 code；未接住的异常照旧抛（500 信封口径）。
       if (!(exc instanceof AgentToolError)) throw exc
       auditToolCall(tool.name, false, exc.code, Date.now() - started, params)

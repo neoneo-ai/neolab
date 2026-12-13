@@ -1,10 +1,11 @@
 # 阶段 3 设计：dsh/agent 接入（MCP server 起步）
 
-> 状态：**3.1 已落地（2026-12-13）**——12 枚只读工具 + Streamable HTTP `/mcp` + 审计 + 同构契约判据；
-> 3.2（生成与作业）/ 3.3（写操作总闸）未开工。锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、
-> 明说破坏兼容；产品架构不押注它`，推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，
-> 让 agent 能驱动 studio 全部能力」）。参照端曾有 `/neo_mcp/*`、`/neo_agent/*` 两组路由（迁移时砍掉，
-> 见 migration-plan 砍单）——本设计**不复活旧路由**，走新插件形态。
+> 状态：**3.1 / 3.2 / 3.3 已落地（2026-12-13）**——26 枚工具（12 只读 + 5 生成作业 + 9 写操作总闸）
+> + Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；3.4（设置卡 / stdio shim）未开工。
+> 锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、明说破坏兼容；产品架构不押注它`，
+> 推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，让 agent 能驱动 studio 全部能力」）。
+> 参照端曾有 `/neo_mcp/*`、`/neo_agent/*` 两组路由（迁移时砍掉，见 migration-plan 砍单）——
+> 本设计**不复活旧路由**，走新插件形态。
 >
 > **落地定夺（2026-12-13，回填）**：SDK `@modelcontextprotocol/sdk` 钉 1.32.2；传输走 Fastify
 > `reply.hijack()` + `req.raw`/`reply.raw` 直连（独立端口退路未触发）；工具挂接走低层 `Server`
@@ -77,6 +78,10 @@
 
 实现纪律：转发逻辑若仍住在 `plugins/engine_proxy.ts` 里，3.2 先把它抽成 core 助手再挂工具——
 **路由与工具共用一份转发代码**，不抄第二份。
+**已落地（2026-12-13）**：抽成 `core/engine_forward.ts`（闸门三态 + 转发 + 事件轮询环 + 快照字段集），
+路由的 forward / SSE 流与工具共用同一份；`studio_job_events` 的 `max_ms` 缺省 0 = 一次性快照、
+>0 = 轮到终态或到点（返回 events 数组 + timed_out）；坏家族在引擎入队前显式拒（冒烟实跑
+`family_unsupported`，不占 GPU）。
 
 ### 3.3 写操作（第三批，总闸控着）
 
@@ -84,10 +89,14 @@
 | --- | --- | --- |
 | `studio_prompts_save` / `studio_prompts_delete` | `/studio/prompts/*` | `agent_writes` |
 | `studio_recipes_save` / `studio_recipes_delete` | `/studio/recipes/*` | `agent_writes` |
-| `studio_canvas_place` / `studio_canvas_add_node` | `/studio/canvas/*` | `agent_writes` |
-| `studio_media_take` | `/studio/media/take` | `agent_writes` |
-| `studio_media_delete` | `/studio/media/delete` | `agent_writes` + 审计前后快照 |
-| `studio_media_upload` | `/engine/uploads` | `agent_writes` + 体积闸同路由 |
+| `studio_canvas_save` / `studio_canvas_delete` | `/studio/canvas/save`、`/studio/canvas/delete` | `agent_writes` |
+| `studio_media_take` | `/studio/media/take` | `agent_writes`；**云端取件腿是 reply 耦合的，agent 面只收本地根**（显式 `media_cloud_take_unsupported`，不静默） |
+| `studio_media_delete` | `/studio/media/delete` | `agent_writes` + 审计前后在场性 |
+| `studio_media_upload` | `/engine/uploads` | `agent_writes` + 体积闸同路由（base64 字节入参） |
+
+> 落地调整（2026-12-13）：设计稿原列 `canvas_place` / `canvas_add_node` 两枚——实现收敛为
+> `canvas_save`（整份工程入参即形状，agent 拿 `canvas_get` 的形状自己摆节点再存）+ `canvas_delete`；
+> 少一枚工具、少一份与路由重复的节点拼装代码。
 
 - **`agent_writes` 设置键**（默认 `false`）：3.3 全部工具的总闸；进 `settings.ts` 白名单，
   热生效（每请求读，不进 RESTART_KEYS）。关闭时写工具显式回 `agent_writes_disabled`，不静默。
@@ -97,7 +106,8 @@
 ## 4. 安全与审计
 
 - **审计**：每次工具调用（名称 / 参数摘要 / 结果码 / 耗时）追加 `<数据根>/logs/agent-audit.jsonl`；
-  写操作记 before/after 快照。审计失败只 warn，不把工具带崩（task_center 同口径）。
+  写操作记 before/after 快照（工具可挂 `auditDetail` 钩子补遗：删除前后在场性 / 落点 / 名字等）。
+  审计失败只 warn，不把工具带崩（task_center 同口径）。
 - **错误码同源**：工具失败回与 HTTP 路由逐字相同的 `{code, message}` 形状（agent 侧可程序化分支）。
 - **密钥只进不出**：任何工具输出不含 LLM / hub 密钥位（现有路由口径）。
 - **审计查看**：3.4 可选设置页「Agent」卡（写闸开关 + 审计入口）；阶段 3 主体不做 UI。
@@ -106,9 +116,9 @@
 
 | 期 | 内容 | 判据 |
 | --- | --- | --- |
-| 3.1 | 传输 + 鉴权 + 只读工具 | vitest（SDK 客户端直驱工具 + `inject` 路由对照）；`scripts/smoke_agent.py`（stdlib 讲 JSON-RPC：initialize → tools/list → tools/call，只读工具输出与 `/studio/*` 路由逐字对照）；PROGRESS + 本文档回填传输决策 |
-| 3.2 | 生成 / 作业 / 取消 | 同上 + GPU 腿判据手动 `--gpu`（自动冒烟不占 GPU，m9 同口径） |
-| 3.3 | 写工具 + `agent_writes` 闸 + 审计 | 闸关闭态显式码判据 + 审计落盘判据 + 删除前后快照判据 |
+| 3.1 | 传输 + 鉴权 + 只读工具 | ✅ 落地（2026-12-13）：vitest（SDK 客户端直驱 + `inject` 路由对照）+ `smoke_agent.py` 9/9 |
+| 3.2 | 生成 / 作业 / 取消 | ✅ 落地（2026-12-13）：同上 + 坏家族入队前拒（`family_unsupported`，不占 GPU）+ 未知作业 `job_not_found`；GPU 腿判据手动 `--gpu`（自动冒烟不占 GPU，m9 同口径） |
+| 3.3 | 写工具 + `agent_writes` 闸 + 审计 | ✅ 落地（2026-12-13）：闸关闭态显式码 + 开闸写读删闭环 + 删除前后在场性审计（vitest + smoke 双判据） |
 | 3.4（可选） | 设置页 Agent 卡 + stdio shim | 视 3.3 出口用户反馈定 |
 
 **共同出口判据（阶段 3 的「parity」精神）**：同一输入下，工具输出与对应 HTTP 路由输出
@@ -118,6 +128,8 @@
 
 - `host/src/core/agent_tools.ts`：工具注册表（name → schema → handler）+ 审计落盘；
   handler 只调 core 服务与引擎缝。
+- `host/src/core/engine_forward.ts`（3.2 抽出）：闸门三态 + 引擎转发 + 作业事件轮询环 +
+  快照字段集——路由的 forward / SSE 流与工具共用同一份。
 - `host/src/plugins/mcp.ts`：`inject: ["studio"]`；把 SDK 传输适配到 `svc.http`；从注册表挂工具。
 - `kernel/studio.ts`：`API_PATHS` 增 `'/mcp/'`。
 - `core/settings.ts`：`agent_writes` 键（白名单 + 校验 + `current()` 透出）。
@@ -134,9 +146,9 @@
 | agent 误操作 | `agent_writes` 总闸 + 审计 + 显式码（不静默降级纪律） |
 | 工具面与路由面漂移 | 契约测试（同输入对照）+ 「转发逻辑共用一份代码」纪律 |
 
-## 8. 开放问题（待用户拍板，不阻塞 3.1）
+## 8. 开放问题（1–3 已按设计稿倾向落地；用户 2026-12-13 令「3.2 / 3.3 都做」即默许）
 
-1. 写闸粒度：单一 `agent_writes` 总闸 vs 逐工具白名单？（设计稿取总闸，理由：简单、显式、可审计）
-2. 生成工具默认语义：提交即回（detach）vs 等终态？（设计稿取 detach + `studio_job_get` 复查）
-3. 审计文件：单文件追加 vs 按日切？（设计稿取单文件追加，体量小、判据简单）
+1. 写闸粒度：单一 `agent_writes` 总闸 vs 逐工具白名单？（**取总闸**，理由：简单、显式、可审计）
+2. 生成工具默认语义：提交即回（detach）vs 等终态？（**取 detach** + `studio_job_get` / `studio_job_events` 复查）
+3. 审计文件：单文件追加 vs 按日切？（**取单文件追加**，体量小、判据简单）
 4. 3.4（设置卡 / stdio shim）进阶段 3 还是延后？（设计稿倾向延后，看 3.3 出口反馈）

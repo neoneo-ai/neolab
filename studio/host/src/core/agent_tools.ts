@@ -19,17 +19,20 @@ import { buildCaps } from './caps.ts'
 import * as canvas from './canvas.ts'
 import { cloudStatusPayload } from './cloud.ts'
 import * as cloud from './cloud.ts'
+import { forwardEngine, fetchJobSnapshot, pollJobEvents, type ForwardOutcome, type JobFirst } from './engine_forward.ts'
 import * as files from './files.ts'
 import { strictInt } from './fsutil.ts'
 import * as fsutil from './fsutil.ts'
 import { isReady as llmReady } from './llm.ts'
+import { nextUploadSeq } from './library.ts'
 import * as media from './media.ts'
 import * as modelFamilies from './model_families.ts'
 import * as paths from './paths.ts'
 import * as prompts from './prompts.ts'
 import * as recipes from './recipes.ts'
-import { LIST_LIMIT, MAX_TASKS, listTasks } from './task_center.ts'
+import { LIST_LIMIT, MAX_TASKS, listTasks, recordSnapshot } from './task_center.ts'
 import { statusPayload } from './startup.ts'
+import { ALLOWED_EXT, MAX_BYTES as UPLOAD_MAX_BYTES, UploadError, saveUpload } from './uploads.ts'
 import { engineVersion } from './engine_version.ts'
 import type { StudioService } from '../kernel/studio.ts'
 
@@ -49,6 +52,8 @@ export interface AgentTool {
   /** JSON Schema（MCP 工具入参）。 */
   inputSchema: Record<string, unknown>
   run(svc: StudioService, args: Record<string, unknown>): Promise<Record<string, unknown>>
+  /** 写工具的事后审计补遗（删除前后快照等）；只读工具不给。 */
+  auditDetail?(result: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown>
 }
 
 /** 深度剥 neo_token 查询参数：agent 输出里不留凭据（路由直链回环不带 token 也通）。 */
@@ -79,8 +84,17 @@ function argsDigest(args: unknown): string {
 }
 
 /** 审计落盘：失败只 warn（审计不是工具的成功判据）。 */
-export function auditToolCall(tool: string, ok: boolean, code: string, ms: number, args: unknown): void {
-  const line = `${JSON.stringify({ ts: new Date().toISOString(), tool, ok, code, ms, args: argsDigest(args) })}\n`
+export function auditToolCall(
+  tool: string,
+  ok: boolean,
+  code: string,
+  ms: number,
+  args: unknown,
+  detail?: Record<string, unknown>,
+): void {
+  const row: Record<string, unknown> = { ts: new Date().toISOString(), tool, ok, code, ms, args: argsDigest(args) }
+  if (detail !== undefined) row.detail = detail
+  const line = `${JSON.stringify(row)}\n`
   try {
     fs.mkdirSync(paths.logsDir(), { recursive: true })
     fs.appendFileSync(path.join(paths.logsDir(), 'agent-audit.jsonl'), line, 'utf8')
@@ -109,6 +123,41 @@ function paging(args: Record<string, unknown>): [number, number] {
     throw new AgentToolError('media_paging_invalid', 'limit / offset 必须是整数')
   }
   return [limitRaw, offsetRaw]
+}
+
+/** 引擎转发结果 → 显式工具失败：4xx/5xx 的 `{error:{code,message}}` 原样上抛（与路由同码）。 */
+function engineErrorOf(outcome: ForwardOutcome): AgentToolError | null {
+  if (outcome.status < 400) return null
+  const body = outcome.body as { error?: { code?: unknown; message?: unknown } } | null
+  return new AgentToolError(
+    String(body?.error?.code ?? 'engine_error'),
+    String(body?.error?.message ?? `引擎返回 HTTP ${outcome.status}`),
+  )
+}
+
+/** 事件环第一发的非快照结局 → 显式工具失败（形状与 SSE 路由同源）。 */
+function jobFirstError(first: JobFirst): AgentToolError {
+  if (first.kind === 'http_error') {
+    const body = first.body as { error?: { code?: unknown; message?: unknown } } | null
+    return new AgentToolError(
+      String(body?.error?.code ?? 'internal'),
+      String(body?.error?.message ?? `引擎返回 HTTP ${first.status}`),
+    )
+  }
+  if (first.kind === 'transport_error') {
+    return new AgentToolError('engine_unavailable', `引擎转发失败：${first.message}`)
+  }
+  return new AgentToolError('internal', '引擎返回的不是作业快照')
+}
+
+/** 3.3 写闸：agent_writes 不为 true 时写工具一律显式拒（不静默放行；只读工具不受此闸）。 */
+function requireWrites(svc: StudioService): void {
+  if (svc.config.current().agent_writes !== true) {
+    throw new AgentToolError(
+      'agent_writes_disabled',
+      'Agent 写闸未开：设置页把 agent_writes 打开（用户动作）后才收写工具；只读工具不受此闸',
+    )
+  }
 }
 
 export const AGENT_TOOLS: AgentTool[] = [
@@ -300,5 +349,261 @@ export const AGENT_TOOLS: AgentTool[] = [
     description: '设置只读子集（白名单键，不含任何密钥位）：与 GET /studio/settings 同构；写设置不在 agent 面（用户决定）。',
     inputSchema: { type: 'object', properties: {} },
     run: async (svc) => svc.config.current() as Record<string, unknown>,
+  },
+
+  // ---------------- 3.2 生成与作业（与 /engine/* 路由共用一份转发代码） ----------------
+  {
+    name: 'studio_gen_image',
+    description: '提交一发图像生成作业（detach 语义：立即回作业快照）：与 POST /engine/image/generate 同一条转发路径，入队即落一条历史；参数以引擎 manifest 为唯一权威（越表字段引擎显式拒）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '正向提示词' },
+        negative: { type: 'string', description: '负向提示词' },
+        family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
+        size: { type: 'string', description: 'WxH' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        seed: { type: 'integer', description: '种子（缺省随机）' },
+      },
+      required: ['prompt'],
+    },
+    run: async (svc, args) => {
+      const outcome = await forwardEngine(svc, 'POST', 'image/generate', { bodyText: JSON.stringify(args) })
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      recordSnapshot((outcome.body ?? {}) as Parameters<typeof recordSnapshot>[0])
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_gen_video',
+    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '正向提示词' },
+        frames: { type: 'integer', description: '帧数（17n+5 网格）' },
+        family: { type: 'string', description: '家族 id' },
+        seed: { type: 'integer', description: '种子' },
+      },
+      required: ['prompt'],
+    },
+    run: async (svc, args) => {
+      const outcome = await forwardEngine(svc, 'POST', 'video/generate', { bodyText: JSON.stringify(args) })
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      recordSnapshot((outcome.body ?? {}) as Parameters<typeof recordSnapshot>[0])
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_job_get',
+    description: '取单发作业快照（状态 / 逐段 / 产物名）：与 GET /engine/jobs/{id} 同构，读侧落库同序。',
+    inputSchema: { type: 'object', properties: { job_id: { type: 'string' } }, required: ['job_id'] },
+    run: async (svc, args) => {
+      const outcome = await forwardEngine(svc, 'GET', `jobs/${encodeURIComponent(String(args.job_id ?? ''))}`)
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      recordSnapshot((outcome.body ?? {}) as Parameters<typeof recordSnapshot>[0])
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_job_events',
+    description: '收作业事件流（与 SSE 路由同一个轮询环）：max_ms 缺省 0 = 只回当前快照一发；>0 = 轮到终态或到点；返回 events 数组（progress / final / timeout）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        job_id: { type: 'string' },
+        max_ms: { type: 'integer', description: '收集上限毫秒，缺省 0（一次性快照）' },
+      },
+      required: ['job_id'],
+    },
+    run: async (svc, args) => {
+      const jobId = String(args.job_id ?? '')
+      const first = await fetchJobSnapshot(svc, jobId)
+      if (first.kind !== 'snapshot') throw jobFirstError(first)
+      const events: Array<Record<string, unknown>> = []
+      const maxMs = strictInt(args.max_ms ?? 0) ?? 0
+      await pollJobEvents(svc, jobId, first.snap, (event, payload) => {
+        events.push({ event, payload })
+        return true
+      }, () => true, maxMs)
+      return { job_id: jobId, events, timed_out: !events.some((row) => row.event === 'final') }
+    },
+  },
+  {
+    name: 'studio_job_cancel',
+    description: '取消一发作业（步间生效）：与 POST /engine/jobs/{id}/cancel 同构。',
+    inputSchema: { type: 'object', properties: { job_id: { type: 'string' } }, required: ['job_id'] },
+    run: async (svc, args) => {
+      const outcome = await forwardEngine(svc, 'POST', `jobs/${encodeURIComponent(String(args.job_id ?? ''))}/cancel`)
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+
+  // ---------------- 3.3 写操作（agent_writes 总闸；关 = 显式拒，不静默） ----------------
+  {
+    name: 'studio_prompts_save',
+    description: '存一条自定义提示词（写闸）：与 POST /studio/prompts/save 同构（201 行原样回）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '池内相对名' },
+        text: { type: 'string', description: '正文' },
+        source: { type: 'string', description: 'custom 或 video，缺省 custom' },
+      },
+      required: ['name', 'text'],
+    },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      return prompts.savePrompt(args.name, args.text ?? args.prompt ?? '', String(args.source ?? 'custom').trim().toLowerCase()) as Record<string, unknown>
+    },
+    auditDetail: (result) => ({ name: result.name ?? '', saved: true }),
+  },
+  {
+    name: 'studio_prompts_delete',
+    description: '删一条自定义提示词（写闸；正文 / 封面 / 指针一起收）：与 POST /studio/prompts/delete 同构。',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      const name = String(args.name ?? '').trim()
+      if (!name) throw new AgentToolError('prompts_name_missing', 'name 不能为空')
+      return prompts.deletePrompt(name) as Record<string, unknown>
+    },
+    auditDetail: (result, args) => ({ name: args.name, removed: result.removed ?? result }),
+  },
+  {
+    name: 'studio_recipes_save',
+    description: '存一份配方（写闸；入参即配方体）：与 POST /studio/recipes/save 同构。',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: '配方名' } }, required: ['name'] },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      return recipes.saveRecipe(args) as Record<string, unknown>
+    },
+    auditDetail: (result) => ({ name: result.name ?? '', saved: true }),
+  },
+  {
+    name: 'studio_recipes_delete',
+    description: '删一份自定义配方（写闸）：与 POST /studio/recipes/delete 同构。',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      const removed = recipes.deleteRecipe(String(args.name ?? ''))
+      return { name: args.name ?? '', removed }
+    },
+    auditDetail: (result) => ({ name: result.name, removed: result.removed }),
+  },
+  {
+    name: 'studio_canvas_save',
+    description: '整份存画布工程（写闸；入参即工程形状，节点 / 连线越限引擎侧显式拒）：与 POST /studio/canvas/save 同构。',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: '工程 id（新建可缺省）' } } },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      return canvas.canvasSave(args) as Record<string, unknown>
+    },
+    auditDetail: (result) => ({ id: result.id ?? '', nodes: Array.isArray(result.nodes) ? result.nodes.length : -1 }),
+  },
+  {
+    name: 'studio_canvas_delete',
+    description: '删一份画布工程（写闸）：与 POST /studio/canvas/delete 同构。',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      const id = String(args.id ?? '')
+      const existedBefore = canvas.canvasList().some((project) => project.id === id)
+      const result = canvas.canvasDelete(args) as Record<string, unknown>
+      return { ...result, existed_before: existedBefore }
+    },
+    auditDetail: (result, args) => ({ id: args.id, existed_before: result.existed_before }),
+  },
+  {
+    name: 'studio_media_take',
+    description: '取用为引擎素材（写闸；复制进输入根交回 path 与全套直链）：与 POST /studio/media/take 同构；云端取件腿是 reply 耦合的，agent 面只收本地根（显式拒，不静默）。',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      const parsed = media.parseId(String(args.id ?? ''))
+      if (parsed === null) throw new AgentToolError('media_id_invalid', 'id 形状不认识')
+      if (parsed[0] === 'cloud') {
+        throw new AgentToolError('media_cloud_take_unsupported', '云端取件走 UI（取件腿是 reply 耦合的）；agent 面只取本地根')
+      }
+      const resolved = media.resolveId(args.id)
+      if (!resolved.ok) throw new AgentToolError(resolved.code, resolved.message)
+      const ext = path.extname(resolved.target).toLowerCase()
+      if (!ALLOWED_EXT.has(ext)) {
+        throw new AgentToolError('media_copy_type_unsupported', `引擎不收这一类素材：${ext || '(无扩展名)'}`)
+      }
+      const [stem, safeExt] = fsutil.dropName(path.basename(resolved.target))
+      const dest = fsutil.uniquePath(paths.inputRoot(), stem, safeExt)
+      fs.copyFileSync(resolved.target, dest)
+      return (await media.assetRow('input', dest, '')) as unknown as Record<string, unknown>
+    },
+    auditDetail: (result) => ({ id: result.id, dest: result.path ?? '' }),
+  },
+  {
+    name: 'studio_media_delete',
+    description: '删一条素材（写闸；云端只读根显式拒）：与 POST /studio/media/delete 同构；审计带删除前后在场性。',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      const parsed = media.parseId(String(args.id ?? ''))
+      if (parsed !== null && parsed[0] === 'cloud') {
+        throw new AgentToolError('media_root_readonly', '云端素材是只读根：本机缓存的那份不删（要腾空间就清缓存目录）')
+      }
+      const resolved = media.resolveId(args.id)
+      if (!resolved.ok) throw new AgentToolError(resolved.code, resolved.message)
+      const existedBefore = fs.existsSync(resolved.target)
+      try {
+        fs.unlinkSync(resolved.target)
+      } catch (exc) {
+        throw new AgentToolError('media_delete_failed', `删除失败：${String(exc)}`)
+      }
+      return {
+        id: `${resolved.rootId}/${resolved.rel}`,
+        path: resolved.target,
+        existed_before: existedBefore,
+        exists_after: fs.existsSync(resolved.target),
+      }
+    },
+    auditDetail: (result) => ({
+      id: result.id, path: result.path,
+      existed_before: result.existed_before, exists_after: result.exists_after,
+    }),
+  },
+  {
+    name: 'studio_media_upload',
+    description: '传素材进输入根（写闸；base64 字节，64MiB 上限与路由同闸）：与 POST /engine/uploads 同落点同序列号。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filename: { type: 'string', description: '文件名（带扩展名；扩展名白名单同引擎素材表）' },
+        data_base64: { type: 'string', description: '文件字节 base64' },
+      },
+      required: ['filename', 'data_base64'],
+    },
+    run: async (svc, args) => {
+      requireWrites(svc)
+      const filename = String(args.filename ?? '')
+      const data = Buffer.from(String(args.data_base64 ?? ''), 'base64')
+      if (!filename) throw new AgentToolError('upload_file_missing', 'filename 不能为空')
+      if (data.length > UPLOAD_MAX_BYTES) {
+        throw new AgentToolError('upload_too_large', `上传超过 ${UPLOAD_MAX_BYTES / (1024 * 1024)} MiB 上限`)
+      }
+      try {
+        const saved = saveUpload(paths.inputRoot(), filename, data, nextUploadSeq())
+        return (await media.assetRow('input', saved.path as string, '')) as unknown as Record<string, unknown>
+      } catch (exc) {
+        if (exc instanceof UploadError) throw new AgentToolError(exc.code, exc.message)
+        throw exc
+      }
+    },
+    auditDetail: (result, args) => ({
+      id: result.id,
+      filename: String(args.filename ?? ''),
+      base64_chars: String(args.data_base64 ?? '').length,
+    }),
   },
 ]

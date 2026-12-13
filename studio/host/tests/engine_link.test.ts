@@ -7,7 +7,7 @@ import {
   EngineHandle, HttpEngineProvider, STATE_FAILED, STATE_READY, STATE_STARTING,
   failureFromExit, resolvePython, startEngineLink,
 } from '../src/core/engine_link.ts'
-import { gateBlocked } from '../src/plugins/engine_proxy.ts'
+import { gateBlocked } from '../src/core/engine_forward.ts'
 import * as paths from '../src/core/paths.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 

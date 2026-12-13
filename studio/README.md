@@ -35,7 +35,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
 | 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
-| Agent 面（MCP） | Streamable HTTP `/mcp` + 12 枚只读工具（与路由同构、剥 token）+ 审计 jsonl + `API_PATHS` 闸门；dsh 只是客户端之一（studio 依赖图不进 dsh）；判据见 [docs/phase3-agent-design.md](docs/phase3-agent-design.md) | 完成（3.1；生成/写闸未开工） |
+| Agent 面（MCP） | Streamable HTTP `/mcp` + 26 枚工具（12 只读同构剥 token + 5 生成作业 detach + 9 写操作 `agent_writes` 总闸）+ 审计 jsonl + `API_PATHS` 闸门；dsh 只是客户端之一（studio 依赖图不进 dsh）；判据见 [docs/phase3-agent-design.md](docs/phase3-agent-design.md) | 完成（3.1–3.3；设置卡 / stdio shim 未开工） |
 | 打包发布 | `cargo tauri build` 出 NSIS + 便携 exe；CI workflow；未签名说明 | 完成（发布构建实跑：NSIS 2.0MB + 便携包 53MB，host/ 与 runtime/node.exe 随包；smoke_desktop_quit 真机判据 PASS；CI 已切 Node 宿主判据） |
 | 导演页 | 一份三段配方逐段出片；帧数越窗上屏 `frames_invalid`（前置 = 引擎侧锚点原语 E1，在引擎仓库） | 未开工 |
 | 可选追加 | SAM3 分割服务未迁（删除已走「遮罩当第二张参考图」腿，不依赖它）；引擎侧 LoRA 注入已验收、前端已落地 | 按需排期 |

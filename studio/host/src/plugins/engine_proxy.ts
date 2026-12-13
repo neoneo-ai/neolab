@@ -10,6 +10,9 @@
  *   终态落库 + `final`、超时 `timeout`、收流即停。
  * - `/engine/files/{name}` 吃闸门（产物服务），`/engine/inputs/{name}` 不吃（files 插件）。
  *
+ * 转发与事件环的**本体在 core/engine_forward.ts**（阶段 3.2 抽出：路由与 agent 工具共用一份）；
+ * 这一层只做「请求形状 → 转发缝 → 响应形状」的贴皮与落库钩子。
+ *
  * 与参照实现的差异（记账）：
  * - 转发是 HTTP：引擎在闸门与转发之间死掉时给 503 `engine_unavailable` + 原因
  *   （进程内直调没有这一层）；
@@ -25,69 +28,9 @@ import { assetRow } from '../core/media.ts'
 import { UploadError, saveUpload } from '../core/uploads.ts'
 import * as taskCenter from '../core/task_center.ts'
 import * as paths from '../core/paths.ts'
-import type { EngineHandle } from '../core/engine_link.ts'
-
-/** SSE 作业事件流：轮询间隔与上限（stream.py 同值）。 */
-const EVENT_POLL_MS = 250
-const EVENT_MAX_MS = 1800_000
-const TERMINAL = new Set(['succeeded', 'failed', 'cancelled'])
-/** 转发超时：submit/查询都是快调用，60s 是给「引擎卡死」兜底的。 */
-const FORWARD_TIMEOUT_MS = 60_000
-
-export interface GateBlock {
-  code: string
-  message: string
-}
-
-/** 闸门三态（_engine_gate 同口径）：null = 放行。 */
-export function gateBlocked(handle: EngineHandle | null): GateBlock | null {
-  if (handle !== null && handle.ready) return null
-  if (handle !== null && handle.starting) {
-    return { code: 'engine_starting', message: `引擎启动中 · ${String(handle.progress().stage)}` }
-  }
-  const info = handle?.unavailable ?? { code: 'engine_unavailable', message: '引擎未初始化' }
-  return { code: info.code, message: info.message }
-}
-
-function blockIfNeeded(svc: StudioContext['studio'], reply: FastifyReply): GateBlock | null {
-  const blocked = gateBlocked(svc.engineHandle)
-  if (blocked) sendErr(reply, blocked.code, blocked.message, 503)
-  return blocked
-}
-
-/** 作业快照 → progress 事件的字段集（stream.py `_snapshot_fields` 同口径）。 */
-function snapshotFields(snap: Record<string, unknown>): Record<string, unknown> {
-  const fields: Record<string, unknown> = {
-    id: snap.id,
-    status: snap.status,
-    stage: snap.stage,
-    step: snap.step,
-    steps: snap.steps,
-    kind: snap.kind,
-    family: snap.family,
-    metrics: snap.metrics ?? null,
-  }
-  const artifacts = snap.artifacts
-  if (Array.isArray(artifacts) && artifacts.length) {
-    fields.artifacts = [...artifacts]
-  }
-  return fields
-}
-
-/** 深相等（快照增量判据；键序无关，与 Python dict == 同口径）。 */
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  const ka = Object.keys(a as Record<string, unknown>)
-  const kb = Object.keys(b as Record<string, unknown>)
-  if (ka.length !== kb.length) return false
-  return ka.every((key) => deepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
+import {
+  fetchJobSnapshot, forwardEngine, gateBlocked, pollJobEvents,
+} from '../core/engine_forward.ts'
 
 function queryPage(req: FastifyRequest): string {
   const url = String(req.url ?? '')
@@ -109,36 +52,24 @@ export const engineProxyPlugin = {
       req: FastifyRequest, reply: FastifyReply, suffix: string,
       onJson?: (body: unknown, req: FastifyRequest) => void,
     ): Promise<void> => {
-      if (blockIfNeeded(svc, reply)) return
-      const handle = svc.engineHandle
-      const base = handle?.base ?? ''
       const url = String(req.url ?? '/')
       const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
-      const method = String(req.method ?? 'GET')
-      const init: Record<string, unknown> = { method, signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS) }
-      if (method !== 'GET' && method !== 'HEAD') {
-        init.body = rawText(req)
-        init.headers = { 'content-type': String(req.headers['content-type'] ?? 'application/json') }
-      }
-      let res: Response
-      try {
-        res = await fetch(`${base}/engine/${suffix}${query}`, init as RequestInit)
-      } catch (exc) {
-        // 闸门与转发之间引擎没了：显式 503 + 原因（进程内参照实现没有这一层）
-        sendErr(reply, 'engine_unavailable', `引擎转发失败：${String(exc)}`, 503)
-        return
-      }
-      const buf = Buffer.from(await res.arrayBuffer())
-      if (onJson) {
+      const method = String(req.method ?? 'GET') === 'POST' ? 'POST' : 'GET'
+      const outcome = await forwardEngine(svc, method, suffix, {
+        query,
+        bodyText: rawText(req),
+        contentType: String(req.headers['content-type'] ?? 'application/json'),
+      })
+      if (onJson && outcome.body !== null) {
         try {
-          onJson(JSON.parse(buf.toString('utf8')), req)
+          onJson(outcome.body, req)
         } catch {
-          /* 解析不动就不落库，透传照旧 —— 历史是锦上添花，不拦正事 */
+          /* 落库炸了不拦正事 —— 历史是锦上添花 */
         }
       }
-      reply.status(res.status)
-        .header('content-type', res.headers.get('content-type') ?? 'application/json')
-        .send(buf)
+      reply.status(outcome.status)
+        .header('content-type', outcome.contentType)
+        .send(outcome.raw)
     }
 
     // ---------------- 契约路由（形状与引擎一一对应，透传即可） ----------------
@@ -179,32 +110,18 @@ export const engineProxyPlugin = {
       })
     })
 
-    // ---------------- SSE 作业事件流（stream.py 同口径） ----------------
+    // ---------------- SSE 作业事件流（stream.py 同口径；环本体在 engine_forward） ----------------
 
     svc.http.get('/engine/jobs/:job_id/events', async (req, reply) => {
-      if (blockIfNeeded(svc, reply)) return
       const jobId = String((req.params as Record<string, string>)?.job_id ?? '')
-      const base = svc.engineHandle?.base ?? ''
-      const fetchJob = async (): Promise<Response> =>
-        fetch(`${base}/engine/jobs/${encodeURIComponent(jobId)}`, { signal: AbortSignal.timeout(10_000) })
-
-      // 第一发在开流之前：作业不存在给的是 HTTP 错误形状，不是「一条空流」。
-      let first: Record<string, unknown>
-      try {
-        const res = await fetchJob()
-        const body: unknown = await res.json().catch(() => null)
-        if (!res.ok) {
-          reply.status(res.status).type('application/json')
-            .send(body ?? { error: { code: 'internal', message: `引擎返回 HTTP ${res.status}` } })
-          return
-        }
-        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-          sendErr(reply, 'internal', '引擎返回的不是作业快照', 502)
-          return
-        }
-        first = body as Record<string, unknown>
-      } catch (exc) {
-        sendErr(reply, 'engine_unavailable', `引擎转发失败：${String(exc)}`, 503)
+      const first = await fetchJobSnapshot(svc, jobId)
+      if (first.kind === 'http_error') {
+        reply.status(first.status).type('application/json')
+          .send(first.body ?? { error: { code: 'internal', message: `引擎返回 HTTP ${first.status}` } })
+        return
+      }
+      if (first.kind === 'transport_error') {
+        sendErr(reply, 'engine_unavailable', `引擎转发失败：${first.message}`, 503)
         return
       }
 
@@ -217,56 +134,21 @@ export const engineProxyPlugin = {
       reply.raw.flushHeaders()
       reply.raw.on('error', () => { /* 客户端先断：收流即停 */ })
       const alive = (): boolean => !reply.raw.destroyed && !reply.raw.writableEnded
-      const send = (event: string, payload: unknown): boolean => {
+      await pollJobEvents(svc, jobId, first.snap, (event, payload) => {
         if (!alive()) return false
-        return reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
-      }
-
-      if (!send('progress', snapshotFields(first))) return
-      let last = snapshotFields(first)
-      const started = Date.now()
-      for (;;) {
-        await sleep(EVENT_POLL_MS)
-        if (!alive()) break
-        let snap: Record<string, unknown> | null = null
-        try {
-          const res = await fetchJob()
-          const body: unknown = await res.json().catch(() => null)
-          if (!res.ok || body === null || typeof body !== 'object' || Array.isArray(body)) {
-            const code = body !== null && typeof body === 'object'
-              ? String(((body as { error?: { code?: unknown } }).error?.code) ?? 'internal')
-              : 'internal'
-            send('final', { id: jobId, status: 'failed', code })
-            break
-          }
-          snap = body as Record<string, unknown>
-        } catch {
-          send('final', { id: jobId, status: 'failed', code: 'internal' })
-          break
-        }
-        const fields = snapshotFields(snap)
-        if (!deepEqual(fields, last)) {
-          if (!send('progress', fields)) break
-          last = fields
-        }
-        if (TERMINAL.has(String(snap.status))) {
-          // 终态必落库：面板没开时，这一发 SSE 是历史里唯一的终态来源。
-          taskCenter.recordSnapshot(snap)
-          send('final', snap)
-          break
-        }
-        if (Date.now() - started > EVENT_MAX_MS) {
-          send('timeout', { id: jobId })
-          break
-        }
-      }
+        return reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`) !== false
+      }, alive)
       if (alive()) reply.raw.end()
     })
 
     // ---------------- 产物直链（吃闸门；输入直链在 files 插件、不吃） ----------------
 
     svc.http.get('/engine/files/:name', (req, reply) => {
-      if (blockIfNeeded(svc, reply)) return
+      const blocked = gateBlocked(svc.engineHandle)
+      if (blocked) {
+        sendErr(reply, blocked.code, blocked.message, 503)
+        return
+      }
       const name = String((req.params as Record<string, string>)?.name ?? '')
       try {
         const target = files.resolveIn(paths.outRoot(), name, '产物')

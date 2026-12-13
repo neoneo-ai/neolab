@@ -30,6 +30,10 @@ EXPECT_TOOLS = [
     'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list',
     'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
     'studio_models_list', 'studio_settings_get',
+    'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
+    'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
+    'studio_canvas_save', 'studio_canvas_delete', 'studio_media_take', 'studio_media_delete',
+    'studio_media_upload',
 ]
 
 failures = 0
@@ -153,6 +157,54 @@ def main():
     code = json.loads((result.get('content') or [{}])[0].get('text', '{}')).get('code')
     check('空名 prompts_load → isError + 同源 code',
           bool(result.get('isError')) and code == 'prompts_name_missing', f'code={code}')
+
+    # 3.3 写闸：默认关 = 显式拒；HTTP 开闸后写读删闭环；再关回去（不污染用户配置）。
+    status, _, resp = rpc('tools/call', {'name': 'studio_prompts_save',
+                                         'arguments': {'name': 'agent_smoke', 'text': 'x'}}, session=session)
+    result = (resp or {}).get('result', {})
+    code = json.loads((result.get('content') or [{}])[0].get('text', '{}')).get('code')
+    check('写闸默认关 → agent_writes_disabled',
+          bool(result.get('isError')) and code == 'agent_writes_disabled', f'code={code}')
+
+    req = urllib.request.Request(
+        BASE + '/studio/settings',
+        data=json.dumps({'agent_writes': True}).encode('utf-8'),
+        headers={'Content-Type': 'application/json'}, method='POST')
+    with _opener.open(req, timeout=15) as resp2:
+        check('HTTP 开闸 200', resp2.status == 200)
+    status, _, resp = rpc('tools/call', {'name': 'studio_prompts_save',
+                                         'arguments': {'name': 'agent_smoke', 'text': 'hello agent smoke'}},
+                          session=session)
+    saved = (resp or {}).get('result', {})
+    check('开闸后 prompts_save 成功', not saved.get('isError'))
+    status, _, resp = rpc('tools/call', {'name': 'studio_prompts_load',
+                                         'arguments': {'name': 'agent_smoke'}}, session=session)
+    loaded = json.loads(((resp or {}).get('result', {}).get('content') or [{}])[0].get('text', '{}'))
+    check('开闸后 prompts_load 读回', loaded.get('text') == 'hello agent smoke')
+    status, _, resp = rpc('tools/call', {'name': 'studio_prompts_delete',
+                                         'arguments': {'name': 'agent_smoke'}}, session=session)
+    check('开闸后 prompts_delete 收干净', not (resp or {}).get('result', {}).get('isError'))
+    req = urllib.request.Request(
+        BASE + '/studio/settings',
+        data=json.dumps({'agent_writes': False}).encode('utf-8'),
+        headers={'Content-Type': 'application/json'}, method='POST')
+    with _opener.open(req, timeout=15) as resp2:
+        check('闸关回去 200', resp2.status == 200)
+
+    # 3.2 引擎拒收探针：坏家族在入队前被引擎显式拒（不占 GPU、不等作业）。
+    status, _, resp = rpc('tools/call', {'name': 'studio_gen_image',
+                                         'arguments': {'prompt': 'x', 'family': 'no_such_family'}}, session=session)
+    result = (resp or {}).get('result', {})
+    code = json.loads((result.get('content') or [{}])[0].get('text', '{}')).get('code')
+    check('坏家族 → 引擎入队前显式拒（非闸门码）',
+          bool(result.get('isError')) and code not in ('', 'engine_unavailable', 'engine_starting'),
+          f'code={code}')
+    status, _, resp = rpc('tools/call', {'name': 'studio_job_get', 'arguments': {'job_id': 'no_such_job'}},
+                          session=session)
+    result = (resp or {}).get('result', {})
+    code = json.loads((result.get('content') or [{}])[0].get('text', '{}')).get('code')
+    check('未知作业 → 引擎同源 code（job_not_found 类）',
+          bool(result.get('isError')) and code not in ('', 'engine_unavailable'), f'code={code}')
 
     status, _, resp = rpc('tools/call', {'name': 'studio_no_such_tool', 'arguments': {}}, session=session)
     result = (resp or {}).get('result', {})

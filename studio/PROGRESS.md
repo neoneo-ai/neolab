@@ -86,10 +86,36 @@
 - [x] 破图事故修复（Fastify async handler + `reply.send(stream)` 空响应体）：sendFile 改
   `writeHead` + pipe `reply.raw`；routes.test 新增真闸判据（inject 实测复现该 bug）。
   vitest 338/338；用户贴的两条破图链接实测全愈。**运行中的旧 dist 实例需重启才见效。**
-- [ ] 阶段 3（dsh/agent = MCP server）：**3.1 已落地**（`core/agent_tools.ts` 12 枚只读工具 +
-  `plugins/mcp.ts` Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；设计稿
-  `studio/docs/phase3-agent-design.md` 已回填落地定夺）。vitest 344/344、smoke_agent 9/9、
-  smoke_web 无回归。3.2（生成与作业）/ 3.3（写操作总闸）未开工。
+- [x] 阶段 3（dsh/agent = MCP server）：**3.1 / 3.2 / 3.3 已落地**——26 枚工具（12 只读 + 5 生成作业 +
+  9 写操作总闸 `agent_writes`）+ Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；
+  设计稿 `studio/docs/phase3-agent-design.md` 已回填。vitest 347/347、smoke_agent 18 判据、
+  smoke_web 无回归。3.4（设置卡 / stdio shim）未开工。
+---
+## 2026-12-13 · studio 阶段 3.2 / 3.3：生成作业面 + 写操作总闸落地（26 枚工具）
+
+- **做了什么**：
+  1. **`core/engine_forward.ts` 抽出**（3.2 纪律：路由与工具共用一份转发代码）：闸门三态 +
+     HTTP 转发 + 作业事件轮询环 + 快照字段集；`engine_proxy` 的 forward 与 SSE 流改吃这一份，
+     行为逐字不变（既有 347 判据全绿为证）。
+  2. **3.2 五枚工具**：`studio_gen_image` / `studio_gen_video`（detach 语义 + 入队即落历史，
+     与 generate 路由同一条转发路径）、`studio_job_get` / `studio_job_events`（同一个轮询环；
+     `max_ms` 缺省 0 = 一次性快照）/ `studio_job_cancel`。引擎 4xx/5xx 的 `{error:{code,message}}`
+     原样上抛（与路由同码）。
+  3. **3.3 九枚写工具 + `agent_writes` 总闸**（设置键，默认 false，布尔校验，热生效）：
+     prompts_save/delete、recipes_save/delete、canvas_save/delete（设计稿的 place/add_node 收敛为
+     canvas_save——agent 拿 canvas_get 形状自己摆再存，少一份与路由重复的拼装代码）、
+     media_take（云端取件腿 reply 耦合 → agent 面显式 `media_cloud_take_unsupported`）、
+     media_delete（审计带删除前后在场性）、media_upload（base64 入参，64MiB 同闸）。
+     闸关 = 显式 `agent_writes_disabled`，不静默。
+  4. **审计升级**：`auditToolCall` 带 detail 钩子（写工具补遗：落点 / 名字 / 前后在场性 / base64 字符数）。
+- **判据结果**：vitest **347/347**（新增 3 条：闸门与路由同码对照、写闸闭环 + 审计 detail、
+  take/upload/delete 前后在场性）；`smoke_agent.py` **18 判据全过**（26 枚清单 / 写闸关→HTTP 开闸→
+  写读删→关回 / 坏家族 `family_unsupported` 入队前拒不占 GPU / 未知作业 `job_not_found`）；
+  smoke_web exit 0 无回归；typecheck 零错；dist 已重建实跑。
+- **产物文件**：`studio/host/src/core/{agent_tools.ts,engine_forward.ts,settings.ts}`、
+  `src/plugins/{mcp.ts,engine_proxy.ts}`、`tests/agent_tools.test.ts`、`tests/engine_link.test.ts`、
+  `scripts/smoke_agent.py`、`docs/phase3-agent-design.md`（回填落地定夺与调整记账）。
+- **下一步**：3.4（设置页「Agent」卡 + stdio shim）看用户反馈；导演页（E1 前置）仍是不开工项。
 ---
 ## 2026-12-13 · studio 阶段 3.1：MCP server 落地（dsh/agent 接入起步，12 枚只读工具）
 

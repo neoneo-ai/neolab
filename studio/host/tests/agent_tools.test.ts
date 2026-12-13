@@ -21,6 +21,11 @@ const TOOL_NAMES = [
   'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list',
   'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
   'studio_models_list', 'studio_settings_get',
+  // 3.2 生成与作业
+  'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
+  // 3.3 写操作（agent_writes 总闸）
+  'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
+  'studio_canvas_save', 'studio_canvas_delete', 'studio_media_take', 'studio_media_delete', 'studio_media_upload',
 ]
 
 describe('agent 工具（MCP 3.1 只读批）', () => {
@@ -149,6 +154,75 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     delete routeBody.success
     expect(res.structuredContent).toEqual(routeBody)
     expect(JSON.stringify(res.structuredContent)).not.toContain('api_key')
+    await client.close()
+  })
+
+  it('3.2 闸门与引擎缺席：gen / job 工具的 code 与 /engine/* 路由逐字同源', async () => {
+    const client = await connectClient()
+    const gen = toolFailure(await client.callTool({ name: 'studio_gen_image', arguments: { prompt: 'x' } }))
+    const routeGen = await inject('POST', '/engine/image/generate')
+    const routeGenBody = routeGen.json() as { error?: { code?: string } }
+    expect(gen.isError).toBe(true)
+    expect(gen.code).toBe(routeGenBody.error?.code)
+    expect(gen.code).toBe('engine_unavailable')
+    const jobGet = toolFailure(await client.callTool({ name: 'studio_job_get', arguments: { job_id: 'nope' } }))
+    const routeJob = await inject('GET', '/engine/jobs/nope')
+    const routeJobBody = routeJob.json() as { error?: { code?: string } }
+    expect(jobGet.code).toBe(routeJobBody.error?.code)
+    const events = toolFailure(await client.callTool({ name: 'studio_job_events', arguments: { job_id: 'nope' } }))
+    expect(events.code).toBe('engine_unavailable')
+    await client.close()
+  })
+
+  it('3.3 写闸：默认关 = 显式拒；打开后写读删闭环；审计带 detail', async () => {
+    const client = await connectClient()
+    const closed = toolFailure(await client.callTool({
+      name: 'studio_prompts_save', arguments: { name: 'agent_probe', text: 'hello' },
+    }))
+    expect(closed.isError).toBe(true)
+    expect(closed.code).toBe('agent_writes_disabled')
+
+    host!.studio.config.update({ agent_writes: true })
+    expect(host!.studio.config.current().agent_writes).toBe(true)
+
+    const saved = await client.callTool({
+      name: 'studio_prompts_save', arguments: { name: 'agent_probe', text: 'hello agent' },
+    })
+    expect(saved.isError ?? false).toBe(false)
+    const loaded = await client.callTool({ name: 'studio_prompts_load', arguments: { name: 'agent_probe' } })
+    const loadedText = (loaded as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? '{}'
+    expect((JSON.parse(loadedText) as { text?: string }).text).toBe('hello agent')
+    const deleted = await client.callTool({ name: 'studio_prompts_delete', arguments: { name: 'agent_probe' } })
+    expect(deleted.isError ?? false).toBe(false)
+
+    host!.studio.config.update({ agent_writes: false })
+    const lines = fs.readFileSync(path.join(paths.logsDir(), 'agent-audit.jsonl'), 'utf8').trim().split('\n')
+    const savedLine = lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((row) => row.tool === 'studio_prompts_save' && row.ok === true)
+    expect(savedLine?.detail).toBeTruthy()
+    await client.close()
+  })
+
+  it('3.3 写闸打开后：media_take / media_upload / media_delete 闭环（带前后在场性审计）', async () => {
+    host!.studio.config.update({ agent_writes: true })
+    const client = await connectClient()
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const up = await client.callTool({
+      name: 'studio_media_upload',
+      arguments: { filename: 'agent_probe.png', data_base64: png.toString('base64') },
+    })
+    const upRow = up.structuredContent as Record<string, unknown>
+    expect(upRow.id).toMatch(/^input\//)
+    const outId = 'output/agent_probe.png'
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    fs.writeFileSync(path.join(paths.outRoot(), 'agent_probe.png'), png)
+    const taken = await client.callTool({ name: 'studio_media_take', arguments: { id: outId } })
+    expect((taken.structuredContent as Record<string, unknown>).id).toMatch(/^input\//)
+    const del = await client.callTool({ name: 'studio_media_delete', arguments: { id: outId } })
+    const delRow = del.structuredContent as Record<string, unknown>
+    expect(delRow.existed_before).toBe(true)
+    expect(delRow.exists_after).toBe(false)
+    host!.studio.config.update({ agent_writes: false })
     await client.close()
   })
 })

@@ -9,7 +9,7 @@ import path from 'node:path'
 import * as paths from './paths.ts'
 
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
-  'listen', 'listen_host', 'theme', 'language', 'frameless'] as const
+  'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
 // auto 只是「选了哪一档」，不是生效值：深浅由读的一方落（前端 matchMedia、桌面壳读系统注册表）。
 export const THEMES = new Set(['dark', 'light', 'auto'])
@@ -95,6 +95,8 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     node: cfg.node ?? '',
     // 无边框开关：桌面壳建窗时读同一个键（缺键 = 无边框，与老配置口径一致）。
     frameless: Boolean(cfg.frameless ?? true),
+    // Agent 写闸（阶段 3.3）：缺省 false —— 写工具一律显式拒；热生效（每请求读，不进重启族）。
+    agent_writes: Boolean(cfg.agent_writes ?? false),
     editable: [...EDITABLE],
     restart_keys: [...RESTART_KEYS],
     restart_required: restartRequired(cfg, boot),
@@ -138,6 +140,12 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
       // 只认布尔：桌面壳拿它决定 set_decorations，字符串 "false" 在那边是真。
       if (typeof value !== 'boolean') {
         throw new SettingError('settings_frameless_invalid', `无边框开关必须是布尔：${String(value)}`)
+      }
+      clean[key] = value
+    } else if (key === 'agent_writes') {
+      // 只认布尔：agent 写闸是安全开关，字符串 "true" 在那边不算开。
+      if (typeof value !== 'boolean') {
+        throw new SettingError('settings_agent_writes_invalid', `Agent 写闸必须是布尔：${String(value)}`)
       }
       clean[key] = value
     } else if ((DIR_KEYS as readonly string[]).includes(key)) {
