@@ -6,12 +6,6 @@
  */
 import type { EngineHandle } from './engine_link.ts'
 
-export interface StartupStage {
-  phase: string
-  text: string
-  ms: number
-}
-
 /**
  * 启动状态快照：没有装配句柄（自检直建的 app）时按「引擎在不在」兜底，不报假进度；
  * 有句柄就是句柄的 progress() + listen（与 /studio/startup/progress SSE 同源）。

@@ -28,7 +28,6 @@ import * as paths from './paths.ts'
 import * as uploads from './uploads.ts'
 
 export const THUMB_SIZE = 256 // 详情网格尺寸；卡片封面用 112
-export const COVER_SIZE = 112
 
 // 参考面上限：与引擎 REF_LIMITS 同值，越界的段在载入时就截掉。
 export const DIRECTOR_REF_CAPS: Record<string, number> = { images: 9, videos: 3, audios: 3 }

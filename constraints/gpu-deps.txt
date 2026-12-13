@@ -1,8 +1,8 @@
-# GPU 依赖钉版（monorepo 统一口径，唯一一份）—— 三处必须逐项一致：
+# GPU 依赖钉版（monorepo 统一口径，唯一一份）—— 两处必须逐项一致：
 #   本文件 ↔ engine/pyproject.toml [project.optional-dependencies].gpu
-#            ↔ studio/pyproject.toml [project.optional-dependencies].engine
-# 执法：scripts/check_deps_sync.py（Studio pytest 判据 studio/tests/test_deps_sync.py 挂它）。
+# 执法：scripts/check_deps_sync.py（直跑，exit 0 = 一致）。
 # 安装口径：pip install -c constraints/gpu-deps.txt -e engine[gpu]
+# （历史注记：阶段 2 前还有第三处 studio/pyproject.toml [engine] —— Python 栈退役后消失。）
 torch>=2.9
 diffusers==0.42.1
 transformers>=5.0

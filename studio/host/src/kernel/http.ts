@@ -40,7 +40,8 @@ export function sendJson(reply: FastifyReply, payload: unknown, status = 200): v
 
 /**
  * 出文件（`_file_response` 同口径）：内容类型 + 缓存头 + 单发 Range（视频拖动要 206）。
- * 参照实现 FileResponse 全家族的差异记账见计划；这里先守常用面。
+ * **流式**出盘（参照实现 FileResponse 同族语义）：产物视频 / GLB 是 MB 级，整文件缓冲
+ * 进内存再发会把事件循环钉住整个读取过程 —— 这里一律 createReadStream。
  */
 export function sendFile(
   reply: FastifyReply,
@@ -63,21 +64,14 @@ export function sendFile(
       return
     }
     const clampedEnd = Math.min(end, stat.size - 1)
-    const chunk = Buffer.alloc(clampedEnd - start + 1)
-    const fd = fs.openSync(target, 'r')
-    try {
-      fs.readSync(fd, chunk, 0, chunk.length, start)
-    } finally {
-      fs.closeSync(fd)
-    }
     reply.status(206)
       .header('Content-Range', `bytes ${start}-${clampedEnd}/${stat.size}`)
-      .header('Content-Length', chunk.length)
+      .header('Content-Length', clampedEnd - start + 1)
       .type(ctype)
-      .send(chunk)
+      .send(fs.createReadStream(target, { start, end: clampedEnd }))
     return
   }
-  reply.type(ctype).header('Content-Length', stat.size).send(fs.readFileSync(target))
+  reply.type(ctype).header('Content-Length', stat.size).send(fs.createReadStream(target))
 }
 
 /**

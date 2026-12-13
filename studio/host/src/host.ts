@@ -141,7 +141,7 @@ async function main(): Promise<void> {
     labRoot: paths.engineLabRoot(),
   })
 
-  const app = await createStudioHost({ boot, host, port, token, device })
+  const app = await createStudioHost({ boot, host, port, token })
   app.studio.engineHandle = engine.handle
   // 就绪那一刻接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。
   void engine.settled.then(() => {

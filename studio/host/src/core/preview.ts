@@ -19,7 +19,11 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import * as paths from './paths.ts'
-import { ffmpegExe as probeFfmpegExe } from './caps.ts'
+import { ffmpegExe } from './caps.ts'
+
+// ffmpeg 探测与它的「探测一次缓存一辈子」都在 caps.ts（与 caps.features.ffmpeg 同一份探测，
+// 参照实现 lru_cache(maxsize=1) 同口径）；这里原样转出，吃 preview 这头的调用方不改 import。
+export { ffmpegExe }
 
 const execFileAsync = promisify(execFile)
 
@@ -42,14 +46,6 @@ export class PreviewError extends Error {
     this.code = code
     this.name = 'PreviewError'
   }
-}
-
-let exeCache: string | null = null
-
-/** ffmpeg 在哪：探测一次缓存一辈子（参照实现 lru_cache(maxsize=1) 同口径）。 */
-export function ffmpegExe(): string {
-  if (exeCache === null) exeCache = probeFfmpegExe()
-  return exeCache
 }
 
 export function ffmpegAvailable(): boolean {
@@ -190,9 +186,4 @@ export async function generate(kind: string, rootId: string, target: string, rel
   })
   inflight.set(key, tracked)
   return tracked
-}
-
-/** 清进程内探测缓存：测试换环境后用这一条。 */
-export function resetFfmpegCache(): void {
-  exeCache = null
 }

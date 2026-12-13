@@ -36,7 +36,6 @@ export const HF_UNREACHABLE_HINT = '（HF 端点连不上：把「HF 端点」�
 export const MS_UNREACHABLE_HINT = '（ModelScope 连不通：检查本机网络与代理后重试，或改用 HF 端点）'
 export const SETTINGS_FILENAME = 'model_hub.json'
 export const SOURCES = ['modelscope', 'huggingface'] as const
-export const CHUNK_SIZE = 4 * 1024 * 1024
 export const PART_SUFFIX = '.part'
 export const META_SUFFIX = '.part.meta.json'
 export const BAD_SUFFIX = '.bad' // 引擎 acquire.BAD_SUFFIX 同口径：坏件保留为 <名>.bad 供人工比对

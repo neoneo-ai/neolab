@@ -125,7 +125,7 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(port.json().error.code).toBe('settings_port_invalid')
   })
 
-  it('/engine/* 闸门：阶段 0 一律 503 engine_unavailable，绝不答假的 ok', async () => {
+  it('/engine/* 闸门：吃闸门的口一律 503 engine_unavailable，绝不答假的 ok', async () => {
     for (const [method, url] of [
       ['GET', '/engine/health'],
       ['GET', '/engine/manifest'],
@@ -133,7 +133,6 @@ describe('host 路由（阶段 0 已迁面）', () => {
       ['GET', '/engine/jobs'],
       ['POST', '/engine/image/generate'],
       ['POST', '/engine/video/generate'],
-      ['POST', '/engine/uploads'],
       ['GET', '/engine/files/x.png'],
     ] as Array<['GET' | 'POST', string]>) {
       const res = await inject(method, url, method === 'POST' ? {} : undefined)
@@ -141,6 +140,14 @@ describe('host 路由（阶段 0 已迁面）', () => {
       expect(res.json().error.code, url).toBe('engine_unavailable')
       expect(res.json().error.message, url).toBe('引擎未初始化')
     }
+  })
+
+  it('POST /engine/uploads：不吃引擎闸门（参照实现无闸），引擎未接时坏体答 400 不答 503', async () => {
+    // 上传是纯文件操作（落输入目录）：与 /engine/inputs 直链同一类 —— 引擎装配中/失败
+    // 不该把参照图的上传路劫持成 503。闸门偏差是审查抓回来的（parity 探针只在引擎就绪态跑过）。
+    const res = await inject('POST', '/engine/uploads', {})
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.code).toBe('upload_body_invalid')
   })
 
   it('静态托管：首页 no-store；SPA 回退；缺文件 404；穿越 403', async () => {

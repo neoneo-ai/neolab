@@ -62,9 +62,6 @@ export const TEXT_BYTES_MAX = 256 * 1024
 export const THUMB_DIRNAME = '.thumbs'
 export const MODES = ['thumb', 'file', 'text', 'preview', 'cover'] as const
 
-// 素材 tab 的跨根虚拟目录卡（M9f 合并根）：一个 tab 看三样 —— 素材 / 输入 / 云端。
-export const VIRTUAL_DIR_IDS = ['cloud', 'input'] as const
-
 // 全库归类视图（M9f 虚拟维度）：标签只是看的一面，文件不搬、目录不建。
 export const KIND_KEYS = ['image', 'video', 'audio', 'text'] as const
 export const KIND_MAX_ITEMS = 400

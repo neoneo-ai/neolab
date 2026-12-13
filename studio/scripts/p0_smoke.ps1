@@ -32,9 +32,10 @@ if (-not $env:NEO_MODEL_ROOT) { $env:NEO_MODEL_ROOT = 'F:\models' }
 # The chain entry is the Node host (host/dist/host.js): window-first, so the handoff and the
 # ready line do NOT wait for the engine subprocess; /engine/* answers 503 engine_starting until
 # it is up. The Tauri window itself is out of scope here - same service assembly, headless.
-# Node runtime: NEO_STUDIO_NODE > repo runtime\node.exe (packaged shape) > PATH node
-$repoNode = Join-Path (Split-Path -Parent $root) 'runtime\node.exe'
-$node = if ($env:NEO_STUDIO_NODE) { $env:NEO_STUDIO_NODE } elseif (Test-Path -LiteralPath $repoNode) { $repoNode } else { 'node' }
+# Node runtime: NEO_STUDIO_NODE > <install_dir>/runtime/node.exe (dev install_dir = studio/,
+# same probe as the shell's resolve_node) > PATH node
+$installNode = Join-Path $root 'runtime\node.exe'
+$node = if ($env:NEO_STUDIO_NODE) { $env:NEO_STUDIO_NODE } elseif (Test-Path -LiteralPath $installNode) { $installNode } else { 'node' }
 $hostDir = Join-Path $root 'host'
 $hostEntry = Join-Path $hostDir 'dist\host.js'
 if (-not (Test-Path -LiteralPath $hostEntry)) {
@@ -54,9 +55,13 @@ Remove-Item -LiteralPath $handoffPath -Force -ErrorAction SilentlyContinue
 # studio_config.json, and any later service started WITHOUT NEO_STUDIO_DATA would follow that
 # pointer into this smoke data root (empty output root = misleading smoke failures). Save the
 # pointer's original state and restore it verbatim in $stop (delete it if it did not exist).
+# Encoding is explicit BOM-less UTF-8 on BOTH sides: PS 5.1 Set-Content -Encoding UTF8 writes a
+# BOM and Get-Content without -Encoding decodes ANSI - a BOM'd or mojibake'd pointer is silently
+# rejected by JSON.parse / serde_json, which is the exact failure this guard must not introduce.
 $pointerPath = Join-Path $env:APPDATA 'Neo-Studio-Desktop\configs\studio_config.json'
 $pointerExisted = Test-Path -LiteralPath $pointerPath
-$pointerBackup = if ($pointerExisted) { Get-Content -LiteralPath $pointerPath -Raw } else { $null }
+$pointerUtf8 = New-Object System.Text.UTF8Encoding $false
+$pointerBackup = if ($pointerExisted) { [System.IO.File]::ReadAllText($pointerPath, $pointerUtf8) } else { $null }
 $logPath = Join-Path $dataDir 'logs\host.log'
 $svc = Start-Process -FilePath $node -ArgumentList @($hostEntry, '--port', '8765', '--listen', 'loopback') -WorkingDirectory $hostDir -PassThru -WindowStyle Hidden -RedirectStandardOutput $logPath -RedirectStandardError (Join-Path $dataDir 'logs\host-err.log')
 $procInfo = @{ Id = $svc.Id; Start = (Get-Date) }
@@ -71,9 +76,10 @@ $stop = {
     }
     Stop-Process -Id $svc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
-    # Restore the anchor pointer verbatim so the smoke data root never leaks into later starts.
+    # Restore the anchor pointer verbatim (BOM-less UTF-8) so the smoke data root never leaks
+    # into later starts.
     if ($pointerExisted) {
-        Set-Content -LiteralPath $pointerPath -Value $pointerBackup -Encoding UTF8 -NoNewline
+        [System.IO.File]::WriteAllText($pointerPath, $pointerBackup, $pointerUtf8)
     } elseif (Test-Path -LiteralPath $pointerPath) {
         Remove-Item -LiteralPath $pointerPath -Force -ErrorAction SilentlyContinue
     }
@@ -84,6 +90,14 @@ $fail = {
     Write-Host "P0 FAIL: $why"
     if (Test-Path $logPath) { Get-Content $logPath -Tail 30 }
     if (Test-Path (Join-Path $dataDir 'logs\host-err.log')) { Get-Content (Join-Path $dataDir 'logs\host-err.log') -Tail 30 }
+    exit 1
+}
+# Safety net: any unhandled terminating error (ErrorActionPreference=Stop) after this point must
+# still tear the service down and restore the pointer - otherwise the run leaves a polluted
+# %APPDATA% pointer plus an orphaned host, the exact leak the guard above exists to prevent.
+trap {
+    & $stop
+    Write-Host "P0 FAIL: unexpected error - $($_.Exception.Message)"
     exit 1
 }
 

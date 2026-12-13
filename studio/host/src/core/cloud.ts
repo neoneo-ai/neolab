@@ -17,7 +17,6 @@ const INDEX_CACHE_NAME = '_index.json'
 const THUMB_DIRNAME = '.thumb'
 const PREVIEW_DIRNAME = '.preview'
 export const TAG_PROMPTS = 'prompts'
-export const TAG_CHARACTER_SHEET = 'character-sheet'
 export const LIST_LIMIT_MAX = 500
 // 主索引里这两个名字是发布产物（缩略图 / 预览），不是一棵可导航的目录。
 const ARTIFACT_DIRS = new Set(['thumbnails', 'previews'])

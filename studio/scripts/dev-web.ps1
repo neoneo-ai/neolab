@@ -35,9 +35,10 @@ if ($Dev) { $Mode = "dev" }
 if ($Smoke) { $Mode = "smoke" }
 if ($Stop) { $Mode = "stop" }
 $Root = Split-Path -Parent $PSScriptRoot
-# Node 运行时解析：NEO_STUDIO_NODE > 仓库根 runtime\node.exe（随包形态）> PATH 上的 node
-$RepoNode = Join-Path (Split-Path -Parent $Root) "runtime\node.exe"
-$Node = if ($env:NEO_STUDIO_NODE) { $env:NEO_STUDIO_NODE } elseif (Test-Path -LiteralPath $RepoNode) { $RepoNode } else { "node" }
+# Node 运行时解析：NEO_STUDIO_NODE > <安装目录>\runtime\node.exe（dev 安装目录 = studio\，
+# 与桌面壳 resolve_node 同一探测位；随包形态 = exe 旁 runtime\）> PATH 上的 node
+$InstallNode = Join-Path $Root "runtime\node.exe"
+$Node = if ($env:NEO_STUDIO_NODE) { $env:NEO_STUDIO_NODE } elseif (Test-Path -LiteralPath $InstallNode) { $InstallNode } else { "node" }
 # 冒烟脚本仍是 Python（纯 HTTP 判据）：解释器解析链不变
 $RepoVenvPy = Join-Path (Split-Path -Parent $Root) ".venv\Scripts\python.exe"
 $Py = if ($env:NEO_STUDIO_PYTHON) { $env:NEO_STUDIO_PYTHON } elseif (Test-Path -LiteralPath $RepoVenvPy) { $RepoVenvPy } else { "python" }

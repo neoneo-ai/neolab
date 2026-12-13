@@ -296,10 +296,6 @@ export function poseDistDir(): string | null {
   return null
 }
 
-export function geometryPath(): string {
-  return path.join(dataDir(), 'window.json')
-}
-
 /** 任务中心的持久历史（SQLite）：引擎队列是进程内存的，重启即空 —— 历史落这一份。 */
 export function tasksDb(): string {
   return path.join(dataDir(), TASKS_DBNAME)

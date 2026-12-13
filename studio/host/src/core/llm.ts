@@ -285,11 +285,6 @@ export function saveConfig(patch: unknown): LlmConfig {
   return loadConfig()
 }
 
-/** 当前配置里存没存密钥（caps 的老判据，纯读密钥位）。 */
-export function hasKey(): boolean {
-  return Boolean(loadConfig().api_key)
-}
-
 /** 供应商档的元数据：认不出来的档按「要密钥」保守处理。 */
 export function providerSpec(providerId: unknown): ProviderSpec | Record<string, never> {
   for (const row of PROVIDERS) {
@@ -1100,8 +1095,6 @@ export function reverseVideoUserText(times: number[], language: string, duration
   if (duration) text += ` 整片时长 ${reverseFrameStamp(duration)}。`
   return text
 }
-
-export const REVERSE_TASKS = ['reverse', 'reverse_video'] as const
 
 /** 反推吃哪一发模型：请求体点名优先，没点名落配置档的「模型名」。 */
 export function reverseModelOf(body: Record<string, unknown>, cfg: LlmConfig, label: string): string {

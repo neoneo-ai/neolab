@@ -104,8 +104,9 @@ export const staticPlugin = {
         }
         file = index
       }
-      const body = fs.readFileSync(file)
-      reply.header('Cache-Control', 'no-store').type(contentType(file)).send(body)
+      // 流式出盘（sendFile 同口径）：前端 chunk 是 MB 级且全 no-store，每次加载重读，
+      // 整文件缓冲进内存纯属给事件循环添堵。
+      reply.header('Cache-Control', 'no-store').type(contentType(file)).send(fs.createReadStream(file))
     }
 
     const decode = (req: FastifyRequest): string | null => {

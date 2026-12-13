@@ -78,8 +78,12 @@ export class EngineHandle {
   }
 }
 
-/** 解释器定位：设置键 > 仓库 .venv > PATH（桌面壳 resolve_python 同一条链）。 */
+/** 解释器定位：环境变量 `NEO_STUDIO_PYTHON` > 设置键 > 仓库 .venv > PATH（旧桌面壳 resolve_python 同一条链）。 */
 export function resolvePython(configured: string): string {
+  // 环境变量钉最高优先，与旧壳同语义：设了就用（路径 bogus 时引擎子进程显式报
+  // engine_import_failed、明细里带这一枚解释器 —— 不静默回落别的环境）。
+  const fromEnv = (process.env.NEO_STUDIO_PYTHON ?? '').trim()
+  if (fromEnv) return fromEnv
   const text = String(configured ?? '').trim()
   if (text && fs.existsSync(text) && fs.statSync(text).isFile()) return text
   const venv = path.resolve(paths.installRoot(), '..', '.venv', 'Scripts', 'python.exe')

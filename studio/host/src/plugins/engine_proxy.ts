@@ -283,7 +283,9 @@ export const engineProxyPlugin = {
     // ---------------- 上传素材（multipart → 输入目录 → asset_row 201） ----------------
 
     svc.http.post('/engine/uploads', async (req, reply) => {
-      if (blockIfNeeded(svc, reply)) return
+      // 纯文件操作（落输入目录）：参照实现这条路由**不吃引擎闸门**（service.py 直接进
+      // multipart 解析）—— 上传不能被引擎状态劫持（装配中 503 / 失败后永久 503）。
+      // 与 /engine/inputs 直链（在 files 插件、同样不吃闸门）同一类。
       const ctype = String(req.headers['content-type'] ?? '').toLowerCase()
       if (!ctype.startsWith('multipart/')) {
         sendErr(reply, 'upload_body_invalid', '需要 multipart 请求体', 400)

@@ -77,6 +77,64 @@
   vitest 336/336、tsc 零错、parity 90/91 + 0 意外（deviation 21 = 原 12 + settings 三探针 × 3 键）、
   三条冒烟全绿（web/m9/pair）、p0_smoke PASS、发布构建通过（NSIS + 便携 53MB）、
   smoke_desktop_quit 便携 exe PASS、tauri:dev 全链路通、cargo test 14/14。**阶段 2 验收全绿，可合入主干。**
+- [x] 迁移分支审查收口（六轨 review，14 项发现全修）：uploads 闸门摘除（参照无闸）+ 新判据、
+  提示词钳位改码点、p0_smoke 指针守卫显式无 BOM UTF-8 + trap 兜底、三处文件服务改流式、
+  resolvePython 补 NEO_STUDIO_PYTHON 层、studio/RUNTIME.md 重写、build.ps1 node:sqlite 能力闸 +
+  无条件 npm ci、node 探测路径与壳对齐、caps ffmpeg 探测缓存收口、device 死管道与 11 处死导出清理
+  （RANDOM_MAX 转接路由常量）、gpu-deps 头注 / engine_gaps §4b / README parity 行收口。
+  vitest 337/337、三条冒烟全绿、p0_smoke PASS（指针守卫实证）、parity 退役后不可复跑（留档）。
+---
+## 2026-12-13 · studio 迁移分支审查收口：六轨 review 14 项发现全修（分支 feat/studio-node-host）
+
+- **做了什么**：对分支 diff（203 文件 +27403/−23432）跑六轨审查（安全 / 性能 / 业务逻辑 / 部署安全 /
+  重复 / 死代码），产出 6 WARNING + 8 SUGGESTION，全部当轮修复：
+  1. **`/engine/uploads` 摘引擎闸门**（engine_proxy.ts）—— 参照实现这条路由无闸（纯文件操作，
+     `/engine/inputs` 参照 docstring 明说「不依赖引擎就绪」）；迁移时误吃闸门 = 引擎装配中/失败时
+     上传参照图被 503 劫持。parity 探针只在引擎就绪态跑过所以没抓到。routes.test 补新判据
+     （引擎未接时坏体答 400 upload_body_invalid 不答 503）。
+  2. **提示词正文钳位改码点**（prompts.ts savePrompt）—— `body.length` 是 UTF-16 单元，参照是
+     Python `len()`（码点）；emoji / 扩展汉字在参照上限一半处被 413 拒。改 `fsutil.cpLen`（仓库口径）。
+  3. **p0_smoke 锚点指针守卫编码修正** —— PS 5.1 下 `Set-Content -Encoding UTF8` 写 BOM、
+     `Get-Content -Raw` 按 ANSI 读；带 BOM / 乱码的指针会被 JSON.parse 与 serde_json 静默拒绝
+     （= 守卫自己要防的「误导性冒烟失败」）。改显式无 BOM UTF-8 读写（`[IO.File]`，5.1/7 同语义）。
+  4. **三处文件服务改流式**（http.ts sendFile 含 Range 分支 / pose.ts sendPoseFile / static.ts）——
+     参照是 FileResponse 流式；整文件 `readFileSync` 让 MB 级视频 / GLB / 前端 chunk 每发钉满内存
+     并阻塞事件循环。改 `createReadStream`（Content-Length / 206 手工对齐，字节口径不变）。
+  5. **resolvePython 补 `NEO_STUDIO_PYTHON` 环境变量层**（engine_link.ts）—— 文档（RUNTIME /
+     engine_gaps）与 dev-web.ps1 都还认这枚钉，宿主不认 = 照文档钉解释器的用户吃 engine_import_failed。
+     与旧壳同语义：设了就用，bogus 路径显式失败不静默回落。
+  6. **studio/RUNTIME.md 整篇重写** —— 旧文仍把已退役的 pytest 套件（314 passed 基线 / basetemp 沙箱）、
+     壳 `resolve_python` 链、`neostudio.launcher` 入口当现行口径；按 Node 宿主现实重写（工具链 / 解释器 /
+     测试 / 根搬运 / P0 冒烟 / 端口表 / 构建耗时）。
+  7. **build.ps1 node 能力闸** —— 随包 node.exe 前拿打包机这枚 node 实测 `require('node:sqlite')`
+     （版本号对照表会漂，能力不会）；载不动 = throw，不静默产出一个起不来的便携包。
+  8. **build.ps1 依赖无条件 `npm ci`**（web + host）—— 存在性门控 + `npm install` 会改写被跟踪的
+     package-lock.json，且 host/dist 可能对着旧 node_modules 构建、随包却是 npm ci 新树（包内版本偏斜）。
+  9. **p0_smoke trap 兜底** —— 指针恢复只在 `$stop`；未处理终止错误（ErrorActionPreference=Stop）
+     会绕过恢复留下污染指针 + 孤儿宿主。trap 任何错误路径都走 `$stop`。
+  10. **node 探测路径与壳对齐**（dev-web.ps1 / p0_smoke.ps1）—— 脚本探仓库根 `runtime/`、壳探
+      `<安装目录>/runtime/`（dev = `studio/runtime/`）；统一到壳的口径。
+  11. **caps ffmpeg 探测缓存收口**（caps.ts / preview.ts）—— 参照 lru_cache 语义；caps.ts 自持缓存
+      （caps/info 每请求一发不再重跑全 PATH 扫描），preview.ts 删自带 exeCache 改转出 caps 那枚。
+  12. **studio.device 死管道删除**（kernel/studio.ts / host.ts）—— 只写不读（引擎设备走 host.ts 局部
+      变量），「批次 7 消费」注释过期。
+  13. **死导出清理 ×11**：geometryPath / StartupStage / resetCpuState / resetFfmpegCache / isInstalled /
+      hasKey / REVERSE_TASKS / TAG_CHARACTER_SHEET / COVER_SIZE / VIRTUAL_DIR_IDS / CHUNK_SIZE
+      （逐一全仓 grep 验证零引用后删）；**RANDOM_MAX 不删反接**——随机路由硬编码 16，改吃常量（防漂移）。
+  14. **gpu-deps.txt 头注 + engine_gaps.md §4b 收口** —— 三处→两处、pytest 判据引用、壳解释器链
+      描述按 Node 宿主现实改写（resolve_node / resolvePython / applyEngineEnv / cacheCandidates）。
+  另：**parity 台架退役后不可复跑**（参照栈 studio/app 已删 —— 计划注记的既定结局）；studio/README
+  的 parity 行改为自含说明（仅留档，日常判据 = vitest + 三条冒烟），最后一次全绿报告（90/91 + 0 意外）在案。
+- **判据结果**：vitest **337/337**（31 文件，含新增闸门判据）、`tsc --noEmit` 零错、
+  **三条冒烟全绿**（web=0 · m9=0 · pair=0：流式直链 / uploads 201 / 配对 14 项全过，
+  GPU 出图 8 条按设计自动跳过）、**p0_smoke PASS**（指针守卫实证：跑后 `%APPDATA%` 指针已删净、
+  引擎残留 0 —— 引擎子进程随宿主死，重复轨的孤儿进程假设实证排除）、`check_deps_sync.py` exit 0、
+  三枚 PS 脚本解析零错 + p0_smoke 纯 ASCII/无 BOM 体检过 + build/dev-web BOM 保持、cargo check 干净。
+- **产物文件**：`studio/host/src/**`（13 文件）+ `tests/routes.test.ts` + `studio/scripts/{p0_smoke,dev-web}.ps1` +
+  `studio/packaging/build.ps1` + `studio/RUNTIME.md` + `studio/README.md` + `studio/docs/engine_gaps.md` +
+  `constraints/gpu-deps.txt`（26 文件）。
+- **下一步**：分支可合回主干（计划唯一合入判据满足 + 审查收口，合入由用户拍板）；
+  导演页（前置 = 引擎锚点原语 E1）仍是不开工项。
 ---
 ## 2026-12-13 · studio 阶段 2 收口：Node 宿主转正为唯一后端，Python 栈退役（分支 feat/studio-node-host）
 

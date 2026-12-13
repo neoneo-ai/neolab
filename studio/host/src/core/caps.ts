@@ -166,8 +166,18 @@ function strictInt(value: unknown): number | null {
  * 本机 ffmpeg 在哪：PATH 上那份优先，没有就吃仓库 .venv 里 imageio-ffmpeg 自带的
  * 二进制（与参照实现同一份文件，只是不经 Python import）。认不到给空串 ——
  * `caps.features.ffmpeg` 据此翻，前端据此不铺预览位。
+ *
+ * **探测一次缓存一辈子**（参照实现 lru_cache(maxsize=1) 同口径）：caps / info 每请求
+ * 都发这一发，全 PATH 扫描 × PATHEXT 不该每发重跑；preview 侧直接吃这一枚（不再各缓存一份）。
  */
+let exeCache: string | null = null
+
 export function ffmpegExe(): string {
+  if (exeCache === null) exeCache = probeFfmpegExe()
+  return exeCache
+}
+
+function probeFfmpegExe(): string {
   const onPath = findExecutable('ffmpeg')
   if (onPath) return onPath
   const venv = path.resolve(paths.installRoot(), '..', '.venv')

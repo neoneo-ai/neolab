@@ -13,7 +13,7 @@ import * as files from '../core/files.ts'
 import * as fsutil from '../core/fsutil.ts'
 import * as media from '../core/media.ts'
 import {
-  LINES_LIMIT_MAX, PREVIEW_MAX_NAMES, PromptError, coverOf, deletePrompt,
+  LINES_LIMIT_MAX, PREVIEW_MAX_NAMES, RANDOM_MAX, PromptError, coverOf, deletePrompt,
   listPromptEntries, migratePrompts, poolCounts, poolDir, poolOfPrompt,
   promptPreviewTexts, promptsRoot, readPromptText, resolvePromptFile,
   sampleRuntimePrompts, savePrompt, setPromptCover, splitLines,
@@ -127,7 +127,7 @@ export const promptsPlugin = {
       // 这一条的坏体照参照实现吞掉当空对象（骰子不该因请求体炸）
       const body = jsonBodyOrNull(req) ?? {}
       const countRaw = strictInt(body.count ?? 1) ?? 1
-      const count = Math.max(1, Math.min(countRaw || 1, 16))
+      const count = Math.max(1, Math.min(countRaw || 1, RANDOM_MAX))
       const kind = String(body.kind ?? '').trim().toLowerCase()
       sendJson(reply, { success: true, texts: sampleRuntimePrompts(count, kind) })
     })

@@ -61,7 +61,9 @@ pwsh -File scripts\dev-web.ps1 -Stop           # 收摊（含端口顺延的孤�
 
 cd host && npm test               # 宿主单测（vitest；判据文件见 host/tests）
 cd host && npm run typecheck      # 宿主类型判据（tsc --noEmit）
-cd host && node scripts\parity.mjs  # 双栈对照台架（需要退役前的 Python 参照栈，见下）
+cd host && node scripts\parity.mjs  # 双栈对照台架：需要退役前的 studio/app Python 参照栈，
+                                   # 阶段 2 退役后跑不起来 —— 仅留档（最后一次全绿 90/91 + 0 意外，
+                                   # 报告与账目见 PROGRESS.md 迁移进度板；日常判据 = vitest + 三条冒烟）
 npm --prefix web run test:js     # 前端判据（判据文件见 web/tests/js）
 powershell -File packaging\build.ps1
 ```

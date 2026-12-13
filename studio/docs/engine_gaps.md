@@ -61,17 +61,18 @@
 - 老毛病：设置页能写 `model_root` / `engine_repo` / `python` 到 `studio_config.json`，
   读侧只认环境变量与写死默认（`paths.py` 的 `os.environ.get(...)` + `lib.rs` 里一条写死的解释器路径），
   于是「填了不生效、不填就撞默认」，界面还把它显示成用户钉的。
-- 现口径（两侧同一条链，`paths._resolve_root` ↔ `lib.rs::resolve_root`）：
+- 现口径（阶段 2 后宿主与壳同一条链，`paths.resolveRoot` ↔ `lib.rs::resolve_root`）：
   **环境变量 > 设置键 > 探测 > 本机默认**；
   - 引擎仓库根的探测两级：随包 `<安装目录>/engine` → 安装目录同级 `engine`（开发形态 = monorepo `neolab/engine`）→ `DEFAULT_ENGINE_LAB`；
-  - 引擎包目录 = `<仓库根>/src`（`paths.engine_src_root()`，`engine_link` 的 `sys.path` 吃这一发）；
-  - 解释器（桌面壳）：环境变量 `NEO_STUDIO_PYTHON` → 设置 `python` → `<安装目录>/.venv` → PATH 的 `python`；
+  - 引擎包目录 = `<仓库根>/src`（`paths.engineSrcRoot()`，引擎子进程的 `--src` 参数吃这一发）；
+  - Node 运行时（桌面壳 `resolve_node`）：环境变量 `NEO_STUDIO_NODE` → 设置 `node` → `<安装目录>/runtime/node.exe` → PATH 的 `node`；
+  - 引擎解释器（宿主 `engine_link.resolvePython`）：环境变量 `NEO_STUDIO_PYTHON` → 设置 `python` → 仓库根 `.venv` → PATH；
     **不再写死任何机器上的绝对路径**，本机 dev 那一条写进 `data/configs/studio_config.json` 的 `python`。
-- 生效根在 **import 引擎之前** 由 `paths.apply_engine_env()` 落进 `NEO_MODEL_ROOT` / `NEO_ENGINE_CACHE`
-  （引擎 `registry.py` 是 import 期读 env 的，晚一步就装配不到）；这一发只是搬运，来源上报仍报真正那一层。
-- 签名缓存的**落点与清缓存候选是同一份**：`model_families._cache_candidates()` 第一项就是
-  `paths.family_cache_path()`（`<数据根>/cache/engine_model_families.json`，引擎读 `NEO_ENGINE_CACHE`
-  写的正是这一发），其余三份相对路径（进程 CWD / 安装根 / 引擎仓库根）是历史遗留，逐份清 ——
+- 生效根在 **拉起引擎子进程之前** 由 `paths.applyEngineEnv()` 落进 `NEO_MODEL_ROOT` / `NEO_ENGINE_CACHE`
+  （引擎是 import 期读 env 的，晚一步就装配不到）；这一发只是搬运，来源上报仍报真正那一层。
+- 签名缓存的**落点与清缓存候选是同一份**：`model_families.cacheCandidates()` 第一项就是
+  `paths.familyCachePath()`（`<数据根>/cache/engine_model_families.json`，引擎读 `NEO_ENGINE_CACHE`
+  写的正是这一发），其余相对路径候选（进程 CWD / 安装根 / 引擎仓库根）是历史遗留，逐份清 ——
   旧实现只清 import 侧那一份，等于「重扫了但什么都没变」。
 - 启动期 import 预算（引擎侧，2026-12-02）：`families/minimaxh3.py` 的官方 modular 件从模块顶部挪进
   函数内惰性 import —— 同机同解释器同模型根、`git worktree` 取 HEAD 逐位对照：

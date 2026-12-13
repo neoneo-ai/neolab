@@ -343,11 +343,6 @@ export function cpuSample(now?: number): { util_pct: number | null; cores: numbe
   return cpuPayload(util)
 }
 
-/** 清采样基线（判据用：模块级状态不该跨用例串味）。 */
-export function resetCpuState(): void {
-  cpuLast = null
-}
-
 // ---------------- 响应体 ----------------
 
 export interface MemoryPayload {

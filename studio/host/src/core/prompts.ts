@@ -727,8 +727,11 @@ export function savePrompt(name: unknown, text: unknown, source = 'custom'): Rec
   if (!body) {
     throw new PromptError('提示词正文是空的', 400, 'prompts_text_empty')
   }
-  if (body.length > PROMPT_TEXT_MAX) {
-    throw new PromptError(`提示词正文超过 ${PROMPT_TEXT_MAX} 字上限（当前 ${body.length} 字）`, 413, 'prompts_text_too_large')
+  // 参照实现钳位用 Python len(body) = 码点；body.length 是 UTF-16 单元，emoji / 扩展汉字
+  // 一个字算两 —— 用 fsutil.cpLen 同口径（本文件其余钳位走 cpSlice，同一把尺）。
+  const bodyLen = fsutil.cpLen(body)
+  if (bodyLen > PROMPT_TEXT_MAX) {
+    throw new PromptError(`提示词正文超过 ${PROMPT_TEXT_MAX} 字上限（当前 ${bodyLen} 字）`, 413, 'prompts_text_too_large')
   }
   const pool = (SAVE_SOURCES as readonly string[]).includes(source) ? 'custom' : ''
   if (!pool) {

@@ -29,22 +29,19 @@ Write-Host "== 仓库根：$root" -ForegroundColor Cyan
 
 if (-not $SkipFrontend) {
     Write-Host "== 1/4 前端 + 宿主构建（web -> web/dist；host -> host/dist）" -ForegroundColor Cyan
-    if (-not (Test-Path -LiteralPath (Join-Path $root "web/node_modules"))) {
-        Write-Host "  web/node_modules 不在：先 npm ci" -ForegroundColor Yellow
-        Push-Location (Join-Path $root "web")
-        npm ci
-        if ($LASTEXITCODE -ne 0) { Pop-Location; throw "前端依赖安装失败" }
-        Pop-Location
-    }
+    # 无条件 npm ci（不做「node_modules 在就跳过」的存在性门控）：lock 漂移当场报错、
+    # 绝不改写被跟踪的 package-lock.json，也避免 host/dist 对着旧 node_modules 构建、
+    # 随包却是 npm ci 新树 —— 同一个包里两份版本。
+    Push-Location (Join-Path $root "web")
+    npm ci
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "前端依赖安装失败" }
+    Pop-Location
     npm --prefix web run build
     if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
-    if (-not (Test-Path -LiteralPath (Join-Path $root "host/node_modules"))) {
-        Write-Host "  host/node_modules 不在：先 npm install" -ForegroundColor Yellow
-        Push-Location (Join-Path $root "host")
-        npm install
-        if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主依赖安装失败" }
-        Pop-Location
-    }
+    Push-Location (Join-Path $root "host")
+    npm ci
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主依赖安装失败" }
+    Pop-Location
     Push-Location (Join-Path $root "host")
     npm run build
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主构建失败" }
@@ -93,12 +90,19 @@ Copy-Item -LiteralPath (Join-Path $root "host/dist") -Destination (Join-Path $ho
 Remove-Item -LiteralPath $stage -Recurse -Force
 Write-Host "  宿主：host/（dist + 生产 node_modules）已随包" -ForegroundColor Green
 
-# runtime/：Node 运行时（壳的 resolve_node 探测链认 exe 旁 runtime/node.exe；宿主 engines 要求 >=22）。
+# runtime/：Node 运行时（壳的 resolve_node 探测链认 exe 旁 runtime/node.exe）。
+# 能力闸而不是版本号闸：宿主硬依赖 node:sqlite（task_center），22.5 起存在、22.13/23.4 起免旗标 ——
+# 直接拿打包机这枚 node 试载，载不动就不许随包（版本号对照表会漂，能力不会）。
 $nodeSrc = (Get-Command node -ErrorAction SilentlyContinue).Source
-if (-not $nodeSrc) { throw "打包机 PATH 上没有 node —— 装 Node 22+ 再打包" }
+if (-not $nodeSrc) { throw "打包机 PATH 上没有 node —— 装 Node 22.13+ 再打包" }
+$nodeVer = (& $nodeSrc --version).Trim()
+& $nodeSrc -e "require('node:sqlite')" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    throw "打包机 node（$nodeVer）用不了 node:sqlite —— 宿主要 Node 22.13+/23.4+，换运行时再打包"
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $portable "runtime") | Out-Null
 Copy-Item -LiteralPath $nodeSrc -Destination (Join-Path $portable "runtime/node.exe") -Force
-Write-Host ("  运行时：runtime/node.exe（" + (node --version) + "）已随包") -ForegroundColor Green
+Write-Host ("  运行时：runtime/node.exe（" + $nodeVer + "，node:sqlite 能力闸过）已随包") -ForegroundColor Green
 
 # web/dist：前端产物（Node 宿主按 <安装目录>/web/dist 提供页面）
 New-Item -ItemType Directory -Force -Path (Join-Path $portable "web") | Out-Null

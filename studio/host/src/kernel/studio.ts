@@ -21,8 +21,6 @@ export interface StudioKernelConfig {
   port?: number
   /** 桌面壳下发的握手 token；缺省自建（参照实现 `token or handoff.new_token()` 同口径）。 */
   token?: string
-  /** 引擎设备档（批次 7 engine_link 消费；先收着不消费）。 */
-  device?: string
 }
 
 // 非回环对端必须带 token 的两类路径（参照实现 service.py 的 API_PATHS）。
@@ -74,8 +72,6 @@ export class StudioService extends Service {
   /** 实际监听地址 / 端口：配对路由与直链拼址读这两枚（launcher 探测顺延后交进来）。 */
   host: string
   port: number
-  /** 引擎设备档：批次 7 消费。 */
-  device: string
   /** 一次性配对令牌仓库（进程内，重启即失效 —— 配对本来就是即时动作）。 */
   readonly pairing: PairingStore
 
@@ -86,7 +82,6 @@ export class StudioService extends Service {
     this.host = config.host ?? '127.0.0.1'
     this.port = config.port ?? 0
     this.token = config.token || handoff.newToken()
-    this.device = config.device ?? 'cuda'
     this.pairing = new PairingStore()
     this.http = new HttpApi()
     // Fastify 生命周期挂进 fiber 的 effect：内核卸载时收服务，不留半个监听。

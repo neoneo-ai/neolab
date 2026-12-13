@@ -112,11 +112,6 @@ export function distSource(root: string | null): string {
   return same ? 'data' : 'package'
 }
 
-/** 姿势包在不在（能力闸门 `caps.features.pose_3d` 的唯一判据，不发网络请求）。 */
-export function isInstalled(): boolean {
-  return distRoot() !== null
-}
-
 /** 素体在不在：入口页在而 `models/` 空的安装，页面出画布但挂不出人。 */
 export function modelsPresent(root: string | null): boolean {
   if (root === null) return false
@@ -220,7 +215,8 @@ function sendPoseFile(reply: FastifyReply, target: string, ctype: string, cacheC
     .header('Accept-Ranges', 'bytes')
     .header('Last-Modified', new Date(stat.mtimeMs).toUTCString())
     .type(ctype)
-    .send(fs.readFileSync(target))
+    // 流式：模型 .glb 是几十 MB 级，整文件缓冲进内存会把事件循环钉住（sendFile 同口径）。
+    .send(fs.createReadStream(target))
 }
 
 /**
