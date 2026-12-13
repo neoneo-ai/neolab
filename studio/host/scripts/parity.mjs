@@ -102,10 +102,17 @@ async function fetchJson(base, method, routePath, body, timeoutMs = 15000) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     })
-    const text = await res.text()
+    const buf = Buffer.from(await res.arrayBuffer())
     let json = null
-    try { json = JSON.parse(text) } catch { /* 非 JSON 体：按文本比 */ }
-    return { status: res.status, json, text, headers: res.headers }
+    try { json = JSON.parse(buf.toString('utf8')) } catch { /* 非 JSON 体：按字节比 */ }
+    return {
+      status: res.status,
+      json,
+      text: buf.toString('utf8'),
+      buf,
+      ctype: res.headers.get('content-type') || '',
+      headers: res.headers,
+    }
   } finally {
     clearTimeout(timer)
   }
@@ -133,9 +140,11 @@ function makeNormalizer(refData, nodeData, refPort, nodePort) {
     variants.push([win, tag], [posix, tag], [win.toUpperCase(), tag], [posix.toUpperCase(), tag])
   }
   const VOLATILE_KEYS = new Set(['elapsed_ms'])
+  // 握手 token 是随机会话密钥（每次启动重新生成）：设计上就不跨栈相等，归一时整枚剥掉。
+  const TOKEN_RE = /&neo_token=[0-9a-f]{8,}/g
   const walk = (value, key) => {
     if (typeof value === 'string') {
-      let out = value
+      let out = value.replace(TOKEN_RE, '')
       for (const [from, to] of variants) {
         while (out.includes(from)) out = out.replace(from, to)
       }
@@ -234,6 +243,32 @@ function shapeCheck(refValue, nodeValue) {
   return problems
 }
 
+// ---------------- 夹具：两栈同一份文件（mtime 钉死，秒级字段无跨栈竞态） ----------------
+
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+const FIXED_MTIME = new Date(Date.UTC(2026, 0, 1))
+
+function writeFixtures(dataDir) {
+  const out = path.join(dataDir, 'output')
+  const input = path.join(dataDir, 'input')
+  const sub = path.join(out, '子目录')
+  fs.mkdirSync(sub, { recursive: true })
+  fs.mkdirSync(input, { recursive: true })
+  const files = [
+    [path.join(out, '样本.png'), PNG_1X1],
+    [path.join(out, '样本.json'), Buffer.from('{}')],
+    [path.join(out, 'notes.txt'), Buffer.from('笔记内容', 'utf8')],
+    [path.join(sub, 'a.png'), PNG_1X1],
+    [path.join(input, '素材.png'), PNG_1X1],
+    [path.join(input, '说明.txt'), Buffer.from('说明内容', 'utf8')],
+  ]
+  for (const [p, buf] of files) fs.writeFileSync(p, buf)
+  for (const [p] of files) fs.utimesSync(p, FIXED_MTIME, FIXED_MTIME)
+}
+
 // ---------------- 探针清单 ----------------
 
 /**
@@ -325,6 +360,33 @@ const PROBES = [
   { name: 'prompts-random', method: 'POST', path: '/studio/prompts/random', body: { count: 2 }, mode: 'strict' },
   { name: 'prompts-cover-404', method: 'GET', path: '/studio/prompts/cover?name=测试', mode: 'strict' },
   { name: 'prompts-delete', method: 'POST', path: '/studio/prompts/delete', body: { name: '测试' }, mode: 'strict' },
+  // 批 4：素材库 / 云端根。夹具在探针前写进两栈数据根（mtime 钉死，秒级字段无跨栈竞态）。
+  { name: 'media-roots', method: 'GET', path: '/studio/media/roots', mode: 'strict' },
+  { name: 'media-dirs', method: 'GET', path: '/studio/media/dirs', mode: 'strict' },
+  { name: 'media-tree-output', method: 'GET', path: '/studio/media/tree?id=output', mode: 'strict' },
+  { name: 'media-list-output', method: 'GET', path: '/studio/media/list?id=output', mode: 'strict' },
+  { name: 'media-list-gallery', method: 'GET', path: '/studio/media/list?id=gallery', mode: 'strict' },
+  { name: 'media-list-input', method: 'GET', path: '/studio/media/list?id=input', mode: 'strict' },
+  { name: 'media-kind-material', method: 'GET', path: '/studio/media/kind?tab=material&kind=image', mode: 'strict' },
+  { name: 'media-kind-output', method: 'GET', path: '/studio/media/kind?tab=output', mode: 'strict' },
+  { name: 'media-asset-file', method: 'GET', path: '/studio/media/asset?id=output/样本.png&mode=file', mode: 'binary' },
+  { name: 'media-asset-thumb', method: 'GET', path: '/studio/media/asset?id=output/样本.png&mode=thumb&w=320', mode: 'ctype' },
+  { name: 'media-asset-text', method: 'GET', path: '/studio/media/asset?id=output/notes.txt&mode=text', mode: 'strict' },
+  { name: 'media-asset-thumb-txt', method: 'GET', path: '/studio/media/asset?id=output/notes.txt&mode=thumb', mode: 'strict' },
+  { name: 'media-asset-mode-missing', method: 'GET', path: '/studio/media/asset?id=output/样本.png', mode: 'strict' },
+  { name: 'media-asset-bad-id', method: 'GET', path: '/studio/media/asset?id=bogus/x&mode=file', mode: 'strict' },
+  { name: 'cloud-status', method: 'GET', path: '/studio/cloud/status', mode: 'strict' },
+  // 云端网络腿批次 5 才接：参照栈打真云端，Node 栈按「缓存为准」显式报 offline —— 按预期差异记账。
+  { name: 'cloud-list', method: 'GET', path: '/studio/media/list?id=cloud', mode: 'status', expected: true },
+  { name: 'prompts-mirror', method: 'POST', path: '/studio/prompts/mirror', body: {}, mode: 'status', expected: true },
+  { name: 'cloud-refresh', method: 'POST', path: '/studio/cloud/refresh', body: {}, mode: 'status', expected: true },
+  // 变动探针放最后（take 复制进 input、delete 删 notes.txt）：上面的只读探针都跑完了。
+  {
+    name: 'media-take', method: 'POST', path: '/studio/media/take',
+    body: { id: 'output/样本.png' }, mode: 'strict',
+    deviation: ['modified'], // 复制时刻是那一发的 now
+  },
+  { name: 'media-delete', method: 'POST', path: '/studio/media/delete', body: { id: 'output/notes.txt' }, mode: 'strict' },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
     // frames_grid_note / nodes_unsupported 只在「引擎就绪档」出现：参照栈探针时刻的
@@ -334,7 +396,9 @@ const PROBES = [
   },
   {
     name: 'info', method: 'GET', path: '/studio/info', mode: 'strict',
-    deviation: ['engine_ready', 'engine_unavailable', 'engine_state', 'engine_stage', 'caps'],
+    // cloud 子树按偏差记账：参照栈在 cloud-list / mirror 探针里联网写了缓存，
+    // Node 栈批次 5 前是「缓存为准」—— 批次 5 接上网络腿后把 cloud 从偏差清单摘掉。
+    deviation: ['engine_ready', 'engine_unavailable', 'engine_state', 'engine_stage', 'caps', 'cloud'],
   },
   { name: 'memory', method: 'GET', path: '/studio/memory', mode: 'shape' },
   {
@@ -354,8 +418,19 @@ const PROBES = [
 
 async function runProbe(probe, refBase, nodeBase, normalize) {
   const started = Date.now()
-  const refRes = await fetchJson(refBase, probe.method, probe.path, probe.body)
-  const nodeRes = await fetchJson(nodeBase, probe.method, probe.path, probe.body)
+  let refRes
+  let nodeRes
+  try {
+    refRes = await fetchJson(refBase, probe.method, probe.path, probe.body)
+    nodeRes = await fetchJson(nodeBase, probe.method, probe.path, probe.body)
+  } catch (exc) {
+    // 单发探针自身炸了（连接断 / 超时）：记账为 probe-error，不炸整场台架
+    return {
+      name: probe.name, method: probe.method, path: probe.path, mode: probe.mode,
+      expected: probe.expected === true, status: 'probe-error',
+      error: String(exc instanceof Error ? exc.message : exc), ms: Date.now() - started,
+    }
+  }
   const entry = {
     name: probe.name, method: probe.method, path: probe.path, mode: probe.mode,
     expected: probe.expected === true,
@@ -365,6 +440,26 @@ async function runProbe(probe, refBase, nodeBase, normalize) {
     entry.status = refRes.status === nodeRes.status ? 'status-match' : 'status-diff'
     entry.refBody = refRes.json ?? refRes.text
     entry.nodeBody = nodeRes.json ?? nodeRes.text
+    return entry
+  }
+  if (probe.mode === 'binary') {
+    // 原文件直链：两栈喂的是同一份字节 —— 状态 + 字节 + 内容类型全等才算对齐
+    const same = refRes.status === nodeRes.status
+      && refRes.buf.equals(nodeRes.buf)
+      && refRes.ctype === nodeRes.ctype
+    entry.status = same ? 'match' : 'diff'
+    if (!same) {
+      entry.detail = `status ${refRes.status}/${nodeRes.status} bytes ${refRes.buf.length}/${nodeRes.buf.length} ctype ${refRes.ctype}/${nodeRes.ctype}`
+    }
+    return entry
+  }
+  if (probe.mode === 'ctype') {
+    // 出图腿（Pillow vs sharp 编码字节必然不同）：状态 + 内容类型对齐即过
+    const same = refRes.status === nodeRes.status && refRes.ctype === nodeRes.ctype
+    entry.status = same ? 'match' : 'diff'
+    if (!same) {
+      entry.detail = `status ${refRes.status}/${nodeRes.status} ctype ${refRes.ctype}/${nodeRes.ctype}`
+    }
     return entry
   }
   if (refRes.status !== nodeRes.status) {
@@ -492,7 +587,10 @@ async function main() {
   try {
     await waitForVersion(refBase, 90_000, '参照栈')
     await waitForVersion(nodeBase, 60_000, 'Node 栈')
-    console.log('两栈就绪，开始探针…')
+    // 夹具写进两栈数据根：素材库 / 直链探针吃同一份字节、同一个 mtime
+    writeFixtures(refData)
+    writeFixtures(nodeData)
+    console.log('夹具已写进两栈（mtime 钉死 2026-01-01），开始探针…')
 
     const normalize = makeNormalizer(refData, nodeData, refPort, nodePort)
     for (const probe of PROBES) {
@@ -575,7 +673,8 @@ async function main() {
         console.log(`  - ${entry.name}: ${entry.status}`
           + (entry.diff ? ` ${JSON.stringify(entry.diff.slice(0, 5))}` : '')
           + (entry.problems ? ` ${entry.problems.slice(0, 5).join('; ')}` : '')
-          + (entry.detail ? ` ${entry.detail}` : ''))
+          + (entry.detail ? ` ${entry.detail}` : '')
+          + (entry.error ? ` ${entry.error}` : ''))
       }
     }
     return unexpected.length ? 1 : 0

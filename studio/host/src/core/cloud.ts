@@ -7,14 +7,18 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
+import * as files from './files.ts'
 import * as fsutil from './fsutil.ts'
 import * as paths from './paths.ts'
 
 const INDEX_FILENAME = 'index.json'
 const INDEX_CACHE_NAME = '_index.json'
 const THUMB_DIRNAME = '.thumb'
+const PREVIEW_DIRNAME = '.preview'
 export const TAG_PROMPTS = 'prompts'
 export const TAG_CHARACTER_SHEET = 'character-sheet'
+export const LIST_LIMIT_MAX = 500
 // 主索引里这两个名字是发布产物（缩略图 / 预览），不是一棵可导航的目录。
 const ARTIFACT_DIRS = new Set(['thumbnails', 'previews'])
 
@@ -227,4 +231,265 @@ export function cloudStatusPayload(): Record<string, unknown> {
     cache_dir: paths.cloudDir(),
     sync_interval_hours: fsutil.num(cfg.sync_interval_hours, 24),
   }
+}
+
+// ---------------- 读侧辅助（批次 4：media / prompt_mirror 吃这一份，全部不联网） ----------------
+
+export function revOf(entry: Record<string, unknown>): string {
+  return String(entry.rev ?? entry.generated_at ?? '')
+}
+
+/** `rev`（ISO 串）→ epoch 秒：认不出给 0（卡片不显示时间，不编一个）。
+ *  Date.parse 对 ISO 全家族（含 Z 后缀与无偏移量两种）的认法与 fromisoformat 同口径：
+ *  无偏移量按本地时区、Z 按 UTC —— Python 的 naive timestamp() 也是本地时区。 */
+export function revStamp(rev: unknown): number {
+  const text = String(rev ?? '').trim()
+  if (!text) return 0
+  const parsed = Date.parse(text)
+  if (!Number.isFinite(parsed)) return 0
+  return Math.trunc(parsed / 1000)
+}
+
+/** 云端相对路径 → 可取地址：中文与空格按 OSS 的口径转义，目录分隔符留着。 */
+export function urlFor(cfg: Record<string, unknown>, rel: unknown): string {
+  const clean = String(rel ?? '').replace(/\\/g, '/').replace(/^\/+/, '')
+  return `${baseUrl(cfg)}/${pyQuote(clean, '/~')}`
+}
+
+export function previewCacheDir(): string {
+  const directory = path.join(cloudDir(), PREVIEW_DIRNAME)
+  fs.mkdirSync(directory, { recursive: true })
+  return directory
+}
+
+/** 缩略图缓存落点：键含云端缩略图路径与目录 `rev`，云端重发过的目录自然是新键。 */
+export function thumbPath(thumbRel: string, rev: string): string {
+  const raw = `${thumbRel}|${rev}`
+  return path.join(thumbCacheDir(), `${crypto.createHash('sha1').update(raw, 'utf8').digest('hex').slice(0, 24)}.jpg`)
+}
+
+/** 预览小片的缓存落点：与 thumbPath 同一口径。 */
+export function previewPath(previewRel: string, rev: string): string {
+  const raw = `${previewRel}|${rev}`
+  return path.join(previewCacheDir(), `${crypto.createHash('sha1').update(raw, 'utf8').digest('hex').slice(0, 24)}.mp4`)
+}
+
+/** 已缓存的云端预览小片：没缓存给 None（不触发下载，读侧自己决定要不要联网）。 */
+export function cachedPreview(previewRel: string, rev = ''): string | null {
+  const cache = previewPath(previewRel, rev)
+  try {
+    return fs.statSync(cache).isFile() ? cache : null
+  } catch {
+    return null
+  }
+}
+
+export function thumbOkExt(ext: string): boolean {
+  return fsutil.THUMB_OK_EXT.has(ext)
+}
+
+/** 云端 `type` 优先；认不出按扩展名落回本地那套归类（两边归类本就同源）。 */
+export function itemKind(item: Record<string, unknown>): string {
+  const declared = String(item.type ?? '').trim().toLowerCase()
+  if (declared === 'image' || declared === 'video' || declared === 'audio' || declared === 'text') {
+    return declared
+  }
+  return fsutil.kindOf(path.extname(String(item.filename ?? '')).toLowerCase())
+}
+
+/**
+ * 目录索引里的一条 → 素材行（与本地根那条同形状，直链由 media 层补）。
+ * `w`/`h` 给 0：云端索引没有像素，前端按默认比例铺卡，取到本地后才有真值。
+ */
+export function itemRow(name: string, item: Record<string, unknown>): Record<string, unknown> {
+  const filename = String(item.filename ?? '')
+  const ext = path.extname(filename).toLowerCase()
+  return {
+    id: `cloud/${name}/${filename}`,
+    name: `${name}/${filename}`,
+    basename: filename,
+    kind: itemKind(item),
+    ext,
+    size: Math.trunc(fsutil.num(item.size, 0)),
+    modified: Math.trunc(fsutil.num(item.mtime, 0)),
+    w: 0,
+    h: 0,
+    thumb_ok: thumbOkExt(ext),
+    has_text: Boolean(String(item.txt_content ?? '')),
+    // 发布侧压好预览的才铺预览位：没压的卡片落静封面，不给它留一发注定 404 的请求
+    has_preview: Boolean(String(item.preview ?? '')),
+    cached: cachedFile(name, filename) !== null,
+  }
+}
+
+/** 一层云端清单：云端只有一层目录；条目按 mtime 倒序，分页。 */
+export function listCloud(name: string, data: Record<string, unknown> | null, limit: number, offset: number, kind = ''): Record<string, unknown> {
+  let rows = itemsOf(data).map((item) => itemRow(name, item))
+  rows = rows.filter((row) => row.basename)
+  if (kind) rows = rows.filter((row) => row.kind === kind)
+  rows.sort((a, b) => (b.modified as number) - (a.modified as number))
+  const clampedLimit = Math.max(0, Math.min(limit, LIST_LIMIT_MAX))
+  const clampedOffset = Math.max(0, offset)
+  return {
+    id: `cloud/${name}`,
+    root: 'cloud',
+    path: dirCacheDir(name),
+    dirs: [],
+    total: rows.length,
+    offset: clampedOffset,
+    limit: clampedLimit,
+    items: rows.slice(clampedOffset, clampedOffset + clampedLimit),
+    truncated: clampedOffset + clampedLimit < rows.length,
+  }
+}
+
+/** 云端根那一层：目录卡（计数 / 封面 / 标签 / 本地缓存没缓存），根下没有散文件。 */
+export function rootDirsPayload(index: Record<string, unknown>, token = ''): Record<string, unknown> {
+  const dirs: Array<Record<string, unknown>> = []
+  for (const name of dirsOf(index)) {
+    const entry = dirEntry(index, name)
+    const rev = revOf(entry)
+    let cover = ''
+    let coverUrl = ''
+    const covers = Array.isArray(entry.covers) ? entry.covers : []
+    for (const item of covers) {
+      const filename = item !== null && typeof item === 'object'
+        ? String((item as Record<string, unknown>).filename ?? '')
+        : ''
+      if (!filename) continue
+      cover = `cloud/${name}/${filename}`
+      const thumbRel = String((item as Record<string, unknown>).thumbnail ?? '')
+      if (thumbRel) coverUrl = thumbUrl(thumbRel, rev, token)
+      break
+    }
+    dirs.push({
+      id: `cloud/${name}`,
+      name,
+      kind: 'dir',
+      count: dirCount(index, name),
+      modified: revStamp(rev),
+      cover,
+      cover_url: coverUrl,
+      tags: dirTags(index, name),
+      rev,
+      cached: isFile(dirIndexPath(name)),
+    })
+  }
+  return {
+    id: 'cloud', root: 'cloud', path: cloudDir(),
+    dirs, total: 0, offset: 0, limit: 0,
+    items: [], truncated: false,
+  }
+}
+
+/** 正文取自**手上那份目录索引**：调用方刚 dirIndex 完就用这一条。 */
+export function itemTextIn(data: Record<string, unknown> | null, name: string, filename: string): string {
+  for (const item of itemsOf(data)) {
+    if (String(item.filename ?? '') === filename) return String(item.txt_content ?? '')
+  }
+  throw new CloudError('cloud_item_unknown', `云端目录索引里没有这一条：${name}/${filename}`)
+}
+
+function isFile(p: string): boolean {
+  try {
+    return fs.statSync(p).isFile()
+  } catch {
+    return false
+  }
+}
+
+export interface ErrorShape {
+  status: number
+  payload: Record<string, unknown>
+}
+
+/**
+ * 云端/文件层错误 → 响应形状：状态码在这里定一次，调用方不再各自映射。
+ * 兜底分支的异常类名是 Node 的（Error / TypeError），不是 Python 的类名 —— 只影响文案一格。
+ */
+export function errorShape(exc: unknown): ErrorShape {
+  const fail = (text: string, status: number, code: string): ErrorShape => ({
+    status, payload: { success: false, code, error: text },
+  })
+  if (exc instanceof CloudError) {
+    const status = {
+      cloud_dir_unknown: 404, cloud_item_unknown: 404,
+      cloud_offline: 503, cloud_disabled: 503,
+      cloud_path_forbidden: 403,
+      cloud_download_failed: 502, cloud_download_status: 502,
+      cloud_download_too_large: 413,
+      cloud_index_status: 502, cloud_index_invalid: 502,
+    }[exc.code] ?? 400
+    return fail(exc.message, status, exc.code)
+  }
+  if (exc instanceof files.FileError) {
+    const status = { file_not_found: 404, path_forbidden: 403 }[exc.code] ?? 400
+    return fail(exc.message, status, exc.code)
+  }
+  return fail(`云端素材读取失败：${exc instanceof Error ? exc.constructor.name : 'Error'}: ${String(exc)}`, 500, 'cloud_read_failed')
+}
+
+// ---------------- 网络腿（批次 5 接真取件；批次 4 = 「缓存为准」语义） ----------------
+//
+// 参照实现的这几条是「打云端 → 失败回落缓存 → 没缓存才显式报错」。批次 4 先把
+// **离线回落分支**原样立住：有缓存与参照逐位一致；没缓存显式报 cloud_offline /
+// cloud_download_failed（参照断网时的同一枚码），不假装「暂无数据」。
+// 批次 5 把取件腿接进来后，这里的分支形状不用动。
+
+/** 主索引：批次 4 = 只读缓存那份；没缓存显式报 offline（参照断网分支同码同形）。 */
+export async function mainIndex(_force = false): Promise<Record<string, unknown>> {
+  const cfg = cloudConfig()
+  if (!cfg.enabled || !cfg.index_url) {
+    throw new CloudError('cloud_disabled', '云端素材根未启用（configs/oss_presets.json）')
+  }
+  const cached = mainIndexCached()
+  if (!cached) {
+    throw new CloudError('cloud_offline', '云端索引取不到且本地无缓存：网络腿未接入（批次 5）')
+  }
+  return cached
+}
+
+/** 目录索引：rev 与主索引一致就用缓存；批次 4 没缓存 / 取不到新 rev 都显式报。 */
+export async function dirIndex(name: string, _force = false): Promise<Record<string, unknown>> {
+  const index = await mainIndex()
+  const entry = dirEntry(index, name)
+  if (!Object.keys(entry).length) {
+    throw new CloudError('cloud_dir_unknown', `云端没有这个目录：${name}`)
+  }
+  const cached = fsutil.readJson(dirIndexPath(name), 'cloud dir index')
+  const rev = revOf(entry)
+  if (cached && rev && String(cached.rev ?? '') === rev) return cached
+  if (!cached) {
+    throw new CloudError('cloud_offline',
+      `云端目录索引取不到且本地无缓存：${name}（网络腿未接入（批次 5））`)
+  }
+  // rev 不一致但网络腿未接入：参照实现回落缓存那份（镜像侧据此拒删，口径不断）
+  return cached
+}
+
+/** 云端原文件：已缓存直接给；没缓存显式报下载失败（坐标校验先走，与参照同序）。 */
+export async function ensureFile(name: string, filename: string): Promise<string> {
+  const hit = cachedFile(name, filename)
+  if (hit) return hit
+  // 落点先算：坐标不安全的显式 cloud_path_forbidden（参照实现 _inside 在前、取件在后）
+  inside(cloudDir(), `${name}/${filename}`)
+  throw new CloudError('cloud_download_failed', '云端文件下载失败：网络腿未接入（批次 5）')
+}
+
+/** 云端缩略图：已缓存直接给；没缓存显式报下载失败。 */
+export async function ensureThumb(thumbRel: string, rev = ''): Promise<string> {
+  const cache = thumbPath(thumbRel, rev)
+  if (isFile(cache)) return cache
+  throw new CloudError('cloud_download_failed', '云端缩略图下载失败：网络腿未接入（批次 5）')
+}
+
+/** 云端预览小片：已缓存直接给；云端关了先显式报未启用（与参照同序）。 */
+export async function ensurePreview(previewRel: string, rev = ''): Promise<string> {
+  const cache = previewPath(previewRel, rev)
+  if (isFile(cache)) return cache
+  const cfg = cloudConfig()
+  if (!cfg.enabled) {
+    throw new CloudError('cloud_disabled', '云端素材根未启用（configs/oss_presets.json）')
+  }
+  throw new CloudError('cloud_download_failed', '云端预览下载失败：网络腿未接入（批次 5）')
 }

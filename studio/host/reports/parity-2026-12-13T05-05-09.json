@@ -1,18 +1,215 @@
 {
- "generated_at": "2026-12-13T04:48:48.941Z",
- "smoke": null,
+ "generated_at": "2026-12-13T05:05:09.474Z",
+ "smoke": {
+  "ref": {
+   "label": "ref",
+   "ok": true,
+   "output": "== Web 模式端到端冒烟 ==\r\n  PASS  GET /engine/health 200 + ok + cuda  device=cuda vram=21631MiB\r\n  PASS  GET /engine/manifest 契约键齐  families=['krea2', 'minimax_h3', 'moss', 'qwen21', 'z_image']\r\n  PASS  GET / 静态首页 200 + no-store  bytes=2435\r\n  PASS  GET /startup.html 200（桌面启动页随前端一起构建）\r\n  PASS  GET /studio/info engine_ready  engine=6a93034 model_root=F:\\models\r\n  PASS  GET /studio/settings 默认档  port=8765 theme=dark\r\n  PASS  POST /studio/settings 合并落盘\r\n  PASS  POST /studio/settings 未知键显式拒绝\r\n  PASS  POST /studio/settings 主题回写\r\n  PASS  GET /studio/pair 直链带令牌 + 出码基址可拼令牌  listen=loopback pair_base=http://127.0.0.1:18860/pair\r\n  PASS  POST /engine/uploads 201 + 落盘路径  name=0001-ref_smoke.png\r\n  PASS  GET /studio/outputs 列到刚上传的素材  uploads=3\r\n  PASS  POST /engine/uploads 非白名单类型显式拒绝\r\n  PASS  GET /engine/files/{missing} 404 file_not_found\r\n  PASS  GET /engine/files 越界路径显式拒绝  code=path_forbidden\r\n  PASS  GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流\r\n  PASS  POST /engine/image/generate 未知字段显式拒绝\r\n  PASS  POST /engine/image/generate 视频家族出图 = capability_unsupported  msg=minimax_h3 是 video 家族，不接受出图请求（视频走 /e\r\n  PASS  GET /studio/caps 能力闸门带自述  frames_grid=17n+5\r\n  PASS  GET /studio/home/layout 缺文件回落空版式\r\n  PASS  POST /studio/home/layout 归一化落盘  custom=[{'id': 'c1', 'section': '', 'title': '卡', 'sub': '', 'icon': '', 'target': 'url', 'value': '', 'url': ''}]\r\n  PASS  POST /studio/home/layout/reset 回默认版式\r\n  PASS  POST /studio/canvas/project 新建 + 视口钳制  id=canvas-1a26dcbb0d1\r\n  PASS  GET /studio/canvas/project 读回钳制后的视口  viewport={'x': 1.0, 'y': 2.0, 'k': 5.0}\r\n  PASS  GET /studio/canvas/project 非法 id 显式拒绝\r\n  PASS  POST /studio/canvas/delete 单条删除\r\n  PASS  GET /studio/media/roots 四棵根（gallery / output / input / cloud）  roots=['gallery', 'output', 'input', 'cloud']\r\n  PASS  GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）  status=200 items=4\r\n  PASS  GET /studio/media/asset?mode=thumb 出 JPEG  status=200 bytes=634\r\n  PASS  GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）  status=400 code=media_mode_required\r\n  PASS  GET /studio/media/asset 越界 id 显式拒绝  status=400 code=media_id_invalid\r\n  PASS  POST /studio/recipes/list 通\r\n  PASS  POST /studio/recipes/save 时长钳进边界\r\n  PASS  POST /studio/recipes/delete 通\r\n  PASS  POST /studio/prompts/list 通\r\n  PASS  POST /studio/prompts/load 穿越名显式拒绝\r\n\r\n结果：全部通过\r\n",
+   "checks": [
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/health 200 + ok + cuda"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/manifest 契约键齐"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET / 静态首页 200 + no-store"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /startup.html 200（桌面启动页随前端一起构建）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/info engine_ready"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/settings 默认档"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 合并落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 未知键显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 主题回写"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/pair 直链带令牌 + 出码基址可拼令牌"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/uploads 201 + 落盘路径"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/outputs 列到刚上传的素材"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/uploads 非白名单类型显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/files/{missing} 404 file_not_found"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/files 越界路径显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/image/generate 未知字段显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/image/generate 视频家族出图 = capability_unsupported"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/caps 能力闸门带自述"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/home/layout 缺文件回落空版式"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/home/layout 归一化落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/home/layout/reset 回默认版式"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/canvas/project 新建 + 视口钳制"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/canvas/project 读回钳制后的视口"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/canvas/project 非法 id 显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/canvas/delete 单条删除"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/roots 四棵根（gallery / output / input / cloud）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset?mode=thumb 出 JPEG"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset 越界 id 显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/list 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/save 时长钳进边界"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/delete 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/prompts/list 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/prompts/load 穿越名显式拒绝"
+    }
+   ],
+   "crashed": false
+  },
+  "node": {
+   "label": "node",
+   "ok": false,
+   "output": "== Web 模式端到端冒烟 ==\r\n  FAIL  GET /engine/health 200 + ok + cuda  device=None vram=NoneMiB\r\n  FAIL  GET /engine/manifest 契约键齐  families=[]\r\n  PASS  GET / 静态首页 200 + no-store  bytes=2435\r\n  PASS  GET /startup.html 200（桌面启动页随前端一起构建）\r\n  FAIL  GET /studio/info engine_ready  engine=6a93034 model_root=F:\\models\r\n  PASS  GET /studio/settings 默认档  port=8765 theme=dark\r\n  PASS  POST /studio/settings 合并落盘\r\n  PASS  POST /studio/settings 未知键显式拒绝\r\n  PASS  POST /studio/settings 主题回写\r\n\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\studio\\scripts\\smoke_web.py\", line 266, in <module>\r\n    sys.exit(main())\r\n             ~~~~^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\scripts\\smoke_web.py\", line 138, in main\r\n    status == 200 and \"neo_token=\" in body.get(\"direct_url\", \"\")\r\n                                      ^^^^^^^^\r\nAttributeError: 'bytes' object has no attribute 'get'\r\n",
+   "checks": [
+    {
+     "verdict": "FAIL",
+     "name": "GET /engine/health 200 + ok + cuda"
+    },
+    {
+     "verdict": "FAIL",
+     "name": "GET /engine/manifest 契约键齐"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET / 静态首页 200 + no-store"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /startup.html 200（桌面启动页随前端一起构建）"
+    },
+    {
+     "verdict": "FAIL",
+     "name": "GET /studio/info engine_ready"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/settings 默认档"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 合并落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 未知键显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 主题回写"
+    }
+   ],
+   "crashed": true
+  }
+ },
  "stacks": {
   "ref": {
    "base": "http://127.0.0.1:18860",
    "port": 18860,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-48-48-BxF70S\\ref-data",
-   "pid": 16244
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-05-09-ar6tXB\\ref-data",
+   "pid": 30312
   },
   "node": {
    "base": "http://127.0.0.1:18861",
    "port": 18861,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-48-48-BxF70S\\node-data",
-   "pid": 11016
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T05-05-09-ar6tXB\\node-data",
+   "pid": 20948
   }
  },
  "probes": [
@@ -35,7 +232,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 161,
+   "ms": 129,
    "status": "match"
   },
   {
@@ -46,7 +243,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 13,
+   "ms": 14,
    "status": "match"
   },
   {
@@ -68,7 +265,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 10,
+   "ms": 8,
    "status": "match"
   },
   {
@@ -79,7 +276,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 4,
    "status": "match"
   },
   {
@@ -145,7 +342,7 @@
    "expected": false,
    "refStatus": 403,
    "nodeStatus": 403,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -156,7 +353,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 892,
+   "ms": 898,
    "status": "match",
    "deviation": [
     {
@@ -234,7 +431,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 5902,
+   "ms": 5882,
    "status": "match",
    "deviation": [
     {
@@ -18201,7 +18398,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 4,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18239,13 +18436,13 @@
    "deviation": [
     {
      "key": "id",
-     "ref": "canvas-1a26dbb8afa",
-     "node": "canvas-1a26dbb8afb"
+     "ref": "canvas-1a26dca8102",
+     "node": "canvas-1a26dca8104"
     },
     {
      "key": "updated",
-     "ref": 1797137337.08234,
-     "node": 1797137337.084
+     "ref": 1797138317.5709267,
+     "node": 1797138317.572
     }
    ]
   },
@@ -18257,7 +18454,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 8,
+   "ms": 9,
    "status": "match"
   },
   {
@@ -18268,13 +18465,13 @@
    "expected": false,
    "refStatus": 201,
    "nodeStatus": 201,
-   "ms": 8,
+   "ms": 7,
    "status": "match",
    "deviation": [
     {
      "key": "skill.modified",
-     "ref": 1797137337,
-     "node": 1797137337
+     "ref": 1797138317,
+     "node": 1797138317
     }
    ]
   },
@@ -18291,8 +18488,8 @@
    "deviation": [
     {
      "key": "skill.modified",
-     "ref": 1797137337,
-     "node": 1797137337
+     "ref": 1797138317,
+     "node": 1797138317
     }
    ]
   },
@@ -18320,8 +18517,8 @@
    "deviation": [
     {
      "key": "recipe.updated",
-     "ref": 1797137337.10668,
-     "node": 1797137337.108
+     "ref": 1797138317.5965493,
+     "node": 1797138317.598
     }
    ]
   },
@@ -18338,8 +18535,8 @@
    "deviation": [
     {
      "key": "recipe.updated",
-     "ref": 1797137337.10668,
-     "node": 1797137337.108
+     "ref": 1797138317.5965493,
+     "node": 1797138317.598
     }
    ]
   },
@@ -18362,7 +18559,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18373,7 +18570,7 @@
    "expected": false,
    "refStatus": 404,
    "nodeStatus": 404,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18384,7 +18581,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 4,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18428,7 +18625,7 @@
    "expected": false,
    "refStatus": 413,
    "nodeStatus": 413,
-   "ms": 2,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -18472,8 +18669,8 @@
        "source": "custom",
        "tags": [],
        "size": 6,
-       "modified": 1797137337,
-       "_mtime": 1797137337,
+       "modified": 1797138317,
+       "_mtime": 1797138317,
        "has_cover": false,
        "cover_v": 0
       }
@@ -18484,8 +18681,8 @@
        "source": "custom",
        "tags": [],
        "size": 6,
-       "modified": 1797137337,
-       "_mtime": 1797137337,
+       "modified": 1797138317,
+       "_mtime": 1797138317,
        "has_cover": false,
        "cover_v": 0
       }
@@ -18512,7 +18709,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -18523,7 +18720,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 3,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18534,7 +18731,7 @@
    "expected": false,
    "refStatus": 404,
    "nodeStatus": 404,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -18549,6 +18746,474 @@
    "status": "match"
   },
   {
+   "name": "media-roots",
+   "method": "GET",
+   "path": "/studio/media/roots",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "media-dirs",
+   "method": "GET",
+   "path": "/studio/media/dirs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "media-tree-output",
+   "method": "GET",
+   "path": "/studio/media/tree?id=output",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "media-list-output",
+   "method": "GET",
+   "path": "/studio/media/list?id=output",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 8,
+   "status": "match"
+  },
+  {
+   "name": "media-list-gallery",
+   "method": "GET",
+   "path": "/studio/media/list?id=gallery",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "media-list-input",
+   "method": "GET",
+   "path": "/studio/media/list?id=input",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "media-kind-material",
+   "method": "GET",
+   "path": "/studio/media/kind?tab=material&kind=image",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "media-kind-output",
+   "method": "GET",
+   "path": "/studio/media/kind?tab=output",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-file",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/样本.png&mode=file",
+   "mode": "binary",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-thumb",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/样本.png&mode=thumb&w=320",
+   "mode": "ctype",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 12,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-text",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/notes.txt&mode=text",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-thumb-txt",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/notes.txt&mode=thumb",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-mode-missing",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/样本.png",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-bad-id",
+   "method": "GET",
+   "path": "/studio/media/asset?id=bogus/x&mode=file",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "cloud-status",
+   "method": "GET",
+   "path": "/studio/cloud/status",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "cloud-list",
+   "method": "GET",
+   "path": "/studio/media/list?id=cloud",
+   "mode": "status",
+   "expected": true,
+   "refStatus": 200,
+   "nodeStatus": 503,
+   "ms": 47,
+   "status": "status-diff",
+   "refBody": {
+    "success": true,
+    "id": "cloud",
+    "root": "cloud",
+    "path": "D:\\tmp\\neo-parity\\run-2026-12-13T05-05-09-ar6tXB\\ref-data\\cloud",
+    "dirs": [
+     {
+      "id": "cloud/26-06-25",
+      "name": "26-06-25",
+      "kind": "dir",
+      "count": 16,
+      "modified": 1792223238,
+      "cover": "cloud/26-06-25/东方异域古风人像写真.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F26-06-25%2F%E4%B8%9C%E6%96%B9%E5%BC%82%E5%9F%9F%E5%8F%A4%E9%A3%8E%E4%BA%BA%E5%83%8F%E5%86%99%E7%9C%9F.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "prompts"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/26-06-26",
+      "name": "26-06-26",
+      "kind": "dir",
+      "count": 69,
+      "modified": 1792223238,
+      "cover": "cloud/26-06-26/印象派油画风格.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F26-06-26%2F%E5%8D%B0%E8%B1%A1%E6%B4%BE%E6%B2%B9%E7%94%BB%E9%A3%8E%E6%A0%BC.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "prompts"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/仙侠玄幻人物",
+      "name": "仙侠玄幻人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792223238,
+      "cover": "cloud/仙侠玄幻人物/001_逆命剑胚.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E4%BB%99%E4%BE%A0%E7%8E%84%E5%B9%BB%E4%BA%BA%E7%89%A9%2F001_%E9%80%86%E5%91%BD%E5%89%91%E8%83%9A.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/古代乡村人物",
+      "name": "古代乡村人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792223238,
+      "cover": "cloud/古代乡村人物/001_猎户男主.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E5%8F%A4%E4%BB%A3%E4%B9%A1%E6%9D%91%E4%BA%BA%E7%89%A9%2F001_%E7%8C%8E%E6%88%B7%E7%94%B7%E4%B8%BB.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/古代言情人物",
+      "name": "古代言情人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792223238,
+      "cover": "cloud/古代言情人物/001_太子男主.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E5%8F%A4%E4%BB%A3%E8%A8%80%E6%83%85%E4%BA%BA%E7%89%A9%2F001_%E5%A4%AA%E5%AD%90%E7%94%B7%E4%B8%BB.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/现代都市人物",
+      "name": "现代都市人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792223238,
+      "cover": "cloud/现代都市人物/001_冷峻霸总.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E7%8E%B0%E4%BB%A3%E9%83%BD%E5%B8%82%E4%BA%BA%E7%89%A9%2F001_%E5%86%B7%E5%B3%BB%E9%9C%B8%E6%80%BB.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/现代乡村人物",
+      "name": "现代乡村人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792223238,
+      "cover": "cloud/现代乡村人物/001_返乡男主.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E7%8E%B0%E4%BB%A3%E4%B9%A1%E6%9D%91%E4%BA%BA%E7%89%A9%2F001_%E8%BF%94%E4%B9%A1%E7%94%B7%E4%B8%BB.jpg&rev=2026-10-17T07%3A47%3A18Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T07:47:18Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/明朝人物",
+      "name": "明朝人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792224233,
+      "cover": "cloud/明朝人物/001_寒门新科举子.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E6%98%8E%E6%9C%9D%E4%BA%BA%E7%89%A9%2F001_%E5%AF%92%E9%97%A8%E6%96%B0%E7%A7%91%E4%B8%BE%E5%AD%90.jpg&rev=2026-10-17T08%3A03%3A53Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T08:03:53Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/武侠人物",
+      "name": "武侠人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792224240,
+      "cover": "cloud/武侠人物/001_寒门剑客.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E6%AD%A6%E4%BE%A0%E4%BA%BA%E7%89%A9%2F001_%E5%AF%92%E9%97%A8%E5%89%91%E5%AE%A2.jpg&rev=2026-10-17T08%3A04%3A00Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T08:04:00Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/现代西方人物",
+      "name": "现代西方人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792234031,
+      "cover": "cloud/现代西方人物/001_调查记者.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E7%8E%B0%E4%BB%A3%E8%A5%BF%E6%96%B9%E4%BA%BA%E7%89%A9%2F001_%E8%B0%83%E6%9F%A5%E8%AE%B0%E8%80%85.jpg&rev=2026-10-17T10%3A47%3A11Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T10:47:11Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/中世纪-国王贵族骑士",
+      "name": "中世纪-国王贵族骑士",
+      "kind": "dir",
+      "count": 50,
+      "modified": 1792224264,
+      "cover": "cloud/中世纪-国王贵族骑士/001_王国君主.png",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E4%B8%AD%E4%B8%96%E7%BA%AA-%E5%9B%BD%E7%8E%8B%E8%B4%B5%E6%97%8F%E9%AA%91%E5%A3%AB%2F001_%E7%8E%8B%E5%9B%BD%E5%90%9B%E4%B8%BB.jpg&rev=2026-10-17T08%3A04%3A24Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T08:04:24Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/中世纪-平民",
+      "name": "中世纪-平民",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792234031,
+      "cover": "cloud/中世纪-平民/001_边境伯爵次子.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E4%B8%AD%E4%B8%96%E7%BA%AA-%E5%B9%B3%E6%B0%91%2F001_%E8%BE%B9%E5%A2%83%E4%BC%AF%E7%88%B5%E6%AC%A1%E5%AD%90.jpg&rev=2026-10-17T10%3A47%3A11Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T10:47:11Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/3D风格修仙人物",
+      "name": "3D风格修仙人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792231710,
+      "cover": "cloud/3D风格修仙人物/001_青云剑宗剑修首席弟子.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F3D%E9%A3%8E%E6%A0%BC%E4%BF%AE%E4%BB%99%E4%BA%BA%E7%89%A9%2F001_%E9%9D%92%E4%BA%91%E5%89%91%E5%AE%97%E5%89%91%E4%BF%AE%E9%A6%96%E5%B8%AD%E5%BC%9F%E5%AD%90.jpg&rev=2026-10-17T10%3A08%3A30Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T10:08:30Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/3D风古代人物",
+      "name": "3D风古代人物",
+      "kind": "dir",
+      "count": 200,
+      "modified": 1792231710,
+      "cover": "cloud/3D风古代人物/001_大唐天子.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F3D%E9%A3%8E%E5%8F%A4%E4%BB%A3%E4%BA%BA%E7%89%A9%2F001_%E5%A4%A7%E5%94%90%E5%A4%A9%E5%AD%90.jpg&rev=2026-10-17T10%3A08%3A30Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T10:08:30Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/角色杂图",
+      "name": "角色杂图",
+      "kind": "dir",
+      "count": 91,
+      "modified": 1792235517,
+      "cover": "cloud/角色杂图/4570382cd1291732c33ec4b8855eba678d80b55e0aebe937945b589b27a2dbd5.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2F%E8%A7%92%E8%89%B2%E6%9D%82%E5%9B%BE%2F4570382cd1291732c33ec4b8855eba678d80b55e0aebe937945b589b27a2dbd5.jpg&rev=2026-10-17T11%3A11%3A57Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "character-sheet"
+      ],
+      "rev": "2026-10-17T11:11:57Z",
+      "cached": false
+     },
+     {
+      "id": "cloud/prompts.chat",
+      "name": "prompts.chat",
+      "kind": "dir",
+      "count": 661,
+      "modified": 1795153821,
+      "cover": "cloud/prompts.chat/01_PhotorealisticSelfiePortraitDescription.jpg",
+      "cover_url": "/studio/media/asset?mode=thumb&root=cloud&thumb=thumbnails%2Fprompts.chat%2F01_PhotorealisticSelfiePortraitDescription.jpg&rev=2026-11-20T05%3A50%3A21Z&neo_token=b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853",
+      "tags": [
+       "prompts",
+       "prompts-chat"
+      ],
+      "rev": "2026-11-20T05:50:21Z",
+      "cached": false
+     }
+    ],
+    "total": 0,
+    "offset": 0,
+    "limit": 0,
+    "items": [],
+    "truncated": false
+   },
+   "nodeBody": {
+    "success": false,
+    "code": "cloud_offline",
+    "error": "云端索引取不到且本地无缓存：网络腿未接入（批次 5）"
+   }
+  },
+  {
+   "name": "prompts-mirror",
+   "method": "POST",
+   "path": "/studio/prompts/mirror",
+   "mode": "status",
+   "expected": true,
+   "status": "probe-error",
+   "error": "This operation was aborted",
+   "ms": 15013
+  },
+  {
+   "name": "cloud-refresh",
+   "method": "POST",
+   "path": "/studio/cloud/refresh",
+   "mode": "status",
+   "expected": true,
+   "status": "probe-error",
+   "error": "This operation was aborted",
+   "ms": 15008
+  },
+  {
+   "name": "media-take",
+   "method": "POST",
+   "path": "/studio/media/take",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 201,
+   "nodeStatus": 201,
+   "ms": 8,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "modified",
+     "ref": 1797138347,
+     "node": 1767225600
+    }
+   ]
+  },
+  {
+   "name": "media-delete",
+   "method": "POST",
+   "path": "/studio/media/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
    "name": "caps",
    "method": "GET",
    "path": "/studio/caps",
@@ -18556,7 +19221,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 34,
+   "ms": 36,
    "status": "match",
    "deviation": [
     {
@@ -18786,9 +19451,40 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 82,
+   "ms": 90,
    "status": "match",
    "deviation": [
+    {
+     "key": "cloud",
+     "ref": {
+      "enabled": true,
+      "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
+      "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
+      "index_cached": true,
+      "index_path": "<DATA>\\cloud\\_index.json",
+      "generated_at": "2026-11-20T05:50:21Z",
+      "dirs": 16,
+      "dirs_cached": 3,
+      "files_cached": 269,
+      "items_total": 3087,
+      "cache_dir": "<DATA>\\cloud",
+      "sync_interval_hours": 24
+     },
+     "node": {
+      "enabled": true,
+      "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
+      "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
+      "index_cached": false,
+      "index_path": "<DATA>\\cloud\\_index.json",
+      "generated_at": "",
+      "dirs": 0,
+      "dirs_cached": 0,
+      "files_cached": 0,
+      "items_total": 0,
+      "cache_dir": "<DATA>\\cloud",
+      "sync_interval_hours": 24
+     }
+    },
     {
      "key": "engine_ready",
      "ref": true,
@@ -19053,18 +19749,18 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 95,
+   "ms": 71,
    "status": "shape-ok",
    "ref": {
-    "ram_used_mb": 82534,
+    "ram_used_mb": 80368,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23394,
+    "vram_used_mb": 23286,
     "vram_total_mb": 24455
    },
    "node": {
-    "ram_used_mb": 82535,
+    "ram_used_mb": 80405,
     "ram_total_mb": 95859,
-    "vram_used_mb": 22974,
+    "vram_used_mb": 22867,
     "vram_total_mb": 24455
    }
   },
@@ -19076,7 +19772,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 61,
+   "ms": 109,
    "status": "shape-ok",
    "ref": {
     "source": "nvml",
@@ -19084,16 +19780,16 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 23394,
+      "mem_used_mb": 23286,
       "mem_total_mb": 24455,
       "util_pct": 1,
-      "mem_util_pct": 3,
-      "temp_c": 40,
-      "power_w": 33.9,
+      "mem_util_pct": 8,
+      "temp_c": 36,
+      "power_w": 29.5,
       "power_limit_w": 575,
-      "fan_pct": 30,
-      "clock_mhz": 397,
-      "pcie_gen": 2,
+      "fan_pct": 0,
+      "clock_mhz": 517,
+      "pcie_gen": 1,
       "pcie_gen_max": 5,
       "pcie_width": 8,
       "pcie_width_max": 16
@@ -19101,9 +19797,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 82535,
+    "ram_used_mb": 80381,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23394,
+    "vram_used_mb": 23286,
     "vram_total_mb": 24455
    },
    "node": {
@@ -19112,16 +19808,16 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 22974,
+      "mem_used_mb": 22867,
       "mem_total_mb": 24455,
       "util_pct": 1,
-      "mem_util_pct": 3,
-      "temp_c": 40,
-      "power_w": 33.9,
+      "mem_util_pct": 8,
+      "temp_c": 36,
+      "power_w": 29.5,
       "power_limit_w": 575,
-      "fan_pct": 30,
-      "clock_mhz": 397,
-      "pcie_gen": 2,
+      "fan_pct": 0,
+      "clock_mhz": 517,
+      "pcie_gen": 1,
       "pcie_gen_max": 5,
       "pcie_width": 8,
       "pcie_width_max": 16
@@ -19129,9 +19825,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 82535,
+    "ram_used_mb": 80378,
     "ram_total_mb": 95859,
-    "vram_used_mb": 22974,
+    "vram_used_mb": 22867,
     "vram_total_mb": 24455
    }
   },
@@ -19143,12 +19839,12 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 1,
    "status": "status-match",
    "refBody": {
     "state": "ready",
     "engine_ready": true,
-    "elapsed_ms": 8251,
+    "elapsed_ms": 38366,
     "stage": "引擎就绪",
     "stages": [
      {
@@ -19164,22 +19860,22 @@
      {
       "phase": "torch",
       "text": "引擎依赖就绪（torch 2.15.0）",
-      "ms": 1096
+      "ms": 1060
      },
      {
       "phase": "api",
       "text": "引擎模块就绪",
-      "ms": 1891
+      "ms": 1864
      },
      {
       "phase": "init",
       "text": "正在初始化引擎",
-      "ms": 1891
+      "ms": 1864
      },
      {
       "phase": "ready",
       "text": "引擎就绪",
-      "ms": 1891
+      "ms": 1864
      }
     ],
     "engine_unavailable": null,
@@ -19202,18 +19898,18 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 503,
-   "ms": 157,
+   "ms": 86,
    "status": "status-diff",
    "refBody": {
     "ok": true,
     "device": "cuda",
     "cuda": true,
-    "vram_free_mib": 21628,
+    "vram_free_mib": 21631,
     "session": {
      "device": "cuda",
      "dtype": "torch.bfloat16",
      "loaded": null,
-     "vram_free_mib": 21628
+     "vram_free_mib": 21631
     },
     "families": [
      "krea2",
@@ -19222,7 +19918,7 @@
      "qwen21",
      "z_image"
     ],
-    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T04-48-48-BxF70S\\ref-data\\output"
+    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T05-05-09-ar6tXB\\ref-data\\output"
    },
    "nodeBody": {
     "error": {
@@ -20107,7 +20803,7 @@
    "expected": true,
    "refStatus": 500,
    "nodeStatus": 503,
-   "ms": 4,
+   "ms": 3,
    "status": "status-diff",
    "refBody": "500 Internal Server Error\n\nServer got itself in trouble",
    "nodeBody": {
@@ -20163,16 +20859,16 @@
   }
  ],
  "summary": {
-  "probes": 52,
-  "matched": 48,
+  "probes": 72,
+  "matched": 65,
   "statics": 2,
   "staticsMatched": 2,
   "unexpected": 0,
-  "expectedDiffs": 4,
-  "deviationEntries": 43
+  "expectedDiffs": 7,
+  "deviationEntries": 45
  },
  "logs": {
-  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"82c303a528a24cf532b265276961e2c1fda38e24bb663fd816452c070345f531\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
+  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"b808323023e43310909df8098f7089128d42fa0445a1c34b70698dce43b4f853\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/139_CinematicChucky-InspiredNightPortrait.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\9fe7ce71023a06ef4b9f4377.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/157_SurrealCityScene.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\79bb28edeb0339289634a734.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\79bb28edeb0339289634a734.jpg'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/16_DynamicChineseFireHorseCelebration.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\941867ce4059169a31b3777f.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/178_HarryPotterMarauder’sMap.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\0ec14e7ddcd7ebdb9aa6cd90.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/190_CinematicClose-UpPortraitGeneration.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\c183224b4669a2a937152a20.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/192_CozyNightinAnkaraATurkishTVSeriesS.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\192_CozyNightinAnkaraATurkishTVSeriesS.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\192_CozyNightinAnkaraATurkishTVSeriesS.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/216_ModernFashionPhotography.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\216_ModernFashionPhotography.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\216_ModernFashionPhotography.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/230_AlpineFreefall.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\98141d6e7c30e3a42dfd1caa.jpg.tmp'\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n[prompt_mirror] 旁车取不到 prompts.chat/245_ComicBookTeamIllustration.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\245_ComicBookTeamIllustration.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\245_ComicBookTeamIllustration.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/247_WaryBearinaHostileWoodland.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\c5794d26e86943bc9b706ae0.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/249_Ultra-RealisticStreetPhotoPromptTurkis.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\5e8af25848e6ce0525135d7f.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\5e8af25848e6ce0525135d7f.jpg'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/24_TheLastParkingSpacePainterly3DComedy.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\9a22435e4f3a278a99541d39.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/251_WorldofDarknessColoredComicstyle.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\251_WorldofDarknessColoredComicstyle.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\251_WorldofDarknessColoredComicstyle.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/260_CinematicPhotographyTriptychSereneMead.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\2c98f5ba13739736248442be.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\2c98f5ba13739736248442be.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/261_Close-upblackandwhiteportrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\261_Close-upblackandwhiteportrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\261_Close-upblackandwhiteportrait.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/264_HotelHallwayFitCheck(mirrorvibe,nop.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\a8a8b74bcd6c67284750f33a.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/26_PixelArtPromptGenerator.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\f971d3e3359cbd8bbffa9ac4.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\f971d3e3359cbd8bbffa9ac4.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/271_MinimalStudio“iPhoneCandid”(pro-qualit.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\271_MinimalStudio“iPhoneCandid”(pro-qualit.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\271_MinimalStudio“iPhoneCandid”(pro-qualit.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/277_2026MobilePosterCreator.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\277_2026MobilePosterCreator.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\277_2026MobilePosterCreator.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/279_RoughAnimeCrayonDoodleTurnAnyCharact.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\279_RoughAnimeCrayonDoodleTurnAnyCharact.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\279_RoughAnimeCrayonDoodleTurnAnyCharact.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/27_Sun-DrenchedOutdoorSelfieofaTattooed.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\27_Sun-DrenchedOutdoorSelfieofaTattooed.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\27_Sun-DrenchedOutdoorSelfieofaTattooed.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/287_SnapshotofaTurkishHospitalNightADra.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\749d40260b0b9bee4718b58d.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/289_Colored.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\b02a35148a336427570791c2.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/28_FaroeseTurf-RoofVillageAboveaSeaGorg.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\aa4fc917efc25c3897cbe70f.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/28_PhotorealisticBratzVinylDoll.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\e7973f2f16177418e12d7e85.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/293_SeductiveCatwomanLeatherPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\293_SeductiveCatwomanLeatherPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\293_SeductiveCatwomanLeatherPortrait.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/294_PaperQuillingPortraitofaHummingbirda.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\294_PaperQuillingPortraitofaHummingbirda.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\294_PaperQuillingPortraitofaHummingbirda.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/297_SereneMonochromeKnitwearPortrait.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\5cefac20ed03859521539124.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\5cefac20ed03859521539124.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/300_SeriousManinUrbanSetting.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\300_SeriousManinUrbanSetting.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\300_SeriousManinUrbanSetting.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/304_MODELREDMIAU.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\304_MODELREDMIAU.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\304_MODELREDMIAU.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/305_HollywoodPoster.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\5353126f2cd119cba4065ce8.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\5353126f2cd119cba4065ce8.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/30_LuxurySunscreenSkincareCommercial(Vert.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\30_LuxurySunscreenSkincareCommercial(Vert.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\30_LuxurySunscreenSkincareCommercial(Vert.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/310_Ultra-RealisticNoirPortraitCreation.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\f785f59df83e97916e7e7622.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/313_Giant-LetterLandmarkPosterFill-inTempl.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\b3f3c9b0f207baa43d9264a8.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/314_CozyMushroom-EmbroideredKnitCapeCardig.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\314_CozyMushroom-EmbroideredKnitCapeCardig.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\314_CozyMushroom-EmbroideredKnitCapeCardig.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/317_3DLayeredPaper-CutArchitecturalTravel.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\317_3DLayeredPaper-CutArchitecturalTravel.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\317_3DLayeredPaper-CutArchitecturalTravel.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/31_CozyCyberGamerGirlPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\31_CozyCyberGamerGirlPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\31_CozyCyberGamerGirlPortrait.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/324_IntricateStipplingIllustrationofIstanb.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\324_IntricateStipplingIllustrationofIstanb.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\324_IntricateStipplingIllustrationofIstanb.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/327_SteampunkReadingNookInsideaLivingOak.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\327_SteampunkReadingNookInsideaLivingOak.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\327_SteampunkReadingNookInsideaLivingOak.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/331_Turf-RoofedFaroeseVillageAboveaSeaGo.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\331_Turf-RoofedFaroeseVillageAboveaSeaGo.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\331_Turf-RoofedFaroeseVillageAboveaSeaGo.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/334_PaperLanternHarboratDusk.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\b6ca3f2cd3196f251e526b41.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/338_CyberpunkPortraitofanIranianWomanwit.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\338_CyberpunkPortraitofanIranianWomanwit.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\338_CyberpunkPortraitofanIranianWomanwit.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/33_EdgyMonochromeStudioPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\33_EdgyMonochromeStudioPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\33_EdgyMonochromeStudioPortrait.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/349_TropicalAnimeBeachWalkCoralDressSumm.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\349_TropicalAnimeBeachWalkCoralDressSumm.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\349_TropicalAnimeBeachWalkCoralDressSumm.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/34_Foxgetstrappedwhiletryingtostealchi.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\29a981fa8950f56b8130d2af.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/34_MysticalGothicSkullCrownPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\34_MysticalGothicSkullCrownPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\34_MysticalGothicSkullCrownPortrait.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/352_DIBUJOMINIMAL.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\8f16ebc916c1b2afefe98585.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/353_PersianSilent“No”DocumentaryPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\353_PersianSilent“No”DocumentaryPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\353_PersianSilent“No”DocumentaryPortrait.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/357_LinocutPrintofaCrowdedEuropeanChrist.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\357_LinocutPrintofaCrowdedEuropeanChrist.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\357_LinocutPrintofaCrowdedEuropeanChrist.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/360_RagstoRichesMotivationalShortVideo.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\f187f7e0801cb9321eb01895.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/363_TheRedHeadscarf.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\363_TheRedHeadscarf.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\363_TheRedHeadscarf.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/365_LegebdaryExplodedViewPromptFornanoban.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\365_LegebdaryExplodedViewPromptFornanoban.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\365_LegebdaryExplodedViewPromptFornanoban.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/368_SpineTechnologies.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\368_SpineTechnologies.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\368_SpineTechnologies.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/36_TheParadoxicalSoundscapeAncientAcousti.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\3a9e58c4f220317932628b0e.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/371_ProfessionalImageCreationforPrintable.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\371_ProfessionalImageCreationforPrintable.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\371_ProfessionalImageCreationforPrintable.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/373_High-EndBeautyEditorialPhotoShootSpec.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\373_High-EndBeautyEditorialPhotoShootSpec.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\373_High-EndBeautyEditorialPhotoShootSpec.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/385_KoreanHanjiPaper-ArtMiniatureDioramaF.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\9c37adc3b36bdca910116f34.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\9c37adc3b36bdca910116f34.jpg'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/397_ComprehensiveImageAnalysisReport.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\873b95beb84121d44f274ea9.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/398_PhotorealYellowKayakinaBioluminescent.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\792b5ac023421e7fb8e90356.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\792b5ac023421e7fb8e90356.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/399_3Dto2DFloorPlanConverter.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\399_3Dto2DFloorPlanConverter.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\399_3Dto2DFloorPlanConverter.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/411_SophisticatedIstanbulStroll.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\cbb0f7dbd2e431e0978225a7.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/415_FashionPhotoPose&SettingTransformatio.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\34e19bf783845c0fc724c34d.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/41_CozyAutumnPumpkinPatchPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\41_CozyAutumnPumpkinPatchPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\41_CozyAutumnPumpkinPatchPortrait.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/421_CinematicRealism.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\421_CinematicRealism.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\421_CinematicRealism.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/428_WorldLandmarksHyper-Realistic3DDiorama.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\428_WorldLandmarksHyper-Realistic3DDiorama.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\428_WorldLandmarksHyper-Realistic3DDiorama.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/435_AestheticMirrorSelfieofaCurly-Haired.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\435_AestheticMirrorSelfieofaCurly-Haired.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\435_AestheticMirrorSelfieofaCurly-Haired.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/438_PlantHeroSectionImage.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\438_PlantHeroSectionImage.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\438_PlantHeroSectionImage.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/443_ImageAnalysisforNightPortraitinHeavy.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\a54ba82935ce47b12d6fac5b.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/445_Ukiyo-eWoodblockPrintofaSpringKiteF.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\445_Ukiyo-eWoodblockPrintofaSpringKiteF.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\445_Ukiyo-eWoodblockPrintofaSpringKiteF.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/44_EditorialFashionCollageMoodboard.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\44_EditorialFashionCollageMoodboard.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\44_EditorialFashionCollageMoodboard.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/453_PyrographyWood-BurnedPanelofaRedFuni.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\453_PyrographyWood-BurnedPanelofaRedFuni.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\453_PyrographyWood-BurnedPanelofaRedFuni.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/45_EchoesoftheRustAge.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\888cd6e8d473cc15840c4ab6.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/46_FootballMatch.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\46_FootballMatch.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\46_FootballMatch.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/486_SynthwaveSunsetOveranEmptyDesertHigh.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\486_SynthwaveSunsetOveranEmptyDesertHigh.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\486_SynthwaveSunsetOveranEmptyDesertHigh.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/491_ArtNouveauPanelofaGreyHeronAmongBl.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\491_ArtNouveauPanelofaGreyHeronAmongBl.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\491_ArtNouveauPanelofaGreyHeronAmongBl.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/499_Ayoungwomanrelaxinginawickerchairo.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\499_Ayoungwomanrelaxinginawickerchairo.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\499_Ayoungwomanrelaxinginawickerchairo.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/49_BlackSailsintheFog15-SecondFour-Shot.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\49_BlackSailsintheFog15-SecondFour-Shot.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\49_BlackSailsintheFog15-SecondFour-Shot.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/509_PhotorealUnderwaterKelpForestwithaSe.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\1f09d022411b4382e1c90919.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/50_Boilerchickerbuisness.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\50_Boilerchickerbuisness.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\50_Boilerchickerbuisness.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/515_Paint.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\515_Paint.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\515_Paint.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/524_PhotorealRedPandaNappingonaMossyBra.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\524_PhotorealRedPandaNappingonaMossyBra.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\524_PhotorealRedPandaNappingonaMossyBra.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/52_CasualDewyFox-EyeSelfie.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\46712ddeec7e8cb9536ccc6e.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\46712ddeec7e8cb9536ccc6e.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/534_FortheLoveofMyLife.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\534_FortheLoveofMyLife.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\534_FortheLoveofMyLife.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/538_Mid-CenturyTravelPosterofaNorwegianF.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\538_Mid-CenturyTravelPosterofaNorwegianF.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\538_Mid-CenturyTravelPosterofaNorwegianF.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/53_TheMysteryofEasterIslandWhoBuiltthe.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\53_TheMysteryofEasterIslandWhoBuiltthe.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\53_TheMysteryofEasterIslandWhoBuiltthe.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/544_LooseWatercolorofVenetianGondolasont.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\544_LooseWatercolorofVenetianGondolasont.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\544_LooseWatercolorofVenetianGondolasont.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/550_AlexaSaidTHIS…andMissNancyDidn’tLik.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\550_AlexaSaidTHIS…andMissNancyDidn’tLik.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\550_AlexaSaidTHIS…andMissNancyDidn’tLik.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/555_LoggerheadSeaTurtleHatchlingsRacingto.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\555_LoggerheadSeaTurtleHatchlingsRacingto.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\555_LoggerheadSeaTurtleHatchlingsRacingto.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/577_TheColorfulFishLearningEmotions.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\577_TheColorfulFishLearningEmotions.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\577_TheColorfulFishLearningEmotions.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/579_LooseWatercolorPaintingofaKingfisher.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\579_LooseWatercolorPaintingofaKingfisher.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\579_LooseWatercolorPaintingofaKingfisher.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/585_StainedGlassWindowofaGreatHornedOwl.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\c96d06adb1c115e8be591045.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/586_PhotorealHighlandCowinaMistyScottish.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\586_PhotorealHighlandCowinaMistyScottish.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\586_PhotorealHighlandCowinaMistyScottish.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/587_modernacrylicsignage.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\89cd8e40ff0cd60a44664ec4.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\89cd8e40ff0cd60a44664ec4.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/592_FixBlotchyAIFacesSkin&HairTextureT.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\592_FixBlotchyAIFacesSkin&HairTextureT.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\592_FixBlotchyAIFacesSkin&HairTextureT.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/62_AlternativeGrungeAlleyPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\62_AlternativeGrungeAlleyPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\62_AlternativeGrungeAlleyPortrait.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/68_QuietLuxuryPoolsideLifestyle.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\68_QuietLuxuryPoolsideLifestyle.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\68_QuietLuxuryPoolsideLifestyle.txt'\r\n[prompt_mirror] 旁车取不到 prompts.chat/72_ConfidentNighttimeOOTDPortrait.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\72_ConfidentNighttimeOOTDPortrait.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\72_ConfidentNighttimeOOTDPortrait.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/72_Small.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\9e0c3f910362d2b4d52e143b.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/75_MelancholicNightlifeSnapshot.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\75_MelancholicNightlifeSnapshot.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\75_MelancholicNightlifeSnapshot.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/78_EtherealFineArtSatinPortrait.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\1dcf7a9d0053bb5bf4f197fe.jpg.tmp'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/85_CuteElephantinaSunnyJungle,3DCartoo.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\0fcebc468a80b77536fa35ce.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/86_OldFriendsReunionPainterlyFantasyShor.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\86_OldFriendsReunionPainterlyFantasyShor.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\86_OldFriendsReunionPainterlyFantasyShor.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/91_WhatIfaStickManCouldStopTimeAnimat.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\33670a6629b5e0fe2e581470.jpg.tmp'\r\n[prompt_mirror] 旁车取不到 prompts.chat/97_Single-ShotSpeederChaseThroughaCliffs.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\97_Single-ShotSpeederChaseThroughaCliffs.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\97_Single-ShotSpeederChaseThroughaCliffs.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/98_CozyCabininaRainyForest.jpg：云端缩略图下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\bcf5cf7b673f7179c7e15f14.jpg.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\bcf5cf7b673f7179c7e15f14.jpg'\r\n[prompt_mirror] 旁车取不到 prompts.chat/98_WomanwithGlassesinaField.txt：云端文件下载失败：[WinError 2] 系统找不到指定的文件。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\98_WomanwithGlassesinaField.txt.tmp' -> 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\prompts.chat\\\\98_WomanwithGlassesinaField.txt'\r\n[prompt_mirror] 封面取不到 thumbnails/prompts.chat/99_QuietWaitress,BrutalLesson30-SecondKo.jpg：云端缩略图下载失败：[WinError 32] 另一个程序正在使用此文件，进程无法访问。: 'D:\\\\tmp\\\\neo-parity\\\\run-2026-12-13T05-05-09-ar6tXB\\\\ref-data\\\\cloud\\\\.thumb\\\\570419a7a06a389b316a532b.jpg.tmp'\r\n",
   "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=failed（阶段 0：引擎未接入，批次 7）\n[skills] 保存 custom/rt（1 字）\n[skills] 删除 custom/rt\n[prompts] 保存 custom/测试（2 字）\n[prompts] 删除 custom/测试：txt\n"
  }
 }

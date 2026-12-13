@@ -22,8 +22,15 @@
   两处跨栈口径对齐记账：Python len/切片 = 码点（cpSlice/cpLen，实测某预设 716 码点 = 720 UTF-16 单元）、
   sorted(iterdir()) = win32 大小写不敏感（sortPaths）；mtime 秒口径统一 mtimeSeconds。
   vitest 204/204、parity 48/52 对齐 + 0 意外）
-- [ ] 批 4 媒体/预览（preview / media / prompt_mirror —— media 参照实现 988 行）
-- [ ] 批 5 重 I/O（llm / stream / cloud / **model_hub** —— model_hub 原计划批次漏列，归这里）
+- [x] 批 4 媒体/预览（media 1165 行全量 + preview + prompt_mirror 移植；素材库四根坐标系 /
+  旁车口径 / 归类视图 / 直链拼址 / 取用-删除；ffmpeg 软依赖编码腿（480p 静音预览 + 首帧封面，
+  在飞表防并发）；Pillow→sharp 同口径。云端读侧辅助全量移植，网络腿
+  （main_index / dir_index / ensure_*）批次 4 按「缓存为准」语义：命中与参照逐位一致，
+  没命中显式 cloud_offline 同码（批次 5 接网络腿）。台架三处口径记账：握手 token 是随机
+  会话密钥、归一时整枚剥掉；info 的 cloud 子树按偏差记账；夹具 mtime 钉死消秒级竞态。
+  vitest 246/246、parity 65/72 对齐 + 0 意外（预期 7 = 引擎 4 + 云端网络腿 3）、
+  smoke 参照栈 0 失败）
+- [ ] 批 5 重 I/O（llm / stream / cloud 网络腿 / **model_hub** —— model_hub 原计划批次漏列，归这里）
 - [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）
 - [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理；届时摘掉 parity 台架的 expected 标记）
 - [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）

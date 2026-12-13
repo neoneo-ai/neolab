@@ -451,6 +451,89 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(deleted.json()).toMatchObject({ success: true, name: 'rt' })
   })
 
+  // ---------------- 批 4：素材库 / 云端根 ----------------
+
+  const PNG_1X1 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  )
+
+  it('GET /studio/media/roots：固定四棵根的落点与在不在', async () => {
+    const res = await inject('GET', '/studio/media/roots')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.roots.map((r: { id: string }) => r.id)).toEqual(['gallery', 'output', 'input', 'cloud'])
+    // 云端根的「在」看主索引缓存：新数据根没缓存 = 不在
+    expect(body.roots[3].exists).toBe(false)
+    expect(body.roots[0].exists).toBe(true)
+  })
+
+  it('GET /studio/media/kind：新数据根 → 全零计数', async () => {
+    const res = await inject('GET', '/studio/media/kind?tab=material')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({
+      success: true, tab: 'material', kind: '',
+      counts: { image: 0, video: 0, audio: 0, text: 0 },
+      items: [], capped: false,
+    })
+  })
+
+  it('GET /studio/media/list?id=gallery：根层带输入素材跨根虚拟卡', async () => {
+    const res = await inject('GET', '/studio/media/list?id=gallery')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.virtual).toBe(1)
+    expect(body.dirs[0]).toMatchObject({ id: 'input', kind: 'dir', count: 0, source: 'local' })
+    expect(body.items).toEqual([])
+    expect(body.total).toBe(0)
+  })
+
+  it('GET /studio/media/list：坏 id / 坏分页参数显式拒', async () => {
+    const bad = await inject('GET', '/studio/media/list?id=bogus/x')
+    expect(bad.statusCode).toBe(400)
+    expect(bad.json().code).toBe('media_id_invalid')
+    const paging = await inject('GET', '/studio/media/list?id=gallery&limit=abc')
+    expect(paging.statusCode).toBe(400)
+    expect(paging.json().code).toBe('media_paging_invalid')
+  })
+
+  it('GET /studio/media/asset：mode 必填；id 形状闸', async () => {
+    const noMode = await inject('GET', '/studio/media/asset?id=output/a.png')
+    expect(noMode.statusCode).toBe(400)
+    expect(noMode.json().code).toBe('media_mode_required')
+    const badId = await inject('GET', '/studio/media/asset?id=bogus/x&mode=file')
+    expect(badId.statusCode).toBe(400)
+    expect(badId.json().code).toBe('media_id_invalid')
+  })
+
+  it('媒体取用 → 删除往返：复制进输入根、只删文件', async () => {
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    fs.writeFileSync(path.join(paths.outRoot(), 'a.png'), PNG_1X1)
+    const taken = await inject('POST', '/studio/media/take', { id: 'output/a.png' })
+    expect(taken.statusCode).toBe(201)
+    expect(taken.json().id).toMatch(/^input\/a/)
+    expect(fs.existsSync(path.join(paths.inputRoot(), taken.json().name as string))).toBe(true)
+    const deleted = await inject('POST', '/studio/media/delete', { id: 'output/a.png' })
+    expect(deleted.json()).toMatchObject({ success: true, id: 'output/a.png' })
+    expect(fs.existsSync(path.join(paths.outRoot(), 'a.png'))).toBe(false)
+  })
+
+  it('GET /studio/cloud/status：只报本地缓存（不打云端）', async () => {
+    const res = await inject('GET', '/studio/cloud/status')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ success: true, enabled: true, index_cached: false, dirs: 0 })
+  })
+
+  it('镜像 / 刷新：没缓存显式 cloud_offline（批次 5 接网络腿前就是这个口径）', async () => {
+    const mirror = await inject('POST', '/studio/prompts/mirror', {})
+    expect(mirror.statusCode).toBe(503)
+    expect(mirror.json().code).toBe('cloud_offline')
+    const refresh = await inject('POST', '/studio/cloud/refresh', {})
+    expect(refresh.statusCode).toBe(503)
+    expect(refresh.json().code).toBe('cloud_offline')
+  })
+
   it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
     const status = await inject('GET', '/studio/pose/status')
     expect(status.statusCode).toBe(200)

@@ -21,7 +21,11 @@ import { skillsPlugin } from './plugins/skills.ts'
 import { recipesPlugin } from './plugins/recipes.ts'
 import { posePlugin } from './plugins/pose.ts'
 import { promptsPlugin } from './plugins/prompts.ts'
+import { mediaPlugin } from './plugins/media.ts'
+import { cloudPlugin } from './plugins/cloud.ts'
+import { promptMirrorPlugin } from './plugins/prompt_mirror.ts'
 import { markStaleActive } from './core/task_center.ts'
+import * as paths from './core/paths.ts'
 
 export interface StudioHost {
   root: Context
@@ -30,6 +34,8 @@ export interface StudioHost {
 }
 
 export async function createStudioHost(options: StudioKernelConfig = {}): Promise<StudioHost> {
+  // 数据根一次建齐（参照实现 launcher/build_app 同时机）：空根是常态，不是错误。
+  paths.ensureDirs()
   const root = createRoot()
   // 内核先挂、域插件靠 inject: ["studio"] 等它就位 —— 加载顺序由服务依赖表达，不手工编排。
   const fibers: Fiber[] = [
@@ -47,6 +53,9 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(recipesPlugin),
     root.plugin(posePlugin),
     root.plugin(promptsPlugin),
+    root.plugin(mediaPlugin),
+    root.plugin(cloudPlugin),
+    root.plugin(promptMirrorPlugin),
     root.plugin(engineGatePlugin),
     root.plugin(staticPlugin),
   ]
