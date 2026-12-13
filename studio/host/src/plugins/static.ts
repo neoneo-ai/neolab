@@ -121,7 +121,8 @@ export const staticPlugin = {
       serve(decode(req) ?? '/', reply)
     })
 
-    // 兜底放最后：/engine/* 与 /studio/* 的显式路由先匹配，其余落前端。
+    // 兜底放最后：/engine/* 与 /studio/* 的显式路由先匹配，其余先问兜底链
+    // （姿势包三级前缀等，参照实现把静态伺服挂在 `/` 兜底之前），再落前端。
     // 非 GET/HEAD 的不给 SPA（参照实现只挂 web.get）：照 aiohttp 默认回纯文本 404。
     svc.http.setNotFound((req, reply) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -132,6 +133,9 @@ export const staticPlugin = {
       if (decoded === null) {
         sendErr(reply, 'not_found', `资源不存在：${req.url || '/'}`, 404)
         return
+      }
+      for (const handler of svc.http.fallbacks) {
+        if (handler(req, reply)) return
       }
       serve(decoded, reply)
     })

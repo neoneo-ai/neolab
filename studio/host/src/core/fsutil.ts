@@ -100,9 +100,9 @@ export function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value))
 }
 
-/** 一行文案：换行压成空格，超长截断。 */
+/** 一行文案：换行压成空格，超长截断（码点口径）。 */
 export function text(value: unknown, limit: number): string {
-  return String(value ?? '').split(/\s+/).filter(Boolean).join(' ').slice(0, limit)
+  return cpSlice(String(value ?? '').split(/\s+/).filter(Boolean).join(' '), limit)
 }
 
 /** id 列表：只留形态合格的，去重并按上限截断。 */
@@ -121,8 +121,54 @@ export function mediaExt(p: string): string {
   return path.extname(p).toLowerCase()
 }
 
+/** Python `int(st.st_mtime)` 口径：mtime 秒（截断）。响应体里的 modified 一律走这一枚。 */
+export function mtimeSeconds(stat: fs.Stats): number {
+  return Math.trunc(stat.mtimeMs / 1000)
+}
+
+/**
+ * 目录枚举排序：Python `sorted(Path)` 在 win32 走 normcase —— **大小写不敏感**；
+ * posix 才按码点。所有「参照实现 sorted(iterdir())」的落点统一走这一枚，
+ * 不然 `Krea2_subject` 与 `chinese_ancient_fantasy` 两栈排序会翻面。
+ */
+export function sortPaths(names: readonly string[]): string[] {
+  const caseInsensitive = process.platform === 'win32'
+  return [...names].sort((a, b) => {
+    const al = caseInsensitive ? a.toLowerCase() : a
+    const bl = caseInsensitive ? b.toLowerCase() : b
+    return al < bl ? -1 : al > bl ? 1 : 0
+  })
+}
+
+/**
+ * Python 字符串切片/长度口径：按**码点**截（JS 的 slice 按 UTF-16 单元截，
+ * 星体字符会被对半劈开、长度多算）。实测对账：某预设正文 716 码点 = 720 UTF-16 单元。
+ */
+export function cpSlice(text: string, limit: number): string {
+  const chars = [...text]
+  return chars.length <= limit ? text : chars.slice(0, limit).join('')
+}
+
+/** Python `len(str)` 口径：码点数。 */
+export function cpLen(text: string): number {
+  return [...text].length
+}
+
 export function isMedia(p: string): boolean {
   return ALL_MEDIA_EXTENSIONS.has(mediaExt(p))
+}
+
+/**
+ * 浏览归类（media.py `kind_of` 的口径）：IMAGE_EXT 是宽表（浏览器能显示的都算图），
+ * 与引擎可收（ENGINE_REF_EXT，窄）是两件事。调用方给小写扩展名。
+ */
+export function kindOf(ext: string): string {
+  if (IMAGE_EXT.has(ext)) return 'image'
+  if (VIDEO_EXT.has(ext)) return 'video'
+  if (AUDIO_EXT.has(ext)) return 'audio'
+  if (ext === '.txt' || ext === '.md') return 'text'
+  if (ext === '.json') return 'json'
+  return 'other'
 }
 
 /**
@@ -137,7 +183,7 @@ export function dropName(raw: string, limit = 64): [string, string] {
   const ext = dot > 0 ? tail.slice(dot).toLowerCase() : ''
   if (!ALL_MEDIA_EXTENSIONS.has(ext)) return ['', '']
   // Python3 的 \w 是 Unicode 词字符（中文算词）：用 \p{L}\p{N} 同口径，不拿 ASCII \w 碎掉中文名
-  const cleaned = stem.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, limit)
+  const cleaned = cpSlice(stem.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, ''), limit)
   return [cleaned || 'drop', ext]
 }
 

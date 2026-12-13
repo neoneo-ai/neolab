@@ -3,6 +3,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import * as fsutil from './fsutil.ts'
 import * as paths from './paths.ts'
 
 export const ARTIFACT_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.mp4', '.mov', '.json'])
@@ -39,7 +40,7 @@ function listing(root: string, allowed: Set<string>, limit: number): ListingItem
     items.push({
       name,
       size: st.size,
-      modified: Math.trunc(st.mtimeMs),
+      modified: fsutil.mtimeSeconds(st),
       ext,
     })
   }

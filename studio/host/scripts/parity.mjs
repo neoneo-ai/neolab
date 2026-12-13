@@ -279,6 +279,52 @@ const PROBES = [
     name: 'gaps', method: 'GET', path: '/studio/models/gaps', mode: 'strict', expected: true,
     deviation: ['items', 'families', 'missing_total', 'required_missing', 'missing_gb'],
   },
+  // 批 3：任务 / 画布 / 技能 / 配方 / 姿势 / 词库。
+  // 跨栈竞态键（那一发的时间戳 id、秒级 mtime）按偏差记账，其余严格对。
+  { name: 'tasks', method: 'GET', path: '/studio/tasks', mode: 'strict' },
+  { name: 'canvas-list', method: 'GET', path: '/studio/canvas/list', mode: 'strict' },
+  { name: 'canvas-bad-id', method: 'GET', path: '/studio/canvas/project?id=..%2Fevil', mode: 'strict' },
+  {
+    name: 'canvas-save', method: 'POST', path: '/studio/canvas/project',
+    body: { title: 'T', nodes: [{ id: 'n1', type: 'gen' }] }, mode: 'strict',
+    deviation: ['id', 'updated'], // id 是那一发的时间戳十六进制，updated 是那一发的写入时刻
+  },
+  { name: 'skills-list', method: 'GET', path: '/studio/skills', mode: 'strict' },
+  {
+    name: 'skills-save', method: 'POST', path: '/studio/skills/save',
+    body: { title: 'rt', body: 'x' }, mode: 'strict',
+    deviation: ['skill.modified'], // 秒级 mtime 跨栈有竞态
+  },
+  {
+    name: 'skills-load', method: 'POST', path: '/studio/skills/load', body: { id: 'rt' },
+    mode: 'strict', deviation: ['skill.modified'],
+  },
+  { name: 'skills-delete', method: 'POST', path: '/studio/skills/delete', body: { id: 'rt' }, mode: 'strict' },
+  {
+    name: 'recipes-save', method: 'POST', path: '/studio/recipes/save',
+    body: { name: 'parity-r1', title: 'T', segments: [{ prompt: 'p', duration_sec: 5 }] },
+    mode: 'strict', deviation: ['recipe.updated'],
+  },
+  {
+    name: 'recipes-load', method: 'POST', path: '/studio/recipes/load', body: { name: 'parity-r1' },
+    mode: 'strict', deviation: ['recipe.updated'],
+  },
+  { name: 'recipes-spec', method: 'POST', path: '/studio/recipes/director_spec', body: { name: 'parity-r1' }, mode: 'strict' },
+  { name: 'recipes-delete', method: 'POST', path: '/studio/recipes/delete', body: { name: 'parity-r1' }, mode: 'strict' },
+  { name: 'recipes-asset-404', method: 'GET', path: '/studio/recipes/asset?name=parity-r1&file=x.png', mode: 'strict' },
+  { name: 'pose-status', method: 'GET', path: '/studio/pose/status', mode: 'strict' },
+  { name: 'pose-scene-save', method: 'POST', path: '/studio/pose/scene', body: { name: 't', scene: { bones: 1 } }, mode: 'strict' },
+  { name: 'pose-scene-load', method: 'GET', path: '/studio/pose/scene?name=t', mode: 'strict' },
+  { name: 'pose-scene-delete', method: 'POST', path: '/studio/pose/scene/delete', body: { name: 't' }, mode: 'strict' },
+  { name: 'pose-export-bad', method: 'POST', path: '/studio/pose/export_image', body: { data: '!!' }, mode: 'strict' },
+  { name: 'pose-dist-prefix', method: 'GET', path: '/pose-dist/index.html', mode: 'strict' },
+  { name: 'prompts-save', method: 'POST', path: '/studio/prompts/save', body: { name: '测试', text: '内容' }, mode: 'strict' },
+  { name: 'prompts-list', method: 'POST', path: '/studio/prompts/list', body: {}, mode: 'strict', deviation: ['prompts'] },
+  { name: 'prompts-load', method: 'POST', path: '/studio/prompts/load', body: { name: '测试' }, mode: 'strict' },
+  { name: 'prompts-lines', method: 'POST', path: '/studio/prompts/lines', body: { name: '测试' }, mode: 'strict' },
+  { name: 'prompts-random', method: 'POST', path: '/studio/prompts/random', body: { count: 2 }, mode: 'strict' },
+  { name: 'prompts-cover-404', method: 'GET', path: '/studio/prompts/cover?name=测试', mode: 'strict' },
+  { name: 'prompts-delete', method: 'POST', path: '/studio/prompts/delete', body: { name: '测试' }, mode: 'strict' },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
     // frames_grid_note / nodes_unsupported 只在「引擎就绪档」出现：参照栈探针时刻的

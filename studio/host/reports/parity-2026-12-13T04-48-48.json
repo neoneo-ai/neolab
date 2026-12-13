@@ -1,18 +1,18 @@
 {
- "generated_at": "2026-12-13T04:25:13.788Z",
+ "generated_at": "2026-12-13T04:48:48.941Z",
  "smoke": null,
  "stacks": {
   "ref": {
    "base": "http://127.0.0.1:18860",
    "port": 18860,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-25-13-KYG8Bp\\ref-data",
-   "pid": 32704
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-48-48-BxF70S\\ref-data",
+   "pid": 16244
   },
   "node": {
    "base": "http://127.0.0.1:18861",
    "port": 18861,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-25-13-KYG8Bp\\node-data",
-   "pid": 25224
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-48-48-BxF70S\\node-data",
+   "pid": 11016
   }
  },
  "probes": [
@@ -24,7 +24,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 4,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -35,7 +35,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 134,
+   "ms": 161,
    "status": "match"
   },
   {
@@ -46,7 +46,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 14,
+   "ms": 13,
    "status": "match"
   },
   {
@@ -57,7 +57,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -68,7 +68,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 11,
+   "ms": 10,
    "status": "match"
   },
   {
@@ -79,7 +79,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 2,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -101,7 +101,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   },
   {
@@ -112,7 +112,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 5,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -156,7 +156,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 891,
+   "ms": 892,
    "status": "match",
    "deviation": [
     {
@@ -234,7 +234,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 5881,
+   "ms": 5902,
    "status": "match",
    "deviation": [
     {
@@ -15851,7 +15851,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 84,
+   "ms": 83,
    "status": "match",
    "deviation": [
     {
@@ -18194,6 +18194,361 @@
    ]
   },
   {
+   "name": "tasks",
+   "method": "GET",
+   "path": "/studio/tasks",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "canvas-list",
+   "method": "GET",
+   "path": "/studio/canvas/list",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "canvas-bad-id",
+   "method": "GET",
+   "path": "/studio/canvas/project?id=..%2Fevil",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "canvas-save",
+   "method": "POST",
+   "path": "/studio/canvas/project",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "id",
+     "ref": "canvas-1a26dbb8afa",
+     "node": "canvas-1a26dbb8afb"
+    },
+    {
+     "key": "updated",
+     "ref": 1797137337.08234,
+     "node": 1797137337.084
+    }
+   ]
+  },
+  {
+   "name": "skills-list",
+   "method": "GET",
+   "path": "/studio/skills",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 8,
+   "status": "match"
+  },
+  {
+   "name": "skills-save",
+   "method": "POST",
+   "path": "/studio/skills/save",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 201,
+   "nodeStatus": 201,
+   "ms": 8,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "skill.modified",
+     "ref": 1797137337,
+     "node": 1797137337
+    }
+   ]
+  },
+  {
+   "name": "skills-load",
+   "method": "POST",
+   "path": "/studio/skills/load",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "skill.modified",
+     "ref": 1797137337,
+     "node": 1797137337
+    }
+   ]
+  },
+  {
+   "name": "skills-delete",
+   "method": "POST",
+   "path": "/studio/skills/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "recipes-save",
+   "method": "POST",
+   "path": "/studio/recipes/save",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "recipe.updated",
+     "ref": 1797137337.10668,
+     "node": 1797137337.108
+    }
+   ]
+  },
+  {
+   "name": "recipes-load",
+   "method": "POST",
+   "path": "/studio/recipes/load",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "recipe.updated",
+     "ref": 1797137337.10668,
+     "node": 1797137337.108
+    }
+   ]
+  },
+  {
+   "name": "recipes-spec",
+   "method": "POST",
+   "path": "/studio/recipes/director_spec",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "recipes-delete",
+   "method": "POST",
+   "path": "/studio/recipes/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "recipes-asset-404",
+   "method": "GET",
+   "path": "/studio/recipes/asset?name=parity-r1&file=x.png",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pose-status",
+   "method": "GET",
+   "path": "/studio/pose/status",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "pose-scene-save",
+   "method": "POST",
+   "path": "/studio/pose/scene",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "pose-scene-load",
+   "method": "GET",
+   "path": "/studio/pose/scene?name=t",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "pose-scene-delete",
+   "method": "POST",
+   "path": "/studio/pose/scene/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pose-export-bad",
+   "method": "POST",
+   "path": "/studio/pose/export_image",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 413,
+   "nodeStatus": 413,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "pose-dist-prefix",
+   "method": "GET",
+   "path": "/pose-dist/index.html",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "prompts-save",
+   "method": "POST",
+   "path": "/studio/prompts/save",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 201,
+   "nodeStatus": 201,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "prompts-list",
+   "method": "POST",
+   "path": "/studio/prompts/list",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 21,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "prompts",
+     "ref": [
+      {
+       "name": "测试",
+       "source": "custom",
+       "tags": [],
+       "size": 6,
+       "modified": 1797137337,
+       "_mtime": 1797137337,
+       "has_cover": false,
+       "cover_v": 0
+      }
+     ],
+     "node": [
+      {
+       "name": "测试",
+       "source": "custom",
+       "tags": [],
+       "size": 6,
+       "modified": 1797137337,
+       "_mtime": 1797137337,
+       "has_cover": false,
+       "cover_v": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "prompts-load",
+   "method": "POST",
+   "path": "/studio/prompts/load",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "prompts-lines",
+   "method": "POST",
+   "path": "/studio/prompts/lines",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "prompts-random",
+   "method": "POST",
+   "path": "/studio/prompts/random",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "prompts-cover-404",
+   "method": "GET",
+   "path": "/studio/prompts/cover?name=测试",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "prompts-delete",
+   "method": "POST",
+   "path": "/studio/prompts/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
    "name": "caps",
    "method": "GET",
    "path": "/studio/caps",
@@ -18201,7 +18556,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 36,
+   "ms": 34,
    "status": "match",
    "deviation": [
     {
@@ -18698,18 +19053,18 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 76,
+   "ms": 95,
    "status": "shape-ok",
    "ref": {
-    "ram_used_mb": 77434,
+    "ram_used_mb": 82534,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23170,
+    "vram_used_mb": 23394,
     "vram_total_mb": 24455
    },
    "node": {
-    "ram_used_mb": 77458,
+    "ram_used_mb": 82535,
     "ram_total_mb": 95859,
-    "vram_used_mb": 22750,
+    "vram_used_mb": 22974,
     "vram_total_mb": 24455
    }
   },
@@ -18721,7 +19076,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 93,
+   "ms": 61,
    "status": "shape-ok",
    "ref": {
     "source": "nvml",
@@ -18729,15 +19084,15 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 23170,
+      "mem_used_mb": 23394,
       "mem_total_mb": 24455,
       "util_pct": 1,
-      "mem_util_pct": 2,
-      "temp_c": 42,
-      "power_w": 35.6,
+      "mem_util_pct": 3,
+      "temp_c": 40,
+      "power_w": 33.9,
       "power_limit_w": 575,
       "fan_pct": 30,
-      "clock_mhz": 405,
+      "clock_mhz": 397,
       "pcie_gen": 2,
       "pcie_gen_max": 5,
       "pcie_width": 8,
@@ -18746,9 +19101,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 77459,
+    "ram_used_mb": 82535,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23170,
+    "vram_used_mb": 23394,
     "vram_total_mb": 24455
    },
    "node": {
@@ -18757,15 +19112,15 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 22750,
+      "mem_used_mb": 22974,
       "mem_total_mb": 24455,
       "util_pct": 1,
-      "mem_util_pct": 2,
-      "temp_c": 42,
-      "power_w": 35.6,
+      "mem_util_pct": 3,
+      "temp_c": 40,
+      "power_w": 33.9,
       "power_limit_w": 575,
       "fan_pct": 30,
-      "clock_mhz": 405,
+      "clock_mhz": 397,
       "pcie_gen": 2,
       "pcie_gen_max": 5,
       "pcie_width": 8,
@@ -18774,9 +19129,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 77458,
+    "ram_used_mb": 82535,
     "ram_total_mb": 95859,
-    "vram_used_mb": 22750,
+    "vram_used_mb": 22974,
     "vram_total_mb": 24455
    }
   },
@@ -18793,7 +19148,7 @@
    "refBody": {
     "state": "ready",
     "engine_ready": true,
-    "elapsed_ms": 8112,
+    "elapsed_ms": 8251,
     "stage": "引擎就绪",
     "stages": [
      {
@@ -18809,22 +19164,22 @@
      {
       "phase": "torch",
       "text": "引擎依赖就绪（torch 2.15.0）",
-      "ms": 1057
+      "ms": 1096
      },
      {
       "phase": "api",
       "text": "引擎模块就绪",
-      "ms": 1850
+      "ms": 1891
      },
      {
       "phase": "init",
       "text": "正在初始化引擎",
-      "ms": 1850
+      "ms": 1891
      },
      {
       "phase": "ready",
       "text": "引擎就绪",
-      "ms": 1851
+      "ms": 1891
      }
     ],
     "engine_unavailable": null,
@@ -18847,18 +19202,18 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 503,
-   "ms": 86,
+   "ms": 157,
    "status": "status-diff",
    "refBody": {
     "ok": true,
     "device": "cuda",
     "cuda": true,
-    "vram_free_mib": 21538,
+    "vram_free_mib": 21628,
     "session": {
      "device": "cuda",
      "dtype": "torch.bfloat16",
      "loaded": null,
-     "vram_free_mib": 21538
+     "vram_free_mib": 21628
     },
     "families": [
      "krea2",
@@ -18867,7 +19222,7 @@
      "qwen21",
      "z_image"
     ],
-    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T04-25-13-KYG8Bp\\ref-data\\output"
+    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T04-48-48-BxF70S\\ref-data\\output"
    },
    "nodeBody": {
     "error": {
@@ -19729,7 +20084,7 @@
    "expected": true,
    "refStatus": 400,
    "nodeStatus": 503,
-   "ms": 2,
+   "ms": 1,
    "status": "status-diff",
    "refBody": {
     "error": {
@@ -19781,7 +20136,7 @@
    "expected": false,
    "refStatus": 403,
    "nodeStatus": 403,
-   "ms": 1,
+   "ms": 2,
    "status": "match"
   }
  ],
@@ -19808,16 +20163,16 @@
   }
  ],
  "summary": {
-  "probes": 26,
-  "matched": 22,
+  "probes": 52,
+  "matched": 48,
   "statics": 2,
   "staticsMatched": 2,
   "unexpected": 0,
   "expectedDiffs": 4,
-  "deviationEntries": 36
+  "deviationEntries": 43
  },
  "logs": {
-  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"bd83d1aaeb17e2f6bd8723f5b64f69296498c12f2dcb4c44f7dfc31a11900bce\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
-  "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=failed（阶段 0：引擎未接入，批次 7）\n"
+  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"82c303a528a24cf532b265276961e2c1fda38e24bb663fd816452c070345f531\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
+  "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=failed（阶段 0：引擎未接入，批次 7）\n[skills] 保存 custom/rt（1 字）\n[skills] 删除 custom/rt\n[prompts] 保存 custom/测试（2 字）\n[prompts] 删除 custom/测试：txt\n"
  }
 }

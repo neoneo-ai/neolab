@@ -8,7 +8,7 @@ import { sendJson } from '../kernel/http.ts'
 import { APP_NAME, APP_VERSION } from '../core/version.ts'
 import * as paths from '../core/paths.ts'
 import { buildCaps } from '../core/caps.ts'
-import { cloudStatusPayload } from '../core/cloud_status.ts'
+import { cloudStatusPayload } from '../core/cloud.ts'
 import { statusPayload } from '../core/startup.ts'
 import { engineVersion } from '../core/engine_version.ts'
 

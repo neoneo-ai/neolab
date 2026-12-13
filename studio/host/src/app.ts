@@ -15,6 +15,13 @@ import { libraryPlugin } from './plugins/library.ts'
 import { homeLayoutPlugin } from './plugins/home_layout.ts'
 import { filesPlugin } from './plugins/files.ts'
 import { modelsPlugin } from './plugins/models.ts'
+import { tasksPlugin } from './plugins/tasks.ts'
+import { canvasPlugin } from './plugins/canvas.ts'
+import { skillsPlugin } from './plugins/skills.ts'
+import { recipesPlugin } from './plugins/recipes.ts'
+import { posePlugin } from './plugins/pose.ts'
+import { promptsPlugin } from './plugins/prompts.ts'
+import { markStaleActive } from './core/task_center.ts'
 
 export interface StudioHost {
   root: Context
@@ -34,10 +41,19 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(homeLayoutPlugin),
     root.plugin(filesPlugin),
     root.plugin(modelsPlugin),
+    root.plugin(tasksPlugin),
+    root.plugin(canvasPlugin),
+    root.plugin(skillsPlugin),
+    root.plugin(recipesPlugin),
+    root.plugin(posePlugin),
+    root.plugin(promptsPlugin),
     root.plugin(engineGatePlugin),
     root.plugin(staticPlugin),
   ]
   await Promise.all(fibers)
+  // 服务刚起来：上次留下的 queued/running 全收进 failed（参照实现 build_app 同时机）。
+  // 写库失败只 warn，不把服务带崩（task_center 内部已兜）。
+  markStaleActive()
   const studio = (root as StudioContext).studio
   if (!studio) {
     throw new Error('studio 内核没有挂上：fiber 全部 settle 后 ctx.studio 仍缺')

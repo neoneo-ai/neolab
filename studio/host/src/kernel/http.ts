@@ -13,6 +13,20 @@ export type RouteHandler = (
   reply: FastifyReply,
 ) => unknown | Promise<unknown>
 
+/**
+ * 兜底处理器（静态伺服之前的一级）：返回 true = 这一发接走了。
+ * 姿势包那三级前缀（/pose-dist、/models、/pose-lib）挂在 SPA 兜底之前 ——
+ * 前缀撞上兜底就是 SPA 页面，与参照实现的挂载次序同口径。
+ */
+export type FallbackHandler = (req: FastifyRequest, reply: FastifyReply) => boolean
+
+/** 请求体转字符串：缝层收的是原始 Buffer，JSON 路由各自转（aiohttp `request.json()` 同口径）。 */
+export function rawText(req: FastifyRequest): string {
+  const body = req.body
+  if (Buffer.isBuffer(body)) return body.toString('utf8')
+  return body === null || body === undefined ? '' : String(body)
+}
+
 /** studio 错误信封：与 service.py 的 `_err` 一致 —— `{"error":{"code","message"}}`。 */
 export function sendErr(reply: FastifyReply, code: string, message: string, status = 400): void {
   reply.status(status).type('application/json').send({ error: { code, message } })
@@ -24,12 +38,17 @@ export function sendJson(reply: FastifyReply, payload: unknown, status = 200): v
 }
 
 /**
- * 出文件（`_file_response` 同口径）：no-store + 内容类型 + 单发 Range（视频拖动要 206）。
- * 参照实现吃 aiohttp FileResponse 全家族；这里先守常用面，多 Range/条件请求批次 4 再对。
+ * 出文件（`_file_response` 同口径）：内容类型 + 缓存头 + 单发 Range（视频拖动要 206）。
+ * 参照实现 FileResponse 全家族的差异记账见计划；这里先守常用面。
  */
-export function sendFile(reply: FastifyReply, target: string, ctype: string): void {
+export function sendFile(
+  reply: FastifyReply,
+  target: string,
+  ctype: string,
+  cacheControl = 'no-store',
+): void {
   const stat = fs.statSync(target)
-  reply.header('Cache-Control', 'no-store')
+  reply.header('Cache-Control', cacheControl)
     .header('Accept-Ranges', 'bytes')
     .header('Last-Modified', new Date(stat.mtimeMs).toUTCString())
   const range = reply.request.headers.range
@@ -66,6 +85,8 @@ export function sendFile(reply: FastifyReply, target: string, ctype: string): vo
  */
 export class HttpApi {
   readonly app: FastifyInstance
+  /** 兜底链：setNotFound 之前按注册序问一遍（姿势包三级前缀等）。 */
+  readonly fallbacks: FallbackHandler[] = []
 
   constructor(app?: FastifyInstance) {
     this.app = app ?? Fastify({
@@ -74,13 +95,13 @@ export class HttpApi {
       trustProxy: false,
     })
     if (!app) {
-      // 请求体一律收成原始字符串、由各路由自己解析：aiohttp 的 `request.json()` 不吃
-      // content-type 检查，畸形体的错误码也归各路由自己管（版式面是 layout_body_invalid，
-      // 不是框架的 FST_ERR_*）。先摘内置 JSON 解析器 —— 特定类型解析器优先于 `*`，
-      // 不摘的话 application/json 仍走框架解析、这里形同虚设。multipart 批次 7 另注册。
+      // 请求体一律收成**原始 Buffer**、由各路由自己处置：JSON 路由转字符串解析
+      // （aiohttp 的 `request.json()` 不吃 content-type 检查），画布拖放上传直接吃字节。
+      // 先摘内置 JSON 解析器 —— 特定类型解析器优先于 `*`，不摘的话形同虚设。
+      // multipart 那条腿批次 7 另注册。
       this.app.removeContentTypeParser('application/json')
       this.app.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => {
-        done(null, (body as Buffer).toString('utf8'))
+        done(null, body)
       })
       // 未接住的异常：500 信封（studio 契约错误一律 {error:{code,message}}；
       // aiohttp 的纯文本 500 是历史形态，不跟）。4xx 带 statusCode 的按原码走。
@@ -95,6 +116,11 @@ export class HttpApi {
         if (!reply.sent) sendErr(reply, code, message, is4xx ? statusCode : 500)
       })
     }
+  }
+
+  /** 注册兜底处理器（在 SPA 兜底之前按注册序执行）。 */
+  addFallback(handler: FallbackHandler): void {
+    this.fallbacks.push(handler)
   }
 
   get(path: string, handler: RouteHandler): void {

@@ -15,7 +15,13 @@
   `ctx.studio.engine` 缝 —— 批次 7 前恒 null = 空清单如实报；vitest 128/128、parity 22/26 对齐
   + 0 意外。记账：`/studio/models/scan` 对真实签名缓存有副作用，parity 探针不直打、单测隔离覆盖；
   caps 两枚键属引擎就绪态竞态面，按偏差记账）
-- [ ] 批 3 有状态（task_center / canvas / prompts / skills / recipes / pose —— 参照实现约 2700 行）
+- [x] 批 3 有状态 + 内容池（task_center / canvas / prompts / skills / recipes / pose 移植 +
+  media_dirs 全量 + cloud/media 读侧子集 + sharp 出图腿；任务历史走内置 node:sqlite、schema 原样；
+  frontmatter 解析器子集（含「闭合 --- 被块列表吞成 '--'」的参照实测行为，逐字忠实）；
+  词库旧平铺迁移 + 视频分家；姿势包三级前缀挂 SPA 兜底之前的兜底链。
+  两处跨栈口径对齐记账：Python len/切片 = 码点（cpSlice/cpLen，实测某预设 716 码点 = 720 UTF-16 单元）、
+  sorted(iterdir()) = win32 大小写不敏感（sortPaths）；mtime 秒口径统一 mtimeSeconds。
+  vitest 204/204、parity 48/52 对齐 + 0 意外）
 - [ ] 批 4 媒体/预览（preview / media / prompt_mirror —— media 参照实现 988 行）
 - [ ] 批 5 重 I/O（llm / stream / cloud / **model_hub** —— model_hub 原计划批次漏列，归这里）
 - [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）

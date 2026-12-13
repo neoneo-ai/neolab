@@ -39,6 +39,11 @@ export class StudioService extends Service {
    * 在那之前恒 null —— 吃它的路由如实出「引擎未就绪」形态，不假装有数据。
    */
   engine: EngineProvider | null = null
+  /**
+   * 握手 token 缝：批次 6 的 handoff 接入后填真 token；在那之前恒空串 ——
+   * 回环对端不吃 token 校验（参照实现同口径），直链拼址在干净数据根下不带 token。
+   */
+  token = ''
 
   constructor(ctx: Context, config: StudioKernelConfig = {}) {
     super(ctx, 'studio')

@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import * as fsutil from './fsutil.ts'
 import {
   AUDIO_EXT, ENGINE_IMAGE_EXT, ENGINE_REF_EXT, VIDEO_EXT,
 } from './fsutil.ts'
@@ -43,7 +44,7 @@ export function sanitizeName(filename: string): string {
   const dot = base.lastIndexOf('.')
   const stem0 = dot >= 0 ? base.slice(0, dot) : base
   const ext = dot >= 0 ? `.${base.slice(dot + 1).toLowerCase()}` : ''
-  const stem = stem0.replace(UNSAFE, '_').slice(0, 48) || 'file'
+  const stem = fsutil.cpSlice(stem0.replace(UNSAFE, '_'), 48) || 'file'
   if (!ALLOWED_EXT.has(ext)) {
     throw new UploadError('upload_type_unsupported', `不支持的素材类型：${ext || '(无扩展名)'}`)
   }

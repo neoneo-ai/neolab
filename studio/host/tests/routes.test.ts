@@ -365,4 +365,142 @@ describe('host 路由（阶段 0 已迁面）', () => {
       [`${paths.modelRoot()}/b.safetensors`]: 'qwen21',
     })
   })
+
+  // ---------------- 批 3：任务 / 画布 / 技能 / 配方 / 姿势 / 词库 ----------------
+
+  it('GET /studio/tasks：新数据根给空清单 + 默认 limit', async () => {
+    const res = await inject('GET', '/studio/tasks')
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ rows: [], limit: 48 })
+  })
+
+  it('画布五连：存 → 列 → 读 → 改名 → 删；坏 id 显式拒', async () => {
+    const saved = await inject('POST', '/studio/canvas/project', { title: 'T', nodes: [{ id: 'n1', type: 'gen' }] })
+    expect(saved.statusCode).toBe(200)
+    const id = saved.json().id as string
+    expect(id.startsWith('canvas-')).toBe(true)
+
+    const list = await inject('GET', '/studio/canvas/list')
+    expect(list.json().projects).toHaveLength(1)
+
+    const project = await inject('GET', `/studio/canvas/project?id=${id}`)
+    expect(project.statusCode).toBe(200)
+    expect(project.json().project.title).toBe('T')
+
+    const renamed = await inject('POST', '/studio/canvas/rename', { id, title: '新名' })
+    expect(renamed.json()).toMatchObject({ success: true, id, title: '新名' })
+
+    const deleted = await inject('POST', '/studio/canvas/delete', { id })
+    expect(deleted.json()).toMatchObject({ success: true, id })
+
+    const bad = await inject('GET', '/studio/canvas/project?id=..%2Fevil')
+    expect(bad.statusCode).toBe(400)
+    expect(bad.json()).toEqual({ success: false, code: 'canvas_id_invalid', error: 'id 不合法' })
+  })
+
+  it('画布拖拽上传：原始字节落输入目录，201 + 落盘名', async () => {
+    const res = await host!.studio.http.app.inject({
+      method: 'POST',
+      url: '/studio/canvas/upload?name=%E7%B4%A0%E6%9D%90.png',
+      payload: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]),
+      headers: { 'content-type': 'application/octet-stream' },
+    })
+    expect(res.statusCode).toBe(201)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.filename).toMatch(/素材\.png$/)
+    expect(body.subfolder).toBe('')
+    expect(fs.readdirSync(paths.inputRoot()).some((n) => n.endsWith('素材.png'))).toBe(true)
+  })
+
+  it('技能三连：存（201）→ 读 → 删；预设池 403', async () => {
+    const saved = await inject('POST', '/studio/skills/save', { title: 'rt', body: '正文' })
+    expect(saved.statusCode).toBe(201)
+    expect(saved.json().skill).toMatchObject({ id: 'rt', source: 'custom', read_only: false })
+
+    const loaded = await inject('POST', '/studio/skills/load', { id: 'rt' })
+    expect(loaded.json().skill.body).toBe('正文')
+
+    const presets = await inject('POST', '/studio/skills/save', { source: 'presets', body: 'x' })
+    expect(presets.statusCode).toBe(403)
+    expect(presets.json()).toEqual({ success: false, code: 'skills_readonly', error: '预设技能是只读池，不能改' })
+
+    const removed = await inject('POST', '/studio/skills/delete', { id: 'rt' })
+    expect(removed.json()).toMatchObject({ success: true, id: 'rt', removed: true })
+  })
+
+  it('配方四连：存 → 列 → 导演 spec → 删；类型不对显式拒', async () => {
+    const saved = await inject('POST', '/studio/recipes/save', {
+      name: 'rt', title: 'T', segments: [{ prompt: 'p', duration_sec: 5 }],
+    })
+    expect(saved.statusCode).toBe(200)
+    expect(saved.json()).toMatchObject({ success: true, name: 'rt', source: 'custom' })
+
+    const list = await inject('POST', '/studio/recipes/list', {})
+    expect(list.json().recipes).toHaveLength(1)
+
+    const spec = await inject('POST', '/studio/recipes/director_spec', { name: 'rt' })
+    // 存的配方没写 type → 落默认 video_director → spec 出得来
+    expect(spec.json().spec).toMatchObject({ name: 'rt' })
+
+    const missing = await inject('POST', '/studio/recipes/load', { name: 'nope' })
+    expect(missing.statusCode).toBe(404)
+    expect(missing.json().code).toBe('recipes_not_found')
+
+    const deleted = await inject('POST', '/studio/recipes/delete', { name: 'rt' })
+    expect(deleted.json()).toMatchObject({ success: true, name: 'rt' })
+  })
+
+  it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
+    const status = await inject('GET', '/studio/pose/status')
+    expect(status.statusCode).toBe(200)
+    const body = status.json()
+    expect(body.success).toBe(true)
+    expect((body.caps as Record<string, boolean>).pose).toBe(true)
+    expect(Array.isArray(body.scenes)).toBe(true)
+
+    const saved = await inject('POST', '/studio/pose/scene', { name: 't', scene: { bones: 1 } })
+    expect(saved.json()).toMatchObject({ success: true, name: 't' })
+    const loaded = await inject('GET', '/studio/pose/scene?name=t')
+    expect(loaded.json()).toEqual({ success: true, name: 't', scene: { bones: 1 } })
+    const deleted = await inject('POST', '/studio/pose/scene/delete', { name: 't' })
+    expect(deleted.json()).toMatchObject({ deleted: true })
+
+    const bad = await inject('POST', '/studio/pose/export_image', { data: '!!' })
+    expect(bad.statusCode).toBe(413)
+    expect(bad.json().code).toBe('pose_image_invalid')
+
+    // 姿势包三级前缀走兜底链：没装 → 503 显式（装了 → 伺服 index.html，两态都显式）
+    const dist = await host!.studio.http.app.inject({ method: 'GET', url: '/pose-dist/index.html' })
+    if (body.installed === false) {
+      expect(dist.statusCode).toBe(503)
+      expect(dist.json().code).toBe('pose_dist_missing')
+    } else {
+      expect(dist.statusCode).toBe(200)
+      expect(String(dist.body)).toContain('neo-pose-host-css')
+    }
+  })
+
+  it('词库五连：存（201）→ 列 → 读 → 行分页 → 删；无封面 404', async () => {
+    const saved = await inject('POST', '/studio/prompts/save', { name: '测试', text: '内容' })
+    expect(saved.statusCode).toBe(201)
+    expect(saved.json()).toMatchObject({ success: true, name: '测试', source: 'custom', renamed: false })
+
+    const list = await inject('POST', '/studio/prompts/list', {})
+    expect(list.json().prompts).toHaveLength(1)
+    expect(list.json().counts).toEqual({ image: 1, video: 0 })
+
+    const loaded = await inject('POST', '/studio/prompts/load', { name: '测试' })
+    expect(loaded.json()).toMatchObject({ success: true, name: '测试', text: '内容', source: 'custom' })
+
+    const lines = await inject('POST', '/studio/prompts/lines', { name: '测试' })
+    expect(lines.json()).toMatchObject({ total: 1, texts: ['内容'] })
+
+    const cover = await inject('GET', '/studio/prompts/cover?name=测试')
+    expect(cover.statusCode).toBe(404)
+    expect(cover.json().code).toBe('prompts_cover_missing')
+
+    const removed = await inject('POST', '/studio/prompts/delete', { name: '测试' })
+    expect(removed.json()).toMatchObject({ success: true, removed: ['txt'] })
+  })
 })
