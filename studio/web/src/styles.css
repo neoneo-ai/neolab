@@ -3820,9 +3820,10 @@ body.shell-native #win-controls {
 .ns-canvas-node-off .ns-canvas-node-tag { color: var(--ns-dim); }
 
 /* 四枚接线点：左与上收线（入），右与下出线（源）。
- * 2026-11-27「不能连线」：这一族原本 opacity:0，只在悬停/选中/拉线中才露出来，11px 的圆点浮在边框外
- * 6px —— 用户找不到该按哪儿，那一发落在卡面上就是拖节点、落在空白就是平移画面，拉线从来起不来。
- * 改常驻低对比可见（悬停/选中/拉线中亮起来），并用 ::after 把命中垫到 23px（看得见 11px、按得中 23px）。 */
+ * 2026-12-13 用户定夺：回「悬停才出现」（2026-11-27 那发常驻低对比是为了治「找不到按哪儿」，
+ * 现按用户口径收回）。隐藏态用 `opacity: 0 + pointer-events: none` 双闸 —— 只压 opacity 的话
+ * ::after 那圈 23px 命中垫仍在偷节点边框上的点击（落卡面拖节点、落空白平移，都不该被接线点截走）。
+ * 悬停/选中/拉线中露出并接点击；::after 把命中垫到 23px 的口径不变（看得见 11px、按得中 23px）。 */
 .ns-canvas-handle {
   position: absolute;
   width: 11px;
@@ -3830,7 +3831,8 @@ body.shell-native #win-controls {
   border-radius: 50%;
   background: var(--ns-panel);
   border: 2px solid var(--ns-line-strong);
-  opacity: .34;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity .12s ease-out;
   cursor: crosshair;
   z-index: 2;
@@ -3844,7 +3846,7 @@ body.shell-native #win-controls {
 .ns-canvas-handle-target { border-color: var(--ns-accent); }
 .ns-canvas-node:hover .ns-canvas-handle,
 .ns-canvas-node-on .ns-canvas-handle,
-.ns-canvas-node-linking .ns-canvas-handle { opacity: 1; }
+.ns-canvas-node-linking .ns-canvas-handle { opacity: 1; pointer-events: auto; }
 
 /* 四角尺寸柄：命中区 16px 常驻，角标只在鼠标落到那一角才露出来。
  * 2026-11-27 用户实测「选中时四个角显得多余」—— 白框已经把「选中」说清楚了，
