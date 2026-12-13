@@ -15,18 +15,21 @@ defaults:
     working-directory: studio
 
 jobs:
-  service-tests:
-    # 服务层单测不碰 GPU：引擎装不起来时服务照起，/engine/* 显式 503。
+  host-tests:
+    # 宿主单测不碰 GPU：引擎装不起来时服务照起，/engine/* 显式 503。
+    # 阶段 2 起后端是 Node 宿主（studio/host）：旧 service-tests（studio Python pytest）随之退役。
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-      - name: 装测试依赖
-        run: python -m pip install --upgrade pip aiohttp pytest
+          node-version: "22"
+      - name: 装宿主依赖
+        run: npm --prefix host ci
+      - name: 类型检查
+        run: npm --prefix host run typecheck
       - name: 跑单测
-        run: python -m pytest -q
+        run: npm --prefix host test
 
   web-build:
     runs-on: ubuntu-latest
@@ -51,7 +54,7 @@ jobs:
 
   desktop-windows:
     # 桌面壳只在 Windows 上打：WebView2 + NSIS 都是 Windows 侧的东西。
-    needs: [service-tests, web-build]
+    needs: [host-tests, web-build]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,15 +68,11 @@ jobs:
           workspaces: studio/desktop/src-tauri
       - name: 装依赖
         run: npm install
-      - name: 打 NSIS 安装器与便携 exe
-        run: npx tauri build -c desktop/src-tauri/tauri.conf.json --bundles nsis
-      - name: 收产物
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Get-ChildItem -Path desktop/src-tauri/target/release/bundle -Recurse -Include *.exe, *.nsis |
-            Copy-Item -Destination dist -Force
+      - name: 打 NSIS 安装器 + 便携目录（packaging\build.ps1：前端 + 宿主 + tauri + host/ 与 runtime/ 随包）
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File packaging\build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: neo-studio-windows
+          # build.ps1 第 4/4 步已把 NSIS/便携 zip 收进 dist/；artifact 路径相对仓库根
           path: studio/dist
       # 未签名产物：SmartScreen 会拦「未知发布者」。要分发就得接代码签名。

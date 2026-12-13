@@ -1,4 +1,4 @@
-# Neo Studio 打包：前端构建 + 宿主构建 -> Tauri 打包 -> 组装便携目录（exe + host/ + runtime/ + web/dist/）
+﻿# Neo Studio 打包：前端构建 + 宿主构建 -> Tauri 打包 -> 组装便携目录（exe + host/ + runtime/ + web/dist/）
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1
@@ -29,6 +29,13 @@ Write-Host "== 仓库根：$root" -ForegroundColor Cyan
 
 if (-not $SkipFrontend) {
     Write-Host "== 1/4 前端 + 宿主构建（web -> web/dist；host -> host/dist）" -ForegroundColor Cyan
+    if (-not (Test-Path -LiteralPath (Join-Path $root "web/node_modules"))) {
+        Write-Host "  web/node_modules 不在：先 npm ci" -ForegroundColor Yellow
+        Push-Location (Join-Path $root "web")
+        npm ci
+        if ($LASTEXITCODE -ne 0) { Pop-Location; throw "前端依赖安装失败" }
+        Pop-Location
+    }
     npm --prefix web run build
     if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
     if (-not (Test-Path -LiteralPath (Join-Path $root "host/node_modules"))) {

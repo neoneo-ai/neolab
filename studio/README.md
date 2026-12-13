@@ -35,7 +35,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
 | 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
-| 打包发布 | `cargo tauri build` 出 NSIS + 便携 exe；CI workflow；未签名说明 | 进行中（脚本与 workflow 已落盘，未跑发布构建） |
+| 打包发布 | `cargo tauri build` 出 NSIS + 便携 exe；CI workflow；未签名说明 | 完成（发布构建实跑：NSIS 2.0MB + 便携包 53MB，host/ 与 runtime/node.exe 随包；smoke_desktop_quit 真机判据 PASS；CI 已切 Node 宿主判据） |
 | 导演页 | 一份三段配方逐段出片；帧数越窗上屏 `frames_invalid`（前置 = 引擎侧锚点原语 E1，在引擎仓库） | 未开工 |
 | 可选追加 | SAM3 分割服务未迁（删除已走「遮罩当第二张参考图」腿，不依赖它）；引擎侧 LoRA 注入已验收、前端已落地 | 按需排期 |
 

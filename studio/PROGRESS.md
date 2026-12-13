@@ -73,9 +73,10 @@
   文件存在校验 `settings_node_missing`）；dev-web.ps1 / p0_smoke.ps1 / smoke_desktop_quit.ps1 切 Node 形态；
   build.ps1 随包 host/（staging `npm ci --omit=dev` + dist）+ runtime/node.exe；Python 栈退役
   （app/ + tests/ + pyproject.toml + conftest.py + egg-info）；依赖守卫收敛两处（constraints ↔ engine[gpu]）；
-  文档面同轮收口（AGENTS / README / RUNTIME / studio README / docs 六篇 / engine_api 引用）。
+  文档面同轮收口（AGENTS / README / RUNTIME / studio README / docs 六篇 / engine_api 引用 / CI workflow）。
   vitest 336/336、tsc 零错、parity 90/91 + 0 意外（deviation 21 = 原 12 + settings 三探针 × 3 键）、
-  smoke_web.py Node 栈 0 失败、cargo test 14/14。
+  三条冒烟全绿（web/m9/pair）、p0_smoke PASS、发布构建通过（NSIS + 便携 53MB）、
+  smoke_desktop_quit 便携 exe PASS、tauri:dev 全链路通、cargo test 14/14。**阶段 2 验收全绿，可合入主干。**
 ---
 ## 2026-12-13 · studio 阶段 2 收口：Node 宿主转正为唯一后端，Python 栈退役（分支 feat/studio-node-host）
 
@@ -102,18 +103,30 @@
   6. **文档面**：AGENTS.md（两子树口径 / 测试口径 / 依赖两处）、根 README、RUNTIME.md（venv 只服务
      引擎 / 测试沙箱作废 / applyEngineEnv）、studio/README（模块表 / 开发命令 / 一键启动 / 三层结构）、
      docs/{architecture,dev,web,desktop,home-cards,engine_gaps,models-library,migration-plan}、
-     engine/docs/engine_api.md（clearFamilyCache / listingCached / 缓存坑三处引用）。
+     engine/docs/engine_api.md（clearFamilyCache / listingCached / 缓存坑三处引用）、
+     `.github/workflows/build.yml`（service-tests pytest → host-tests vitest；desktop-windows 改跑
+     build.ps1 全管线）。
+  7. **两颗旧雷顺手拆**：① `p0_smoke.ps1` 的 data_dir 往返测试会把 `%APPDATA%` 锚点指针钉进冒烟数据根
+     （两栈共有的旧缺陷）—— 之后任何不带 `NEO_STUDIO_DATA` 起的服务都跟着进那个空产物根，
+     m9 判据 8 首跑红就是它；脚本现在保存/恢复指针原样（不存在就删）。② build.ps1 / dev-web.ps1 /
+     smoke_desktop_quit.ps1 含中文但无 BOM —— PS 5.1 按 ANSI 解码直接解析炸（此前全靠 pwsh 7 跑，
+     build.ps1 的「未跑发布构建」状态印证雷一直在）；三个脚本补 UTF-8 BOM，build.ps1 另补 web 依赖兜底。
 - **判据结果**：vitest **336/336**（31 文件）、`tsc --noEmit` 零错、`cargo check` + `cargo test`
   **14/14**、parity **90/91 对齐 + 0 意外**（预期差异仍只有 engine-uploads-gate；deviation 21 条全记账）、
-  **smoke_web.py Node 栈 0 失败**（dev-web.ps1 Node 形态实跑：构建 → 起服务 → 引擎 2.6s 就绪 → 全路由过）、
-  `check_deps_sync.py` exit 0（两处一致）、**p0_smoke.ps1 PASS**（Node 形态：handoff 0.4s、
-  startup ready 4275ms、七路由 200、model_root 两道 400、restart_required 点名 data_dir）。
+  **三条冒烟对 Node 栈全绿**（web=0 · m9=0 · pair=0，lan 监听；m9 首跑判据 8 红 = 锚点指针污染，
+  清污染 + 修脚本后 items=37 过）、**p0_smoke.ps1 PASS**（handoff 0.4s、startup ready 4275ms、
+  七路由 200、model_root 两道 400、restart_required 点名 data_dir）、**发布构建通过**
+  （release 1m07s、NSIS 2.02MB、便携目录 53.1MB = exe + host/ + runtime/node.exe v26.3.0 + web/dist + pose + skills）、
+  **smoke_desktop_quit.ps1 便携 exe PASS**（主页面就绪、× 走通 ACL、残留宿主=0）、
+  **tauri:dev 全链路**（壳拉起 node 宿主 → 握手 generation=111 → vite 5173 → /studio/version 答话；
+  收摊后 8765/5173 无监听、Job Object 收干净）、`check_deps_sync.py` exit 0（两处一致）。
 - **产物文件**：`studio/desktop/src-tauri/src/{sidecar.rs,lib.rs}`、`studio/host/src/core/settings.ts`、
   `studio/host/scripts/parity.mjs`、`studio/scripts/{dev-web.ps1,p0_smoke.ps1,smoke_desktop_quit.ps1,
   smoke_web.py,smoke_m9.py,smoke_m10.py,smoke_pair.py}`、`studio/packaging/build.ps1`、
-  `scripts/{check_deps_sync.py,setup_venv.ps1}`、`studio/.gitignore`、上述文档；删除 = Python 栈全量。
-- **下一步**：发布构建验证（`packaging/build.ps1` 真跑一遍出便携目录 + NSIS）；`smoke_desktop_quit.ps1`
-  真机判据（要 Tauri 构建产物）；导演页（前置 = 引擎锚点原语 E1）仍是不开工项。
+  `scripts/{check_deps_sync.py,setup_venv.ps1}`、`.github/workflows/build.yml`、`studio/.gitignore`、
+  上述文档；删除 = Python 栈全量。
+- **下一步**：阶段 2 验收已全绿 —— 按计划的唯一一次合入判据，分支可合回主干（合入由用户拍板）；
+  导演页（前置 = 引擎锚点原语 E1）仍是不开工项；阶段 3（dsh/agent 接入 = MCP server 起步）细则另写。
 ---
 ## 2026-12-13 · studio Node 宿主阶段 0：骨架、缝层与 parity 台架（分支 feat/studio-node-host）
 

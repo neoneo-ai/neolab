@@ -1,4 +1,4 @@
-# dev-web.ps1 —— 手动拉起 Web 端做测试（serve / dev / smoke / stop）
+﻿# dev-web.ps1 —— 手动拉起 Web 端做测试（serve / dev / smoke / stop）
 #
 # 用法（仓库根或任意目录都能跑，脚本自己找根）：
 #   pwsh -File scripts\dev-web.ps1                 # 构建前端 + 起服务（回环）→ http://127.0.0.1:8765/

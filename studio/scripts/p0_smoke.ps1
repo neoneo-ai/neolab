@@ -50,6 +50,13 @@ if ($busy) {
 
 $handoffPath = Join-Path $runDir 'desktop_handoff.json'
 Remove-Item -LiteralPath $handoffPath -Force -ErrorAction SilentlyContinue
+# Anchor-pointer guard: the data_dir round-trip below writes %APPDATA%\Neo-Studio-Desktop\configs\
+# studio_config.json, and any later service started WITHOUT NEO_STUDIO_DATA would follow that
+# pointer into this smoke data root (empty output root = misleading smoke failures). Save the
+# pointer's original state and restore it verbatim in $stop (delete it if it did not exist).
+$pointerPath = Join-Path $env:APPDATA 'Neo-Studio-Desktop\configs\studio_config.json'
+$pointerExisted = Test-Path -LiteralPath $pointerPath
+$pointerBackup = if ($pointerExisted) { Get-Content -LiteralPath $pointerPath -Raw } else { $null }
 $logPath = Join-Path $dataDir 'logs\host.log'
 $svc = Start-Process -FilePath $node -ArgumentList @($hostEntry, '--port', '8765', '--listen', 'loopback') -WorkingDirectory $hostDir -PassThru -WindowStyle Hidden -RedirectStandardOutput $logPath -RedirectStandardError (Join-Path $dataDir 'logs\host-err.log')
 $procInfo = @{ Id = $svc.Id; Start = (Get-Date) }
@@ -64,6 +71,12 @@ $stop = {
     }
     Stop-Process -Id $svc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
+    # Restore the anchor pointer verbatim so the smoke data root never leaks into later starts.
+    if ($pointerExisted) {
+        Set-Content -LiteralPath $pointerPath -Value $pointerBackup -Encoding UTF8 -NoNewline
+    } elseif (Test-Path -LiteralPath $pointerPath) {
+        Remove-Item -LiteralPath $pointerPath -Force -ErrorAction SilentlyContinue
+    }
 }
 $fail = {
     param($why)
