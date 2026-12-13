@@ -1715,7 +1715,7 @@ export function genParamChips(o: {
     ],
     value: `${width.value},${height.value}`,
     title: isVideo
-      ? t("出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），全部 32 对齐 · 选「自定义」弹窗填宽高")
+      ? t("出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），低显存 480P 另备；全部 32 对齐 · 选「自定义」弹窗填宽高")
       : t("出图尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高"),
     onChange: (v) => {
       // 「自定义」走弹窗（宽高不在参数面板里铺行了）：填完写回权威值，chip 落回「自定义」

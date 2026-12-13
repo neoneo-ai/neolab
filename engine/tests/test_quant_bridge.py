@@ -240,6 +240,23 @@ def test_iter_entries_strip_prefix(tmp_path):
                                           strip_prefix=True)) == {"p.weight", "n.weight"}
 
 
+def test_iter_weights_strip_prefix(tmp_path):
+    """真 FP 权重路同一条前缀规则：plain 件也要能剥 repack 前缀（H3 DiT 装载用）。"""
+    from neolab.quant.dequant import iter_weights
+
+    a = torch.ones(2, 3, dtype=torch.bfloat16)
+    b = torch.zeros(1, dtype=torch.bfloat16)
+    path = tmp_path / "packed_plain.safetensors"
+    write_safetensors(path, {"model.diffusion_model.a.weight": a,
+                             "model.diffusion_model.b.weight": b})
+    raw = dict(iter_weights(path))
+    assert set(raw) == {"model.diffusion_model.a.weight", "model.diffusion_model.b.weight"}
+    assert torch.equal(raw["model.diffusion_model.a.weight"], a)
+    bare = dict(iter_weights(path, strip_prefix=True))
+    assert set(bare) == {"a.weight", "b.weight"}
+    assert torch.equal(bare["a.weight"], a) and torch.equal(bare["b.weight"], b)
+
+
 def test_iter_entries_early_break_stops_reader(monkeypatch, tmp_path):
     """调用方提前 break（生成器 close）：reader 线程必须干净退场——不挂主线程、不留线程。"""
     import threading

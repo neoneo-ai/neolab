@@ -77,7 +77,7 @@ neolab video --family=minimax_h3 --prompt "…" --frames 73 --tae --upscale 2
 - 出片专有 flag：`--frames` `--fps` `--tae` `--upscale` `--no-audio` `--first-frame` `--last-frame`
   `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）。
 - `minimax_h3` 走 `17n+5` 帧网格（5/22/39/56/73/90/124/141…）；出厂 20 步（8 步须 turbo 权重或 LoRA；krea2 = 8 / qwen21 = 25）。
-- **出片侧没有 `--attn` / `--residency`**（`VideoRequest` 无这两字段；出图侧才有）。
+- **出片侧有 `--attn`**（`flex` 缺省；`flex_fused`/`sage`/`sol` 显式选，见 manifest），没有 `--residency`。
 
 ## 4. 任务三：查询与能力面
 

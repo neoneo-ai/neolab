@@ -31,6 +31,12 @@ def test_sol_available_reason_names_kernel():
         assert "comfy_kitchen" in reason and "sol_attn" in reason
 
 
+def test_fused_available_reason_names_kernel_or_cuda():
+    ok, reason = h3_attn.fused_available()
+    if not ok:
+        assert "rms_rope_split_half_" in reason or "CUDA" in reason
+
+
 def test_int8_attention_available_reason_names_kernel():
     ok, reason = h3_attn.int8_attention_available()
     if not ok:
@@ -49,6 +55,12 @@ def test_apply_sol_attn_rejects_without_proper_model():
 def test_apply_int8_attn_rejects_without_proper_model():
     with pytest.raises(EngineError) as ei:
         h3_attn.apply_int8_attn(object(), device="cuda")
+    assert ei.value.code == "attn_unsupported"
+
+
+def test_apply_fused_attn_rejects_without_proper_model():
+    with pytest.raises(EngineError) as ei:
+        h3_attn.apply_fused_attn(object(), device="cuda")
     assert ei.value.code == "attn_unsupported"
 
 
@@ -106,9 +118,9 @@ def test_sol_sink_context_sets_and_restores():
 # ---------- 家族声明：词表与透出分离 ----------
 
 def test_minimax_h3_declares_sage_sol_vocabulary():
-    # 静态词表（核心 schema 验收口径）：flex / sage / sol 三档都在
-    assert set(MINIMAXH3.attn_modes) == {"flex", "sage", "sol"}
-    assert MINIMAXH3.attn_modes[0] == "sage"      # 优先级首档 = sage（缺省取首个可用档；不可用回落 flex）
+    # 静态词表（核心 schema 验收口径）：flex / flex_fused / sage / sol 四档都在
+    assert set(MINIMAXH3.attn_modes) == {"flex", "flex_fused", "sage", "sol"}
+    assert MINIMAXH3.attn_modes[0] == "flex"      # 优先级首档 = 原生 flex（sage 长序列数值回退）
     assert callable(MINIMAXH3.attn_probe)         # 透出过滤钩子在位
 
 
@@ -152,7 +164,7 @@ def test_validate_video_accepts_flex():
 
 
 def test_validate_video_defaults_empty_attn_to_first_available():
-    # 空 attn = 家族首个可用档（H3 优先级序 sage → flex → sol；本机 sage 可用即落 sage）
+    # 空 attn = 家族首个可用档（H3 优先级序 flex → sage → sol；本机 flex 恒可用即落 flex）
     req = VideoRequest(prompt="x", family="minimax_h3")
     validate_video(req, MINIMAXH3)
     expected = next((m for m in MINIMAXH3.attn_modes if MINIMAXH3.attn_probe(m)),
@@ -162,12 +174,14 @@ def test_validate_video_defaults_empty_attn_to_first_available():
 
 
 def test_validate_video_rejects_unavailable_optional_attn():
-    # sage / sol 在词表内，但环境不可用 = 家族 validate_request 一道显式拒
+    # flex_fused / sage / sol 在词表内，但环境不可用 = 家族 validate_request 一道显式拒
     # （装载前执法，不白装权重）；可用则照常过。门槛与执法同源：
+    # flex_fused = comfy_kitchen rms_rope_split_half_ + CUDA；
     # sage = pip 权威探测 OR comfy_kitchen int8 核；sol = comfy_kitchen sol_attn 核。
+    fused_ok, _ = h3_attn.fused_available()
     sage_ok = h3_attn.sage_backend_available()[0] or h3_attn.int8_attention_available()[0]
     sol_ok, _ = h3_attn.sol_available()
-    for mode, ok in (("sage", sage_ok), ("sol", sol_ok)):
+    for mode, ok in (("flex_fused", fused_ok), ("sage", sage_ok), ("sol", sol_ok)):
         req = VideoRequest(prompt="x", family="minimax_h3", attn=mode)
         if ok:
             assert validate_video(req, MINIMAXH3)["req"].attn == mode

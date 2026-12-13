@@ -54,7 +54,8 @@ export const IMAGE_SIZE_CHOICES: [number, number, string][] = [
 ];
 
 /** 出片尺寸档参照源 ComfyUI-Neo-Studio 出片页：官方 H3 canvas 规则（引擎 media/refs.py：
- *  短边 768、面积上限 768×1344、两轴 round 到 32）——16:9 官方画布即 1344×768。 */
+ *  短边 768、面积上限 768×1344、两轴 round 到 32）——16:9 官方画布即 1344×768。
+ *  另备短边 480 的低显存档（试片/8 步 LoRA 贴顶时用，两轴同样 32 对齐）。 */
 export const VIDEO_SIZE_CHOICES: [number, number, string][] = [
   [768, 768, "1:1"],
   [1344, 768, "16:9"],
@@ -63,6 +64,13 @@ export const VIDEO_SIZE_CHOICES: [number, number, string][] = [
   [768, 1024, "3:4"],
   [1152, 768, "3:2"],
   [768, 1152, "2:3"],
+  [480, 480, "1:1"],
+  [864, 480, "16:9"],
+  [480, 864, "9:16"],
+  [640, 480, "4:3"],
+  [480, 640, "3:4"],
+  [736, 480, "3:2"],
+  [480, 736, "2:3"],
 ];
 
 /** 画布生成节点的比例档（源 canvas/gen-params.js 的 GEN_SIZES）：画布上一张卡只铺三档比例，

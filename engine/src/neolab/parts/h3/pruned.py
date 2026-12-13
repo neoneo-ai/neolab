@@ -27,7 +27,16 @@ import torch.nn as nn
 from diffusers.models.modeling_utils import get_parameter_dtype
 from diffusers.models.transformers.transformer_minimax_h3 import MINIMAX_H3_MODALITY_NUM
 
+from neolab.quant.header import strip_model_prefix, strip_prefix_key
+from neolab.quant.sidecar import is_sidecar
+
 TABLE_KEY = "adaln_t_table"
+
+
+def _header_prefix(header):
+    """整副键共用同一个 ComfyUI repack 前缀时返回它，否则空串（逐键剥见 `strip_prefix_key`）。"""
+    keys = [k for k in header if k != "__metadata__" and not is_sidecar(k)]
+    return strip_model_prefix(keys)[1]
 
 
 def is_pruned_header(header):
@@ -35,8 +44,10 @@ def is_pruned_header(header):
 
     判据 = 有 `adaln_t_table`（二维）且任一 `blocks.N.adaln_proj.linear.weight` 的
     入维 == 表秩。标准档（time_embedder MLP + Linear(2688, ·)）不命中。
+    ComfyUI repack 的整副 `model.diffusion_model.` 前缀先归一（与装载/签名同一条规则）。
     """
-    table = header.get(TABLE_KEY)
+    prefix = _header_prefix(header)
+    table = header.get(prefix + TABLE_KEY)
     if not isinstance(table, dict):
         return False
     shape = table.get("shape") or []
@@ -44,7 +55,10 @@ def is_pruned_header(header):
         return False
     rank = int(shape[1])
     for key, info in header.items():
-        if key.startswith("blocks.") and key.endswith("adaln_proj.linear.weight"):
+        if key == "__metadata__" or is_sidecar(key):
+            continue
+        bare = strip_prefix_key(key, prefix)
+        if bare.startswith("blocks.") and bare.endswith("adaln_proj.linear.weight"):
             wshape = info.get("shape") or []
             return len(wshape) == 2 and int(wshape[1]) == rank
     return False
@@ -54,15 +68,16 @@ def read_pruned_table(path):
     """`adaln_t_table` -> fp32 [table_size, rank] 张量；标准档（无此键）返回 None。
 
     单独 mmap 按文件原 dtype 读（主循环会 cast 到请求 dtype，查表不行）；
-    读法与 `dit.py:_pin_fp32` 同一路数。
+    读法与 `dit.py:_pin_fp32` 同一路数。ComfyUI repack 前缀先归一。
     """
     from neolab.quant.dequant import DTYPES
     from neolab.quant.header import data_base, read_header
 
     header = read_header(path)
-    if TABLE_KEY not in header:
+    table_key = _header_prefix(header) + TABLE_KEY
+    if table_key not in header:
         return None
-    info = header[TABLE_KEY]
+    info = header[table_key]
     with open(path, "rb") as f:
         mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         off0 = data_base(path)

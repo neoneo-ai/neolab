@@ -10,7 +10,7 @@ import os
 import torch
 
 from neolab.parts.h3.keymap import map_keys, qkv_split, swiglu_fused
-from neolab.quant.header import data_base
+from neolab.quant.header import data_base, read_header, strip_model_prefix, strip_prefix_key
 from neolab.quant.sidecar import is_sidecar
 from neolab.quant.mount import (attach_qt, build_empty, module_and_name, move_qt_weights,
                                 qt_from, qt_nvfp4_from, qt_w4a4_from, qt_w4a8_from,
@@ -66,7 +66,7 @@ def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int
             model, path, dtype, keep_int4=(mode == "int4"), keep_nvfp4=(mode == "nvfp4"))
     else:
         injected, pruned_seen = set(), []
-        for comfy_key, tensor in iter_weights(path, out_dtype=dtype):
+        for comfy_key, tensor in iter_weights(path, out_dtype=dtype, strip_prefix=True):
             mapped = map_keys([comfy_key])
             targets = [t for _, t in mapped]
             if targets == [None]:
@@ -116,15 +116,18 @@ def _pin_fp32(model, path=None):
     from neolab.quant.header import data_base, read_header
 
     ckpt_fp32 = {}
+    prefix = ""
     if path is not None:
         header = read_header(path)
+        keys = [k for k in header if k != "__metadata__" and not is_sidecar(k)]
+        _, prefix = strip_model_prefix(keys)
         # 收集检查点里 dtype=F32 的 pinned 模块键（量化附属键不是权重，跳过）
         pinned_ckpt_keys = set()
         for name in FP32_PINNED:
             for k in header:
                 if k == "__metadata__" or is_sidecar(k):
                     continue
-                targets = [t for _, t in map_keys([k])]
+                targets = [t for _, t in map_keys([strip_prefix_key(k, prefix)])]
                 if targets != [None] and targets[0].split(".")[0] == name:
                     if header[k]["dtype"] == "F32":
                         pinned_ckpt_keys.add(k)
@@ -150,7 +153,7 @@ def _pin_fp32(model, path=None):
             target = f"{name}.{p_name}"
             ckpt_key = None
             for k, v in ckpt_fp32.items():
-                targets = [t for _, t in map_keys([k])]
+                targets = [t for _, t in map_keys([strip_prefix_key(k, prefix)])]
                 if targets != [None] and targets[0] == target:
                     ckpt_key = k
                     break
@@ -218,9 +221,11 @@ def _qt_maker(entry, dtype):
 
 def _inject_quant(model, path, dtype, keep_int4=False, keep_nvfp4=False):
     """量化直挂：qdata/scale 留在量化域；plain 张量照常注入。
-    qkv 三分与 SwiGLU 行交换对每种码制一视同仁（同步作用 qdata 与全部 scale 侧）。"""
+    qkv 三分与 SwiGLU 行交换对每种码制一视同仁（同步作用 qdata 与全部 scale 侧）。
+    ComfyUI repack 的整副 `model.diffusion_model.` 前缀在这里剥掉（骨架按裸键建模）。"""
     injected, pruned_seen = set(), []
-    for entry in iter_entries(path, dtype, keep_nvfp4=keep_nvfp4, keep_int4=keep_int4):
+    for entry in iter_entries(path, dtype, keep_nvfp4=keep_nvfp4, keep_int4=keep_int4,
+                              strip_prefix=True):
         kind, key = entry[0], entry[1]
         targets = [t for _, t in map_keys([key])]
         if targets == [None]:

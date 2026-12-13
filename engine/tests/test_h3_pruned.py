@@ -26,6 +26,7 @@ from neolab.parts.h3.pruned import (PrunedAdaLayerNormModulation,      # noqa: E
 H3_DIR = Path(r"F:\models\diffusion_models\MiniMaxH3")
 PRUNED_INT8 = H3_DIR / "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 STANDARD_INT8 = H3_DIR / "minimax_h3_fl2va_int8_convrot.safetensors"
+PREFIXED_PRUNED = H3_DIR / "turbo" / "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors"
 
 # 小骨架：rope 几何与真件同构（head_dim=128 + rope_freq_dim=16），其余缩到最小
 SMALL_CONFIG = dict(num_attention_heads=2, attention_head_dim=128, hidden_size=64,
@@ -92,6 +93,52 @@ def test_read_pruned_table_synthetic(tmp_path):
     plain = write_f32_safetensors(tmp_path / "p.safetensors",
                                   {"blocks.0.norm1.weight": torch.ones(4)})
     assert read_pruned_table(plain) is None
+
+
+def test_lora_reserve_mib_counts_files_and_fallback(tmp_path):
+    from neolab.families.minimaxh3 import lora_reserve_mib
+
+    assert lora_reserve_mib([]) == 0
+    p = tmp_path / "lora.safetensors"
+    p.write_bytes(b"0" * (2 * 1024 * 1024 + 1))
+    assert lora_reserve_mib([{"path": str(p)}]) == 3 + 512
+    assert lora_reserve_mib([{"path": str(tmp_path / "missing.safetensors")}]) == 1024 + 512
+
+
+def test_read_pruned_table_prefixed_repack(tmp_path):
+    """ComfyUI repack 的整副 `model.diffusion_model.` 前缀：判定与读表都先归一。"""
+    table = torch.arange(1025 * 8, dtype=torch.float32).reshape(1025, 8) / 100.0
+    path = write_f32_safetensors(tmp_path / "packed.safetensors",
+                                 {"model.diffusion_model.adaln_t_table": table,
+                                  "model.diffusion_model.blocks.0.adaln_proj.linear.weight":
+                                  torch.ones(4, 8, dtype=torch.float32)})
+    from neolab.quant.header import read_header
+    assert is_pruned_header(read_header(path)) is True
+    got = read_pruned_table(path)
+    assert got is not None and got.shape == (1025, 8)
+    assert torch.equal(got, table)
+
+
+@pytest.mark.disk
+def test_real_prefixed_pruned_header_and_table():
+    """真机 Singularity repack：前缀归一后与裸键 pruned 件同一解剖（932 键逐键等）。"""
+    if not PREFIXED_PRUNED.is_file():
+        pytest.skip(f"真件不在本机：{PREFIXED_PRUNED.name}")
+    from neolab.quant.header import read_header, strip_model_prefix, strip_prefix_key
+    from neolab.quant.sidecar import is_sidecar
+
+    header = read_header(PREFIXED_PRUNED)
+    keys = [k for k in header if k != "__metadata__" and not is_sidecar(k)]
+    _, prefix = strip_model_prefix(keys)
+    assert prefix == "model.diffusion_model."
+    assert is_pruned_header(header) is True
+    table = read_pruned_table(PREFIXED_PRUNED)
+    assert table is not None and table.shape == (1025, 8)
+    if PRUNED_INT8.is_file():
+        bare = {strip_prefix_key(k, prefix) for k in keys}
+        ref = {k for k in read_header(PRUNED_INT8)
+               if k != "__metadata__" and not is_sidecar(k)}
+        assert bare == ref
 
 
 @pytest.mark.disk
@@ -269,3 +316,21 @@ def test_real_pruned_full_load_int8():
     assert isinstance(model.norm_out, PrunedAdaLayerNormOut)
     assert model.norm_out.linear.weight.shape == (10752, 8)
     assert len(injected) > 500
+
+
+@pytest.mark.heavy
+@pytest.mark.disk
+def test_real_prefixed_pruned_full_load_int8():
+    """repack 前缀件走同一条装载路：剥前缀后与裸键 pruned 件同骨架、可整副注入。"""
+    if not PREFIXED_PRUNED.is_file():
+        pytest.skip(f"真件不在本机：{PREFIXED_PRUNED.name}")
+    from neolab.parts.h3.dit import load_transformer
+    from neolab.families.minimaxh3 import unmapped_variant_keys
+
+    model, injected, missing, pruned_seen = load_transformer(
+        str(PREFIXED_PRUNED), device="cpu", quant="int8", verify=True)
+    assert missing == [], f"prefixed pruned 件装载缺参数：{missing[:6]}"
+    assert pruned_seen == ["adaln_t_table"], pruned_seen
+    assert unmapped_variant_keys(pruned_seen) == []
+    assert isinstance(model.time_embedder, PrunedTimeEmbedder)
+    assert model.time_embedder.table.shape == (1025, 8)

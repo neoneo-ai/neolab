@@ -423,11 +423,16 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
         prod.join(timeout=_READER_JOIN)
 
 
-def iter_weights(path, out_dtype=torch.bfloat16):
-    """流式产出 (基键, 真 FP 权重)；量化附属键自动跳过（见 `quant/sidecar.py`）。"""
+def iter_weights(path, out_dtype=torch.bfloat16, strip_prefix=False):
+    """流式产出 (基键, 真 FP 权重)；量化附属键自动跳过（见 `quant/sidecar.py`）。
+
+    `strip_prefix=True` 与 `iter_entries` 同一条规则：整副键同前缀时剥掉 ComfyUI
+    repack 的 `model.diffusion_model.`（家族按裸键建模），默认不剥（TE 侧吃原键形）。
+    """
     header = read_header(path)
     quantfunc_reject(path, header)
     keys = [k for k in header if k != "__metadata__" and not is_sidecar(k)]
+    prefix = strip_model_prefix(keys)[1] if strip_prefix else ""
     with open(path, "rb") as f:
         off0 = data_base(path)
         def read(k):
@@ -440,6 +445,6 @@ def iter_weights(path, out_dtype=torch.bfloat16):
 
         try:
             for k in keys:
-                yield k, dequant_group(read, header, k, out_dtype)
+                yield strip_prefix_key(k, prefix), dequant_group(read, header, k, out_dtype)
         finally:
             f.close()

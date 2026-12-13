@@ -38,7 +38,7 @@ from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
 from neolab.parts.h3.attn import (apply_fused_attn, apply_int8_attn, apply_sol_attn,
-                                  int8_attention_available, sage_backend_available,
+                                  fused_available, int8_attention_available, sage_backend_available,
                                   sage_package_available, sol_available, sol_sink)
 from neolab.quant.mount import int4_supported, nvfp4_supported
 from neolab.families.minimaxh3_adapter import (PI_FLOW_STEPS, adapter_stats_empty,
@@ -176,10 +176,32 @@ def _sage_kernel():
     return None
 
 
+def lora_reserve_mib(lora_reqs):
+    """LoRA 在 partial residency 下的额外显存预留（MiB）。
+
+    LoRA 在 `apply_loras` 里才注入，核心的驻留门禁算不到它；bypass 档权重留在卡上，
+    不把这部分从常驻块预算里扣掉，就会在 768x1344 + 8 步这类贴顶形状 OOM。按文件
+    字节保守估（读不到就按 1 GiB/条），再加 512 MiB 旁路/激活余量。
+    """
+    if not lora_reqs:
+        return 0
+    total = 0
+    for entry in lora_reqs:
+        path = entry.get("path") if isinstance(entry, dict) else entry
+        try:
+            size = Path(str(path)).stat().st_size
+            total += (size + (1 << 20) - 1) >> 20
+        except (OSError, TypeError, ValueError):
+            total += 1024
+    return total + 512
+
+
 def _attn_mode_available(mode):
     """attn 档环境探测（manifest 透出过滤，便宜检查不触发重 import）：flex 恒可用。"""
     if mode == "flex":
         return True
+    if mode == "flex_fused":
+        return fused_available()[0]
     if mode == "sage":
         # pip 可选增强路径 OR comfy_kitchen int8 兜底核——任一在位即档可用
         return sage_package_available()[0] or int8_attention_available()[0]
@@ -189,9 +211,16 @@ def _attn_mode_available(mode):
 
 
 def _check_attn_available(attn):
-    """请求侧权威执法（validate_request + load_assets 共用）：sage = pip 路径（diffusers
-    权威检查，装了但 import 失败 / 版本过老也抓）OR comfy_kitchen int8 核，任一可用即放行；
-    sol = comfy_kitchen sol_attn 核。不可用 = 显式拒，不静默回退。"""
+    """请求侧权威执法（validate_request + load_assets 共用）：flex_fused = comfy_kitchen
+    融合核 + CUDA；sage = pip 路径（diffusers 权威检查，装了但 import 失败 / 版本过老也抓）
+    OR comfy_kitchen int8 核，任一可用即放行；sol = comfy_kitchen sol_attn 核。
+    不可用 = 显式拒，不静默回退。"""
+    if attn == "flex_fused":
+        ok, reason = fused_available()
+        if not ok:
+            raise EngineError("attn_unsupported", f"flex_fused attention 不可用：{reason}",
+                              details={"attn": "flex_fused", "reason": reason})
+        return
     if attn == "sage":
         if _sage_kernel() is not None:
             return
@@ -573,6 +602,7 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             # 控制器在每个 job 起点按当前形状 rebalance，K 不跨足迹粘住。
             # root 小块（入口/出口/时间路）始终上卡；bf16 档不做 partial（沿用整副/整流两档）。
             resident = not options.get("dit_streaming")
+            lora_reserved_mib = lora_reserve_mib(options.get("lora"))
             block_holders = ("transformer_blocks", "token_refiner", "norm_out")
             for name, child in list(model.named_children()):
                 if name in block_holders:
@@ -593,7 +623,8 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                         root_mib = sum(resident_bytes(child) for name, child in
                                        model.named_children()
                                        if name not in block_holders) // 2**20
-                        resident_blocks = ctl.rebalance(budget - root_mib)
+                        resident_blocks = ctl.rebalance(
+                            max(0, budget - root_mib - lora_reserved_mib))
             elif resident:
                 for name in block_holders:
                     child = getattr(model, name)
@@ -602,23 +633,24 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                 resident_blocks = block_total
             else:
                 attach_block_streaming(model, buffer_device="cpu")
-            # attn 档第二道执法 + 处理器施加（pi-H3 sage/sol，parts/h3/attn.py）：
+            # attn 档第二道执法 + 处理器施加（pi-H3 flex_fused/sage/sol，parts/h3/attn.py）：
             # validate_request 已在入队前执法过一道，这里兜住不走 validate 的路径（预装载）；
-            # sol / sage(comfy_kitchen 路径) 在装载期换引擎自有处理器（模型态改动），会话缓存键
-            # 含 attn（不同档的模型不互相复用）；sage(pip 路径) 无装载期动作（后端切换在 predict 上下文）。
+            # sol / sage(comfy_kitchen 路径) / flex_fused 在装载期换引擎自有处理器（模型态改动），
+            # 会话缓存键含 attn（不同档的模型不互相复用）；sage(pip 路径) 无装载期动作
+            # （后端切换在 predict 上下文）。
             attn = str(options.get("attn") or default_attn_for(MINIMAXH3))
             _check_attn_available(attn)
-            attn_kernel = {"flex": "native", "sage": "pip-sage",
+            attn_kernel = {"flex": "native", "flex_fused": "fused-flex", "sage": "pip-sage",
                            "sol": "comfy_kitchen-sol"}.get(attn, attn)
             if attn == "sol":
                 apply_sol_attn(model, device=device)
             elif attn == "sage" and not sage_backend_available()[0]:
                 apply_int8_attn(model, device=device)    # pip 缺席 -> comfy_kitchen int8 核路径
                 attn_kernel = "comfy_kitchen-int8"
-            elif attn == "flex" and os.environ.get("NEO_H3_FUSED", "1") != "0":
-                # flex 融合版：rms_rope_split_half_ 替换 norm_q/k+rope（同 SDPA；NEO_H3_FUSED=0 关）
+            elif attn == "flex_fused":
+                # 融合档（显式参数 attn="flex_fused"）：rms_rope_split_half_ 替换
+                # norm_q/k+rope。2026-12-12 真机长序列尚未验收，缺省 flex 不动它。
                 apply_fused_attn(model, device=device)
-                attn_kernel = "fused-flex"
             # LoRA 不在装载期注入（P2 生命周期）：注入只发生在 apply_loras，卸钩只发生在
             # release_loras —— 装载期注入会随会话缓存跨请求残留，下一发 lora=[] 静默继承上一发的 LoRA。
             assets["dit"] = model
@@ -633,6 +665,7 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                              # partial residency 落账：K/52 常驻、余块逐前向流式；
                              # stream_prefetch = 预取档此刻是否真正生效（流式块够多才开）
                              "resident_blocks": resident_blocks, "total_blocks": block_total,
+                             "lora_reserve_mib": lora_reserved_mib,
                              "stream_prefetch": bool(quantized and getattr(ctl, "prefetch_active", False))}
     if "tae" in roles:
         with timing.span(options, "family.load.tae"):
@@ -1543,12 +1576,15 @@ MINIMAXH3 = register(FamilySpec(
                               plato_keys=True,
                               edit_multi_ref=False),
     quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
-    # attn 档词表（按优先级序，缺省取首个可用档 = default_attn_for）：sage = INT8 稠密 SDPA
-    # （默认；pip sageattention 可选增强，缺席走 comfy_kitchen int8_attention）/ flex = 原生最优
-    # / sol = comfy_kitchen sol_attn 块稀疏。两档都只依赖 comfy-kitchen（钉版硬依赖）：
-    # manifest 只透出当前环境可用的档（attn_probe 便宜探测过滤）；显式请求不可用的档 =
-    # attn_unsupported（validate_request + load_assets 两道执法），不静默回退。
-    attn_modes=("sage", "flex", "sol"),
+    # attn 档词表（按优先级序，缺省取首个可用档 = default_attn_for）：flex = 原生最优
+    # （默认；SDPA 同旧路，2026-12-12 长序列 768x1024/1344 实测干净）/ flex_fused = 融合
+    # 处理器（显式请求才走；comfy_kitchen rms_rope_split_half_，长序列尚未验收）/ sage =
+    # INT8 稠密 SDPA（pip sageattention 可选增强，缺席走 comfy_kitchen int8_attention；
+    # 长序列当前有数值回退，显式选才走）/ sol = comfy_kitchen sol_attn 块稀疏。两档都只
+    # 依赖 comfy-kitchen（钉版硬依赖）：manifest 只透出当前环境可用的档（attn_probe 便宜
+    # 探测过滤）；显式请求不可用的档 = attn_unsupported（validate_request + load_assets
+    # 两道执法），不静默回退。
+    attn_modes=("flex", "flex_fused", "sage", "sol"),
     attn_probe=_attn_mode_available,
     # TeaCache 步间缓存（可移植 sampler 封装，机制在 core/sampler.py）：H3 是 20 步视频家族，
     # 跳步收益最大。阈值为**起点档、需开窗标定**——metrics.cache_skipped 是判跳多/跳少的依据；

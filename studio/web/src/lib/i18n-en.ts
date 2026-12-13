@@ -1553,8 +1553,8 @@ export const EN: Record<string, string> = {
   "{0} · 比例 {1}": "{0} · ratio {1}",
   "{0} · 比例 {1} · 长边 {2}": "{0} · ratio {1} · long edge {2}",
   "{0} · 比例 {1} · 短边 {2}": "{0} · ratio {1} · short edge {2}",
-  "出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），全部 32 对齐 · 选「自定义」弹窗填宽高":
-    "Video size follows the source Neo-Studio official canvas rule (short edge 768, area cap 768x1344), all multiples of 32 · pick Custom to type the box in a dialog",
+  "出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），低显存 480P 另备；全部 32 对齐 · 选「自定义」弹窗填宽高":
+    "Video size follows the source Neo-Studio official canvas rule (short edge 768, area cap 768x1344); low-VRAM 480P presets also available. All multiples of 32 · pick Custom to type the box in a dialog",
   "出图尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高":
     "Output size: all multiples of 32 · pick Custom to type the box in a dialog",
   "出片尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高":

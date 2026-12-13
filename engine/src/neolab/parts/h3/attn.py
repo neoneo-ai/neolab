@@ -116,6 +116,26 @@ def sol_available():
         return False, f"comfy_kitchen sol_attn 探测失败：{exc}"
 
 
+def fused_available():
+    """便宜探测（flex_fused 档）：comfy_kitchen 融合核 + CUDA 计算设备。
+
+    融合档是**显式参数**（`attn="flex_fused"`），不是环境变量；缺省 flex 不受影响。
+    """
+    try:
+        import comfy_kitchen as ck
+    except Exception as exc:
+        return False, f"comfy_kitchen 不可用：{exc}"
+    if not hasattr(ck, "rms_rope_split_half_"):
+        return False, "comfy_kitchen 无 rms_rope_split_half_ 融合核"
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            return False, "fused flex 要 CUDA（当前无 CUDA）"
+    except Exception as exc:
+        return False, f"CUDA 探测失败：{exc}"
+    return True, ""
+
+
 # ---------- sol sink：条件前缀行（家族逐发提供，见 sol_sink） ----------
 
 _SOL_SINK_ROWS = None   # 当前请求的条件前缀行数；None = 没挂 sol_sink 上下文
@@ -377,7 +397,7 @@ def _install_fused_block():
 
     `rms_adaln` 把 norm+调制合成一次核（替代 norm + index_select + mul + add）；
     门控残差用 `addcmul`（替代 index_select + mul + add）。数值与原生同式（差在 bf16
-    舍入），仅 `NEO_H3_FUSED` 开时施加。"""
+    舍入），仅显式 `attn="flex_fused"` 档施加。"""
     global _FUSED_BLOCK_DONE
     if _FUSED_BLOCK_DONE:
         return
