@@ -595,6 +595,56 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(after.json().features.llm).toBe(true)
   })
 
+  // ---------------- 批 5b：模型取件 hub ----------------
+
+  it('GET /studio/models/hub/state：默认设置 + 双源 + 空快照', async () => {
+    const res = await inject('GET', '/studio/models/hub/state')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.model_root).toBe(paths.modelRoot())
+    expect(body.sources).toEqual(['modelscope', 'huggingface'])
+    expect(body.settings.hf_token).toBe('') // token 只进不出
+    expect(body.settings.hf_token_set).toBe(false)
+    expect(body.active).toBeNull()
+    expect(body.queue).toEqual([])
+    expect(body.history).toEqual([])
+  })
+
+  it('POST hub/settings：未知源回落默认、超时钳到 ≥10（coerce 语义，不报错）', async () => {
+    const res = await inject('POST', '/studio/models/hub/settings', { source: 'bogus', hf_endpoint: 'ftp://x', timeout_total: 3 })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.settings.source).toBe('modelscope')
+    expect(body.settings.hf_endpoint).toBe('https://huggingface.co')
+    expect(body.settings.timeout_total).toBe(10)
+  })
+
+  it('POST hub/start：清单外的条目显式拒（404 扁平，不打网络）', async () => {
+    const lab = path.join(tmp, 'empty-lab')
+    fs.mkdirSync(path.join(lab, 'src', 'neolab', 'core', 'catalog'), { recursive: true })
+    fs.writeFileSync(path.join(lab, 'src', 'neolab', 'core', 'catalog', 'models.json'),
+      JSON.stringify({ version: 1, items: [] }), 'utf8')
+    process.env.NEO_ENGINE_LAB = lab
+    paths.resetPathCache()
+    const res = await inject('POST', '/studio/models/hub/start', { item_id: 'nope' })
+    expect(res.statusCode).toBe(404)
+    expect(res.json()).toEqual({ success: false, code: 'item_not_found', error: '缺口清单里没有这一条：nope' })
+  })
+
+  it('POST hub/files：清单外的仓库不代为列取（403）', async () => {
+    const res = await inject('POST', '/studio/models/hub/files', { repo: 'zzz/NotInCatalog' })
+    expect(res.statusCode).toBe(403)
+    expect(res.json().code).toBe('repo_not_allowed')
+  })
+
+  it('POST hub/pause / hub/cancel：没有进行中任务给 false，快照照回', async () => {
+    const pause = await inject('POST', '/studio/models/hub/pause', {})
+    expect(pause.json()).toMatchObject({ success: true, paused: false, active: null })
+    const cancel = await inject('POST', '/studio/models/hub/cancel', {})
+    expect(cancel.json()).toMatchObject({ success: true, cancelled: false })
+  })
+
   it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
     const status = await inject('GET', '/studio/pose/status')
     expect(status.statusCode).toBe(200)

@@ -402,6 +402,12 @@ const PROBES = [
   { name: 'llm-reverse-bad-id', method: 'POST', path: '/studio/llm/reverse', body: { id: 'bogus' }, mode: 'strict' },
   { name: 'llm-reverse-type', method: 'POST', path: '/studio/llm/reverse', body: { id: 'output/readme.txt' }, mode: 'strict' },
   { name: 'llm-reverse-video-type', method: 'POST', path: '/studio/llm/reverse-video', body: { id: 'output/readme.txt' }, mode: 'strict' },
+  // 批 5b：模型取件 hub（全部确定性路径：清单未命中 / 清单外仓库 / coerce / 空快照，不打网络）
+  { name: 'hub-state', method: 'GET', path: '/studio/models/hub/state', mode: 'strict' },
+  { name: 'hub-settings-coerce', method: 'POST', path: '/studio/models/hub/settings', body: { source: 'bogus', timeout_total: 3 }, mode: 'strict' },
+  { name: 'hub-start-unknown', method: 'POST', path: '/studio/models/hub/start', body: { item_id: 'nope' }, mode: 'strict' },
+  { name: 'hub-files-foreign', method: 'POST', path: '/studio/models/hub/files', body: { repo: 'zzz/NotInCatalog' }, mode: 'strict' },
+  { name: 'hub-pause-idle', method: 'POST', path: '/studio/models/hub/pause', body: {}, mode: 'strict' },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
     // frames_grid_note / nodes_unsupported 只在「引擎就绪档」出现：参照栈探针时刻的

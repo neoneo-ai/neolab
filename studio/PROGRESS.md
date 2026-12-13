@@ -37,7 +37,14 @@
   caps.features.llm 接上配置；代理走 undici ProxyAgent 每请求一枚。stream.py（SSE 作业事件）
   依赖 engine_link 轮询，归批 7。vitest 284/284、parity 75/79 对齐 + 0 意外（预期 4 = 引擎四发）、
   cloud-list 对真云端严格对齐；抓出一处真忠实 bug：listModels 的 `??` 放空串过去，参照是 `or`）
-- [ ] 批 5b 下载中心（**model_hub** 935 行 —— 原计划批次漏列，归这里）
+- [x] 批 5b 下载中心（model_hub 1107 行全量：双源 URL / 清单 allowlist 放行 / 实时文件树
+  （MS 逐层下探 60 发封顶 + HF siblings）/ 单任务+队列（上限 12）/ Range 断点续传
+  （.part + .part.meta.json，换源换文件清断点重下并说清）/ 暂停留断点取消清断点 /
+  sha256·字节数两道校验（不吻合 .bad 隔离保留现场）/ 磁盘对账留 512MB 余量 /
+  token 只进不出 / 系统代理走 EnvHttpProxyAgent（aiohttp trust_env 同语义）/
+  sock_read 空闲看门狗 + timeout_total 总闸。vitest 314/314、parity 80/84 对齐 + 0 意外；
+  抓出一处真 bug：BAD_FILE_CHARS 漏 /g（Python re.sub 全换、JS 默认只换首个）+
+  /g 的 .test() 有 lastIndex 状态——拆成替换/检查两版正则）
 - [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）
 - [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理；届时摘掉 parity 台架的 expected 标记）
 - [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）
