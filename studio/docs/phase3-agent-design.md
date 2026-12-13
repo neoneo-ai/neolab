@@ -1,9 +1,16 @@
 # 阶段 3 设计：dsh/agent 接入（MCP server 起步）
 
-> 状态：**设计稿，未开工**。锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、明说破坏兼容；
-> 产品架构不押注它`，推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，让 agent 能驱动 studio 全部能力」）。
-> 参照端曾有 `/neo_mcp/*`、`/neo_agent/*` 两组路由（迁移时砍掉，见 migration-plan 砍单）——
-> 本设计**不复活旧路由**，走新插件形态。
+> 状态：**3.1 已落地（2026-12-13）**——12 枚只读工具 + Streamable HTTP `/mcp` + 审计 + 同构契约判据；
+> 3.2（生成与作业）/ 3.3（写操作总闸）未开工。锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、
+> 明说破坏兼容；产品架构不押注它`，推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，
+> 让 agent 能驱动 studio 全部能力」）。参照端曾有 `/neo_mcp/*`、`/neo_agent/*` 两组路由（迁移时砍掉，
+> 见 migration-plan 砍单）——本设计**不复活旧路由**，走新插件形态。
+>
+> **落地定夺（2026-12-13，回填）**：SDK `@modelcontextprotocol/sdk` 钉 1.32.2；传输走 Fastify
+> `reply.hijack()` + `req.raw`/`reply.raw` 直连（独立端口退路未触发）；工具挂接走低层 `Server`
+> （`setRequestHandler(ListTools/CallTool)`）—— SDK 的 `McpServer.registerTool` 只吃 zod schema，
+> 注册表入参是纯 JSON Schema；会话 id **预生成并立刻入 Map**（SDK 的 `sessionIdGenerator` 是
+> initialize 时才回调，构造期取 `transport.sessionId` 入表会拿到空，实测修）。
 
 ## 1. 定位与不变量
 

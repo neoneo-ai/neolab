@@ -117,6 +117,17 @@ export function ids(values: unknown, limit: number): string[] {
   return out
 }
 
+/** 严格整数：只认裸整数形态（字符串 / 数字 / 布尔），其余一律 null —— 分页族参数同一把尺。 */
+export function strictInt(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.trunc(value) : null
+  if (typeof value === 'boolean') return value ? 1 : 0
+  if (typeof value === 'string') {
+    const t = value.trim()
+    return /^[+-]?\d+$/.test(t) ? parseInt(t, 10) : null
+  }
+  return null
+}
+
 export function mediaExt(p: string): string {
   return path.extname(p).toLowerCase()
 }

@@ -86,9 +86,38 @@
 - [x] 破图事故修复（Fastify async handler + `reply.send(stream)` 空响应体）：sendFile 改
   `writeHead` + pipe `reply.raw`；routes.test 新增真闸判据（inject 实测复现该 bug）。
   vitest 338/338；用户贴的两条破图链接实测全愈。**运行中的旧 dist 实例需重启才见效。**
-- [ ] 阶段 3（dsh/agent = MCP server）：**设计稿已落档**（`studio/docs/phase3-agent-design.md`），
-  未开工——MCP = 稳定契约、dsh 只当客户端（studio 依赖图不进 dsh）；传输 / 工具面分批（只读→生成→写闸）/
-  审计 / 开放问题四则全在文档；3.1 开工前待用户拍板开放问题。
+- [ ] 阶段 3（dsh/agent = MCP server）：**3.1 已落地**（`core/agent_tools.ts` 12 枚只读工具 +
+  `plugins/mcp.ts` Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；设计稿
+  `studio/docs/phase3-agent-design.md` 已回填落地定夺）。vitest 344/344、smoke_agent 9/9、
+  smoke_web 无回归。3.2（生成与作业）/ 3.3（写操作总闸）未开工。
+---
+## 2026-12-13 · studio 阶段 3.1：MCP server 落地（dsh/agent 接入起步，12 枚只读工具）
+
+- **做了什么**：
+  1. `core/agent_tools.ts`：工具注册表（name → description → JSON Schema → handler）。
+     12 枚只读：info / caps / media_list / media_text / prompts_list / prompts_load /
+     recipes_list / canvas_list / canvas_get / tasks_list / models_list / settings_get。
+     handler 只调与 HTTP 路由**同一份 core 服务**（不造第二份能力实现）；失败抛 `AgentToolError`，
+     code 与路由逐字同源；输出剥 `success` 位与 `neo_token` 查询参数（agent 上下文不是凭据存放处）。
+  2. 审计：每次调用追加 `<数据根>/logs/agent-audit.jsonl`（ts / tool / ok / code / ms / 参数 sha256 摘要）；
+     写失败只 warn 不把工具带崩。
+  3. `plugins/mcp.ts`：Streamable HTTP 挂 `/mcp`（Fastify `reply.hijack()` + `req.raw`/`reply.raw` 直连）；
+     低层 `Server`（`ListTools`/`CallTool` request handler）——SDK `McpServer.registerTool` 只吃 zod；
+     会话进程内 Map（id 预生成立刻入表：SDK 的 generator 是 initialize 时才回调）；GET=SSE 流、DELETE=收会话。
+  4. 闸门与组装：`API_PATHS` 增 `/mcp`（非回环对端必须带 token，回环免 = 与 UI 同口径）；
+     `app.ts` 挂 `mcpPlugin`（inject ["studio"]）。
+  5. `strictInt` 从 media 插件移进 `core/fsutil.ts`（插件与工具共用一把尺）。
+- **判据结果**：vitest **344/344**（新增 `agent_tools.test.ts` 6 条：tools/list 与注册表逐字一致、
+  studio_info / media_list / settings_get 与路由剥 success+token 后**深度相等**、显式失败码同源、
+  审计落盘两行口径）；`scripts/smoke_agent.py` **9/9**（stdlib 讲 JSON-RPC：initialize 握手 /
+  tools/list / 同构对照 / 错误码 / 炸不了）；smoke_web exit 0 无回归；typecheck 零错；dist 已重建；
+  实跑冒烟对着顺延端口 8766 全过（8765 被用户旧实例占着——旧实例仍待重启才见破图修复）。
+- **产物文件**：`studio/host/src/core/agent_tools.ts`、`src/plugins/mcp.ts`、`src/app.ts`、
+  `src/kernel/studio.ts`、`src/core/fsutil.ts`、`src/plugins/media.ts`、`tests/agent_tools.test.ts`、
+  `scripts/smoke_agent.py`、`package.json` + lock（SDK 钉 1.32.2）、`docs/phase3-agent-design.md`（回填定夺）。
+- **下一步**：3.2 生成与作业（gen_image / gen_video / job_get / job_events / job_cancel——先把
+  engine_proxy 的转发逻辑抽成 core 助手再挂工具，路由与工具共用一份转发代码）；3.3 写操作 +
+  `agent_writes` 总闸 + 审计前后快照；3.4（设置卡 / stdio shim）看 3.3 出口反馈。
 ---
 ## 2026-12-13 · 破图事故：Fastify async handler 里 `reply.send(stream)` 回空响应体 —— sendFile 改 writeHead + pipe
 

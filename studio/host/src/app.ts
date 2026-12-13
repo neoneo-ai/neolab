@@ -27,6 +27,7 @@ import { llmPlugin } from './plugins/llm.ts'
 import { modelHubPlugin } from './plugins/model_hub.ts'
 import { pairingPlugin } from './plugins/pairing.ts'
 import { engineProxyPlugin } from './plugins/engine_proxy.ts'
+import { mcpPlugin } from './plugins/mcp.ts'
 import { markStaleActive } from './core/task_center.ts'
 import * as paths from './core/paths.ts'
 
@@ -63,6 +64,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(modelHubPlugin),
     root.plugin(pairingPlugin),
     root.plugin(engineProxyPlugin),
+    root.plugin(mcpPlugin),
     root.plugin(staticPlugin),
   ]
   await Promise.all(fibers)

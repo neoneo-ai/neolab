@@ -14,6 +14,7 @@ import { rawText, sendFile, sendJson } from '../kernel/http.ts'
 import * as cloud from '../core/cloud.ts'
 import * as files from '../core/files.ts'
 import * as fsutil from '../core/fsutil.ts'
+import { strictInt } from '../core/fsutil.ts'
 import * as mediaDirs from '../core/media_dirs.ts'
 import * as paths from '../core/paths.ts'
 import * as preview from '../core/preview.ts'
@@ -33,16 +34,6 @@ function fail(reply: FastifyReply, text: string, status = 400, code = 'media_bad
 
 function q(req: FastifyRequest): Query {
   return (req.query ?? {}) as Query
-}
-
-function strictInt(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? Math.trunc(value) : null
-  if (typeof value === 'boolean') return value ? 1 : 0
-  if (typeof value === 'string') {
-    const t = value.trim()
-    return /^[+-]?\d+$/.test(t) ? parseInt(t, 10) : null
-  }
-  return null
 }
 
 function isDir(p: string): boolean {
