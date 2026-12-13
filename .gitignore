@@ -3,6 +3,8 @@
 kilo.json
 # 仓库自有开发虚拟环境（scripts/setup_venv.ps1 创建，不入库）
 .venv/
+# JS/TS 工具链缓存不入库（任意层级；studio/host 的依赖锁定走它自己的 package-lock.json）
+node_modules/
 
 # 运行时产物（engine/reports/engine/ 是 DEFAULT_OUT_ROOT，逐发落点不入库）
 engine/reports/engine/*.json
