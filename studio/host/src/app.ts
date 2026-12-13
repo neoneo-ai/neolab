@@ -9,7 +9,6 @@ import type { StudioContext } from './kernel/seam.ts'
 import { infoPlugin } from './plugins/info.ts'
 import { sysinfoPlugin } from './plugins/sysinfo_routes.ts'
 import { settingsPlugin } from './plugins/settings_routes.ts'
-import { engineGatePlugin } from './plugins/engine_gate.ts'
 import { staticPlugin } from './plugins/static.ts'
 import { libraryPlugin } from './plugins/library.ts'
 import { homeLayoutPlugin } from './plugins/home_layout.ts'
@@ -27,6 +26,7 @@ import { promptMirrorPlugin } from './plugins/prompt_mirror.ts'
 import { llmPlugin } from './plugins/llm.ts'
 import { modelHubPlugin } from './plugins/model_hub.ts'
 import { pairingPlugin } from './plugins/pairing.ts'
+import { engineProxyPlugin } from './plugins/engine_proxy.ts'
 import { markStaleActive } from './core/task_center.ts'
 import * as paths from './core/paths.ts'
 
@@ -62,7 +62,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(llmPlugin),
     root.plugin(modelHubPlugin),
     root.plugin(pairingPlugin),
-    root.plugin(engineGatePlugin),
+    root.plugin(engineProxyPlugin),
     root.plugin(staticPlugin),
   ]
   await Promise.all(fibers)

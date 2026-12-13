@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import {
+  EngineHandle, HttpEngineProvider, STATE_FAILED, STATE_READY, STATE_STARTING,
+  failureFromExit, resolvePython, startEngineLink,
+} from '../src/core/engine_link.ts'
+import { gateBlocked } from '../src/plugins/engine_proxy.ts'
+import * as paths from '../src/core/paths.ts'
+import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
+
+describe('engine_link（参照实现 engine_link.py 的 Node 形态：引擎 HTTP 子进程）', () => {
+  let env: EnvSnapshot
+  let tmp: string
+
+  beforeEach(() => {
+    env = snapshotEnv()
+    tmp = makeTmpDir('engine-')
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    paths.ensureDirs()
+  })
+
+  afterEach(() => {
+    restoreEnv(env)
+    paths.resetPathCache()
+    rmTmp(tmp)
+  })
+
+  it('EngineHandle：三态 + 逐段计时 + progress 形状（与参照实现同键）', () => {
+    const handle = new EngineHandle()
+    expect(handle.state).toBe(STATE_STARTING)
+    expect(handle.starting).toBe(true)
+    expect(handle.ready).toBe(false)
+    handle.stage('spawn', '引擎子进程已拉起')
+    const progress = handle.progress()
+    expect(Object.keys(progress)).toEqual(['state', 'engine_ready', 'elapsed_ms', 'stage', 'stages', 'engine_unavailable'])
+    expect(progress.state).toBe('starting')
+    expect(progress.engine_ready).toBe(false)
+    expect(progress.stage).toBe('引擎子进程已拉起')
+    expect(progress.stages).toHaveLength(1)
+    expect((progress.stages as Array<{ ms: number }>)[0].ms).toBeGreaterThanOrEqual(0)
+    expect(progress.engine_unavailable).toBeNull()
+  })
+
+  it('gateBlocked：无句柄 = engine_unavailable；starting = engine_starting + 当前段；ready = 放行', () => {
+    // 无句柄（自检直建形态）
+    expect(gateBlocked(null)).toEqual({ code: 'engine_unavailable', message: '引擎未初始化' })
+
+    // 装配中
+    const starting = new EngineHandle()
+    starting.stage('probing', '等待引擎就绪')
+    expect(gateBlocked(starting)).toEqual({ code: 'engine_starting', message: '引擎启动中 · 等待引擎就绪' })
+
+    // 就绪
+    starting.state = STATE_READY
+    expect(gateBlocked(starting)).toBeNull()
+
+    // 失败：明细原样上屏
+    const failed = new EngineHandle()
+    failed.state = STATE_FAILED
+    failed.unavailable = { code: 'engine_repo_missing', message: '引擎仓库不存在：X' }
+    expect(gateBlocked(failed)).toEqual({ code: 'engine_repo_missing', message: '引擎仓库不存在：X' })
+  })
+
+  it('resolvePython：设置键 > 仓库 .venv > PATH', () => {
+    const fake = path.join(tmp, 'python.exe')
+    fs.writeFileSync(fake, 'x', 'utf8')
+    expect(resolvePython(fake)).toBe(fake)
+    // 设置键指到不存在的文件：落 .venv 或 PATH（不炸）
+    const resolved = resolvePython(path.join(tmp, 'nope.exe'))
+    expect(typeof resolved).toBe('string')
+    expect(resolved.length).toBeGreaterThan(0)
+  })
+
+  it('startEngineLink：仓库缺失 → 立即 engine_repo_missing（码与文案同参照实现）', async () => {
+    const link = startEngineLink({
+      device: 'cuda',
+      enginePort: 19999,
+      outRoot: paths.outRoot(),
+      python: resolvePython(''),
+      srcRoot: path.join(tmp, 'no-engine-src'),
+      labRoot: path.join(tmp, 'no-lab'),
+    })
+    await link.settled
+    expect(link.handle.state).toBe(STATE_FAILED)
+    expect(link.handle.unavailable?.code).toBe('engine_repo_missing')
+    expect(link.handle.unavailable?.message).toContain('引擎仓库不存在')
+    expect(link.handle.unavailable?.remedy).toContain('src/neolab')
+    expect(link.handle.stages[0]).toMatchObject({ phase: 'repo_missing', text: '引擎仓库缺失' })
+  })
+
+  it('startEngineLink：解释器拉不起来 → engine_spawn_failed（显式，不猜）', async () => {
+    // 造一棵「像样」的引擎树（src/neolab 在位），解释器指到不存在的文件
+    const src = path.join(tmp, 'engine-src')
+    fs.mkdirSync(path.join(src, 'neolab'), { recursive: true })
+    const link = startEngineLink({
+      device: 'cuda',
+      enginePort: 19998,
+      outRoot: paths.outRoot(),
+      python: path.join(tmp, 'definitely-not-python.exe'),
+      srcRoot: src,
+      labRoot: path.join(tmp, 'lab'),
+    })
+    await link.settled
+    expect(link.handle.state).toBe(STATE_FAILED)
+    expect(link.handle.unavailable?.code).toBe('engine_spawn_failed')
+    expect(link.handle.unavailable?.message).toContain('引擎子进程')
+  })
+
+  it('failureFromExit：stderr 特征 → 参照实现的两枚失败码；翻不出落 spawn_failed', () => {
+    const opts = {
+      device: 'cuda', enginePort: 1, outRoot: paths.outRoot(),
+      python: 'py', srcRoot: 'src', labRoot: 'lab',
+    }
+    const importFail = failureFromExit(3, 'ModuleNotFoundError: No module named "torch"', opts)
+    expect(importFail.code).toBe('engine_import_failed')
+    expect(importFail.message).toContain('ModuleNotFoundError')
+    expect(importFail.remedy).toContain('pip install -e')
+
+    const initFail = failureFromExit(1, 'RuntimeError: CUDA out of memory', opts)
+    expect(initFail.code).toBe('engine_init_failed')
+    expect(initFail.detail).toContain('模型根')
+
+    const spawnFail = failureFromExit(1, 'some unknown crash', opts)
+    expect(spawnFail.code).toBe('engine_spawn_failed')
+    expect(spawnFail.message).toContain('some unknown crash')
+  })
+
+  it('HttpEngineProvider：契约口读清单与 manifest（假引擎真跑）', async () => {
+    const server: Server = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      if (String(req.url).endsWith('/engine/models')) {
+        res.end(JSON.stringify({ models: [{ path: 'F:/models/a.safetensors', name: 'a', role: 'dit', engine_family: 'qwen21' }] }))
+        return
+      }
+      res.end(JSON.stringify({ version: '1.2.3', families: { qwen21: {} } }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    try {
+      const provider = new HttpEngineProvider(base)
+      const models = await provider.models()
+      expect(models).toHaveLength(1)
+      expect(models[0].engine_family).toBe('qwen21')
+      const manifest = await provider.manifest()
+      expect(manifest).toMatchObject({ version: '1.2.3' })
+      // manifest 读不动给 null（显式，不装）
+      const dead = new HttpEngineProvider('http://127.0.0.1:1')
+      expect(await dead.manifest()).toBeNull()
+    } finally {
+      await new Promise<void>((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()) })
+    }
+  })
+})

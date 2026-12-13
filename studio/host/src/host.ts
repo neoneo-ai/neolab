@@ -15,9 +15,12 @@
  */
 import net from 'node:net'
 import * as handoff from './core/handoff.ts'
+import {
+  HttpEngineProvider, pickEnginePort, resolvePython, startEngineLink,
+} from './core/engine_link.ts'
+import { invalidateListing } from './core/model_families.ts'
 import * as paths from './core/paths.ts'
 import { bootSnapshot } from './core/settings.ts'
-import { statusPayload } from './core/startup.ts'
 import { APP_VERSION } from './core/version.ts'
 import { createStudioHost } from './app.ts'
 
@@ -28,6 +31,7 @@ interface HostArgs {
   device?: string
   token?: string
   dataDir?: string
+  enginePort?: number
   noHandoff?: boolean
   version?: boolean
 }
@@ -42,6 +46,7 @@ function parseArgs(argv: string[]): HostArgs {
     else if (arg === '--device') out.device = argv[++i]
     else if (arg === '--token') out.token = argv[++i]
     else if (arg === '--data-dir') out.dataDir = argv[++i]
+    else if (arg === '--engine-port') out.enginePort = parseInt(argv[++i] ?? '', 10)
     else if (arg === '--no-handoff') out.noHandoff = true
     else if (arg === '--version') out.version = true
     else throw new Error(`不认识的参数：${arg}`)
@@ -79,10 +84,10 @@ async function pickPort(host: string, requested: number, tries = 20): Promise<nu
 
 /**
  * 就绪播报：一行给机器，一行给人看。端口是探测到的那一个（撞了顺延），
- * requested_port 留原值；握手只等 bind —— 引擎此刻还没接（批次 7），照实说，绝不写假进度。
+ * requested_port 留原值；握手只等 bind —— 引擎此刻多半还在后台起，照实说
+ * 「starting」，绝不写「引擎未启动」（装配中不是既成事实）。
  */
-function emitReady(host: string, port: number, mode: string, requestedPort: number, generation: number, token: string): void {
-  const engineState = statusPayload().state
+function emitReady(host: string, port: number, mode: string, requestedPort: number, generation: number, token: string, engineState: string): void {
   const payload = {
     host,
     port,
@@ -121,7 +126,37 @@ async function main(): Promise<void> {
   const port = await pickPort(host, requested)
   const token = args.token || handoff.newToken()
 
-  const app = await createStudioHost({ boot, host, port, token, device: args.device })
+  // 引擎子进程：端口先出、引擎后台起（窗口先出）—— 拉起与就绪探测都不挡 bind。
+  const device = args.device ?? 'cuda'
+  const enginePort = await pickEnginePort(
+    args.enginePort !== undefined ? (args.enginePort as number)
+      : (parseInt(process.env.NEO_ENGINE_PORT || '', 10) || 0),
+  )
+  const engine = startEngineLink({
+    device,
+    enginePort,
+    outRoot: paths.outRoot(),
+    python: resolvePython(String(cfg.python ?? '')),
+    srcRoot: paths.engineSrcRoot(),
+    labRoot: paths.engineLabRoot(),
+  })
+
+  const app = await createStudioHost({ boot, host, port, token, device })
+  app.studio.engineHandle = engine.handle
+  // 就绪那一刻接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。
+  void engine.settled.then(() => {
+    const handle = app.studio.engineHandle
+    if (handle === null) return
+    if (handle.ready) {
+      app.studio.engine = new HttpEngineProvider(handle.base)
+      // 引擎刚就绪 = 模型清单从空转真：清单缓存的键里有引擎就绪位，这里再点名作废一道。
+      invalidateListing()
+      console.log(`[neo-studio] 引擎就绪 · ${String(handle.progress().elapsed_ms)} ms · device=${device}`)
+    } else {
+      console.error(`[neo-studio] 引擎未就绪：${handle.unavailable?.code} · ${handle.unavailable?.message}`)
+    }
+  })
+
   await app.studio.http.listen(host, port)
 
   // 握手与就绪行在 bind 之后出：壳接上就能直接打接口。
@@ -131,12 +166,13 @@ async function main(): Promise<void> {
     generation = Math.trunc(Number(payload.generation ?? 0))
     console.log(`[neo-studio] handoff generation=${generation} port=${port}`)
   }
-  emitReady(host, port, mode, requested, generation, token)
+  emitReady(host, port, mode, requested, generation, token, engine.handle.state)
 
   let closing = false
   const shutdown = async (): Promise<void> => {
     if (closing) return
     closing = true
+    engine.stop()
     await app.close()
     process.exit(0)
   }

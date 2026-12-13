@@ -18,25 +18,76 @@ export const infoPlugin = {
   inject: ['studio'],
   apply(ctx: Context): void {
     const svc = studioOf(ctx)
+    const listenUrl = (): string => `http://${svc.host}:${svc.port}/`
+    // 能力闸门的 manifest 源：引擎数据缝就绪才有（没就绪 = 显式空表，不假装有家族）。
+    const capsPayload = async (): Promise<ReturnType<typeof buildCaps>> =>
+      buildCaps(svc.engine ? await svc.engine.manifest() : null, llmReady())
 
     // 壳与启动页的就绪判据：服务 bind 完就答，绝不等引擎装配。
     svc.http.get('/studio/version', (_req, reply) => {
       sendJson(reply, { app: APP_NAME, version: APP_VERSION })
     })
 
-    // 启动状态快照：阶段 0 无装配句柄（见 core/startup.ts 头注）。
+    // 启动状态快照：句柄在就是句柄的 progress() + listen（SSE 同源）。
     svc.http.get('/studio/startup/status', (_req, reply) => {
-      sendJson(reply, statusPayload())
+      sendJson(reply, statusPayload(svc.engineHandle, listenUrl()))
+    })
+
+    // 启动进度 SSE（startup.py 同口径）：变化判据 = 态 + 段数 + 失败明细码；
+    // 收流条件 = 装配终态（ready / failed）；引擎就绪后这条流自己关，页上转常规轮询。
+    svc.http.get('/studio/startup/progress', async (_req, reply) => {
+      const TERMINAL = new Set(['ready', 'failed'])
+      const signature = (payload: Record<string, unknown>): string => {
+        const unavailable = payload.engine_unavailable as Record<string, unknown> | null
+        return `${String(payload.state)}|${(payload.stages as unknown[]).length}|${String(unavailable?.code ?? '')}`
+      }
+      reply.hijack()
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
+      })
+      reply.raw.flushHeaders()
+      reply.raw.on('error', () => { /* 客户端先断：收流即停 */ })
+      const alive = (): boolean => !reply.raw.destroyed && !reply.raw.writableEnded
+      const send = (event: string, payload: unknown): boolean => {
+        if (!alive()) return false
+        return reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)
+      }
+      let last = statusPayload(svc.engineHandle, listenUrl())
+      if (!send('progress', last)) return
+      if (TERMINAL.has(String(last.state))) {
+        send('final', last)
+      } else {
+        const started = Date.now()
+        while (alive()) {
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          const payload = statusPayload(svc.engineHandle, listenUrl())
+          if (signature(payload) !== signature(last)) {
+            if (!send('progress', payload)) return
+            last = payload
+          }
+          if (TERMINAL.has(String(payload.state))) {
+            send('final', payload)
+            break
+          }
+          if (Date.now() - started > 900_000) {
+            send('timeout', { state: payload.state })
+            break
+          }
+        }
+      }
+      if (alive()) reply.raw.end()
     })
 
     // 能力闸门单独一条：前端启动时先取这张表，再决定各页出不出控件。
-    svc.http.get('/studio/caps', (_req, reply) => {
-      sendJson(reply, buildCaps(null, llmReady()))
+    svc.http.get('/studio/caps', async (_req, reply) => {
+      sendJson(reply, await capsPayload())
     })
 
     svc.http.get('/studio/info', async (_req, reply) => {
-      // 引擎那三位与 /studio/startup/status 同源：前端只有一份真值可读
-      const progress = statusPayload()
+      // 引擎那几位与 /studio/startup/status 同源：前端只有一份真值可读
+      const progress = statusPayload(svc.engineHandle, listenUrl())
       sendJson(reply, {
         app: APP_NAME,
         version: APP_VERSION,
@@ -65,7 +116,7 @@ export const infoPlugin = {
         engine_unavailable: progress.engine_unavailable,
         engine_state: progress.state,
         engine_stage: progress.stage,
-        caps: buildCaps(null, llmReady()),
+        caps: await capsPayload(),
       })
     })
   },

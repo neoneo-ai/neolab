@@ -1,0 +1,1881 @@
+{
+ "generated_at": "2026-12-13T06:16:48.845Z",
+ "smoke": {
+  "ref": {
+   "label": "ref",
+   "ok": true,
+   "output": "== Web 模式端到端冒烟 ==\r\n  PASS  GET /engine/health 200 + ok + cuda  device=cuda vram=21305MiB\r\n  PASS  GET /engine/manifest 契约键齐  families=['krea2', 'minimax_h3', 'moss', 'qwen21', 'z_image']\r\n  PASS  GET / 静态首页 200 + no-store  bytes=2435\r\n  PASS  GET /startup.html 200（桌面启动页随前端一起构建）\r\n  PASS  GET /studio/info engine_ready  engine=6a93034 model_root=F:\\models\r\n  PASS  GET /studio/settings 默认档  port=8765 theme=dark\r\n  PASS  POST /studio/settings 合并落盘\r\n  PASS  POST /studio/settings 未知键显式拒绝\r\n  PASS  POST /studio/settings 主题回写\r\n  PASS  GET /studio/pair 直链带令牌 + 出码基址可拼令牌  listen=loopback pair_base=http://127.0.0.1:18860/pair\r\n  PASS  POST /engine/uploads 201 + 落盘路径  name=0001-ref_smoke.png\r\n  PASS  GET /studio/outputs 列到刚上传的素材  uploads=3\r\n  PASS  POST /engine/uploads 非白名单类型显式拒绝\r\n  PASS  GET /engine/files/{missing} 404 file_not_found\r\n  PASS  GET /engine/files 越界路径显式拒绝  code=path_forbidden\r\n  PASS  GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流\r\n  PASS  POST /engine/image/generate 未知字段显式拒绝\r\n  PASS  POST /engine/image/generate 视频家族出图 = capability_unsupported  msg=minimax_h3 是 video 家族，不接受出图请求（视频走 /e\r\n  PASS  GET /studio/caps 能力闸门带自述  frames_grid=17n+5\r\n  PASS  GET /studio/home/layout 缺文件回落空版式\r\n  PASS  POST /studio/home/layout 归一化落盘  custom=[{'id': 'c1', 'section': '', 'title': '卡', 'sub': '', 'icon': '', 'target': 'url', 'value': '', 'url': ''}]\r\n  PASS  POST /studio/home/layout/reset 回默认版式\r\n  PASS  POST /studio/canvas/project 新建 + 视口钳制  id=canvas-1a26e0ec0b1\r\n  PASS  GET /studio/canvas/project 读回钳制后的视口  viewport={'x': 1.0, 'y': 2.0, 'k': 5.0}\r\n  PASS  GET /studio/canvas/project 非法 id 显式拒绝\r\n  PASS  POST /studio/canvas/delete 单条删除\r\n  PASS  GET /studio/media/roots 四棵根（gallery / output / input / cloud）  roots=['gallery', 'output', 'input', 'cloud']\r\n  PASS  GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）  status=200 items=4\r\n  PASS  GET /studio/media/asset?mode=thumb 出 JPEG  status=200 bytes=634\r\n  PASS  GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）  status=400 code=media_mode_required\r\n  PASS  GET /studio/media/asset 越界 id 显式拒绝  status=400 code=media_id_invalid\r\n  PASS  POST /studio/recipes/list 通\r\n  PASS  POST /studio/recipes/save 时长钳进边界\r\n  PASS  POST /studio/recipes/delete 通\r\n  PASS  POST /studio/prompts/list 通\r\n  PASS  POST /studio/prompts/load 穿越名显式拒绝\r\n\r\n结果：全部通过\r\n",
+   "checks": [
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/health 200 + ok + cuda"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/manifest 契约键齐"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET / 静态首页 200 + no-store"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /startup.html 200（桌面启动页随前端一起构建）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/info engine_ready"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/settings 默认档"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 合并落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 未知键显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 主题回写"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/pair 直链带令牌 + 出码基址可拼令牌"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/uploads 201 + 落盘路径"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/outputs 列到刚上传的素材"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/uploads 非白名单类型显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/files/{missing} 404 file_not_found"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/files 越界路径显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/image/generate 未知字段显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/image/generate 视频家族出图 = capability_unsupported"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/caps 能力闸门带自述"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/home/layout 缺文件回落空版式"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/home/layout 归一化落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/home/layout/reset 回默认版式"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/canvas/project 新建 + 视口钳制"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/canvas/project 读回钳制后的视口"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/canvas/project 非法 id 显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/canvas/delete 单条删除"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/roots 四棵根（gallery / output / input / cloud）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset?mode=thumb 出 JPEG"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset 越界 id 显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/list 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/save 时长钳进边界"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/delete 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/prompts/list 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/prompts/load 穿越名显式拒绝"
+    }
+   ],
+   "crashed": false
+  },
+  "node": {
+   "label": "node",
+   "ok": true,
+   "output": "== Web 模式端到端冒烟 ==\r\n  PASS  GET /engine/health 200 + ok + cuda  device=cuda vram=21368MiB\r\n  PASS  GET /engine/manifest 契约键齐  families=['krea2', 'minimax_h3', 'moss', 'qwen21', 'z_image']\r\n  PASS  GET / 静态首页 200 + no-store  bytes=2435\r\n  PASS  GET /startup.html 200（桌面启动页随前端一起构建）\r\n  PASS  GET /studio/info engine_ready  engine=6a93034 model_root=F:\\models\r\n  PASS  GET /studio/settings 默认档  port=8765 theme=dark\r\n  PASS  POST /studio/settings 合并落盘\r\n  PASS  POST /studio/settings 未知键显式拒绝\r\n  PASS  POST /studio/settings 主题回写\r\n  PASS  GET /studio/pair 直链带令牌 + 出码基址可拼令牌  listen=loopback pair_base=http://127.0.0.1:18861/pair\r\n  PASS  POST /engine/uploads 201 + 落盘路径  name=0001-ref_smoke.png\r\n  PASS  GET /studio/outputs 列到刚上传的素材  uploads=3\r\n  PASS  POST /engine/uploads 非白名单类型显式拒绝\r\n  PASS  GET /engine/files/{missing} 404 file_not_found\r\n  PASS  GET /engine/files 越界路径显式拒绝  code=path_forbidden\r\n  PASS  GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流\r\n  PASS  POST /engine/image/generate 未知字段显式拒绝\r\n  PASS  POST /engine/image/generate 视频家族出图 = capability_unsupported  msg=minimax_h3 是 video 家族，不接受出图请求（视频走 /e\r\n  PASS  GET /studio/caps 能力闸门带自述  frames_grid=17n+5\r\n  PASS  GET /studio/home/layout 缺文件回落空版式\r\n  PASS  POST /studio/home/layout 归一化落盘  custom=[{'id': 'c1', 'section': '', 'title': '卡', 'sub': '', 'icon': '', 'target': 'url', 'value': '', 'url': ''}]\r\n  PASS  POST /studio/home/layout/reset 回默认版式\r\n  PASS  POST /studio/canvas/project 新建 + 视口钳制  id=canvas-1a26e0fe1eb\r\n  PASS  GET /studio/canvas/project 读回钳制后的视口  viewport={'x': 1, 'y': 2, 'k': 5}\r\n  PASS  GET /studio/canvas/project 非法 id 显式拒绝\r\n  PASS  POST /studio/canvas/delete 单条删除\r\n  PASS  GET /studio/media/roots 四棵根（gallery / output / input / cloud）  roots=['gallery', 'output', 'input', 'cloud']\r\n  PASS  GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）  status=200 items=4\r\n  PASS  GET /studio/media/asset?mode=thumb 出 JPEG  status=200 bytes=868\r\n  PASS  GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）  status=400 code=media_mode_required\r\n  PASS  GET /studio/media/asset 越界 id 显式拒绝  status=400 code=media_id_invalid\r\n  PASS  POST /studio/recipes/list 通\r\n  PASS  POST /studio/recipes/save 时长钳进边界\r\n  PASS  POST /studio/recipes/delete 通\r\n  PASS  POST /studio/prompts/list 通\r\n  PASS  POST /studio/prompts/load 穿越名显式拒绝\r\n\r\n结果：全部通过\r\n",
+   "checks": [
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/health 200 + ok + cuda"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/manifest 契约键齐"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET / 静态首页 200 + no-store"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /startup.html 200（桌面启动页随前端一起构建）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/info engine_ready"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/settings 默认档"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 合并落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 未知键显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/settings 主题回写"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/pair 直链带令牌 + 出码基址可拼令牌"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/uploads 201 + 落盘路径"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/outputs 列到刚上传的素材"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/uploads 非白名单类型显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/files/{missing} 404 file_not_found"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/files 越界路径显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/image/generate 未知字段显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /engine/image/generate 视频家族出图 = capability_unsupported"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/caps 能力闸门带自述"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/home/layout 缺文件回落空版式"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/home/layout 归一化落盘"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/home/layout/reset 回默认版式"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/canvas/project 新建 + 视口钳制"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/canvas/project 读回钳制后的视口"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/canvas/project 非法 id 显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/canvas/delete 单条删除"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/roots 四棵根（gallery / output / input / cloud）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset?mode=thumb 出 JPEG"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）"
+    },
+    {
+     "verdict": "PASS",
+     "name": "GET /studio/media/asset 越界 id 显式拒绝"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/list 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/save 时长钳进边界"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/recipes/delete 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/prompts/list 通"
+    },
+    {
+     "verdict": "PASS",
+     "name": "POST /studio/prompts/load 穿越名显式拒绝"
+    }
+   ],
+   "crashed": false
+  }
+ },
+ "stacks": {
+  "ref": {
+   "base": "http://127.0.0.1:18860",
+   "port": 18860,
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\ref-data",
+   "pid": 33892
+  },
+  "node": {
+   "base": "http://127.0.0.1:18861",
+   "port": 18861,
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\node-data",
+   "pid": 22516
+  }
+ },
+ "probes": [
+  {
+   "name": "version",
+   "method": "GET",
+   "path": "/studio/version",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "settings-get",
+   "method": "GET",
+   "path": "/studio/settings",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 6,
+   "status": "match"
+  },
+  {
+   "name": "settings-theme",
+   "method": "POST",
+   "path": "/studio/settings",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 8,
+   "status": "match"
+  },
+  {
+   "name": "settings-evil",
+   "method": "POST",
+   "path": "/studio/settings",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "settings-theme-back",
+   "method": "POST",
+   "path": "/studio/settings",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 7,
+   "status": "match"
+  },
+  {
+   "name": "outputs",
+   "method": "GET",
+   "path": "/studio/outputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "inputs",
+   "method": "GET",
+   "path": "/studio/inputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "home-layout-get",
+   "method": "GET",
+   "path": "/studio/home/layout",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "home-layout-save",
+   "method": "POST",
+   "path": "/studio/home/layout",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "home-layout-reset",
+   "method": "POST",
+   "path": "/studio/home/layout/reset",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "inputs-file-missing",
+   "method": "GET",
+   "path": "/engine/inputs/nope.png",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "inputs-file-traversal",
+   "method": "GET",
+   "path": "/engine/inputs/%2e%2e%2fwin.ini",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 403,
+   "nodeStatus": 403,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "models",
+   "method": "GET",
+   "path": "/studio/models",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 11920,
+   "status": "match"
+  },
+  {
+   "name": "models-lite",
+   "method": "GET",
+   "path": "/studio/models?lite=1",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 187,
+   "status": "match"
+  },
+  {
+   "name": "gaps",
+   "method": "GET",
+   "path": "/studio/models/gaps",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 154,
+   "status": "match"
+  },
+  {
+   "name": "tasks",
+   "method": "GET",
+   "path": "/studio/tasks",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "canvas-list",
+   "method": "GET",
+   "path": "/studio/canvas/list",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "canvas-bad-id",
+   "method": "GET",
+   "path": "/studio/canvas/project?id=..%2Fevil",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "canvas-save",
+   "method": "POST",
+   "path": "/studio/canvas/project",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "id",
+     "ref": "canvas-1a26e0c3857",
+     "node": "canvas-1a26e0c3859"
+    },
+    {
+     "key": "updated",
+     "ref": 1797142624.3432457,
+     "node": 1797142624.345
+    }
+   ]
+  },
+  {
+   "name": "skills-list",
+   "method": "GET",
+   "path": "/studio/skills",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 9,
+   "status": "match"
+  },
+  {
+   "name": "skills-save",
+   "method": "POST",
+   "path": "/studio/skills/save",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 201,
+   "nodeStatus": 201,
+   "ms": 8,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "skill.modified",
+     "ref": 1797142624,
+     "node": 1797142624
+    }
+   ]
+  },
+  {
+   "name": "skills-load",
+   "method": "POST",
+   "path": "/studio/skills/load",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "skill.modified",
+     "ref": 1797142624,
+     "node": 1797142624
+    }
+   ]
+  },
+  {
+   "name": "skills-delete",
+   "method": "POST",
+   "path": "/studio/skills/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "recipes-save",
+   "method": "POST",
+   "path": "/studio/recipes/save",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "recipe.updated",
+     "ref": 1797142624.3690863,
+     "node": 1797142624.37
+    }
+   ]
+  },
+  {
+   "name": "recipes-load",
+   "method": "POST",
+   "path": "/studio/recipes/load",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "recipe.updated",
+     "ref": 1797142624.3690863,
+     "node": 1797142624.37
+    }
+   ]
+  },
+  {
+   "name": "recipes-spec",
+   "method": "POST",
+   "path": "/studio/recipes/director_spec",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "recipes-delete",
+   "method": "POST",
+   "path": "/studio/recipes/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "recipes-asset-404",
+   "method": "GET",
+   "path": "/studio/recipes/asset?name=parity-r1&file=x.png",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pose-status",
+   "method": "GET",
+   "path": "/studio/pose/status",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "pose-scene-save",
+   "method": "POST",
+   "path": "/studio/pose/scene",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "pose-scene-load",
+   "method": "GET",
+   "path": "/studio/pose/scene?name=t",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pose-scene-delete",
+   "method": "POST",
+   "path": "/studio/pose/scene/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "pose-export-bad",
+   "method": "POST",
+   "path": "/studio/pose/export_image",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 413,
+   "nodeStatus": 413,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pose-dist-prefix",
+   "method": "GET",
+   "path": "/pose-dist/index.html",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "prompts-save",
+   "method": "POST",
+   "path": "/studio/prompts/save",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 201,
+   "nodeStatus": 201,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "prompts-list",
+   "method": "POST",
+   "path": "/studio/prompts/list",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 21,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "prompts",
+     "ref": [
+      {
+       "name": "测试",
+       "source": "custom",
+       "tags": [],
+       "size": 6,
+       "modified": 1797142624,
+       "_mtime": 1797142624,
+       "has_cover": false,
+       "cover_v": 0
+      }
+     ],
+     "node": [
+      {
+       "name": "测试",
+       "source": "custom",
+       "tags": [],
+       "size": 6,
+       "modified": 1797142624,
+       "_mtime": 1797142624,
+       "has_cover": false,
+       "cover_v": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "prompts-load",
+   "method": "POST",
+   "path": "/studio/prompts/load",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "prompts-lines",
+   "method": "POST",
+   "path": "/studio/prompts/lines",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "prompts-random",
+   "method": "POST",
+   "path": "/studio/prompts/random",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "prompts-cover-404",
+   "method": "GET",
+   "path": "/studio/prompts/cover?name=测试",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "prompts-delete",
+   "method": "POST",
+   "path": "/studio/prompts/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "media-roots",
+   "method": "GET",
+   "path": "/studio/media/roots",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "media-dirs",
+   "method": "GET",
+   "path": "/studio/media/dirs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "media-tree-output",
+   "method": "GET",
+   "path": "/studio/media/tree?id=output",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "media-list-output",
+   "method": "GET",
+   "path": "/studio/media/list?id=output",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 7,
+   "status": "match"
+  },
+  {
+   "name": "media-list-gallery",
+   "method": "GET",
+   "path": "/studio/media/list?id=gallery",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "media-list-input",
+   "method": "GET",
+   "path": "/studio/media/list?id=input",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "outputs",
+   "method": "GET",
+   "path": "/studio/outputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "inputs",
+   "method": "GET",
+   "path": "/studio/inputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "pair-get",
+   "method": "GET",
+   "path": "/studio/pair",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pair-token-loopback",
+   "method": "POST",
+   "path": "/studio/pair/token",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 409,
+   "nodeStatus": 409,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "pair-redeem-missing",
+   "method": "GET",
+   "path": "/pair",
+   "mode": "text",
+   "expected": false,
+   "refStatus": 403,
+   "nodeStatus": 403,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "media-kind-material",
+   "method": "GET",
+   "path": "/studio/media/kind?tab=material&kind=image",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "media-kind-output",
+   "method": "GET",
+   "path": "/studio/media/kind?tab=output",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-file",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/样本.png&mode=file",
+   "mode": "binary",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-thumb",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/样本.png&mode=thumb&w=320",
+   "mode": "ctype",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 11,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-text",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/notes.txt&mode=text",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-thumb-txt",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/notes.txt&mode=thumb",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-mode-missing",
+   "method": "GET",
+   "path": "/studio/media/asset?id=output/样本.png",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 0,
+   "status": "match"
+  },
+  {
+   "name": "media-asset-bad-id",
+   "method": "GET",
+   "path": "/studio/media/asset?id=bogus/x&mode=file",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "cloud-status",
+   "method": "GET",
+   "path": "/studio/cloud/status",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "cloud-list",
+   "method": "GET",
+   "path": "/studio/media/list?id=cloud",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 174,
+   "status": "match"
+  },
+  {
+   "name": "prompts-mirror",
+   "method": "POST",
+   "path": "/studio/prompts/mirror",
+   "mode": "status",
+   "expected": true,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 117016,
+   "status": "status-match",
+   "refBody": {
+    "success": true,
+    "directories": 3,
+    "mirrored": 746,
+    "added": 746,
+    "removed": 0,
+    "covers": 746,
+    "offline": []
+   },
+   "nodeBody": {
+    "success": true,
+    "directories": 3,
+    "mirrored": 746,
+    "added": 746,
+    "removed": 0,
+    "covers": 746,
+    "offline": []
+   }
+  },
+  {
+   "name": "cloud-refresh",
+   "method": "POST",
+   "path": "/studio/cloud/refresh",
+   "mode": "status",
+   "expected": true,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1245,
+   "status": "status-match",
+   "refBody": {
+    "success": true,
+    "dirs": 16,
+    "mirror": {
+     "directories": 3,
+     "mirrored": 746,
+     "added": 0,
+     "removed": 0,
+     "covers": 0,
+     "offline": []
+    },
+    "enabled": true,
+    "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
+    "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
+    "index_cached": true,
+    "index_path": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\ref-data\\cloud\\_index.json",
+    "generated_at": "2026-11-20T05:50:21Z",
+    "dirs_cached": 3,
+    "files_cached": 746,
+    "items_total": 3087,
+    "cache_dir": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\ref-data\\cloud",
+    "sync_interval_hours": 24
+   },
+   "nodeBody": {
+    "success": true,
+    "dirs": 16,
+    "mirror": {
+     "directories": 3,
+     "mirrored": 746,
+     "added": 0,
+     "removed": 0,
+     "covers": 0,
+     "offline": []
+    },
+    "enabled": true,
+    "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
+    "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
+    "index_cached": true,
+    "index_path": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\node-data\\cloud\\_index.json",
+    "generated_at": "2026-11-20T05:50:21Z",
+    "dirs_cached": 3,
+    "files_cached": 746,
+    "items_total": 3087,
+    "cache_dir": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\node-data\\cloud",
+    "sync_interval_hours": 24
+   }
+  },
+  {
+   "name": "media-take",
+   "method": "POST",
+   "path": "/studio/media/take",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 201,
+   "nodeStatus": 201,
+   "ms": 8,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "modified",
+     "ref": 1797142742,
+     "node": 1767225600
+    }
+   ]
+  },
+  {
+   "name": "media-delete",
+   "method": "POST",
+   "path": "/studio/media/delete",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "llm-config-get",
+   "method": "GET",
+   "path": "/studio/llm/config",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "llm-config-post-temp",
+   "method": "POST",
+   "path": "/studio/llm/config",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "llm-config-post-unknown",
+   "method": "POST",
+   "path": "/studio/llm/config",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "llm-stream-task-unknown",
+   "method": "POST",
+   "path": "/studio/llm/stream",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "llm-reverse-bad-id",
+   "method": "POST",
+   "path": "/studio/llm/reverse",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "llm-reverse-type",
+   "method": "POST",
+   "path": "/studio/llm/reverse",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "llm-reverse-video-type",
+   "method": "POST",
+   "path": "/studio/llm/reverse-video",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "hub-state",
+   "method": "GET",
+   "path": "/studio/models/hub/state",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "hub-settings-coerce",
+   "method": "POST",
+   "path": "/studio/models/hub/settings",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "hub-start-unknown",
+   "method": "POST",
+   "path": "/studio/models/hub/start",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "hub-files-foreign",
+   "method": "POST",
+   "path": "/studio/models/hub/files",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 403,
+   "nodeStatus": 403,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "hub-pause-idle",
+   "method": "POST",
+   "path": "/studio/models/hub/pause",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "caps",
+   "method": "GET",
+   "path": "/studio/caps",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 43,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "loras",
+     "ref": {
+      "outpaint": {
+       "id": "outpaint",
+       "mode": "outpaint",
+       "label": "扩图",
+       "path": "QwenImage2.1/qwen-image-2.1-outpaint-v2.safetensors",
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\qwen-image-2.1-outpaint-v2.safetensors",
+       "strength": 1,
+       "available": true,
+       "family": "qwen21"
+      },
+      "head_swap": {
+       "id": "head_swap",
+       "mode": "head_swap",
+       "label": "换头",
+       "path": "QwenImage2.1/Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "strength": 1,
+       "available": true,
+       "family": "qwen21"
+      },
+      "body_swap": {
+       "id": "body_swap",
+       "mode": "body_swap",
+       "label": "换身",
+       "path": "QwenImage2.1/Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "strength": 1,
+       "available": true,
+       "family": "qwen21"
+      }
+     },
+     "node": {
+      "outpaint": {
+       "id": "outpaint",
+       "mode": "outpaint",
+       "label": "扩图",
+       "path": "QwenImage2.1/qwen-image-2.1-outpaint-v2.safetensors",
+       "strength": 1,
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\qwen-image-2.1-outpaint-v2.safetensors",
+       "available": true,
+       "family": ""
+      },
+      "head_swap": {
+       "id": "head_swap",
+       "mode": "head_swap",
+       "label": "换头",
+       "path": "QwenImage2.1/Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "strength": 1,
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "available": true,
+       "family": ""
+      },
+      "body_swap": {
+       "id": "body_swap",
+       "mode": "body_swap",
+       "label": "换身",
+       "path": "QwenImage2.1/Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "strength": 1,
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "available": true,
+       "family": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "info",
+   "method": "GET",
+   "path": "/studio/info",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 107,
+   "status": "match",
+   "deviation": [
+    {
+     "key": "cloud",
+     "ref": {
+      "enabled": true,
+      "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
+      "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
+      "index_cached": true,
+      "index_path": "<DATA>\\cloud\\_index.json",
+      "generated_at": "2026-11-20T05:50:21Z",
+      "dirs": 16,
+      "dirs_cached": 3,
+      "files_cached": 746,
+      "items_total": 3087,
+      "cache_dir": "<DATA>\\cloud",
+      "sync_interval_hours": 24
+     },
+     "node": {
+      "enabled": true,
+      "index_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets/index.json",
+      "base_url": "https://mediai.oss-cn-hangzhou.aliyuncs.com/neo/presets",
+      "index_cached": true,
+      "index_path": "<DATA>\\cloud\\_index.json",
+      "generated_at": "2026-11-20T05:50:21Z",
+      "dirs": 16,
+      "dirs_cached": 3,
+      "files_cached": 746,
+      "items_total": 3087,
+      "cache_dir": "<DATA>\\cloud",
+      "sync_interval_hours": 24
+     }
+    },
+    {
+     "key": "engine_stage",
+     "ref": "引擎就绪",
+     "node": "引擎就绪"
+    },
+    {
+     "key": "caps.loras",
+     "ref": {
+      "outpaint": {
+       "id": "outpaint",
+       "mode": "outpaint",
+       "label": "扩图",
+       "path": "QwenImage2.1/qwen-image-2.1-outpaint-v2.safetensors",
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\qwen-image-2.1-outpaint-v2.safetensors",
+       "strength": 1,
+       "available": true,
+       "family": "qwen21"
+      },
+      "head_swap": {
+       "id": "head_swap",
+       "mode": "head_swap",
+       "label": "换头",
+       "path": "QwenImage2.1/Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "strength": 1,
+       "available": true,
+       "family": "qwen21"
+      },
+      "body_swap": {
+       "id": "body_swap",
+       "mode": "body_swap",
+       "label": "换身",
+       "path": "QwenImage2.1/Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "strength": 1,
+       "available": true,
+       "family": "qwen21"
+      }
+     },
+     "node": {
+      "outpaint": {
+       "id": "outpaint",
+       "mode": "outpaint",
+       "label": "扩图",
+       "path": "QwenImage2.1/qwen-image-2.1-outpaint-v2.safetensors",
+       "strength": 1,
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\qwen-image-2.1-outpaint-v2.safetensors",
+       "available": true,
+       "family": ""
+      },
+      "head_swap": {
+       "id": "head_swap",
+       "mode": "head_swap",
+       "label": "换头",
+       "path": "QwenImage2.1/Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "strength": 1,
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
+       "available": true,
+       "family": ""
+      },
+      "body_swap": {
+       "id": "body_swap",
+       "mode": "body_swap",
+       "label": "换身",
+       "path": "QwenImage2.1/Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "strength": 1,
+       "abs_path": "F:\\models\\loras\\QwenImage2.1\\Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors",
+       "available": true,
+       "family": ""
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "memory",
+   "method": "GET",
+   "path": "/studio/memory",
+   "mode": "shape",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 68,
+   "status": "shape-ok",
+   "ref": {
+    "ram_used_mb": 82867,
+    "ram_total_mb": 95859,
+    "vram_used_mb": 23426,
+    "vram_total_mb": 24455
+   },
+   "node": {
+    "ram_used_mb": 82894,
+    "ram_total_mb": 95859,
+    "vram_used_mb": 23007,
+    "vram_total_mb": 24455
+   }
+  },
+  {
+   "name": "telemetry",
+   "method": "GET",
+   "path": "/studio/telemetry",
+   "mode": "shape",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 63,
+   "status": "shape-ok",
+   "ref": {
+    "source": "nvml",
+    "gpus": [
+     {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 5090 D v2",
+      "mem_used_mb": 23426,
+      "mem_total_mb": 24455,
+      "util_pct": 7,
+      "mem_util_pct": 1,
+      "temp_c": 33,
+      "power_w": 71.6,
+      "power_limit_w": 575,
+      "fan_pct": 30,
+      "clock_mhz": 2490,
+      "pcie_gen": 5,
+      "pcie_gen_max": 5,
+      "pcie_width": 8,
+      "pcie_width_max": 16
+     }
+    ],
+    "cpu_util_pct": null,
+    "cpu_cores": null,
+    "ram_used_mb": 82884,
+    "ram_total_mb": 95859,
+    "vram_used_mb": 23426,
+    "vram_total_mb": 24455
+   },
+   "node": {
+    "source": "nvidia-smi",
+    "gpus": [
+     {
+      "index": 0,
+      "name": "NVIDIA GeForce RTX 5090 D v2",
+      "mem_used_mb": 23007,
+      "mem_total_mb": 24455,
+      "util_pct": 7,
+      "mem_util_pct": 1,
+      "temp_c": 33,
+      "power_w": 71.5,
+      "power_limit_w": 575,
+      "fan_pct": 30,
+      "clock_mhz": 2490,
+      "pcie_gen": 5,
+      "pcie_gen_max": 5,
+      "pcie_width": 8,
+      "pcie_width_max": 16
+     }
+    ],
+    "cpu_util_pct": null,
+    "cpu_cores": null,
+    "ram_used_mb": 82880,
+    "ram_total_mb": 95859,
+    "vram_used_mb": 23007,
+    "vram_total_mb": 24455
+   }
+  },
+  {
+   "name": "startup-status",
+   "method": "GET",
+   "path": "/studio/startup/status",
+   "mode": "status",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "status-match",
+   "refBody": {
+    "state": "ready",
+    "engine_ready": true,
+    "elapsed_ms": 134097,
+    "stage": "引擎就绪",
+    "stages": [
+     {
+      "phase": "spawn",
+      "text": "引擎装配已排队",
+      "ms": 0
+     },
+     {
+      "phase": "deps",
+      "text": "正在装载引擎依赖（torch）",
+      "ms": 2
+     },
+     {
+      "phase": "torch",
+      "text": "引擎依赖就绪（torch 2.15.0）",
+      "ms": 1101
+     },
+     {
+      "phase": "api",
+      "text": "引擎模块就绪",
+      "ms": 1939
+     },
+     {
+      "phase": "init",
+      "text": "正在初始化引擎",
+      "ms": 1939
+     },
+     {
+      "phase": "ready",
+      "text": "引擎就绪",
+      "ms": 1939
+     }
+    ],
+    "engine_unavailable": null,
+    "listen": "http://127.0.0.1:18860/"
+   },
+   "nodeBody": {
+    "state": "ready",
+    "engine_ready": true,
+    "elapsed_ms": 134031,
+    "stage": "引擎就绪",
+    "stages": [
+     {
+      "phase": "spawn",
+      "text": "引擎子进程已拉起",
+      "ms": 0
+     },
+     {
+      "phase": "probing",
+      "text": "等待引擎就绪",
+      "ms": 2
+     },
+     {
+      "phase": "ready",
+      "text": "引擎就绪",
+      "ms": 2663
+     }
+    ],
+    "engine_unavailable": null,
+    "listen": "http://127.0.0.1:18861/"
+   }
+  },
+  {
+   "name": "engine-health",
+   "method": "GET",
+   "path": "/engine/health",
+   "mode": "status",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "status-match",
+   "refBody": {
+    "ok": true,
+    "device": "cuda",
+    "cuda": true,
+    "vram_free_mib": 21335,
+    "session": {
+     "device": "cuda",
+     "dtype": "torch.bfloat16",
+     "loaded": null,
+     "vram_free_mib": 21335
+    },
+    "families": [
+     "krea2",
+     "minimax_h3",
+     "moss",
+     "qwen21",
+     "z_image"
+    ],
+    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\ref-data\\output"
+   },
+   "nodeBody": {
+    "ok": true,
+    "device": "cuda",
+    "cuda": true,
+    "vram_free_mib": 21335,
+    "session": {
+     "device": "cuda",
+     "dtype": "torch.bfloat16",
+     "loaded": null,
+     "vram_free_mib": 21335
+    },
+    "families": [
+     "krea2",
+     "minimax_h3",
+     "moss",
+     "qwen21",
+     "z_image"
+    ],
+    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T06-16-48-6m8THF\\node-data\\output"
+   }
+  },
+  {
+   "name": "engine-manifest",
+   "method": "GET",
+   "path": "/engine/manifest",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 11,
+   "status": "match"
+  },
+  {
+   "name": "engine-jobs",
+   "method": "GET",
+   "path": "/engine/jobs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "engine-job-404",
+   "method": "GET",
+   "path": "/engine/jobs/parity-nope",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "engine-generate",
+   "method": "POST",
+   "path": "/engine/image/generate",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 400,
+   "nodeStatus": 400,
+   "ms": 4,
+   "status": "match"
+  },
+  {
+   "name": "engine-uploads-gate",
+   "method": "POST",
+   "path": "/engine/uploads",
+   "mode": "strict",
+   "expected": true,
+   "refStatus": 500,
+   "nodeStatus": 400,
+   "ms": 3,
+   "status": "status-diff",
+   "refBody": "500 Internal Server Error\n\nServer got itself in trouble",
+   "nodeBody": {
+    "error": {
+     "code": "upload_body_invalid",
+     "message": "需要 multipart 请求体"
+    }
+   }
+  },
+  {
+   "name": "static-missing-js",
+   "method": "GET",
+   "path": "/definitely-missing.js",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "static-traversal",
+   "method": "GET",
+   "path": "/%2e%2e%2fwin.ini",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 403,
+   "nodeStatus": 403,
+   "ms": 1,
+   "status": "match"
+  }
+ ],
+ "statics": [
+  {
+   "name": "static-home",
+   "method": "GET",
+   "path": "/",
+   "mode": "bytes",
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "status": "match",
+   "detail": "cache-control ref=no-store node=no-store"
+  },
+  {
+   "name": "static-spa-route",
+   "method": "GET",
+   "path": "/studio/whatever-spa-route",
+   "mode": "bytes",
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "status": "match",
+   "detail": "cache-control ref=no-store node=no-store"
+  }
+ ],
+ "summary": {
+  "probes": 91,
+  "matched": 90,
+  "statics": 2,
+  "staticsMatched": 2,
+  "unexpected": 0,
+  "expectedDiffs": 1,
+  "deviationEntries": 12
+ },
+ "ready": {
+  "issues": [],
+  "notes": [
+   "engine_state：bind 时刻两栈都报 starting（引擎还没落定 —— 窗口先出口径）",
+   "generation：ref=0 node=1（参照栈 --no-handoff 恒 0）",
+   "token：两栈各生成各的随机会话密钥，不跨栈比"
+  ],
+  "nodeReady": {
+   "host": "127.0.0.1",
+   "port": 18861,
+   "token": "cde7f06c7815ad90b6b2fb64b9032318d674842ff412bb70252d57b358440ff2",
+   "generation": 1,
+   "requested_port": 18861,
+   "listen": "loopback",
+   "engine_state": "starting"
+  },
+  "refReady": {
+   "host": "127.0.0.1",
+   "port": 18860,
+   "token": "6701e999f57da82054d37ec2ef12caadb8ced24817ab3ce348f35203d38f2cc3",
+   "generation": 0,
+   "requested_port": 18860,
+   "listen": "loopback",
+   "engine_state": "starting"
+  }
+ },
+ "logs": {
+  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"6701e999f57da82054d37ec2ef12caadb8ced24817ab3ce348f35203d38f2cc3\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
+  "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] handoff generation=1 port=18861\nNEO_READY {\"host\":\"127.0.0.1\",\"port\":18861,\"token\":\"cde7f06c7815ad90b6b2fb64b9032318d674842ff412bb70252d57b358440ff2\",\"generation\":1,\"requested_port\":18861,\"listen\":\"loopback\",\"engine_state\":\"starting\"}\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=starting\n[neo-studio] 引擎就绪 · 2663 ms · device=cuda\n[skills] 保存 custom/rt（1 字）\n[skills] 删除 custom/rt\n[prompts] 保存 custom/测试（2 字）\n[prompts] 删除 custom/测试：txt\n(node:32144) Warning: Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.\n(Use `node --trace-warnings ...` to show where the warning was created)\n[prompt_mirror] 镜像 3 处目录：+746 −0 封面 746\n"
+ }
+}

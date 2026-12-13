@@ -131,6 +131,19 @@ async function waitForVersion(base, timeoutMs, label) {
   throw new Error(`${label} 在 ${timeoutMs}ms 内没有就绪（/studio/version 无响应）`)
 }
 
+/** 等引擎就绪：/engine/health 200 为止（starting 态的 503 不算就绪）。 */
+async function waitForEngineHealthy(base, label, timeoutMs = 300_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetchJson(base, 'GET', '/engine/health', undefined, 5000)
+      if (res.status === 200) return true
+    } catch { /* 转发中或还没 bind */ }
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+  throw new Error(`${label} 的引擎在 ${timeoutMs}ms 内没有就绪（/engine/health 非 200）`)
+}
+
 // ---------------- 归一与比对 ----------------
 
 function makeNormalizer(refData, nodeData, refPort, nodePort) {
@@ -285,8 +298,8 @@ function writeFixtures(dataDir) {
  * - shape    键集/类型对齐即过（sysinfo 两路：读数有采样时刻差）；
  * - status   只比状态码与错误码形状，响应体原样记账（引擎相关，批次 7 前必然有差）。
  *
- * expected：批次 7（engine_link 子进程）之前引擎相关路由必然与参照栈有差 ——
- * 状态差只记账不判失败。序列化风格差异（aiohttp ensure_ascii+空格 vs Node 紧凑 UTF-8）
+ * expected：重网络/重副作用的探针（云端镜像与刷新要逐文件下载）只记账不判失败；
+ * 引擎探针批次 7 起是严格对（探针前等两栈引擎就绪）。序列化风格差异（aiohttp ensure_ascii+空格 vs Node 紧凑 UTF-8）
  * 不算契约：错误信封一律走 strict（解析后深比），字节比只留给真静态文件。
  */
 const PROBES = [
@@ -310,17 +323,13 @@ const PROBES = [
   // 批 2：模型库。引擎数据缝批次 7 才接入 —— 参照栈引擎就绪出全量清单，
   // Node 侧如实出空清单：除 success/model_root 外全部按预期差异记账。
   {
-    name: 'models', method: 'GET', path: '/studio/models', mode: 'strict', expected: true,
-    deviation: ['engine_ready', 'models', 'families', 'roles', 'quants', 'quant_forms',
-      'sources', 'fail_codes', 'identified', 'unrecognized', 'engine_families', 'main_count', 'total'],
+    name: 'models', method: 'GET', path: '/studio/models', mode: 'strict',
   },
   {
-    name: 'models-lite', method: 'GET', path: '/studio/models?lite=1', mode: 'strict', expected: true,
-    deviation: ['engine_ready', 'models', 'engine_families', 'main_count', 'total'],
+    name: 'models-lite', method: 'GET', path: '/studio/models?lite=1', mode: 'strict',
   },
   {
-    name: 'gaps', method: 'GET', path: '/studio/models/gaps', mode: 'strict', expected: true,
-    deviation: ['items', 'families', 'missing_total', 'required_missing', 'missing_gb'],
+    name: 'gaps', method: 'GET', path: '/studio/models/gaps', mode: 'strict',
   },
   // 批 3：任务 / 画布 / 技能 / 配方 / 姿势 / 词库。
   // 跨栈竞态键（那一发的时间戳 id、秒级 mtime）按偏差记账，其余严格对。
@@ -419,28 +428,37 @@ const PROBES = [
   { name: 'hub-pause-idle', method: 'POST', path: '/studio/models/hub/pause', body: {}, mode: 'strict' },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
-    // frames_grid_note / nodes_unsupported 只在「引擎就绪档」出现：参照栈探针时刻的
-    // 引擎状态是竞态的（装配快慢），这两枚与 engine_ready 同属引擎 manifest 依赖面。
-    deviation: ['engine_ready', 'image_families', 'video_families', 'engine_version', 'notes',
-      'loras', 'frames_grid_note', 'nodes_unsupported'],
+    // 引擎就绪后 manifest/notes/frames_grid_note 全对齐；只剩 LoRA family 一格：
+    // Node 侧没有引擎 registry 的 header 签名腿，恒空串（参照实现进程内直读）。
+    deviation: ['loras'],
   },
   {
     name: 'info', method: 'GET', path: '/studio/info', mode: 'strict',
-    // cloud 子树按偏差记账：参照栈在 cloud-list / mirror 探针里联网写了缓存，
-    // Node 栈批次 5 前是「缓存为准」—— 批次 5 接上网络腿后把 cloud 从偏差清单摘掉。
-    deviation: ['engine_ready', 'engine_unavailable', 'engine_state', 'engine_stage', 'caps', 'cloud'],
+    // engine_stage：子进程形态的装配段粒度与进程内不同（spawn/probing/ready vs deps/torch/api/init）；
+    // cloud：mirror/refresh 探针先后把两栈缓存写出差，子树按偏差记账；
+    // caps.loras：LoRA 的 family 是引擎 registry 的 header 签名腿，引擎 HTTP 口没暴露它 ——
+    // Node 侧恒空串（available/abs_path/strength 三格都严格对，只有这一格缺口）。
+    deviation: ['engine_stage', 'cloud', 'caps.loras'],
   },
   { name: 'memory', method: 'GET', path: '/studio/memory', mode: 'shape' },
   {
     name: 'telemetry', method: 'GET', path: '/studio/telemetry', mode: 'shape',
     deviation: ['source', 'gpus', 'cpu_util_pct', 'cpu_cores', 'vram_used_mb', 'vram_total_mb'],
   },
-  { name: 'startup-status', method: 'GET', path: '/studio/startup/status', mode: 'status', expected: true },
-  { name: 'engine-health', method: 'GET', path: '/engine/health', mode: 'status', expected: true },
-  { name: 'engine-manifest', method: 'GET', path: '/engine/manifest', mode: 'status', expected: true },
-  // 请求体带未知字段：引擎就绪时被 schema 显式拒（400），绝不在探针里真提交生成作业
-  { name: 'engine-generate', method: 'POST', path: '/engine/image/generate', body: { prompt: 'x', nope: 1 }, mode: 'status', expected: true },
-  { name: 'engine-uploads-gate', method: 'POST', path: '/engine/uploads', body: {}, mode: 'status', expected: true },
+  { name: 'startup-status', method: 'GET', path: '/studio/startup/status', mode: 'status' },
+  // 引擎口（批次 7：Node 栈走引擎 HTTP 子进程代理）。探针前等两栈引擎都就绪
+  // （main 里 waitForEngineHealthy），所以这些发是严格对：
+  // health 留 status 模式 —— vram_free_mib 是动态读数；其余响应体逐字对齐。
+  { name: 'engine-health', method: 'GET', path: '/engine/health', mode: 'status' },
+  { name: 'engine-manifest', method: 'GET', path: '/engine/manifest', mode: 'strict' },
+  { name: 'engine-jobs', method: 'GET', path: '/engine/jobs', mode: 'strict' },
+  { name: 'engine-job-404', method: 'GET', path: '/engine/jobs/parity-nope', mode: 'strict' },
+  // 请求体带未知字段：引擎 schema 显式拒（400），绝不在探针里真提交生成作业
+  { name: 'engine-generate', method: 'POST', path: '/engine/image/generate', body: { prompt: 'x', nope: 1 }, mode: 'strict' },
+  // 非 multipart 请求体：参照栈这一发是 500 —— 它这版 aiohttp 的 multipart() 永不回
+  // None，`upload_body_invalid` 是死分支，脏体直接掀桌；Node 侧按参照**意图**实现
+  // （400 + 显式码）。崩溃不是契约，按预期差异记账。
+  { name: 'engine-uploads-gate', method: 'POST', path: '/engine/uploads', body: {}, mode: 'strict', expected: true },
   // 静态面的错误信封：解析后深比（序列化风格不是契约）
   { name: 'static-missing-js', method: 'GET', path: '/definitely-missing.js', mode: 'strict' },
   { name: 'static-traversal', method: 'GET', path: '/%2e%2e%2fwin.ini', mode: 'strict' },
@@ -604,7 +622,7 @@ function checkReadyAndHandoff(refLogText, nodeLogText, nodeData, nodePort) {
     const refKeys = Object.keys(refReady).sort().join(',')
     const nodeKeys = Object.keys(nodeReady).sort().join(',')
     if (refKeys !== nodeKeys) issues.push(`NEO_READY 键集不齐：ref=${refKeys} node=${nodeKeys}`)
-    notes.push(`engine_state：ref=${refReady.engine_state} node=${nodeReady.engine_state}（批次 7 engine_link 前按预期有差）`)
+    notes.push(`engine_state：bind 时刻两栈都报 starting（引擎还没落定 —— 窗口先出口径）`)
     notes.push(`generation：ref=${refReady.generation} node=${nodeReady.generation}（参照栈 --no-handoff 恒 0）`)
     notes.push('token：两栈各生成各的随机会话密钥，不跨栈比')
   }
@@ -682,7 +700,14 @@ async function main() {
     // 夹具写进两栈数据根：素材库 / 直链探针吃同一份字节、同一个 mtime
     writeFixtures(refData)
     writeFixtures(nodeData)
-    console.log('夹具已写进两栈（mtime 钉死 2026-01-01），开始探针…')
+    // 两栈引擎都就绪再开探针（批次 7：参照栈进程内装配、Node 栈子进程装配 ——
+    // 引擎探针是严格对，探针时刻引擎没就绪就会拿 starting 态来比，那是竞态不是差异）
+    console.log('等两栈引擎就绪（各最长 300s）…')
+    await Promise.all([
+      waitForEngineHealthy(refBase, '参照栈'),
+      waitForEngineHealthy(nodeBase, 'Node 栈'),
+    ])
+    console.log('两栈引擎就绪，开始探针…')
 
     const normalize = makeNormalizer(refData, nodeData, refPort, nodePort)
     for (const probe of PROBES) {
@@ -756,7 +781,7 @@ async function main() {
     console.log(`\n报告：${reportPath}`)
     console.log(`摘要：探针 ${report.summary.matched}/${report.summary.probes} 对齐，`
       + `静态 ${report.summary.staticsMatched}/${report.summary.statics} 对齐，`
-      + `意外差异 ${report.summary.unexpected}，预期差异（批次 7 前记账）${report.summary.expectedDiffs}，`
+      + `意外差异 ${report.summary.unexpected}，预期差异（重网络探针记账）${report.summary.expectedDiffs}，`
       + `deviation 记账 ${report.summary.deviationEntries} 条`)
 
     if (expectedDiffs.length) {

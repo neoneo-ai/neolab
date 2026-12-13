@@ -713,6 +713,54 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(used.body).toContain('pair_token_used')
   })
 
+  // ---------------- 批 7：引擎口代理（假就绪句柄 + multipart 真跑） ----------------
+
+  it('POST /engine/uploads：multipart 落盘 → asset_row 201；白名单外与非 multipart 显式拒', async () => {
+    // 假就绪句柄：闸门放行（代理转发腿不在本判据里 —— 引擎口探针由 parity 台架对真引擎打）
+    const { EngineHandle } = await import('../src/core/engine_link.ts')
+    const handle = new EngineHandle()
+    handle.state = 'ready'
+    handle.base = 'http://127.0.0.1:1'
+    host!.studio.engineHandle = handle
+
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    )
+    const multipart = (filename: string, data: Buffer, boundary: string): Buffer => Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+      data,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ])
+
+    const uploaded = await host!.studio.http.app.inject({
+      method: 'POST',
+      url: '/engine/uploads',
+      headers: { 'content-type': 'multipart/form-data; boundary=----test-boundary' },
+      payload: multipart('ref_smoke.png', png, '----test-boundary'),
+    })
+    expect(uploaded.statusCode).toBe(201)
+    const body = uploaded.json()
+    expect(body.kind).toBe('image')
+    expect(body.id).toMatch(/^input\/0001-/)
+    expect(fs.existsSync(path.join(paths.inputRoot(), String(body.name)))).toBe(true)
+
+    // 白名单外扩展名：显式拒（upload_type_unsupported）
+    const evil = await host!.studio.http.app.inject({
+      method: 'POST',
+      url: '/engine/uploads',
+      headers: { 'content-type': 'multipart/form-data; boundary=----test-boundary' },
+      payload: multipart('evil.exe', Buffer.from('MZ\u0090\u0000'), '----test-boundary'),
+    })
+    expect(evil.statusCode).toBe(400)
+    expect(evil.json().error.code).toBe('upload_type_unsupported')
+
+    // 非 multipart 请求体：400 upload_body_invalid（参照栈这里掀桌 500 —— 死分支，parity 记账）
+    const notMultipart = await inject('POST', '/engine/uploads', {})
+    expect(notMultipart.statusCode).toBe(400)
+    expect(notMultipart.json().error.code).toBe('upload_body_invalid')
+  })
+
   it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
     const status = await inject('GET', '/studio/pose/status')
     expect(status.statusCode).toBe(200)

@@ -56,8 +56,19 @@
   vitest 328/328、parity 85/89 对齐 + 0 意外（预期 4 = 引擎四发）。
   归批 7：`/engine/uploads` multipart、stream.py（SSE 作业事件）、`/studio/startup/progress` SSE
   —— 三条都吃引擎句柄/轮询，与 engine_link 同批落。
-- [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理；届时摘掉 parity 台架的 expected 标记）
-- [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）
+- [x] 批 7 引擎链（**阶段 1 收口**）：engine_link Node 形态 = 引擎 HTTP 子进程 ——
+  Python 参照是进程内直连（sys.path + import torch），Node 按迁移计划决策 4 改子进程：
+  拉起 `neolab.core.server` + 健康轮询 + 三态闸门（starting/ready/failed + 显式明细）、
+  stderr 特征翻参照的两枚失败码（engine_spawn_failed / engine_start_timeout 为 Node 新码，显式记账）、
+  HttpEngineProvider 喂 `ctx.studio.engine` —— 就绪那一刻模型库/caps 的 manifest 与家族清单转真值；
+  `/engine/*` 全量代理（jobs/generate 的读侧落库与参照同序）、SSE 作业事件流（stream.py 同口径：
+  快照增量推 + 终态落库 + 超时收流 + 收流即停）、`/studio/startup/progress` SSE、uploads multipart
+  （@fastify/multipart；抓到真 bug：toBuffer 脱离 part 对象调用丢 this → `_buf` 崩）。
+  parity 引擎探针**全部摘 expected 改严格对**（manifest/jobs/job-404/generate/caps 家族清单逐字对齐）；
+  engine-uploads-gate 按预期差异记账（参照栈非 multipart 体掀桌 500 —— aiohttp multipart() 永不回
+  None 的死分支，Node 按参照**意图**实现 400 显式码）。**smoke_web.py Node 栈 0 失败（首次全绿）**。
+  vitest 336/336、parity 90/91 + 0 意外、deviation 12 条（全部有头注记账）。
+- [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）—— 等方向指令
 ---
 ## 2026-12-13 · studio Node 宿主阶段 0：骨架、缝层与 parity 台架（分支 feat/studio-node-host）
 

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import multipart from '@fastify/multipart'
 import Fastify, {
   type FastifyInstance,
   type FastifyReply,
@@ -95,6 +96,9 @@ export class HttpApi {
       trustProxy: false,
     })
     if (!app) {
+      // 上传那一路的 multipart 解析（aiohttp request.multipart 的对应物）：
+      // 特定类型解析器优先于下面的 `*`，注册顺序不影响命中。
+      this.app.register(multipart, { limits: { fileSize: MAX_BODY_BYTES } })
       // 请求体一律收成**原始 Buffer**、由各路由自己处置：JSON 路由转字符串解析
       // （aiohttp 的 `request.json()` 不吃 content-type 检查），画布拖放上传直接吃字节。
       // 先摘内置 JSON 解析器 —— 特定类型解析器优先于 `*`，不摘的话形同虚设。
