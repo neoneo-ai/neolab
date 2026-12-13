@@ -50,10 +50,10 @@
     —— 换数据目录 = 缓存跟着走，不丢、不污染安装目录）；
   - `NEO_OUT_ROOT` → `api.DEFAULT_OUT_ROOT`（产物根默认，缺省 `reports/engine`；
     `server.py --out` 显式传时压过它，Neo-Studio 进程内直连走 `paths.out_root()` 显式传参）。
-  Neo-Studio 侧由 `paths.py` 统一给根，`paths.apply_engine_env()` 在 **import 引擎之前**把生效根搬进这三枚。
+  Neo-Studio 侧由 `host/src/core/paths.ts` 统一给根，`paths.applyEngineEnv()` 在 **拉起引擎子进程之前**把生效根搬进这三枚。
 - 判据：`engine/tests/test_startup_import_budget.py`（不设 = 相对落点与 `reports/engine` 逐位一致；
-  设了 = `FAMILY_CACHE` / `DEFAULT_OUT_ROOT` 跟着走）；`app/tests/test_paths_roots.py`（搬运那一步）；
-  `tests/test_model_families.py::test_clear_family_cache_covers_every_root`（`<数据根>/cache/` 那份在
+  设了 = `FAMILY_CACHE` / `DEFAULT_OUT_ROOT` 跟着走）；`host/tests/paths.test.ts`（搬运那一步）；
+  `host/tests/model_families.test.ts` 的 `cacheCandidates`（`<数据根>/cache/` 那份在
   清缓存候选里 —— 桌面端清的是引擎真读的那一份）。`GET /studio/outputs` / `/studio/inputs` 报的是生效目录。
 
 ### 4b. 根设置生效链（已落地：模型根 / 引擎仓库根 / 解释器 填了就用）
@@ -84,7 +84,7 @@
 - 写入校验（`settings.update`）：根必须绝对路径；模型根建不出来就拒（`settings_path_unwritable`）；
   引擎仓库根必须下面有 `src/neolab`（`settings_engine_repo_invalid`）；解释器必须是存在的文件（`settings_python_missing`）。
 - 装配失败的明细带 `remedy`（下一步做什么：改哪一格、装什么依赖），启动页红项不再只有一句异常文本。
-- 判据：`app/tests/test_paths_roots.py`（解析顺序 / 来源 / 校验 / 重启清单 / remedy）+
+- 判据：`host/tests/paths.test.ts` + `host/tests/settings.test.ts`（解析顺序 / 来源 / 校验 / 重启清单）+
   `desktop/src-tauri` 的 `root_resolution_tests`（壳侧同一条链，离线跑）。
 
 ## 5. handoff token 鉴权
@@ -96,6 +96,7 @@
 
 ## 落地位置
 
-新增件落在**本项目** `app/neostudio/`（`files.py` / `uploads.py` / `stream.py` / `handoff.py`），
-由 `service.py` 装配 —— 引擎仓库只加「路径配置化」一处（第 4 项），其余不改引擎。
+新增件落在**本项目**（当时是 `app/neostudio/`：`files.py` / `uploads.py` / `stream.py` / `handoff.py`，
+由 `service.py` 装配；阶段 2 起对应 `host/src/core/` 与 `host/src/plugins/` 的 Node 实现）——
+引擎仓库只加「路径配置化」一处（第 4 项），其余不改引擎。
 这样引擎的 116 条单测与各轮验收报告保持原样，回归风险为零。

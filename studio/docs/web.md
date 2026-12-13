@@ -1,7 +1,7 @@
 # Web 端
 
-**同一份前端构建，两种打开方式**：桌面壳的 WebView2 与浏览器打的是同一个 aiohttp 服务。
-不做第二套 Web 代码。
+**同一份前端构建，两种打开方式**：桌面壳的 WebView2 与浏览器打的是同一个 Node 宿主服务
+（`host/`，阶段 2 起；旧 aiohttp 服务栈已退役）。不做第二套 Web 代码。
 
 ## 直连
 
@@ -9,11 +9,11 @@
 的「一键启动（Web 端）」。手动等价就是这一发：
 
 ```
-python -m neostudio.launcher --port 8765
+node host\dist\host.js --port 8765
 → 浏览器打开 http://127.0.0.1:8765/
 ```
 
-前端资源由 `service.py` 静态托管 `web/dist`；`/engine/*` 与 `/studio/*` 同源，无跨域、无代理。
+前端资源由宿主静态插件（`host/src/plugins/static.ts`）托管 `web/dist`；`/engine/*` 与 `/studio/*` 同源，无跨域、无代理。
 
 ## 局域网监听
 
@@ -67,7 +67,7 @@ python -m neostudio.launcher --port 8765
 口径三条，判据在 `web/src/lib/job-stream.ts`：
 
 - **收口吃带产物的那一份事件**：壳的 SSE 在终态那一拍**先发 `progress` 再发 `final`**
-  （`app/neostudio/stream.py:78-86`）。页面（`views/image.ts` / `views/video.ts`）认事件名：
+  （`host/src/plugins/engine_proxy.ts` 的作业事件流，参照实现是旧 `app/neostudio/stream.py`）。页面（`views/image.ts` / `views/video.ts`）认事件名：
   `progress` 报成功却没带产物 = 不收口，等 `final`；带了产物立刻收口；`final` / `timeout` 一律收口，
   收口时事件没有产物就补一发 `engine.job(id)` 取全快照兜底。
   壳侧配套：`_snapshot_fields` 投 `progress` 时带 `artifacts`（只在终态有，载荷不因此变大）——
@@ -78,7 +78,7 @@ python -m neostudio.launcher --port 8765
   只铺成功的、成片还在盘上的（`missing` 行不摆破图），细注吃历史行里的家族 / 宽高 / 种子；
   本次会话已经跑过一发就不再恢复（恢复的卡不压在正在跑的这一发底下）。服务不可达就安静空着。
 
-判据：`app/tests/test_stream_events.py`（载荷口径）+ `web/tests/js/m16-models.test.mjs`
+判据：`host/tests/engine_link.test.ts`（载荷口径；旧参照是 `app/tests/test_stream_events.py`）+ `web/tests/js/m16-models.test.mjs`
 （事件收口 / 产物出处 / 滚动档 / 历史恢复 / 两页接线）+ `m10-canvas.test.mjs`（结果条与「摆到画布」）。
 
 ## 生成页记住最近用的家族与参数（2026-12-05）
@@ -131,16 +131,17 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
 信息架构照 Strata 的 Monitor（Strata 项目 `app/host/src/screens/Monitor.tsx`）——
 状态条 + 读数卡 + 三块表；数据面换成本引擎的契约，**不引第二套 UI 框架**（仍是 `views/*.ts` + `el()`）。
 
-- **数据面四条**：`/studio/telemetry`（本轮新增：NVML 优先、`nvidia-smi` 兜底，逐卡
+- **数据面四条**：`/studio/telemetry`（本轮新增：`nvidia-smi` 采集 —— Node 侧 NVML 腿恒 null，逐卡
   util / 显存 / 温度 / 功耗 / 风扇 / 时钟 / PCIe 当前与上限）、`/engine/health`（device / cuda /
   空闲显存 / `session.loaded` 驻留账）、`/engine/jobs`（实时队列 + `metrics`）、`/studio/tasks`
   （持久历史：引擎停着也读得到）。
-- **服务端采集**（`app/neostudio/sysinfo.py`）：`gpu_readings()` = NVML → `nvidia-smi` → `unavailable`，
-  **逐字段 try**（老卡没有风扇 / 功耗只丢那一格）；`telemetry_payload()` 同响应带内存/显存两条汇总，
-  与 `/studio/memory` 同一单位口径。**CPU 利用率**是差分口径：Windows `GetSystemTimes`、
-  Linux `/proc/stat` 的累计计数取两次差；第一次没有基线给 `null`（那一格先空一拍），
-  两拍间隔 <0.2 s 交回上一拍的读数（不拿噪声差分当真），读不出不拿 0 冒充「闲着」。
-  `/studio/telemetry` 走 `asyncio.to_thread`（NVML 同步调用、smi 最长 2s 子进程，不能卡 SSE 进度流）；
+- **服务端采集**（`host/src/core/sysinfo.ts`；旧参照是 `app/neostudio/sysinfo.py`）：`gpuReadings()` = NVML → `nvidia-smi` → `unavailable`，
+  **Node 侧 NVML 腿恒 null**（无绑定，Python 独有；参照实现的 .venv 实测也没装 pynvml，两边实际都落 `nvidia-smi` 子进程，读数同源同形）；
+  **逐字段 try**（老卡没有风扇 / 功耗只丢那一格）；`telemetryPayload()` 同响应带内存/显存两条汇总，
+  与 `/studio/memory` 同一单位口径。**CPU 利用率**参照实现是差分口径（Windows `GetSystemTimes`、
+  Linux `/proc/stat` 累计计数取两次差）—— **Node 无内置系统级 CPU 时间 API，这一腿恒 null**
+  （记账差异：`cpu_util_pct` / `cpu_cores` 给 null，前端按「读不出」把那一格收起）。
+  `nvidia-smi` 走异步 `execFile`（不阻塞事件循环，SSE 进度流照走）；
   `/studio/memory` 的键集**不动**（队列面板与它的判据都吃那一份）。
 - **读数卡**：显存 / GPU 利用率 / 温度 / 功耗 / 风扇时钟 / PCIe（当前与上限）/ **CPU** / 内存 / 作业步速 ——
   九张卡各带一条 60 点 spark；CPU 那格的副读数是逻辑核数（`/studio/telemetry` 的 `cpu_cores`）。
@@ -165,7 +166,7 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
   不拿含装载的墙钟冒充）与 `装载 / 条件编码 / 采样 / 解码` 四段（`phases`：装载 = DiT +
   条件件两段装载，**解码件的装载算「解码」**；采样 = 整段 `sampling`，老 sidecar 退回
   `sampling` + 逐 `stepN` 之和）。历史行不落 metrics，服务端按 job id 从引擎 `timings.jsonl`
-  回填 `mean_step_seconds / phases / peak_bytes / wall_seconds`（`timing_ledger.py`，吃
+  回填 `mean_step_seconds / phases / peak_bytes / wall_seconds`（`host/src/core/timing_ledger.ts`，吃
   `(mtime,size)` 缓存）—— 账本里没有那一发就整格 `—`，不编数。
 - **明账不编数**：任一读数读不到就是 `—`，卡面上 `data-level` 只按 60% / 85%（显存/内存，阈值只有
   `tasks-view.memLevelClass` 一份）与 80 / 90 °C（温度）变色；`采集源` 徽标写着这一发走的是
@@ -173,5 +174,5 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
 
 判据：`web/tests/js/m22-monitor.test.mjs`（聚合口径 / spark 几何 / 读数归一 / 驻留 / 分阶段与 span /
 步速 / 作业表 / 状态与来源 / 摘要 / 注册表与路由接线 / 生命周期 / 阈值单源 / 字典），
-后端 `app/tests/test_sysinfo.py`（NVML 逐字段缺读、smi 解析与失败口径、三级显存兜底、响应体形状）。
+后端 `host/tests/sysinfo.test.ts`（NVML 逐字段缺读、smi 解析与失败口径、三级显存兜底、响应体形状）。
 

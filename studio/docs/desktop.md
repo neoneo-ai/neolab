@@ -15,10 +15,11 @@
 
 1. 单实例锁：命名互斥体 `Local\Neo.Studio.Desktop.SingleInstance`（**不占端口** —— 占端口在 netstat 里像第二路服务）。
 2. 建窗 + 启动页（窗口先出，自检与拉起全在后台）。
-3. 读设置那一份（`<数据根>/configs/studio_config.json`，数据根解析与 Python 侧 `paths.py` 同源）
-   定解释器与两个根 → 拉起 `python -m neostudio.launcher`，挂进 Job Object。
-   解释器链 = 环境变量 `NEO_STUDIO_PYTHON` → 设置 `python` → `<安装目录>/.venv` → PATH 的 `python`
-   （代码里不写死任何机器上的绝对路径）；根链 = 环境变量 → 设置键 → 探测 → 默认，
+3. 读设置那一份（`<数据根>/configs/studio_config.json`，数据根解析与 Node 宿主侧 `paths.ts` 同源）
+   定 Node 运行时与两个根 → 拉起 `node host/dist/host.js`，挂进 Job Object。
+   运行时链 = 环境变量 `NEO_STUDIO_NODE` → 设置 `node` → `<安装目录>/runtime/node.exe` → PATH 的 `node`
+   （代码里不写死任何机器上的绝对路径）；引擎的 Python 解释器由宿主自己解析（设置 `python` → 仓库 `.venv` → PATH）。
+   根链 = 环境变量 → 设置键 → 探测 → 默认，
    逐条口径见 [engine_gaps.md](engine_gaps.md) 第 4b 项。
 4. 轮询 `run/desktop_handoff.json`：认 `generation` 递增 + `port` 就绪（超时进引导页，不白屏）。
 5. 导航到 `http://127.0.0.1:<port>/`，注入 token 给前端。
@@ -37,7 +38,7 @@
 | 还原 | 还原矩形按**外位置 + 内尺寸**存（与 `win_frameless::capture` 同一套口径），关窗存的是还原矩形而不是那块工作区矩形 | `current_restore` / `set_restore` / `restore_geometry` |
 | 最小化 | `window.minimize()`（原来这颗是空转的） | `win_minimize` |
 | 全屏 | `set_fullscreen` 切换；退出全屏系统会把窗口样式写回建窗时的值 → 无边框与底色重贴一遍 | `win_fullscreen` |
-| 无边框开关 | 设置页 `frameless`（布尔）→ 壳 `set_decorations(!on)` + 写 `configs/studio_config.json`；装回系统标题栏时自绘控件整条收起 | `set_frameless` / `settings.py` / 设置页「窗口边框」 |
+| 无边框开关 | 设置页 `frameless`（布尔）→ 壳 `set_decorations(!on)` + 写 `configs/studio_config.json`；装回系统标题栏时自绘控件整条收起 | `set_frameless` / 宿主 `settings.ts` / 设置页「窗口边框」 |
 | 底色与主题 | 建窗时 `background_color` = 页面 `--ns-bg`（浅色开机第一帧不闪白）；DWM 把标题栏与那圈缩放边框钉成同一枚底色；深浅写回配置并注入 `window.__NEO_THEME__` | `apply_theme` / `theme_color` / `set_theme` |
 | 启动页 | 启动页同样有四个钮 + 整页拖动手势（无边框窗口没有别的出口） | `web/public/startup.html` |
 | 失败可见 | 前端每一次 `invoke` 的失败都上 toast —— 静默失败就是「点了没反应」，最难查 | `web/src/main.ts` `shellInvoke` |
@@ -78,7 +79,8 @@
 - 真机判据（`scripts\smoke_desktop_quit.ps1`，便携 exe + sidecar 直连页面 = remote 来源）：
   修前点 × 进程不退出（前端 toast「Command quit not allowed by ACL」）；修后 `PASS` ——
   `□` → `rect 0,0,3840,2088`（工作区，任务栏那 72px 空着）、`⛶` → `0,0,3840,2160` 再 `⛶` 退回工作区、
-  `—` → `-32000,-32000 offscreen=True`、`×` → 进程退出且 launcher 残留 0。
+   `—` → `-32000,-32000 offscreen=True`、`×` → 进程退出且残留 0（判据进程：当时是 Python launcher，
+   阶段 2 起是 Node 宿主 `host.js`）。
 
 真机判据（2026-11-25，`target/debug/neo-studio-desktop.exe` + vite dev）：
 `data/logs/tauri.log` 落 `window built · frameless true · theme dark …` / `drag 59 steps` / `maximize → maximized true`；
@@ -129,7 +131,7 @@ npx tauri icon desktop/src-tauri/icons/icon.png -o desktop/src-tauri/icons   # �
 
 ## 数据目录（一个目录装下一切）
 
-**默认 = `<安装目录>/data`**：dev 形态安装目录 = 仓库根，打包形态 = exe 所在目录
+**默认 = `<安装目录>/data`**：dev 形态安装目录 = `studio/`（宿主包 `host/` 的上一级），打包形态 = exe 所在目录
 （便携 exe 放哪个盘，数据就跟哪个盘）。解析顺序 **环境变量 `NEO_STUDIO_DATA` > 锚点指针 >
 安装目录默认 > 回落**；安装目录不可写（Program Files 这类只读位置）才回落
 `%APPDATA%\Neo-Studio-Desktop\data`，回落原因由桌面壳 `studio_status` 与 `/studio/info` 原样上屏。
@@ -137,8 +139,10 @@ npx tauri icon desktop/src-tauri/icons/icon.png -o desktop/src-tauri/icons   # �
 ```
 <安装目录>/
   NeoStudio.exe
-  app/neostudio/…          Python 服务包（桌面壳按 exe 旁 app/neostudio 找）
-  web/dist/…               前端产物（Python 服务按 <安装目录>/web/dist 提供页面）
+  host/                    Node 宿主（dist/host.js + 生产 node_modules + package.json；
+                           桌面壳按 exe 旁 host/dist/host.js 找服务）
+  runtime/node.exe         Node 运行时（壳的 resolve_node 探测链认这一份）
+  web/dist/…               前端产物（宿主按 <安装目录>/web/dist 提供页面）
   data/                    ← 数据目录，迁移就是挪这一个目录
     input/                 输入素材：上传落点 + 素材方块「目录」入口
     output/                生成产物：产物文件服务只允许这一根内

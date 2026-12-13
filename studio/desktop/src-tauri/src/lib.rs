@@ -49,30 +49,29 @@ fn gen_token() -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// 解释器定位：环境变量 → 设置里的「引擎解释器」→ 安装目录 `.venv` → PATH 里的 python。
+/// Node 运行时定位：环境变量 → 设置里的「Node 运行时」→ 随包 `runtime/node.exe` → PATH 里的 node。
 ///
-/// 不写死任何机器上的绝对路径：换机器就改设置那一格（`studio_config.json` 的 `python`），壳跟着走。
-fn resolve_python(root: &Path, cfg: &Value) -> PathBuf {
-    if let Ok(v) = std::env::var("NEO_STUDIO_PYTHON") {
+/// 不写死任何机器上的绝对路径：换机器就改设置那一格（`studio_config.json` 的 `node`），壳跟着走。
+/// 引擎的 Python 解释器不由壳经手 —— Node 宿主按设置键 `python` 自行解析。
+fn resolve_node(root: &Path, cfg: &Value) -> PathBuf {
+    if let Ok(v) = std::env::var("NEO_STUDIO_NODE") {
         if !v.is_empty() {
             return PathBuf::from(v);
         }
     }
-    if let Some(p) = config_str(cfg, "python") {
+    if let Some(p) = config_str(cfg, "node") {
         return PathBuf::from(p);
     }
-    for cand in [root.join(".venv").join("Scripts").join("python.exe"),
-                 root.join(".venv").join("bin").join("python")] {
-        if cand.is_file() {
-            return cand;
-        }
+    let packaged = root.join("runtime").join("node.exe");
+    if packaged.is_file() {
+        return packaged;
     }
-    PathBuf::from("python")
+    PathBuf::from("node")
 }
 
-/// 应用服务包目录：环境变量 → exe 旁 app/（打包形态）→ 仓库 app/（开发形态）。
-fn resolve_app_dir() -> PathBuf {
-    if let Ok(v) = std::env::var("NEO_STUDIO_APP_DIR") {
+/// 宿主包目录（studio/host）：环境变量 → exe 旁 host/（打包形态）→ 仓库 host/（开发形态）。
+fn resolve_host_dir() -> PathBuf {
+    if let Ok(v) = std::env::var("NEO_STUDIO_NODE_APP_DIR") {
         if !v.is_empty() {
             return PathBuf::from(v);
         }
@@ -81,19 +80,19 @@ fn resolve_app_dir() -> PathBuf {
         let candidate = exe
             .parent()
             .unwrap_or(Path::new("."))
-            .join("app");
-        if candidate.join("neostudio").is_dir() {
+            .join("host");
+        if candidate.join("dist").join("host.js").is_file() {
             return candidate;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../host")
 }
 
 /// 设置文件那一份：`<数据目录>/configs/studio_config.json`。
 ///
-/// 数据目录与 Python 侧 `paths.py` 同源（`win_frameless::resolve_data_root`：环境变量 → 锚点指针 →
-/// 安装目录默认 → 回落 `%APPDATA%`）。壳只读这一份定「用哪个解释器、指哪个根」，
-/// 生效值由 Python 侧在装配引擎之前落进环境变量 —— 两边同源，壳不猜第二套。
+/// 数据目录与 Node 宿主侧 `paths.ts` 同源（`win_frameless::resolve_data_root`：环境变量 → 锚点指针 →
+/// 安装目录默认 → 回落 `%APPDATA%`）。壳只读这一份定「用哪个运行时、指哪个根」，
+/// 生效值由宿主侧在拉起引擎之前落进环境变量 —— 两边同源，壳不猜第二套。
 fn studio_config() -> Value {
     let path = win_frameless::data_root().join("configs").join("studio_config.json");
     std::fs::read_to_string(path)
@@ -111,7 +110,7 @@ fn config_str(cfg: &Value, key: &str) -> Option<String> {
 }
 
 /// 根的解析：环境变量 → 设置键 → 探测（随包 `engine/` → 安装目录同级 `engine`，即 monorepo 开发形态）→ 本机默认。
-/// 与 Python 侧 `paths._resolve_root` 同一条链，两边指同一个根。
+/// 与 Node 宿主侧 `paths.resolveRoot` 同一条链，两边指同一个根。
 fn resolve_root(env_key: &str, cfg: &Value, cfg_key: &str, candidates: &[PathBuf], default: &str) -> PathBuf {
     if let Some(v) = std::env::var(env_key).ok().filter(|s| !s.trim().is_empty()) {
         return PathBuf::from(v.trim());
@@ -345,7 +344,7 @@ fn startup_phrase(progress: &Value) -> String {
         let port = progress.get("port").and_then(|v| v.as_u64()).unwrap_or(0);
         return format!("正在连接服务（端口 {port}）…");
     }
-    "正在拉起引擎服务…".to_string()
+    "正在拉起宿主服务…".to_string()
 }
 
 /// 启动页进度口：握手文件 + 服务接没接上 + 引擎装到哪一段（页面每 200ms 读一次）。
@@ -380,15 +379,15 @@ fn start_engine(app: AppHandle) {
         };
 
         let token = app.state::<AppState>().token.clone();
-        let app_dir = resolve_app_dir();
-        let install_dir = app_dir
+        let host_dir = resolve_host_dir();
+        let install_dir = host_dir
             .parent()
             .unwrap_or(Path::new("."))
             .to_path_buf();
-        // 解释器与两个根都从设置那一份读（顺序与 Python 侧一致：环境变量 → 设置键 → 探测 → 默认）
+        // Node 运行时与两个根都从设置那一份读（顺序与宿主侧一致：环境变量 → 设置键 → 探测 → 默认）
         let cfg = studio_config();
-        status("正在定位引擎解释器…");
-        let python = resolve_python(&install_dir, &cfg);
+        status("正在定位 Node 运行时…");
+        let node = resolve_node(&install_dir, &cfg);
         let engine_lab = resolve_root(
             "NEO_ENGINE_LAB",
             &cfg,
@@ -401,8 +400,8 @@ fn start_engine(app: AppHandle) {
         );
         let model_root = resolve_root("NEO_MODEL_ROOT", &cfg, "model_root", &[], r"F:\models");
         let spec = sidecar::LaunchSpec {
-            python,
-            app_dir,
+            node,
+            host_dir,
             data_root: root.clone(),
             install_dir: install_dir.clone(),
             web_dist: install_dir.join("web").join("dist"),
@@ -412,7 +411,7 @@ fn start_engine(app: AppHandle) {
             token: token.clone(),
         };
 
-        status("正在拉起引擎服务…");
+        status("正在拉起宿主服务…");
         let sidecar = match sidecar::Sidecar::launch(&spec) {
             Ok(s) => s,
             Err(e) => {
@@ -434,7 +433,7 @@ fn start_engine(app: AppHandle) {
             *g = Some(sidecar);
         }
         status(&format!(
-            "引擎服务已拉起（pid {pid}）{}",
+            "宿主服务已拉起（pid {pid}）{}",
             if assigned { " · 已挂进 Job Object" } else { "" }
         ));
 
@@ -461,16 +460,16 @@ fn start_engine(app: AppHandle) {
                 status("正在接上…");
                 navigate(&app, &url);
             }
-            None => status("引擎服务未就绪：握手文件超时（120s）。查看数据根 logs/service.log"),
+            None => status("宿主服务未就绪：握手文件超时（120s）。查看数据根 logs/service.log"),
         }
     });
 }
 
 pub fn run() {
-    // 安装目录先定下来：数据目录 = <安装目录>/data，Python 侧与桌面壳必须同一个口径。
-    // dev 形态 app_dir 落在仓库 app/ → 安装目录 = 仓库根；打包形态 = exe 所在目录。
-    let app_dir = resolve_app_dir();
-    let install_dir = app_dir.parent().unwrap_or(Path::new(".")).to_path_buf();
+    // 安装目录先定下来：数据目录 = <安装目录>/data，Node 宿主与桌面壳必须同一个口径。
+    // dev 形态 host_dir 落在仓库 studio/host/ → 安装目录 = studio/；打包形态 = exe 所在目录。
+    let host_dir = resolve_host_dir();
+    let install_dir = host_dir.parent().unwrap_or(Path::new(".")).to_path_buf();
     std::env::set_var("NEO_STUDIO_INSTALL_DIR", &install_dir);
 
     let guard = match single_instance::acquire() {
@@ -708,11 +707,11 @@ mod startup_progress_tests {
     }
 }
 
-/// 根设置生效链（与 Python 侧 `paths._resolve_root` 同一条链）离线单测：
-/// 解释器与两个根的优先级必须是 环境变量 > 设置键 > 探测 > 默认，且默认那一条不许写死本机路径。
+/// 根设置生效链（与 Node 宿主侧 `paths.resolveRoot` 同一条链）离线单测：
+/// Node 运行时与两个根的优先级必须是 环境变量 > 设置键 > 探测 > 默认，且默认那一条不许写死本机路径。
 #[cfg(test)]
 mod root_resolution_tests {
-    use super::{config_str, resolve_python, resolve_root};
+    use super::{config_str, resolve_node, resolve_root};
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -758,20 +757,20 @@ mod root_resolution_tests {
     }
 
     #[test]
-    fn python_follows_env_then_config_then_venv() {
-        let dir = tmp("py");
-        let venv_py = dir.join(".venv").join("Scripts").join("python.exe");
-        std::fs::create_dir_all(venv_py.parent().unwrap()).unwrap();
-        std::fs::write(&venv_py, b"fake").unwrap();
-        std::env::remove_var("NEO_STUDIO_PYTHON");
-        let cfg = json!({ "python": "C:\\other\\python.exe" });
-        assert_eq!(resolve_python(&dir, &cfg), PathBuf::from("C:\\other\\python.exe"),
-                   "设置里填的解释器要生效");
-        assert_eq!(resolve_python(&dir, &json!({})), venv_py,
-                   "没填就落安装目录 .venv，不再写死任何机器上的绝对路径");
-        std::env::set_var("NEO_STUDIO_PYTHON", "C:\\env\\python.exe");
-        assert_eq!(resolve_python(&dir, &cfg), PathBuf::from("C:\\env\\python.exe"));
-        std::env::remove_var("NEO_STUDIO_PYTHON");
+    fn node_follows_env_then_config_then_runtime() {
+        let dir = tmp("node");
+        let runtime_node = dir.join("runtime").join("node.exe");
+        std::fs::create_dir_all(runtime_node.parent().unwrap()).unwrap();
+        std::fs::write(&runtime_node, b"fake").unwrap();
+        std::env::remove_var("NEO_STUDIO_NODE");
+        let cfg = json!({ "node": "C:\\other\\node.exe" });
+        assert_eq!(resolve_node(&dir, &cfg), PathBuf::from("C:\\other\\node.exe"),
+                   "设置里填的运行时要生效");
+        assert_eq!(resolve_node(&dir, &json!({})), runtime_node,
+                   "没填就落随包 runtime/node.exe，不再写死任何机器上的绝对路径");
+        std::env::set_var("NEO_STUDIO_NODE", "C:\\env\\node.exe");
+        assert_eq!(resolve_node(&dir, &cfg), PathBuf::from("C:\\env\\node.exe"));
+        std::env::remove_var("NEO_STUDIO_NODE");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

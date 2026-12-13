@@ -1,5 +1,10 @@
 # Neo-Studio 桌面端功能迁移地图（按模块）
 
+> **阶段 2 注记（2026-12-13）**：本文是当年「ComfyUI-Neo-Studio → Python 服务栈」迁移的历史计划与验收录档。
+> Python 服务栈（`app/neostudio/` + pytest）已随 Node 宿主切换退役；文中 `app/neostudio/*.py`、
+> `app/tests/*`、`python -m neostudio.launcher` 等落点均为历史口径，现行后端 = `host/`（Node/TS 插件式宿主），
+> 判据 = `host/tests/`（vitest）+ `studio/scripts/` 冒烟。迁移进度板见 [PROGRESS.md](../PROGRESS.md) 顶部。
+>
 > 状态：**迁移主体已落地**——后端 `/studio/*` 全路由、前端基座、首页 / 出图 / 出片 / 编辑 / 画布 /
 > 素材库 / 提示词库 / 反推 / 技能 / 3D 姿势 / 模型库 / 任务中心 / 监控 / 向导 / 设置均已收口；
 > 余**导演页**（前置 = 引擎侧锚点原语 E1）与 **SAM3 分割服务**（删除已走遮罩腿，不依赖它）。

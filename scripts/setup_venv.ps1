@@ -3,7 +3,8 @@
 # Why: the project keeps its own environment instead of borrowing another app's
 # venv (e.g. Unsloth Studio). Base interpreter: system Python 3.13. torch comes
 # from the PyTorch CUDA channel (the +cuXXX build); everything else follows
-# constraints/gpu-deps.txt via engine[gpu,test] + studio[test].
+# constraints/gpu-deps.txt via engine[gpu,test]. (The venv serves the engine only
+# since the Node-host cutover - the studio Python stack is retired.)
 #
 # Usage (run from anywhere; the script finds the repo root itself):
 #   pwsh -File scripts\setup_venv.ps1
@@ -32,8 +33,8 @@ if (-not (Test-Path -LiteralPath $VenvPy)) {
 Write-Host "setup-venv: installing torch from https://download.pytorch.org/whl/$Cuda"
 & $VenvPy -m pip install --disable-pip-version-check --progress-bar off torch --index-url "https://download.pytorch.org/whl/$Cuda"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host 'setup-venv: installing engine[gpu,test] + studio[test] (constraints: constraints\gpu-deps.txt)'
-& $VenvPy -m pip install --disable-pip-version-check --progress-bar off -c (Join-Path $Root 'constraints\gpu-deps.txt') -e "$Root\engine[gpu,test]" -e "$Root\studio[test]"
+Write-Host 'setup-venv: installing engine[gpu,test] (constraints: constraints\gpu-deps.txt)'
+& $VenvPy -m pip install --disable-pip-version-check --progress-bar off -c (Join-Path $Root 'constraints\gpu-deps.txt') -e "$Root\engine[gpu,test]"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $VenvPy -c "import torch; print('torch', torch.__version__, 'cuda:', torch.cuda.is_available())"
 exit $LASTEXITCODE

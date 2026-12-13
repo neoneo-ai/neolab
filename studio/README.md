@@ -1,7 +1,9 @@
 # Neo-Studio
 
-自研引擎（同仓库 `engine/` 子树）的**桌面端与 Web 端**。零 ComfyUI：引擎进程内直装量化权重出图出片，
+自研引擎（同仓库 `engine/` 子树）的**桌面端与 Web 端**。零 ComfyUI：后端是 **Node/TS 插件式宿主**
+（`host/`，Cordis 微内核 + 服务缝层），引擎以 HTTP 子进程拉起（窗口先出、引擎后台起）；
 桌面壳是 **Tauri 2**（Rust + WebView2），形态对齐 Unsloth Studio 的桌面框架。
+Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历史见 PROGRESS.md 迁移进度板。
 
 独立于原版 ComfyUI-Neo-Studio（`F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`），
 互不读写、互不安装、端口与锁名不重叠 → 隔离逐条见 [docs/isolation.md](docs/isolation.md)。
@@ -13,9 +15,9 @@
 
 | 模块 | 验收要点 | 状态 |
 | --- | --- | --- |
-| 桌面壳（Tauri 2） | 开窗（WebView2）/ sidecar 拉起 + Job Object 回收 / handoff 发现 / 单实例 / 无边框拖动 / 就绪原地接上 / 关窗收引擎 / `open_url` scheme 门 | 完成 |
-| 应用服务（aiohttp） | `/engine/*` 引擎契约 + `/studio/*`（首页版式 / 素材 / 画布 / 配方 / 提示词 / 技能 / LLM / 设置 / 任务 / 模型库 / 遥测）+ 产物文件服务 + 参考上传 + SSE 进度流 + handoff token 鉴权 + 48MB 请求体上限；`pytest` 全绿、`smoke_web.py` 全路由通 | 完成 |
-| Web 端 | 同一份 `web/dist` 由 aiohttp 托管，浏览器直连 + 局域网监听 + 手机配对二维码 | 完成（`smoke_pair.py` 13 项全 PASS） |
+| 桌面壳（Tauri 2） | 开窗（WebView2）/ sidecar 拉起 Node 宿主 + Job Object 回收 / handoff 发现 / 单实例 / 无边框拖动 / 就绪原地接上 / 关窗收宿主与引擎 / `open_url` scheme 门 | 完成 |
+| 应用服务（Node 宿主） | `/engine/*` 引擎契约（HTTP 子进程代理 + 三态闸门）+ `/studio/*`（首页版式 / 素材 / 画布 / 配方 / 提示词 / 技能 / LLM / 设置 / 任务 / 模型库 / 遥测）+ 产物文件服务 + 参考上传 + SSE 进度流 + handoff token 鉴权 + 48MB 请求体上限；`npm test` 全绿、`smoke_web.py` 全路由通 | 完成 |
+| Web 端 | 同一份 `web/dist` 由 Node 宿主托管，浏览器直连 + 局域网监听 + 手机配对二维码 | 完成（`smoke_pair.py` 13 项全 PASS） |
 | 前端基座 | `registry` / `lib-modal` / `media-slot` / `preset-picker` / `lightbox` / `icons` / `cache` + `engine.ts` 全路由封装；`tsc --noEmit` 零错、`vite build` 成功 | 完成 |
 | 首页 | 意图卡页 + 原地编辑（卡片增删 / 排序 / 改字 / 列数）落 `home_layout.json`；坏文件回落默认版式不空屏；口径见 [docs/home-cards.md](docs/home-cards.md) | 完成 |
 | 出图页 | 文生图全链路 + 提示词入口 + 结果区灯箱看大图 + 记住最近用的家族与参数 | 完成 |
@@ -28,9 +30,9 @@
 | 技能页 | 两池清单 + 编辑面板（预设池只读，写侧只认自定义池）；技能 = markdown 正文 + 默认参数 | 完成 |
 | 3D 姿势 | 姿势包 iframe + 存档读写 / 画布截图 / 控制图组 + 送编辑页 | 完成 |
 | 模型库 | 家族 = 引擎签名一条腿（手动规则层整层删除）；签名缓存重扫（默认只清认不出的）；`family` 只做展示分组，能力闸门走 `engine_family`；口径见 [docs/models-library.md](docs/models-library.md) | 完成 |
-| 任务中心 | 队列面板 + 显存/内存读数（NVML 优先）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |
+| 任务中心 | 队列面板 + 显存/内存读数（`nvidia-smi`；Node 侧 NVML 腿恒 null）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |
 | LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框 | 完成 |
-| 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业；NVML → `nvidia-smi` → `unavailable` 三级兜底，明账不编数 | 完成 |
+| 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
 | 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
 | 打包发布 | `cargo tauri build` 出 NSIS + 便携 exe；CI workflow；未签名说明 | 进行中（脚本与 workflow 已落盘，未跑发布构建） |
@@ -45,8 +47,10 @@
 ```powershell
 npm install                      # 装 @tauri-apps/cli
 npm --prefix web install         # 装 vite + typescript
+npm --prefix host install        # 装 Node 宿主依赖（cordis / fastify / sharp / undici）
 npm run build:web                # 前端构建 -> web/dist
-npm run tauri:dev                # 桌面壳开发（vite dev + 壳 + 引擎 sidecar 全链路）
+npm --prefix host run build      # 宿主构建 -> host/dist/host.js
+npm run tauri:dev                # 桌面壳开发（vite dev + 壳 + 宿主 sidecar 全链路）
 npm run tauri:build              # 打 NSIS 安装器与便携 exe
 
 # Web 端一键起（构建 + 起服务 + 回 URL，逐条见下节「一键启动（Web 端）」）
@@ -55,7 +59,9 @@ pwsh -File scripts\dev-web.ps1 -Dev            # 加 vite 热更新 → :5173
 pwsh -File scripts\dev-web.ps1 -Smoke          # 三条冒烟全跑
 pwsh -File scripts\dev-web.ps1 -Stop           # 收摊（含端口顺延的孤儿）
 
-python -m pytest -q              # 服务层单测（判据文件见 app/tests 与 tests）
+cd host && npm test               # 宿主单测（vitest；判据文件见 host/tests）
+cd host && npm run typecheck      # 宿主类型判据（tsc --noEmit）
+cd host && node scripts\parity.mjs  # 双栈对照台架（需要退役前的 Python 参照栈，见下）
 npm --prefix web run test:js     # 前端判据（判据文件见 web/tests/js）
 powershell -File packaging\build.ps1
 ```
@@ -78,8 +84,8 @@ powershell -File packaging\build.ps1
 | `… -NoBuild` / `… -Open` | 跳过构建用现成 `web/dist` / 起完直接开浏览器 | 可与上面任意模式叠加 |
 | `… -Port 8799` | 换端口（默认 8765） | — |
 
-- **服务 = `python -m neostudio.launcher`**（`PYTHONPATH` 指 `app/`）：自己拉引擎、自己托管 `web/dist`，
-  首启装引擎约 10–30s。就绪探针是 `/studio/info`；引擎装不起来服务照起，`/engine/*` 显式 503。
+- **服务 = `node host/dist/host.js`**：自己拉引擎子进程、自己托管 `web/dist`，
+   首启引擎装载约 10–30s。就绪探针是 `/studio/info`；引擎起不起来服务照起，`/engine/*` 显式 503。
 - **端口被占会顺延**：脚本从服务日志读「实际端口」并打出来。`-Dev` 的 vite 代理钉在 8765
   （`web/vite.config.ts`），顺延之后热更新页的 `/engine` 与 `/studio` 打不通——先 `-Stop` 收干净再起。
 - 日志与状态落 `data/logs/dev-web.*.log` 与 `data/run/dev-web.json`（都在 gitignore 内），
@@ -88,13 +94,11 @@ powershell -File packaging\build.ps1
 - `-Dev` / `-Smoke` / `-Stop` 是 `-Mode` 的别名开关，**开关优先**；`-Mode` 也走位置参数
   （`pwsh -File scripts\dev-web.ps1 dev` 与 `-Dev` 同效）。
 - `-Stop` 认的是**端口**：`8765..8770` 与 `5173` 上还在听的进程一并收掉（清端口顺延留下的孤儿）。
-  **手动起的 launcher 占着这些端口也会被一起收走**——不想被收就用 `-Port` 换端口起脚本。
-- 手动等价（脚本内部就是这一发，解释器口径见 [RUNTIME.md](RUNTIME.md)；`.venv` 由仓库根 `scripts/setup_venv.ps1` 建，
-  在 `studio/` 下跑，aiohttp 等依赖已含）：
+  **手动起的宿主占着这些端口也会被一起收走**——不想被收就用 `-Port` 换端口起脚本。
+- 手动等价（脚本内部就是这一发；Node 22+ 在 PATH 或仓库根 `runtime/node.exe`）：
 
   ```powershell
-  $env:PYTHONPATH = "$PWD\app"
-  ..\.venv\Scripts\python.exe -m neostudio.launcher --port 8765
+  node host\dist\host.js --port 8765
   ```
 
 
@@ -102,13 +106,13 @@ powershell -File packaging\build.ps1
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
-| 桌面壳 | `desktop/src-tauri/` | Tauri 2 Rust：建窗、拉起引擎 sidecar、Job Object 回收、handoff 发现、单实例、无边框 |
-| 应用服务 | `app/neostudio/` | aiohttp：`/engine/*`（引擎契约）+ `/studio/*`（素材/配方/设置/任务）+ 静态托管前端 |
+| 桌面壳 | `desktop/src-tauri/` | Tauri 2 Rust：建窗、拉起宿主 sidecar、Job Object 回收、handoff 发现、单实例、无边框 |
+| 应用服务 | `host/` | Node/TS 插件式宿主（Cordis 微内核）：`/engine/*`（引擎契约，HTTP 子进程代理）+ `/studio/*`（素材/配方/设置/任务）+ 静态托管前端 |
 | 前端 | `web/` | Vite + TypeScript，**桌面壳与浏览器共用同一份构建** |
 
 ## 目录口径（一个数据目录装下一切）
 
-**数据目录默认 = `<安装目录>/data`**：dev 形态安装目录 = 仓库根，打包形态 = exe 所在目录
+**数据目录默认 = `<安装目录>/data`**：dev 形态安装目录 = `studio/`（宿主包 `host/` 的上一级），打包形态 = exe 所在目录
 （便携 exe 放哪个盘，数据就跟哪个盘）。解析顺序 **环境变量 `NEO_STUDIO_DATA` > 锚点指针 >
 安装目录默认 > 回落**；安装目录不可写（Program Files 这类只读位置）才回落
 `%APPDATA%\Neo-Studio-Desktop\data`，回落原因在设置页与 `/studio/info` 原样上屏。

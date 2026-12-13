@@ -16,14 +16,13 @@ web/.i18n-strings.json
 /dist/
 desktop/src-tauri/target/
 
-# 数据目录（安装目录形态：dev 形态安装目录 = 仓库根 → 数据落仓库 data/）。
+# 数据目录（安装目录形态：dev 形态安装目录 = studio/（宿主包 host/ 上一级）→ 数据落 studio/data/）。
 # 输入 / 输出 / 日志 / 配置 / 握手全在这一个目录里，不进仓库。
 /data/
 /input/
 /output/
 run/
 data/
-app/reports/
 # 凭证层（`secrets` 的 DPAPI blob + 各配置的明文遗留副本）：值本身已包装，文件本身也不许进仓库。
 # 数据根可被 NEO_STUDIO_DATA / 锚点指针钉到任意位置（含仓库里任何一层），`data/` 那一条只管默认
 # 那一形 —— 这里按「目录名 + 文件名」两头兜住，钉哪都挡。

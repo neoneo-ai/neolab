@@ -304,10 +304,11 @@ function writeFixtures(dataDir) {
  */
 const PROBES = [
   { name: 'version', method: 'GET', path: '/studio/version', mode: 'strict' },
-  { name: 'settings-get', method: 'GET', path: '/studio/settings', mode: 'strict' },
-  { name: 'settings-theme', method: 'POST', path: '/studio/settings', body: { theme: 'light' }, mode: 'strict' },
+  // 阶段 2 起 Node 宿主多出 `node` 设置键（参照实现冻结，没有这一格）：记账不判失败。
+  { name: 'settings-get', method: 'GET', path: '/studio/settings', mode: 'strict', deviation: ['node', 'editable', 'restart_keys'] },
+  { name: 'settings-theme', method: 'POST', path: '/studio/settings', body: { theme: 'light' }, mode: 'strict', deviation: ['settings.node', 'settings.editable', 'settings.restart_keys'] },
   { name: 'settings-evil', method: 'POST', path: '/studio/settings', body: { evil: 1 }, mode: 'strict' },
-  { name: 'settings-theme-back', method: 'POST', path: '/studio/settings', body: { theme: 'dark' }, mode: 'strict' },
+  { name: 'settings-theme-back', method: 'POST', path: '/studio/settings', body: { theme: 'dark' }, mode: 'strict', deviation: ['settings.node', 'settings.editable', 'settings.restart_keys'] },
   // 批 1：素材库 / 版式 / 输入直链
   { name: 'outputs', method: 'GET', path: '/studio/outputs', mode: 'strict' },
   { name: 'inputs', method: 'GET', path: '/studio/inputs', mode: 'strict' },

@@ -1,14 +1,15 @@
-"""依赖同步守卫：constraints/gpu-deps.txt ↔ engine[gpu] ↔ studio[engine] 三处逐项一致。
+"""依赖同步守卫：constraints/gpu-deps.txt ↔ engine[gpu] 两处逐项一致。
 
-为什么存在：monorepo 里两份 pyproject 各声明一份 GPU 依赖（引擎 `[gpu]` extra、Studio
-`[engine]` extra），根上再钉一份 constraints。同一张清单三处各写各的、哪天漂了就是
-「在我机器上能跑」——安装口径 `pip install -c constraints/gpu-deps.txt -e engine[gpu]`
-以 constraints 为准，两份 extra 必须与它逐项相同。
+为什么存在：monorepo 里引擎 `[gpu]` extra 声明一份 GPU 依赖，根上再钉一份 constraints。
+同一张清单两处各写各的、哪天漂了就是「在我机器上能跑」——安装口径
+`pip install -c constraints/gpu-deps.txt -e engine[gpu]` 以 constraints 为准，extra 必须与它逐项相同。
+
+历史注记：阶段 2 之前还有第三处 `studio[engine]`（Python 服务栈进程内直连引擎用）。
+Node 宿主退役 Python 栈后那一处消失，守卫收敛为两处。
 
 用法：直接跑，退出码即判据（0 = 一致，1 = 有漂移，差异逐条打出来）。
-Studio pytest 判据 `studio/tests/test_deps_sync.py` 以子进程方式挂这条。
 
-解析用 tomllib（py3.11+ 内置）：判据跑在系统 py3.13 上，与 Studio 测试口径一致。
+解析用 tomllib（py3.11+ 内置）：判据跑在系统 py3.13 上。
 """
 import sys
 import tomllib
@@ -18,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CONSTRAINTS = ROOT / "constraints" / "gpu-deps.txt"
 SOURCES = (
     ("engine[gpu]", ROOT / "engine" / "pyproject.toml", "gpu"),
-    ("studio[engine]", ROOT / "studio" / "pyproject.toml", "engine"),
 )
 
 
@@ -61,7 +61,7 @@ def main() -> int:
             print(f"FAIL: {problem}")
         return 1
     # 输出保持 GBK 控制台可编码（控制台代码页不是 UTF-8 时 UnicodeEncodeError 会吞掉退出码语义）
-    print("OK: constraints / engine[gpu] / studio[engine] 三处逐项一致")
+    print("OK: constraints / engine[gpu] 两处逐项一致")
     return 0
 
 

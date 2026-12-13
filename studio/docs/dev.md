@@ -5,38 +5,36 @@
 
 ## 跑测命令
 
+阶段 2 起后端是 **Node 宿主**（`studio/host/`）：Python 服务栈（`app/neostudio` + pytest）已退役，
+下表只列现行口径。
+
 | 跑什么 | 在哪跑 | 命令 |
 |---|---|---|
 | 引擎全量 | `engine/` | `python -m pytest -q`（`tests/`，GPU 件由资源窗自守） |
 | 引擎单件 | `engine/` | `python -m pytest tests/<file>.py -q` |
-| 后端全量 | `studio/app` | `python -m pytest -q`（`testpaths=tests` + `asyncio_mode=auto`） |
-| 后端根级 | `studio` 根 | `python -m pytest -q`（`pyproject.toml`：`testpaths=["tests","app/tests"]`） |
+| 宿主单测 | `studio/host` | `npm test`（vitest，判据文件见 `host/tests/`） |
+| 宿主类型 | `studio/host` | `npm run typecheck`（`tsc --noEmit`） |
+| 宿主构建 | `studio/host` | `npm run build`（→ `host/dist/host.js`） |
+| 双栈对照台架 | `studio/host` | `node scripts\parity.mjs`（需要退役前的 Python 参照栈 `studio/app`，退役后仅作迁移工具留档） |
 | 前端类型 / 行为 / 构建 | `studio/web` | `npm run typecheck` / `npm run test:js` / `npm run build` |
 | 前端开发口 | `studio/web` | `npm run dev`（5173，`/engine`、`/studio`、`/uploads`、`/pose-lib` 反代到 8787） |
-| 打包自检 | `studio` 根 | `.venv\Scripts\python.exe -m packaging.selfcheck import`（纯 import，不跑 PyInstaller） |
-| 壳自检 | `studio` 根 | `.venv\Scripts\python.exe desktop\neo_studio_desktop.py --import-selfcheck` |
-| 装机 / 真机 smoke | `studio` 根 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\p0_smoke.ps1 -Stage install` / `-Stage smoke -Exe dist\NeoStudio\neo-studio.exe -NoPick` |
-
-> `app/pytest.ini` 已不存在（文档旧账）：后端跑测配置在根 `pyproject.toml` 的
-> `[tool.pytest.ini_options]`，`app/` 下裸跑靠的是 rootdir 往上找到它。
+| 冒烟 | `studio` 根 | `pwsh -File scripts\dev-web.ps1 -Smoke`（三条冒烟全跑）；装机链 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\p0_smoke.ps1` |
 
 ## 跑测纪律（本机环境，每条都有红过的现场）
 
-- **跑测用装了引擎依赖的解释器**（torch / safetensors / comfy-kitchen），不是桌面壳的隐藏 venv；
-  纯后端件用系统解释器即可（`app/tests` 不 require torch）。
-- **解释器与 sys.path**：`app/tests` 直接 `from neostudio import xxx`（根 `conftest.py` 把 `app/` 进
-  `sys.path`）；`engine/tests` 自己 `sys.path.insert(0, <repo>/src)`；`scripts/` 与打包期
-  `desktop.py` 由 `packaging.build_app_env()` 注入 `app/`。
-- **盘符不写死**：模型根走 `paths.model_root()` / 引擎 `MODEL_ROOT`；测试用 `tmp_path` + monkeypatch，
-  真机文件件在文件级 `pytest.mark.skipif`。
+- **引擎子进程用仓库根 `.venv`**（`scripts/setup_venv.ps1` 建，torch / safetensors / comfy-kitchen 齐）：
+  宿主拉起引擎的解释器解析链 = 设置键 `python` → 仓库根 `.venv` → PATH（`host/src/core/engine_link.ts`）。
+  宿主自身只吃 Node 22+，冒烟脚本纯 stdlib（任意 Python ≥3.10）。
+- **宿主判据走 vitest**：`host/tests/*.test.ts` 按模块对（paths / settings / media / model_hub / …），
+  契约钉在 `routes.test.ts`；改路由先想清楚 parity 台架会不会红（严格对探针）。
+- **盘符不写死**：模型根走 `paths.modelRoot()` / 引擎 `MODEL_ROOT`；测试用临时根 + 环境变量钉，
+  真机文件件按能力位 skip。
 - **GPU / RAM 资源窗**：跑 GPU 任务前先开窗（`engine/scripts/harness/gpu_window.py`，
   读显存用 NVML）；RAM 余量不够，GPU 件一律 skip 不许 OOM。本机常驻占用见 RUNTIME.md 第 11 条。
 - **落位手势的 Node 判据**只测纯逻辑出口（`on*` 注入），不模拟 pointer 事件；真机验证走桌面 webview。
 - **i18n 判据不许加白名单**：`m9d-i18n.test.mjs` 遍历所有源文件（新增 UI 件自动被扫）。
-- **临时根**：根 `conftest.py` 的 `_pin_tmp_root()` 把 pytest 的 `tmp_path` 父目录钉到工程盘
-  （`tmp/pytest-tmp/`，gitignored）；给了 `--basetemp` / `PYTEST_DEBUG_TEMPROOT` 不抢，同盘不钉。
-- **打包**：只允许 `packaging/build.ps1` 产包（带 `--collect-all neolab`）；**严禁**在 `app/` 下裸跑
-  `pyinstaller`，产物一样、运行时缺件。
+- **打包**：只允许 `packaging/build.ps1` 产包（Node 宿主 dist + 生产 node_modules + `runtime/node.exe` 随包）；
+  宿主依赖装在 `host/node_modules`，打包走独立 staging `npm ci --omit=dev`。
 
 ## 模型库清单的缓存与耗时（2026-12-03 实测）
 
@@ -58,11 +56,11 @@
   `(路径, mtime_ns, size)` + 签名缓存文件 `(mtime_ns, size)` + 已注册家族集 + `detect` 位；
   量化形态落进签名缓存（`qform:` 命名空间，含 `plain`；读不动的空串不落盘）。
   判据 = `tests/test_registry_list_models_memo.py`，口径见 `docs/engine_api.md` 的 memo 一节。
-- **后端（`app/neostudio/model_families.py`）**：整发扫描跑在 `asyncio.to_thread` 里（挂在事件循环上
-  会把同一时刻的 `/engine/manifest` 与其余 UI 请求全堵住 = 首屏一起卡）+ `listing_cached`
+- **后端（`host/src/core/model_families.ts`；旧参照是 `app/neostudio/model_families.py`）**：整发扫描跑在线程池口径
+  （挂在事件循环上会把同一时刻的 `/engine/manifest` 与其余 UI 请求全堵住 = 首屏一起卡）+ `listing_cached`
   （键 = 模型根 / 签名缓存文件指纹 / 引擎就绪位 / lite 位）+ `?lite=1` 紧凑形状；
   写侧（清签名重扫、取件补齐落位 `_finish`）点名作废。
-  判据 = `app/tests/test_model_listing_cache.py`。
+  判据 = `host/tests/model_families.test.ts`。
 - **前端（`web/src/lib/model-cache.ts`）**：全工程唯一一份模型清单缓存（TTL 30 s 与后端同口气、
   在飞去重、lite 与全量各占一格、作废后在飞的那一发结果不落盘）；`composer.ts` 与首页卡片弹窗都吃它，
   引擎在线即预热。页面里不许写第二份清单缓存。判据 = `web/tests/js/m18-model-cache.test.mjs`
@@ -73,7 +71,7 @@
 | 症状 | 根因 |
 |---|---|
 | 「已验收」徽标抖 | 家族缓存的落点按进程 CWD 相对（三根坑）；清签名默认只清 `unsupported(...)`——口径见引擎 `docs/engine_api.md` 的「刷新口径的三条坑」 |
-| 整屏一起卡 | 清单扫描跑在事件循环里（已挪进线程；新代码一律 `asyncio.to_thread`） |
+| 整屏一起卡 | 清单扫描跑在事件循环里（已挪进线程池口径；新代码一律不拿同步重 IO 挂事件循环） |
 | 首页卡片弹窗空下拉 | 面板等清单才铺（已改：面板只吃 manifest，候选随后补） |
 | 出片「跑通了」被当验收 | 只有 `video.py` 出真视频算；`av` 没装 = 降级链，别当真机验收 |
 
@@ -94,10 +92,10 @@
 - **引擎侧**：`registry.list_models` 的进程内 memo（指纹 = 模型根 + 全库文件 `(路径, mtime_ns, size)`
   + 签名缓存文件 `(mtime_ns, size)` + 已注册家族集 + `detect` 位）；量化形态落进签名缓存
   （`qform:` 命名空间，含 `plain`；读不动的空串不落盘）。判据 = `engine/tests/test_registry_list_models_memo.py`。
-- **后端**：`/studio/models` 整发扫描跑在 `asyncio.to_thread` 里（挂在事件循环上会把同一时刻的
+- **后端（`host/src/core/model_families.ts`）**：`/studio/models` 整发扫描跑在线程池口径（挂在事件循环上会把同一时刻的
   `/engine/manifest` 与其余 UI 请求全堵住 = 首屏一起卡）+ `listing_cached`（键 = 模型根 /
   签名缓存文件指纹 / 引擎就绪位 / lite 位）+ `?lite=1` 紧凑形状；写侧（清签名重扫、
-  补齐落位 `_finish`）点名作废。判据 = `app/tests/test_model_listing_cache.py`。
+  补齐落位 `_finish`）点名作废。判据 = `host/tests/model_families.test.ts`。
 - **前端**：`web/src/lib/model-cache.ts` 是全工程唯一一份模型清单缓存（TTL 30 s 与后端同口气、
   在飞去重、lite 与全量各占一格、作废后在飞结果不落盘）；`composer.ts` 与首页卡片弹窗都吃它。
   **页面里不许写第二份清单缓存**；弹窗的参数面板只等 manifest 就铺（家族 / 尺寸 / 参数不吃清单），

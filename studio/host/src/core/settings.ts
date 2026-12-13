@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as paths from './paths.ts'
 
-export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'port',
+export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
   'listen', 'listen_host', 'theme', 'language', 'frameless'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
 // auto 只是「选了哪一档」，不是生效值：深浅由读的一方落（前端 matchMedia、桌面壳读系统注册表）。
@@ -18,7 +18,7 @@ export const DIR_KEYS = ['data_dir'] as const
 // 根类设置：填了就要真实存在，解析链（paths.resolveRoot）才会认这一格。
 export const ROOT_KEYS = ['model_root', 'engine_repo'] as const
 // 改了要重启才生效的那些：设置页据此提示「重启生效」，不假装当场生效。
-export const RESTART_KEYS = ['data_dir', 'model_root', 'engine_repo', 'python', 'port', 'listen'] as const
+export const RESTART_KEYS = ['data_dir', 'model_root', 'engine_repo', 'python', 'node', 'port', 'listen'] as const
 
 export type SettingsSnapshot = Record<string, string>
 
@@ -91,6 +91,8 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     theme: cfg.theme ?? 'dark',
     language: cfg.language ?? 'zh-CN',
     python: cfg.python ?? '',
+    // Node 运行时覆盖：桌面壳读同一格（resolve_node 链：环境变量 → 这一格 → 随包 runtime → PATH）。
+    node: cfg.node ?? '',
     // 无边框开关：桌面壳建窗时读同一个键（缺键 = 无边框，与老配置口径一致）。
     frameless: Boolean(cfg.frameless ?? true),
     editable: [...EDITABLE],
@@ -173,6 +175,13 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
       if (text && !(fs.existsSync(text) && fs.statSync(text).isFile())) {
         throw new SettingError('settings_python_missing',
           `解释器不是存在的文件：${text}（填某个环境的 python.exe 绝对路径；留空 = 用壳的探测链）`)
+      }
+      clean[key] = text
+    } else if (key === 'node') {
+      const text = String(value).trim()
+      if (text && !(fs.existsSync(text) && fs.statSync(text).isFile())) {
+        throw new SettingError('settings_node_missing',
+          `Node 运行时不是存在的文件：${text}（填某个环境的 node.exe 绝对路径；留空 = 用壳的探测链）`)
       }
       clean[key] = text
     } else if (key === 'listen_host') {

@@ -1,7 +1,7 @@
 """Web 模式端到端冒烟：真引擎服务上打全部应用层路由。
 
 用法：先起服务
-  ..\\.venv\\Scripts\\python.exe -m neostudio.launcher --port 8765 --no-handoff   （studio/ 下跑；.venv 由仓库根 scripts/setup_venv.ps1 建）
+  node host\\dist\\host.js --port 8765 --no-handoff   （studio/ 下跑；host/ 先 npm install + npm run build，见 scripts/dev-web.ps1）
 再跑本脚本：python scripts/smoke_web.py
 """
 import json
@@ -91,7 +91,7 @@ def main() -> int:
     if status == 0:
         # 服务不可达是离线信号，不是判据失败：干净退出，不给一屏 traceback
         print(f"  SKIP  服务不可达：{code_of(body)} {str(body)[:120]}")
-        print("        先起服务再跑本脚本（python -m neostudio.launcher --port 8765 --no-handoff）")
+        print("        先起服务再跑本脚本（node host\\dist\\host.js --port 8765 --no-handoff）")
         return 2
     check("GET /engine/health 200 + ok + cuda",
           status == 200 and body.get("ok") is True and body.get("cuda") is True,

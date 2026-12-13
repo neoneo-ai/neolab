@@ -69,6 +69,6 @@ Neo-Studio 侧没有任何"配一条规则就认得"的入口 —— 有的话�
 - `data/configs/model_families.json` 不再被读：留在盘上无害，可直接删。
 - `GET /studio/models` 交回的字段变了：`rules` / `dirs` / `tags` 没了，新增
   `fail_codes` / `identified` / `unrecognized`；旧 `POST /studio/models/rules` 显式不认（404/405）。
-- 缺口清单（loader `app/neostudio/model_catalog.py`；数据真源在引擎侧
+- 缺口清单（loader `host/src/core/model_catalog.ts`；数据真源在引擎侧
   `src/neolab/core/catalog/models.json`，经 `paths.engine_src_root()` 解析，不再随包副本）的
   家族闸门吃 `family` 或 `engine_family` 任一对上 —— 两者自 2026-12-03 起同源，语义不变。

@@ -5,23 +5,27 @@
 ```
 ┌─ Tauri 壳 (Rust, desktop/src-tauri)
 │   ├─ 单实例互斥体  Local\Neo.Studio.Desktop.SingleInstance
-│   ├─ 拉起引擎 sidecar（挂进 Job Object，KILL_ON_JOB_CLOSE）
+│   ├─ 拉起宿主 sidecar（挂进 Job Object，KILL_ON_JOB_CLOSE）
 │   ├─ 读 run/desktop_handoff.json 拿 {port, token}
 │   ├─ 无边框窗口 / 拖动 / 最大化 / 几何记忆 / 关窗收尾
 │   └─ WebView2 加载前端（dev: vite devUrl；prod: 静态托管的 web/dist）
 │
-├─ Python 应用服务 (app/neostudio, aiohttp)
-│   ├─ engine_link.py  进程内直连 EngineAPI（同进程，省一次序列化）
-│   ├─ /engine/*   引擎契约路由（health/manifest/models/jobs/image/video/cancel/unload）
+├─ Node 应用服务 (host/, Cordis 微内核 + Fastify)
+│   ├─ engine_link.ts  引擎 HTTP 子进程（拉起 neolab.core.server + 健康轮询 + 三态闸门）
+│   ├─ /engine/*   引擎契约路由（health/manifest/models/jobs/image/video/cancel/unload，代理到引擎端口）
 │   ├─ /studio/*   素材库 · 配方 · 技能 · 设置 · 任务中心（数据根持久化）
 │   ├─ 引擎服务面   产物文件服务 / 参考上传 / SSE 进度流 / handoff token 鉴权
 │   └─ 静态托管 web/dist  → 浏览器直连同一份 UI（Web 端）
+│
+├─ 引擎 (engine/, Python, neolab.core.server)  ← 宿主拉起的 HTTP 子进程
 │
 └─ 前端 (web/, Vite + TS)  ← 同一份构建，桌面壳与浏览器共用
 ```
 
 **桌面端与 Web 端不是两套代码**：前端只有一份，桌面壳只是「带进程生命周期管理的 WebView2 容器」。
 这正是 Unsloth Studio 的做法（`site-packages/studio/{src-tauri,backend,frontend}`）。
+阶段 2 起后端从 Python/aiohttp（`app/neostudio`，已退役）换成 Node/TS 宿主（`host/`）：
+Cordis 微内核 + 薄缝层（`ctx.studio.{paths,config,http}`），引擎从「进程内直连」改为「HTTP 子进程」。
 
 ## 目录结构
 
@@ -33,31 +37,34 @@ Neo-Studio/
 │  ├─ build.rs
 │  ├─ src/
 │  │  ├─ main.rs                # 建窗 / 启动页 / 就绪后导航
-│  │  ├─ sidecar.rs             # 拉起 python 引擎服务，挂进 Job Object
+│  │  ├─ sidecar.rs             # 拉起 Node 宿主（node host/dist/host.js），挂进 Job Object
 │  │  ├─ handoff.rs             # 读 run/desktop_handoff.json 拿 {port, token}
 │  │  ├─ job_object.rs          # KILL_ON_JOB_CLOSE 兜子进程
 │  │  ├─ single_instance.rs     # 命名互斥体
 │  │  └─ win_frameless.rs       # 无边框 / 拖动 / 最大化 / 几何
 │  ├─ capabilities/default.json
 │  └─ icons/
-├─ app/neostudio/
-│  ├─ launcher.py               # 桌面入口：自检 → 建服务 → 写 handoff
-│  ├─ service.py                # aiohttp 装配
-│  ├─ engine_link.py            # 进程内直连 EngineAPI
-│  ├─ handoff.py                # 握手文件 + token 鉴权中间件
-│  ├─ files.py uploads.py stream.py
-│  ├─ library.py settings.py tasks.py
-│  ├─ home_layout.py             # 首页版式：自建卡与参数预设的形状门（读写就一条 /studio/home/layout）
-│  └─ tests/
+├─ host/
+│  ├─ src/
+│  │  ├─ host.ts                # 入口：参数 → 数据根 → 引擎子进程 → bind → 握手/就绪行
+│  │  ├─ app.ts                 # Cordis 装配（内核 + 缝层 + 插件）
+│  │  ├─ kernel/                # cordis.ts / seam.ts / http.ts / studio.ts（薄缝层）
+│  │  ├─ core/                  # paths/settings/files/uploads/library/home_layout/engine_link/
+│  │  │                          #   model_catalog/model_families/model_hub/media/preview/llm/
+│  │  │                          #   task_center/canvas/prompts/skills/recipes/pose/cloud/...
+│  │  ├─ plugins/               # 路由插件（files/media/models/tasks/... + static/engine_proxy）
+│  │  └─ tests/                 # vitest 判据（按模块对）
+│  ├─ scripts/parity.mjs        # 双栈对照台架（迁移工具；Python 参照栈退役后仅留档）
+│  └─ package.json  tsconfig*.json
 ├─ web/
 │  ├─ src/
 │  │  ├─ main.ts                # 路由与页签
 │  │  ├─ engine.ts              # 引擎契约客户端（唯一网络出口）
 │  │  └─ views/{home,image,video,tasks,models,settings}.ts
 │  ├─ index.html  vite.config.ts  tsconfig.json  package.json
-├─ packaging/build.ps1          # cargo tauri build → NSIS + 便携 exe
-├─ docs/  reports/  scripts/  tests/
-├─ README.md  RUNTIME.md  PROGRESS.md  pyproject.toml  package.json
+├─ packaging/build.ps1          # cargo tauri build → NSIS + 便携 exe（host/ + runtime/node.exe 随包）
+├─ docs/  reports/  scripts/
+├─ README.md  PROGRESS.md  package.json
 ```
 
 ## 握手文件（照 Unsloth 的 `run/desktop_backend.json` 形状）
@@ -157,7 +164,7 @@ Neo-Studio/
 | 层 | 件 | 口径 |
 |---|---|---|
 | 引擎 | `neolab.core.registry.list_models` | 进程内 memo：同指纹不重判（模型根 + 全库文件 `(路径, mtime_ns, size)` + 签名缓存文件 `(mtime_ns, size)` + 家族集 + `detect` 位）；交出去的是行的浅拷贝。量化形态落进签名缓存（`qform:` 命名空间，含 `plain`；读不动的空串不落盘） |
-| 后端 | `model_families.listing_cached` + 三条路由 | 整发扫描跑在 `asyncio.to_thread` 里（事件循环里跑同步扫盘 = 同一时刻的 `/engine/manifest` 与其余 UI 请求全排队）；缓存 TTL 30 s，键吃模型根 / 签名缓存文件指纹 / 引擎就绪位 / lite 位（**规则文件指纹随规则层删除一起退场**）；`?lite=1` 只出挑候选要用的字段（跳过家族汇总与计数）；写侧（清签名重扫、取件补齐落位 `_finish`）点名作废 |
+| 后端 | `model_families.listing_cached` + 三条路由 | 整发扫描不挂事件循环（同步扫盘 = 同一时刻的 `/engine/manifest` 与其余 UI 请求全排队；旧参照是 `asyncio.to_thread`）；缓存 TTL 30 s，键吃模型根 / 签名缓存文件指纹 / 引擎就绪位 / lite 位（**规则文件指纹随规则层删除一起退场**）；`?lite=1` 只出挑候选要用的字段（跳过家族汇总与计数）；写侧（清签名重扫、取件补齐落位 `_finish`）点名作废 |
 | 前端 | `web/src/lib/model-cache.ts` | 全工程**唯一一份**清单缓存：TTL 30 s 与后端同口气、在飞去重、lite 与全量各占一格、作废后在飞的那一发结果不落盘（`generation` 位）；引擎在线即预热（`main.ts`），进首页编辑态与开卡片弹窗也预热。**页面里不许写第二份清单缓存** |
 
 - 首页卡片弹窗的参数面板**只等 manifest 就铺**（家族 / 尺寸 / 参数三格不吃清单），LoRA 与角色候选
@@ -167,7 +174,7 @@ Neo-Studio/
 - 刷新口径逐条不破：新权重落盘 / 清过签名缓存 / 注册新家族 / 换模型根 = 引擎指纹变 → 逐发重判；
   清签名重扫 = 后端缓存作废；补齐落位 = 后端 + 前端两侧一起作废（`done_count` 变大即触发）。
 - 判据：`engine/tests/test_registry_list_models_memo.py`（memo 边界与 `qform:` 落盘）、
-  `app/tests/test_model_listing_cache.py`（lite 形状 / 命中 / 作废 / TTL / 键敏感性 / 路由线程 /
+  `host/tests/model_families.test.ts`（lite 形状 / 命中 / 作废 / TTL / 键敏感性 / 路由线程 /
   补齐落位作废）、`web/tests/js/m18-model-cache.test.mjs`（去重 / 作废代数 / 失败不缓存 / 预热 /
   页面契约）、`web/tests/js/m8-home.test.mjs`（「面板先开、清单随后补」）。
 
@@ -176,13 +183,13 @@ Neo-Studio/
 首页那一叠卡只有两份来源：注册表派生（`web/src/lib/registry.ts`）与版式里的自建卡
 （`data/configs/home_layout.json` 的 `custom`）。自建卡是**一份配置，不是一枚应用**：
 没有 `apps/` 目录、没有 manifest、没有运行时注册表、没有通用应用页——后端只有
-`GET/POST /studio/home/layout` 这一条读写口，参考端同一口径（`studio/home_layout.py`）。
+`GET/POST /studio/home/layout` 这一条读写口，参考端同一口径（`host/src/core/home_layout.ts`）。
 
 | 环 | 文件 | 守的是什么 |
 | --- | --- | --- |
 | 卡表派生 | `web/src/lib/registry.ts:homeCards` | 直连卡与编辑模式卡由那一张表派生，不两处点名 |
 | 形状门与落位 | `web/src/lib/home-layout.ts` | 读门全收（旧版式一条不丢）、写门只给落得了地的三发、落位算法 |
-| 预设形状门 | `app/neostudio/home_layout.py:_preset` | 落点页只认 image/video、seed 键名白名单、超界显式不收；**卡照留、预设照丢**；`preset` / `edit` 两发落点过同一道门，不养第二道 |
+| 预设形状门 | `host/src/core/home_layout.ts:_preset` | 落点页只认 image/video、seed 键名白名单、超界显式不收；**卡照留、预设照丢**；`preset` / `edit` 两发落点过同一道门，不养第二道 |
 | 卡上的编辑 | `web/src/lib/home-editor.ts` | 「添加 / 编辑卡片」同一副表单；参数面板就是生成页那副共用胶囊（不写第二份控件）；编辑模式那一发多给一颗「钉一枚 DiT」的下拉 |
 | 卡面两行字 | `web/src/lib/home-layout.ts:presetFamilyName` / `presetCardSub` + `views/home.ts:cardFace` | 主标题 = 钉的那一家（名片，不吃内核签名），副标题 = 钉的那一发参数（DiT 模型文件名 / DiT 档 / 步数 / 时长 / 尺寸 / LoRA 颗数，只铺 seed 里真存着的键；**钉住了什么就要说什么**——模型名去路径去扩展名，`.safetensors` 不上卡面）；挤不下先收模型名，收进 `PRESET_SUB_MAX`（80 字，与后端 `_MAX_SUB` 同值）；钉了 DiT 的编辑卡在同一处说那一家 |
 | 家族名片 | `web/src/lib/gen-params.ts:familyShortName`（收口在 `engine.ts` 读 manifest / caps 处） | 引擎把解剖学写在 display 里（`Krea2 Turbo（自研 DiT + 4B 12-tap TE + q1 VAE）`）：界面统一去掉括号里的内容，单词括号脱括号留词（`Z-Image (Turbo)` → `Z-Image Turbo`）；只动名片，家族 id 一个字符不改 |
@@ -200,9 +207,9 @@ Neo-Studio/
   版式里存着的字不动——口径换版前落盘的卡也要把钉住的 DiT 模型名说得出；
   卡上参数面板的家族表与模型清单在铺面板之前一起读到，LoRA 候选不从空下拉起手；
   预填提示词是可选的一格，默认收起（框本体照样挂着，落盘取值读它）；
-- 能力闸门不在这条链上：哪一家庭在不在盘上由生成页落地那一刻说（`caps.py` 是唯一的离线闸门）；
+- 能力闸门不在这条链上：哪一家庭在不在盘上由生成页落地那一刻说（`host/src/core/caps.ts` 是唯一的离线闸门）；
 - 旧版式里的 `target: "app"`（旧版 A 档应用清单）留在读门里：界面不再产出，
   读回来照存，点开认不出落点就落回首页并说明——「卡不见了」与「点了没反应」都算坑。
 
-全文口径与卡的字段表：`docs/home-cards.md`。判据：`app/tests/test_home_layout.py`、
+全文口径与卡的字段表：`docs/home-cards.md`。判据：`host/tests/home_layout.test.ts`、
 `web/tests/js/m8-home.test.mjs`。

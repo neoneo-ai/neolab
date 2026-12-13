@@ -54,7 +54,7 @@
 - **超界显式不收，不夹逼**：预设是用户钉的那一发，静默改数等于按一个他没选过的参数出图；
 - LoRA 颗数 ≤ 8、强度夹进 0~2、空 `path` 丢掉；角色权重 ≤ 8 格；提示词截到 2000 字（换行留着）。
 
-后端那道门是 `app/neostudio/home_layout.py` 的 `_preset()` / `_gen_seed()`；
+后端那道门是 `host/src/core/home_layout.ts` 的预设形状门（`genSeed()` 那一组；旧参照是 `app/neostudio/home_layout.py` 的 `_preset()` / `_gen_seed()`）；
 前端的读门与写门是 `web/src/lib/home-layout.ts` 的 `cleanPreset()`（形状与上限同值，数值范围只在后端判）。
 **收不下预设时卡照留、预设照丢**，问题写进日志（`logger.warning`），首页不因为一份坏预设少一格。
 预设只吃 `preset` / `edit` 这两发落点——外链卡上不留一格没人吃的参数。
@@ -165,9 +165,9 @@
   （前端读回时按 `custom` 重算 order，残槽不出卡、无害）。这一发现在不静默——
   `saveHomeLayout` 比对交出去与收回来的自建卡，逐张点名交回宿主，「完成」边上说
   「后端没收下这些卡：…（后端的版式门认不出这一发跳转）」；
-- 改了 `app/neostudio/*.py` 要**重启应用**才生效：Python 进程不热更，旧进程里的白名单就是旧的。
+- 改了宿主 `host/src/**/*.ts` 要**重启服务**才生效：dev 入口（tsx）与构建产物（dist）都不热更，旧进程里的白名单就是旧的。
 
-判据：`app/tests/test_home_layout.py`（后端门：preset 收得下、超界显式不收）与
+判据：`host/tests/home_layout.test.ts`（后端门：preset 收得下、超界显式不收；旧参照是 `app/tests/test_home_layout.py`）与
 `web/tests/js/m8-home.test.mjs`（形状门、卡面两行字、落盘点名）。
 
 自建卡上有一枚铅笔：编辑打开的是同一副表单，改的是版式里的那一张卡（id 不动，`order` 里那一格保住）。
@@ -189,6 +189,6 @@
   出一张「模型库」卡（图标 `cube`，副标题 `权重与 LoRA 的盘：家族 · 角色 · 引擎签名`），
   顶栏页签那一排仍只留短名「模型」——卡面有版面，名就说全。
 
-判据：`app/tests/test_home_layout.py`（后端形状门与落盘）、`web/tests/js/m8-home.test.mjs`
+判据：`host/tests/home_layout.test.ts`（后端形状门与落盘）、`web/tests/js/m8-home.test.mjs`
 （读门 / 写门 / 落点 / 形状门 / 预设读侧 / 编辑卡往返 / 板块顺序与模型库卡 / 「面板先开、清单随后补」的源码守卫）、
 `web/tests/js/m18-model-cache.test.mjs`（清单缓存与预热：进编辑态与开弹窗都预热、不写第二份缓存）。

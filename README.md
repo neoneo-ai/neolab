@@ -5,14 +5,14 @@
 | 子树 | 包 | 是什么 |
 | --- | --- | --- |
 | [`engine/`](engine/README.md) | `neolab`（Python ≥3.10） | 引擎本体：safetensors header 解剖与量化挂载、家族注册表（minimax_h3 / krea2 / qwen21 / moss / z_image）、出图出片、CLI 与常驻 HTTP 服务。**家族中立**（R1）、零 ComfyUI（R2） |
-| [`studio/`](studio/README.md) | `neostudio` + Tauri 2 桌面壳 + Vite/TS 前端 | 桌面端与 Web 端：aiohttp 服务进程内直装引擎（窗口先出、引擎后台装），首页 / 出图 / 出片 / 编辑 / 画布 / 素材库 / 模型库 / 任务中心 / 设置 |
+| [`studio/`](studio/README.md) | Node/TS 宿主（`host/`）+ Tauri 2 桌面壳 + Vite/TS 前端 | 桌面端与 Web 端：Node 宿主拉起引擎 HTTP 子进程（窗口先出、引擎后台起），首页 / 出图 / 出片 / 编辑 / 画布 / 素材库 / 模型库 / 任务中心 / 设置（Python 服务栈已于阶段 2 退役） |
 
 模型资产全部在模型根（`NEO_MODEL_ROOT`，默认 `F:\models`），仓库只存路径索引、不复制大文件。
 许可 Apache-2.0；只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
 
 ## 命令行入口
 
-解释器 = 仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，一份环境装下引擎 + Studio 全部依赖）；
+解释器 = 仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，只服务引擎；Studio 后端是 Node 宿主，见 `studio/README.md`）；
 下文裸 `python` 均指它或激活后的解释器。
 
 引擎（详细参数面见 [`engine/docs/engine_api.md`](engine/docs/engine_api.md)）：

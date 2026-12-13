@@ -8,12 +8,12 @@
 #   pwsh -File scripts\dev-web.ps1 -Stop           # 收服务与 vite（含端口顺延的孤儿）
 #
 # 约定：
-#   - 服务 = python -m neostudio.launcher（PYTHONPATH 指 app/）：自己拉引擎、自己托管 web/dist；
-#     端口被占会顺延 —— 脚本从服务日志里读「实际端口」。
+#   - 服务 = node host/dist/host.js（阶段 2 起后端是 Node 宿主）：自己拉引擎子进程、
+#     自己托管 web/dist；端口被占会顺延 —— 脚本从服务日志里读「实际端口」。
 #   - 日志与状态落 data/logs、data/run（gitignore 内），不往仓库根丢临时文件。
 #   - 回环直连不需要 token；要给手机/局域网用就 -Listen lan，脚本把 direct_url 打出来。
 #   - -Stop 认的是**端口**：8765..8770 与 5173 上还在听的进程一并收掉（要清端口顺延留下的孤儿）。
-#     手动起的 launcher 占着这些端口也会被一起收走——不想被收就换 -Port 起脚本。
+#     手动起的宿主占着这些端口也会被一起收走——不想被收就换 -Port 起脚本。
 #   - -Dev / -Smoke / -Stop 是 -Mode 的别名开关，开关优先；-Mode 走位置参数（`dev-web.ps1 dev` 同效）。
 
 param(
@@ -35,7 +35,10 @@ if ($Dev) { $Mode = "dev" }
 if ($Smoke) { $Mode = "smoke" }
 if ($Stop) { $Mode = "stop" }
 $Root = Split-Path -Parent $PSScriptRoot
-# 解释器解析：NEO_STUDIO_PYTHON > 仓库根 .venv（scripts/setup_venv.ps1 建）> PATH 上的 python
+# Node 运行时解析：NEO_STUDIO_NODE > 仓库根 runtime\node.exe（随包形态）> PATH 上的 node
+$RepoNode = Join-Path (Split-Path -Parent $Root) "runtime\node.exe"
+$Node = if ($env:NEO_STUDIO_NODE) { $env:NEO_STUDIO_NODE } elseif (Test-Path -LiteralPath $RepoNode) { $RepoNode } else { "node" }
+# 冒烟脚本仍是 Python（纯 HTTP 判据）：解释器解析链不变
 $RepoVenvPy = Join-Path (Split-Path -Parent $Root) ".venv\Scripts\python.exe"
 $Py = if ($env:NEO_STUDIO_PYTHON) { $env:NEO_STUDIO_PYTHON } elseif (Test-Path -LiteralPath $RepoVenvPy) { $RepoVenvPy } else { "python" }
 $LogsDir = Join-Path $Root "data\logs"
@@ -91,23 +94,31 @@ function Stop-All {
 
 
 function Build-Web {
-  if ($NoBuild) { Note("-NoBuild：跳过前端构建（用现成 web/dist）"); return }
+  if ($NoBuild) { Note("-NoBuild：跳过前端与宿主构建（用现成产物）"); return }
   Note("前端构建（npm --prefix web run build）…")
   # --prefix 相对 CWD 解析：不钉 $Root 的话，从仓库根跑这一发会找仓库根的 web/package.json（ENOENT）
   & npm --prefix (Join-Path $Root "web") run build
   if ($LASTEXITCODE -ne 0) { throw "前端构建失败（exit $LASTEXITCODE）" }
+  Note("宿主构建（npm --prefix host run build → host/dist/host.js）…")
+  if (-not (Test-Path -LiteralPath (Join-Path $Root "host\node_modules"))) {
+    throw "host/node_modules 不在：先在 host/ 里跑一次 npm install"
+  }
+  & npm --prefix (Join-Path $Root "host") run build
+  if ($LASTEXITCODE -ne 0) { throw "宿主构建失败（exit $LASTEXITCODE）" }
 }
 
 function Start-Service {
   New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
-  $env:PYTHONPATH = (Join-Path $Root "app")
+  $HostDir = Join-Path $Root "host"
+  $Entry = Join-Path $HostDir "dist\host.js"
+  if (-not (Test-Path -LiteralPath $Entry)) { throw "宿主产物不在：$Entry（先跑构建，别用 -NoBuild）" }
   Remove-Item -LiteralPath $SvcOut, $SvcErr -Force -ErrorAction SilentlyContinue
-  Note("起服务：$Py -m neostudio.launcher --port $Port --listen $Listen（引擎进程内直装，首启约 10–30s）")
-  $svc = Start-Process $Py -ArgumentList @('-m', 'neostudio.launcher', '--port', "$Port", '--listen', $Listen) `
-    -WorkingDirectory $Root -RedirectStandardOutput $SvcOut -RedirectStandardError $SvcErr `
+  Note("起服务：$Node dist\host.js --port $Port --listen $Listen（引擎子进程后台起，首启约 10–30s）")
+  $svc = Start-Process $Node -ArgumentList @($Entry, '--port', "$Port", '--listen', $Listen) `
+    -WorkingDirectory $HostDir -RedirectStandardOutput $SvcOut -RedirectStandardError $SvcErr `
     -WindowStyle Hidden -PassThru
 
-  # 端口被占时 launcher 顺延：从它打印的 [neo-studio] http://host:port/ 那行读实际端口
+  # 端口被占时宿主顺延：从它打印的 [neo-studio] http://host:port/ 那行读实际端口
   $actual = 0
   for ($i = 0; $i -lt 120; $i++) {
     Start-Sleep -Seconds 1
@@ -121,7 +132,7 @@ function Start-Service {
     Get-Content -LiteralPath $SvcErr -Tail 12 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" }
     throw "服务未就绪（看 $SvcErr）"
   }
-  if ($actual -ne $Port) { Say-Fail("端口 $Port 被占，launcher 顺延到 $actual") }
+  if ($actual -ne $Port) { Say-Fail("端口 $Port 被占，宿主顺延到 $actual") }
 
   # 就绪探针：/studio/info 通了才算起稳（引擎装不起来服务照起，/engine/* 显式 503）
   $ok = $false

@@ -1,12 +1,15 @@
-# Neo Studio 打包：前端构建 -> Tauri 打包 -> 组装便携目录（exe + app/ + web/dist/）
+# Neo Studio 打包：前端构建 + 宿主构建 -> Tauri 打包 -> 组装便携目录（exe + host/ + runtime/ + web/dist/）
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Bundle nsis -SkipFrontend
 #
-# 目录口径（与 app/neostudio/paths.py 一致）：安装目录 = exe 所在目录，
+# 目录口径（与 host/src/core/paths.ts 一致）：安装目录 = exe 所在目录，
 # 数据目录 = <安装目录>/data（输入 / 输出 / 日志 / 配置 / 握手全在里面，首次运行自动建）。
-# 便携形态就是把 NeoStudio.exe + app/ + web/dist/ 放同一个文件夹，整个文件夹挪哪个盘都行。
+# 便携形态就是把 NeoStudio.exe + host/ + runtime/ + web/dist/ 放同一个文件夹，整个文件夹挪哪个盘都行。
+#
+# 运行时说明：Node 运行时随包（runtime/node.exe，壳的 resolve_node 探测链认这一份）；
+# 引擎仍是 Python 子进程 —— 目标机器要有带引擎依赖的 Python（设置页「引擎解释器」可钉绝对路径）。
 #
 # 未签名说明：本机自建的 NSIS 与便携 exe 都没有代码签名，Windows SmartScreen
 # 会拦「未知发布者」—— 这是预期行为，不是打包失败。分发前要么买代码签名证书，
@@ -25,9 +28,20 @@ Set-Location $root
 Write-Host "== 仓库根：$root" -ForegroundColor Cyan
 
 if (-not $SkipFrontend) {
-    Write-Host "== 1/4 前端构建（web -> web/dist）" -ForegroundColor Cyan
+    Write-Host "== 1/4 前端 + 宿主构建（web -> web/dist；host -> host/dist）" -ForegroundColor Cyan
     npm --prefix web run build
     if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
+    if (-not (Test-Path -LiteralPath (Join-Path $root "host/node_modules"))) {
+        Write-Host "  host/node_modules 不在：先 npm install" -ForegroundColor Yellow
+        Push-Location (Join-Path $root "host")
+        npm install
+        if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主依赖安装失败" }
+        Pop-Location
+    }
+    Push-Location (Join-Path $root "host")
+    npm run build
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主构建失败" }
+    Pop-Location
 }
 
 Write-Host "== 2/4 Tauri 打包（bundles=$Bundle，NoBundle=$NoBundle）" -ForegroundColor Cyan
@@ -50,15 +64,36 @@ $exe = Join-Path $root "desktop/src-tauri/target/release/NeoStudio.exe"
 if (-not (Test-Path $exe)) { throw "未找到主程序：$exe" }
 Copy-Item -LiteralPath $exe -Destination (Join-Path $portable "NeoStudio.exe") -Force
 
-# app/：Python 服务包（桌面壳按 exe 旁 app/neostudio 找服务；不带 __pycache__/tests/reports）
-$appDst = Join-Path $portable "app"
-New-Item -ItemType Directory -Force -Path $appDst | Out-Null
-Copy-Item -LiteralPath (Join-Path $root "app/neostudio") -Destination (Join-Path $appDst "neostudio") -Recurse -Force
-Get-ChildItem -LiteralPath $appDst -Recurse -Directory -Filter "__pycache__" | ForEach-Object {
-    Remove-Item -LiteralPath $_.FullName -Recurse -Force
-}
+# host/：Node 宿主产物（桌面壳按 exe 旁 host/dist/host.js 找服务）。
+# 生产依赖走独立 staging + npm ci --omit=dev：只带运行时依赖，不把 devDependencies（tsx/vitest/typescript）装进包。
+$hostEntry = Join-Path $root "host/dist/host.js"
+if (-not (Test-Path -LiteralPath $hostEntry)) { throw "未找到宿主产物：$hostEntry（先跑构建，别用 -SkipFrontend）" }
+$hostDst = Join-Path $portable "host"
+$stage = Join-Path $out "host-stage"
+if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $stage | Out-Null
+Copy-Item -LiteralPath (Join-Path $root "host/package.json") -Destination $stage -Force
+Copy-Item -LiteralPath (Join-Path $root "host/package-lock.json") -Destination $stage -Force
+Push-Location $stage
+npm ci --omit=dev
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主生产依赖安装失败" }
+Pop-Location
+New-Item -ItemType Directory -Force -Path $hostDst | Out-Null
+Copy-Item -LiteralPath (Join-Path $stage "node_modules") -Destination (Join-Path $hostDst "node_modules") -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $stage "package.json") -Destination (Join-Path $hostDst "package.json") -Force
+Copy-Item -LiteralPath (Join-Path $root "host/package-lock.json") -Destination (Join-Path $hostDst "package-lock.json") -Force
+Copy-Item -LiteralPath (Join-Path $root "host/dist") -Destination (Join-Path $hostDst "dist") -Recurse -Force
+Remove-Item -LiteralPath $stage -Recurse -Force
+Write-Host "  宿主：host/（dist + 生产 node_modules）已随包" -ForegroundColor Green
 
-# web/dist：前端产物（Python 服务按 <安装目录>/web/dist 提供页面）
+# runtime/：Node 运行时（壳的 resolve_node 探测链认 exe 旁 runtime/node.exe；宿主 engines 要求 >=22）。
+$nodeSrc = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not $nodeSrc) { throw "打包机 PATH 上没有 node —— 装 Node 22+ 再打包" }
+New-Item -ItemType Directory -Force -Path (Join-Path $portable "runtime") | Out-Null
+Copy-Item -LiteralPath $nodeSrc -Destination (Join-Path $portable "runtime/node.exe") -Force
+Write-Host ("  运行时：runtime/node.exe（" + (node --version) + "）已随包") -ForegroundColor Green
+
+# web/dist：前端产物（Node 宿主按 <安装目录>/web/dist 提供页面）
 New-Item -ItemType Directory -Force -Path (Join-Path $portable "web") | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "web/dist") -Destination (Join-Path $portable "web") -Recurse -Force
 
@@ -102,15 +137,17 @@ Neo Studio 便携版
 
 启动：双击 NeoStudio.exe。
 
-数据目录：首次运行在 exe 旁边建 data/，里面是
-  data/input    输入素材（上传落点，素材方块「目录」入口从这里挑）
-  data/output   生成产物
-  data/logs     服务日志 service.log
-  data/configs  设置（studio_config.json）
-整个 portable 文件夹挪到哪个盘，数据就跟哪个盘 —— 迁移就是挪这一个文件夹。
+ 数据目录：首次运行在 exe 旁边建 data/，里面是
+   data/input    输入素材（上传落点，素材方块「目录」入口从这里挑）
+   data/output   生成产物
+   data/logs     服务日志 service.log
+   data/configs  设置（studio_config.json）
+ 整个 portable 文件夹挪到哪个盘，数据就跟哪个盘 —— 迁移就是挪这一个文件夹。
 
-前置要求：本机要有 Python 3.10+（含引擎依赖）。找不到解释器时，设置页里
-「引擎解释器」填 python.exe 的绝对路径，重启生效。
+ 运行时：Node 运行时已随包（runtime/node.exe），不用装 Node。
+ 引擎仍是 Python 子进程：本机要有 Python 3.10+（含引擎依赖）。找不到解释器时，
+ 设置页里「引擎解释器」填 python.exe 的绝对路径，重启生效；
+ 「Node 运行时」一格可钉 node.exe 绝对路径覆盖随包那份。
 
 未签名说明：自建产物无代码签名，SmartScreen 拦「未知发布者」属预期，
 点「更多信息 → 仍要运行」即可。
@@ -131,4 +168,4 @@ if (Test-Path $bundle) {
 }
 Write-Host ("  portable/ + " + [math]::Round((Get-Item $zip).Length / 1MB, 1) + " MB  " + $zip)
 
-Write-Host "== 完成。便携目录 = dist/portable（exe + app/ + web/dist/，数据落 data/）。" -ForegroundColor Yellow
+Write-Host "== 完成。便携目录 = dist/portable（exe + host/ + runtime/ + web/dist/，数据落 data/）。" -ForegroundColor Yellow

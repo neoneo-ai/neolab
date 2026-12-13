@@ -1,7 +1,7 @@
 """手机配对链路验证：局域网监听档下的一次性令牌配对与鉴权。
 
 用法：先起服务
-  python -m neostudio.launcher --port 8765 --listen lan --no-handoff
+  node host\\dist\\host.js --port 8765 --listen lan --no-handoff
 再跑本脚本：python scripts/smoke_pair.py
 """
 import json
@@ -57,7 +57,7 @@ def main() -> int:
     if status == 0:
         # 服务不可达是离线信号，不是判据失败：干净退出，不给一屏 traceback
         print(f"  SKIP  服务不可达：{code_of(pair)} {str(pair)[:120]}")
-        print("        先起服务再跑本脚本（python -m neostudio.launcher --port 8765 --listen lan --no-handoff）")
+        print("        先起服务再跑本脚本（node host\\dist\\host.js --port 8765 --listen lan --no-handoff）")
         return 2
     check("GET /studio/pair 200", status == 200, f"listen={pair.get('listen')}")
     check("局域网监听已开启（listen=lan + lan_ip 非空）",

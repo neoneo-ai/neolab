@@ -24,18 +24,23 @@ New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'logs') | Out-Null
 $env:NEO_STUDIO_DATA = $dataDir
 $env:NEO_STUDIO_WEB_DIST = Join-Path $root 'web\dist'
-$env:PYTHONPATH = Join-Path $root 'app'
 # NEO_ENGINE_LAB is the engine subtree root (its src/ holds the neolab package) - not the src dir.
 # Default: monorepo sibling engine/ (studio root's parent + engine).
 if (-not $env:NEO_ENGINE_LAB) { $env:NEO_ENGINE_LAB = (Join-Path (Split-Path -Parent $root) 'engine') }
 if (-not $env:NEO_MODEL_ROOT) { $env:NEO_MODEL_ROOT = 'F:\models' }
 
-# The chain entry is neostudio.launcher: window-first, so the handoff and the ready line do NOT
-# wait for engine_link.build(); /engine/* answers 503 engine_starting until the build thread ends.
-# The Tauri window itself is out of scope here - same service assembly, headless.
-# Interpreter: NEO_STUDIO_PYTHON > repo .venv (created by scripts/setup_venv.ps1) > PATH python
-$repoVenvPy = Join-Path (Split-Path -Parent $root) '.venv\Scripts\python.exe'
-$python = if ($env:NEO_STUDIO_PYTHON) { $env:NEO_STUDIO_PYTHON } elseif (Test-Path -LiteralPath $repoVenvPy) { $repoVenvPy } else { 'python' }
+# The chain entry is the Node host (host/dist/host.js): window-first, so the handoff and the
+# ready line do NOT wait for the engine subprocess; /engine/* answers 503 engine_starting until
+# it is up. The Tauri window itself is out of scope here - same service assembly, headless.
+# Node runtime: NEO_STUDIO_NODE > repo runtime\node.exe (packaged shape) > PATH node
+$repoNode = Join-Path (Split-Path -Parent $root) 'runtime\node.exe'
+$node = if ($env:NEO_STUDIO_NODE) { $env:NEO_STUDIO_NODE } elseif (Test-Path -LiteralPath $repoNode) { $repoNode } else { 'node' }
+$hostDir = Join-Path $root 'host'
+$hostEntry = Join-Path $hostDir 'dist\host.js'
+if (-not (Test-Path -LiteralPath $hostEntry)) {
+    Write-Host 'P0 FAIL: host/dist/host.js missing - run npm install && npm run build in host/ first'
+    exit 1
+}
 
 $busy = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
 if ($busy) {
@@ -45,13 +50,13 @@ if ($busy) {
 
 $handoffPath = Join-Path $runDir 'desktop_handoff.json'
 Remove-Item -LiteralPath $handoffPath -Force -ErrorAction SilentlyContinue
-$logPath = Join-Path $dataDir 'logs\launcher.log'
-$svc = Start-Process -FilePath $python -ArgumentList @('-m', 'neostudio.launcher', '--port', '8765', '--listen', 'loopback') -PassThru -WindowStyle Hidden -RedirectStandardOutput $logPath -RedirectStandardError (Join-Path $dataDir 'logs\launcher-err.log')
+$logPath = Join-Path $dataDir 'logs\host.log'
+$svc = Start-Process -FilePath $node -ArgumentList @($hostEntry, '--port', '8765', '--listen', 'loopback') -WorkingDirectory $hostDir -PassThru -WindowStyle Hidden -RedirectStandardOutput $logPath -RedirectStandardError (Join-Path $dataDir 'logs\host-err.log')
 $procInfo = @{ Id = $svc.Id; Start = (Get-Date) }
 $handoff = $null
 
 $stop = {
-    # Killing only the launcher leaves the service holding 8765 for the next run:
+    # Killing only the host leaves the service holding 8765 for the next run:
     # also stop whatever owns the handoff port (Get-NetTCPConnection is a Windows built-in).
     if ($handoff -and $handoff.port) {
         Get-NetTCPConnection -LocalPort $handoff.port -State Listen -ErrorAction SilentlyContinue |
@@ -65,7 +70,7 @@ $fail = {
     & $stop
     Write-Host "P0 FAIL: $why"
     if (Test-Path $logPath) { Get-Content $logPath -Tail 30 }
-    if (Test-Path (Join-Path $dataDir 'logs\launcher-err.log')) { Get-Content (Join-Path $dataDir 'logs\launcher-err.log') -Tail 30 }
+    if (Test-Path (Join-Path $dataDir 'logs\host-err.log')) { Get-Content (Join-Path $dataDir 'logs\host-err.log') -Tail 30 }
     exit 1
 }
 
@@ -79,7 +84,7 @@ while ((Get-Date) -lt $deadline) {
             if ($obj.port -and $obj.token) { $handoff = $obj; break }
         } catch { }
     }
-    if (-not (Get-Process -Id $svc.Id -ErrorAction SilentlyContinue)) { & $fail 'launcher exited before writing the handoff' }
+    if (-not (Get-Process -Id $svc.Id -ErrorAction SilentlyContinue)) { & $fail 'host exited before writing the handoff' }
     Start-Sleep -Milliseconds 300
 }
 if (-not $handoff) { & $fail ('handoff missing after 60s; log: ' + $logPath) }
@@ -188,7 +193,7 @@ if ($back.code -ne 200) { & $fail ('restore data_dir -> ' + $back.code + ' expec
 & $stop
 $log = ''
 if (Test-Path $logPath) { $log = Get-Content $logPath -Raw }
-if ($log -match 'Traceback') { & $stop; Write-Host 'P0 FAIL: launcher.log contains Traceback'; exit 1 }
+if ($log -match 'Traceback') { & $stop; Write-Host 'P0 FAIL: host.log contains Traceback'; exit 1 }
 
 $report = [ordered]@{
     ok = $true

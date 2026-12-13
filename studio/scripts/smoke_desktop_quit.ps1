@@ -85,14 +85,14 @@ if (Test-Path -LiteralPath $log) {
     Write-Host '-- tauri.log 尾部 -'
     Get-Content -LiteralPath $log -Tail 8 | ForEach-Object { Write-Host $_ }
 }
-$leftover = (Get-CimInstance Win32_Process -Filter "Name like '%python%'" |
-    Where-Object { $_.CommandLine -like '*neostudio.launcher*' -and $_.CommandLine -notlike '*--no-handoff*' } |
+$leftover = (Get-CimInstance Win32_Process -Filter "Name like '%node%'" |
+    Where-Object { $_.CommandLine -like '*host.js*' -and $_.CommandLine -notlike '*--no-handoff*' } |
     Measure-Object).Count
-Write-Host ("残留 launcher=" + $leftover)
+Write-Host ("残留宿主=" + $leftover)
 
 if ($exited -and $leftover -eq 0) {
     Write-Host "== PASS：'$Button' 走通壳命令，进程与 sidecar 全收干净" -ForegroundColor Green
     exit 0
 }
-Write-Host ("FAIL：进程已退出=" + $exited + " 残留 launcher=" + $leftover) -ForegroundColor Red
+Write-Host ("FAIL：进程已退出=" + $exited + " 残留宿主=" + $leftover) -ForegroundColor Red
 exit 1

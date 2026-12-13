@@ -68,7 +68,52 @@
   engine-uploads-gate 按预期差异记账（参照栈非 multipart 体掀桌 500 —— aiohttp multipart() 永不回
   None 的死分支，Node 按参照**意图**实现 400 显式码）。**smoke_web.py Node 栈 0 失败（首次全绿）**。
   vitest 336/336、parity 90/91 + 0 意外、deviation 12 条（全部有头注记账）。
-- [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）—— 等方向指令
+- [x] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）：壳 `resolve_node` / `resolve_host_dir`
+  + sidecar 拉 `node host/dist/host.js`（引擎解释器改由宿主自解析）；设置加 `node` 键（白名单 + 重启键 +
+  文件存在校验 `settings_node_missing`）；dev-web.ps1 / p0_smoke.ps1 / smoke_desktop_quit.ps1 切 Node 形态；
+  build.ps1 随包 host/（staging `npm ci --omit=dev` + dist）+ runtime/node.exe；Python 栈退役
+  （app/ + tests/ + pyproject.toml + conftest.py + egg-info）；依赖守卫收敛两处（constraints ↔ engine[gpu]）；
+  文档面同轮收口（AGENTS / README / RUNTIME / studio README / docs 六篇 / engine_api 引用）。
+  vitest 336/336、tsc 零错、parity 90/91 + 0 意外（deviation 21 = 原 12 + settings 三探针 × 3 键）、
+  smoke_web.py Node 栈 0 失败、cargo test 14/14。
+---
+## 2026-12-13 · studio 阶段 2 收口：Node 宿主转正为唯一后端，Python 栈退役（分支 feat/studio-node-host）
+
+- **做了什么**：
+  1. **桌面壳切 Node**（`desktop/src-tauri`）：`resolve_python` → `resolve_node`（链 = 环境变量
+     `NEO_STUDIO_NODE` → 设置 `node` → 随包 `runtime/node.exe` → PATH）；`resolve_app_dir` →
+     `resolve_host_dir`（exe 旁 `host/` 探测 `dist/host.js` → 仓库 `studio/host/`）；sidecar 改拉
+     `node <host>/dist/host.js --port P --token T`（环境变量留 `NEO_STUDIO_DATA/INSTALL_DIR/WEB_DIST/
+     NEO_ENGINE_LAB/NEO_MODEL_ROOT`，去 PYTHONPATH 三枚）；引擎解释器不再由壳经手 —— 宿主按设置键
+     `python` 自解析。单测换 `node_follows_env_then_config_then_runtime`（14/14）。
+  2. **设置加 `node` 键**（`host/src/core/settings.ts`）：EDITABLE / RESTART_KEYS / `current()` /
+     `update()` 校验（文件存在，`settings_node_missing`）；parity 三枚 settings 探针按 deviation 记账
+     （`node` / `editable` / `restart_keys` 三键 × GET/POST 两形 = 9 条，12 → 21）。
+  3. **脚本面切 Node**：`dev-web.ps1` 服务改 `node host/dist/host.js`（Build-Web 同轮构宿主，
+     Node 解析链同壳）；`p0_smoke.ps1` 同链拉起 + 日志改 `host.log`；`smoke_desktop_quit.ps1` 残留判据
+     改认 node 进程的 `host.js`；四枚 smoke 脚本帮助文案换 Node 命令（脚本本体纯 stdlib 不动）。
+  4. **打包**（`packaging/build.ps1`）：便携目录 = exe + `host/`（staging `npm ci --omit=dev` +
+     `host/dist` + package.json/lock）+ `runtime/node.exe`（打包机 node 随包）+ `web/dist`；
+     启动说明改「Node 已随包、引擎仍要 Python」。
+  5. **Python 栈退役**：删 `studio/app/`、`studio/tests/`、`pyproject.toml`、`conftest.py`、
+     `neo_studio.egg-info/`、`__pycache__/`、`.pytest_cache/`；`check_deps_sync.py` 收敛两处
+     （constraints ↔ engine[gpu]）；`setup_venv.ps1` 只装 `engine[gpu,test]`；`.gitignore` 去掉
+     `app/reports/`。parity 台架留档（参照栈没了，跑不起来属预期，文档已注明）。
+  6. **文档面**：AGENTS.md（两子树口径 / 测试口径 / 依赖两处）、根 README、RUNTIME.md（venv 只服务
+     引擎 / 测试沙箱作废 / applyEngineEnv）、studio/README（模块表 / 开发命令 / 一键启动 / 三层结构）、
+     docs/{architecture,dev,web,desktop,home-cards,engine_gaps,models-library,migration-plan}、
+     engine/docs/engine_api.md（clearFamilyCache / listingCached / 缓存坑三处引用）。
+- **判据结果**：vitest **336/336**（31 文件）、`tsc --noEmit` 零错、`cargo check` + `cargo test`
+  **14/14**、parity **90/91 对齐 + 0 意外**（预期差异仍只有 engine-uploads-gate；deviation 21 条全记账）、
+  **smoke_web.py Node 栈 0 失败**（dev-web.ps1 Node 形态实跑：构建 → 起服务 → 引擎 2.6s 就绪 → 全路由过）、
+  `check_deps_sync.py` exit 0（两处一致）、**p0_smoke.ps1 PASS**（Node 形态：handoff 0.4s、
+  startup ready 4275ms、七路由 200、model_root 两道 400、restart_required 点名 data_dir）。
+- **产物文件**：`studio/desktop/src-tauri/src/{sidecar.rs,lib.rs}`、`studio/host/src/core/settings.ts`、
+  `studio/host/scripts/parity.mjs`、`studio/scripts/{dev-web.ps1,p0_smoke.ps1,smoke_desktop_quit.ps1,
+  smoke_web.py,smoke_m9.py,smoke_m10.py,smoke_pair.py}`、`studio/packaging/build.ps1`、
+  `scripts/{check_deps_sync.py,setup_venv.ps1}`、`studio/.gitignore`、上述文档；删除 = Python 栈全量。
+- **下一步**：发布构建验证（`packaging/build.ps1` 真跑一遍出便携目录 + NSIS）；`smoke_desktop_quit.ps1`
+  真机判据（要 Tauri 构建产物）；导演页（前置 = 引擎锚点原语 E1）仍是不开工项。
 ---
 ## 2026-12-13 · studio Node 宿主阶段 0：骨架、缝层与 parity 台架（分支 feat/studio-node-host）
 
