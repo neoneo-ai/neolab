@@ -1,0 +1,27 @@
+{
+  "name": "@neolab/studio-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Neo-Studio 的 Node/TS 插件式宿主（Cordis 微内核 + 服务缝层）：studio 后端的迁移目标形态，参照实现 = studio/app（Python，冻结）",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx src/host.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "parity": "node scripts/parity.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.2.0",
+    "fastify": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

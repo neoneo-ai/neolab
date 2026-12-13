@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import * as paths from '../src/core/paths.ts'
+import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
+
+describe('paths（参照实现 paths.py 的判据镜像）', () => {
+  let env: EnvSnapshot
+  let tmp: string
+
+  beforeEach(() => {
+    env = snapshotEnv()
+    tmp = makeTmpDir('paths-')
+  })
+
+  afterEach(() => {
+    restoreEnv(env)
+    paths.resetPathCache()
+    rmTmp(tmp)
+  })
+
+  it('NEO_STUDIO_DATA 指定数据目录：指哪打哪、无回落注记', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    expect(paths.dataDir()).toBe(path.resolve(tmp))
+    expect(paths.dataDirNote()).toBe('')
+    expect(paths.inputRoot()).toBe(path.join(path.resolve(tmp), 'input'))
+    expect(paths.outRoot()).toBe(path.join(path.resolve(tmp), 'output'))
+    expect(paths.uploadsRoot()).toBe(paths.inputRoot())
+  })
+
+  it('锚点指针：data_dir 钉过就跟着指针走', () => {
+    process.env.APPDATA = path.join(tmp, 'anchor')
+    const anchor = paths.anchorDir() // = <APPDATA>/Neo-Studio-Desktop（锚点自带一层应用名）
+    const pinned = path.join(tmp, 'pinned-data')
+    fs.mkdirSync(path.join(anchor, 'configs'), { recursive: true })
+    fs.writeFileSync(path.join(anchor, 'configs', 'studio_config.json'),
+      JSON.stringify({ data_dir: pinned }), 'utf8')
+    paths.resetPathCache()
+    expect(paths.dataDir()).toBe(path.resolve(pinned))
+    expect(paths.dataDirNote()).toBe('')
+    expect(paths.anchorDir()).toBe(anchor)
+  })
+
+  it('installRoot：环境变量优先；webDist 不吃 NEO_STUDIO_INSTALL_DIR（参照实现口径）', () => {
+    const install = path.join(tmp, 'install')
+    process.env.NEO_STUDIO_INSTALL_DIR = install
+    paths.resetPathCache()
+    expect(paths.installRoot()).toBe(path.resolve(install))
+    // 参照实现 web_dist 取 __file__ 上三级（= studio/web/dist），不随 NEO_STUDIO_INSTALL_DIR 走
+    const dist = paths.webDist()
+    expect(dist.endsWith(path.join('web', 'dist'))).toBe(true)
+    expect(dist.toLowerCase().includes(`${path.sep}studio${path.sep}`)).toBe(true)
+  })
+
+  it('引擎仓库根：开发形态探测到 monorepo 同级 engine，source=probe', () => {
+    // 干净设置目录（无 engine_repo 钉格）+ 清环境变量：判据才落在探测链上
+    process.env.NEO_STUDIO_DATA = tmp
+    delete process.env.NEO_ENGINE_LAB
+    paths.resetPathCache()
+    const root = paths.engineLabRoot()
+    expect(root.endsWith('engine')).toBe(true)
+    expect(fs.existsSync(path.join(root, 'src', 'neolab'))).toBe(true)
+    expect(paths.engineLabSource()).toBe('probe')
+  })
+
+  it('引擎仓库根：NEO_ENGINE_LAB 环境变量压过探测，source=env', () => {
+    process.env.NEO_ENGINE_LAB = path.join(tmp, 'lab')
+    paths.resetPathCache()
+    expect(paths.engineLabRoot()).toBe(path.join(tmp, 'lab'))
+    expect(paths.engineLabSource()).toBe('env')
+  })
+
+  it('applyEngineEnv：写生效根进 env，但来源上报仍认生效链里真正那一层', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    const before = paths.modelRootSource()
+    const effective = paths.applyEngineEnv()
+    expect(process.env.NEO_MODEL_ROOT).toBe(paths.modelRoot())
+    expect(effective.model_root).toBe(paths.modelRoot())
+    expect(effective.engine_cache).toBe(paths.familyCachePath())
+    expect(fs.existsSync(paths.cacheDir())).toBe(true)
+    // 这一发只是搬运：来源不许翻成「环境变量钉的」
+    expect(paths.modelRootSource()).toBe(before)
+  })
+
+  it('loadConfig/saveConfig：合并落盘、只写给出的键', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    paths.saveConfig({ theme: 'light' })
+    paths.saveConfig({ language: 'en' })
+    const cfg = paths.loadConfig()
+    expect(cfg.theme).toBe('light')
+    expect(cfg.language).toBe('en')
+    expect(fs.existsSync(paths.configPath())).toBe(true)
+  })
+
+  it('loadConfig：旧版键位收敛 —— out_root / input_root 继承时丢掉', () => {
+    process.env.APPDATA = path.join(tmp, 'anchor')
+    const anchor = paths.anchorDir()
+    // 安装目录也钉进 tmp：继承落点（数据根 configs/）不能碰真实 studio/data
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
+    fs.mkdirSync(path.join(anchor, 'configs'), { recursive: true })
+    fs.writeFileSync(path.join(anchor, 'configs', 'studio_config.json'),
+      JSON.stringify({ theme: 'dark', out_root: 'E:/old', input_root: 'E:/old-in' }), 'utf8')
+    delete process.env.NEO_STUDIO_DATA
+    paths.resetPathCache()
+    const cfg = paths.loadConfig()
+    expect(cfg.theme).toBe('dark')
+    expect(cfg.out_root).toBeUndefined()
+    expect(cfg.input_root).toBeUndefined()
+    // 旧设置落到新数据目录，锚点继续只当指针
+    expect(fs.existsSync(paths.configPath())).toBe(true)
+  })
+
+  it('saveConfig 带 data_dir：同步锚点指针', () => {
+    const anchor = path.join(tmp, 'anchor')
+    process.env.APPDATA = anchor
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
+    delete process.env.NEO_STUDIO_DATA
+    const moved = path.join(tmp, 'moved')
+    paths.resetPathCache()
+    paths.saveConfig({ data_dir: moved })
+    const pointer = JSON.parse(fs.readFileSync(paths.pointerPath(), 'utf8'))
+    expect(pointer.data_dir).toBe(moved)
+  })
+
+  it('legacyDirs：锚点里的旧 outputs / uploads 只告知不搬', () => {
+    process.env.APPDATA = path.join(tmp, 'anchor')
+    const anchor = paths.anchorDir()
+    process.env.NEO_STUDIO_DATA = path.join(tmp, 'data')
+    paths.resetPathCache()
+    fs.mkdirSync(path.join(anchor, 'outputs'), { recursive: true })
+    fs.writeFileSync(path.join(anchor, 'outputs', 'a.png'), 'x', 'utf8')
+    fs.writeFileSync(path.join(anchor, 'outputs', 'b.png'), 'y', 'utf8')
+    const legacy = paths.legacyDirs()
+    expect(legacy).toHaveLength(1)
+    expect(legacy[0].name).toBe('outputs')
+    expect(legacy[0].entries).toBe(2)
+  })
+
+  it('ensureDirs：数据根一次建齐全套子目录', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    paths.ensureDirs()
+    for (const sub of ['configs', 'logs', 'run', 'input', 'output', 'gallery',
+      'prompts', 'skills', path.join('recipes', 'custom'), path.join('recipes', 'presets'),
+      'canvas', 'cloud', 'cache', path.join('pose', 'scenes')]) {
+      expect(fs.statSync(path.join(tmp, sub)).isDirectory()).toBe(true)
+    }
+  })
+
+  it('resetPathCache：环境变量变了必须重解析（缓存键含 env）', () => {
+    const a = path.join(tmp, 'a')
+    const b = path.join(tmp, 'b')
+    process.env.NEO_STUDIO_DATA = a
+    paths.resetPathCache()
+    expect(paths.dataDir()).toBe(path.resolve(a))
+    process.env.NEO_STUDIO_DATA = b
+    // 不清缓存也应换目录：缓存键含 env 值
+    expect(paths.dataDir()).toBe(path.resolve(b))
+  })
+
+  it('poseDistDir：两级落点都没有给 null', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    process.env.NEO_STUDIO_PACKAGED_POSE = path.join(tmp, 'no-pose')
+    paths.resetPathCache()
+    expect(paths.poseDistDir()).toBeNull()
+    // 数据根那级放上 index.html 就认
+    fs.mkdirSync(path.join(tmp, 'pose', 'dist'), { recursive: true })
+    fs.writeFileSync(path.join(tmp, 'pose', 'dist', 'index.html'), '<html>', 'utf8')
+    expect(paths.poseDistDir()).toBe(path.join(tmp, 'pose', 'dist'))
+  })
+})

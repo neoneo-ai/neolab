@@ -1,0 +1,46 @@
+/**
+ * 宿主组装：内核 + 全部域插件挂进一棵 cordis 树。
+ * 入口（host.ts）与测试共用这一发 —— 组装顺序与生产一致。
+ */
+import type { Context, Fiber } from '@deepseek-ai/cordis'
+import { createRoot } from './kernel/cordis.ts'
+import { StudioService, type StudioKernelConfig } from './kernel/studio.ts'
+import type { StudioContext } from './kernel/seam.ts'
+import { infoPlugin } from './plugins/info.ts'
+import { sysinfoPlugin } from './plugins/sysinfo_routes.ts'
+import { settingsPlugin } from './plugins/settings_routes.ts'
+import { engineGatePlugin } from './plugins/engine_gate.ts'
+import { staticPlugin } from './plugins/static.ts'
+
+export interface StudioHost {
+  root: Context
+  studio: StudioService
+  close(): Promise<void>
+}
+
+export async function createStudioHost(options: StudioKernelConfig = {}): Promise<StudioHost> {
+  const root = createRoot()
+  // 内核先挂、域插件靠 inject: ["studio"] 等它就位 —— 加载顺序由服务依赖表达，不手工编排。
+  const fibers: Fiber[] = [
+    root.plugin(StudioService, options),
+    root.plugin(infoPlugin),
+    root.plugin(sysinfoPlugin),
+    root.plugin(settingsPlugin),
+    root.plugin(engineGatePlugin),
+    root.plugin(staticPlugin),
+  ]
+  await Promise.all(fibers)
+  const studio = (root as StudioContext).studio
+  if (!studio) {
+    throw new Error('studio 内核没有挂上：fiber 全部 settle 后 ctx.studio 仍缺')
+  }
+  return {
+    root,
+    studio,
+    async close(): Promise<void> {
+      for (const fiber of fibers) await fiber.dispose()
+      // 内核 fiber 的 effect 会收 Fastify；这里再兜一道，双 close 是 no-op。
+      await studio.http.close()
+    },
+  }
+}

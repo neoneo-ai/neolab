@@ -3,6 +3,29 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-13 · studio Node 宿主阶段 0：骨架、缝层与 parity 台架（分支 feat/studio-node-host）
+
+- **做了什么**：按迁移计划（`.kilo/plans/1797132717805-studio-node-plugin-host.md`）立起
+  `studio/host/` —— Node/TS 插件式宿主：Cordis（`@deepseek-ai/cordis` 4.2.0 钉版）微内核 +
+  薄缝层（`ctx.studio.{paths,config,http}`，事件总线直接用 cordis 自带、不造第二份），Fastify 5 接 HTTP。
+  移植 paths / fsutil / settings / sysinfo / caps / cloud 状态 / 启动快照 / 引擎版本号，
+  接通 `/studio/version|info|caps|settings|memory|telemetry|startup/status` 七条 +
+  `/engine/*` 503 闸门 + 静态托管（SPA 回退 / no-store / 穿越守卫）。
+- **parity 台架** `host/scripts/parity.mjs`：同一组探针分别打 Python 参照栈与 Node 栈，
+  易变字段（数据根 / 端口 / elapsed_ms）归一后深比；引擎相关路由批次 7 前按预期差异记账；
+  `--smoke` 加跑 `smoke_web.py` 打两栈（崩溃点即迁移欠账标记，参照脚本一字未动）。
+- **判据**：vitest **65/65** 全绿（含 node:sqlite 决策门）；`tsc --noEmit` 零错；
+  `npm run build` 出产物、`node dist/host.js --version` 通；parity 台架：探针 **12/16 对齐、
+  静态 2/2 字节级对齐、意外差异 0**、预期差异 4（引擎未接入，批次 7）；smoke 参照栈 0 失败，
+  Node 栈 3 失败（全引擎相关）后撞未迁路由 `/studio/pair` 崩 —— 差集即欠账清单。
+  报告：`host/reports/parity-2026-12-13T04-13-25.json`。
+- **显式记账差异**：Node 无 NVML 绑定（显存走 nvidia-smi 腿；参照 .venv 装了 pynvml，
+  telemetry `source` 字段有差、读数同为驱动级）；无系统级 CPU 时间腿（telemetry cpu 恒 null，
+  前端按「读不出收起」口径）；`caps.loras.*.family` 恒空串（要引擎 registry，批次 2 补）；
+  llm 能力位恒 false（批次 5）；auth 中间件未接（批次 6，台架走回环不受影响）。
+- **下一步**：阶段 1 批 1（library / uploads / files / timing_ledger / home_layout 及其路由），
+  批批过 parity 台架。
+---
 ## 2026-12-05 · 出图页结果区点开大图：走灯箱 + 缩放 + 去掉那圈卡框
 
 - **报的症**（用户拍）：「绘画结果区打开详情页还是跟队列中一样灯箱方式打开，并支持缩放，去掉边框」——
