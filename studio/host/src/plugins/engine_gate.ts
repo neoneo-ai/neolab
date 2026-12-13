@@ -22,7 +22,8 @@ const ENGINE_ROUTES: Array<[method: 'get' | 'post', path: string]> = [
   ['post', '/engine/session/load'],
   ['post', '/engine/session/unload'],
   ['get', '/engine/files/:name'],
-  ['get', '/engine/inputs/:name'],
+  // /engine/inputs/:name 不在闸门里：参照实现这条不吃引擎就绪（出文件不依赖引擎），
+  // 由 files 插件直接服务。
   ['post', '/engine/uploads'],
 ]
 

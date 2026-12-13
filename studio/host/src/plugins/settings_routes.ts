@@ -18,8 +18,16 @@ export const settingsPlugin = {
     })
 
     svc.http.post('/studio/settings', (req, reply) => {
+      // 请求体已在缝层收成原始字符串：解析失败照参照实现是未接住异常（500 信封），
+      // 不是框架的 JSON 错误码 —— 各路由自己管自己的畸形体口径。
+      let body: unknown
       try {
-        svc.config.update((req.body ?? {}) as Record<string, unknown>)
+        body = JSON.parse(String(req.body ?? ''))
+      } catch {
+        throw new Error('设置请求体不是合法 JSON')
+      }
+      try {
+        svc.config.update((body ?? {}) as Record<string, unknown>)
       } catch (exc) {
         if (exc instanceof SettingError) {
           sendErr(reply, exc.code, exc.message, 400)

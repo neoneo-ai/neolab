@@ -11,6 +11,9 @@ import { sysinfoPlugin } from './plugins/sysinfo_routes.ts'
 import { settingsPlugin } from './plugins/settings_routes.ts'
 import { engineGatePlugin } from './plugins/engine_gate.ts'
 import { staticPlugin } from './plugins/static.ts'
+import { libraryPlugin } from './plugins/library.ts'
+import { homeLayoutPlugin } from './plugins/home_layout.ts'
+import { filesPlugin } from './plugins/files.ts'
 
 export interface StudioHost {
   root: Context
@@ -26,6 +29,9 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(infoPlugin),
     root.plugin(sysinfoPlugin),
     root.plugin(settingsPlugin),
+    root.plugin(libraryPlugin),
+    root.plugin(homeLayoutPlugin),
+    root.plugin(filesPlugin),
     root.plugin(engineGatePlugin),
     root.plugin(staticPlugin),
   ]

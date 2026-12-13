@@ -3,6 +3,22 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-13 · studio Node 迁移进度板（分支 `feat/studio-node-host`，每批收口同轮更新）
+
+- **板口径**：计划 `.kilo/plans/1797132717805-studio-node-plugin-host.md`；每批收口判据 =
+  vitest 全绿 + `tsc --noEmit` 零错 + parity 台架意外差异 0（引擎相关偏差按预期记账）。
+- [x] 阶段 0 骨架（Cordis 内核 + 薄缝层 + 七条只读路由 + 引擎闸门 + 静态托管 + parity 台架）—— `742cdcf`
+- [x] 批 1 纯逻辑/文件层（files / uploads / library / timing_ledger / home_layout 移植；
+  outputs / inputs / 版式三条路由 + `/engine/inputs` 直链；请求体改收原始字符串逐路由解析，
+  对齐 aiohttp `request.json()` 语义；vitest 104/104、parity 19/23 对齐 + 0 意外）
+- [ ] 批 2 只读服务（model_catalog / model_families）
+- [ ] 批 3 有状态（task_center / canvas / prompts / skills / recipes / pose / media_dirs）
+- [ ] 批 4 媒体/预览（preview / media / prompt_mirror）
+- [ ] 批 5 重 I/O（llm / stream / cloud）
+- [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）
+- [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理）
+- [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）
+---
 ## 2026-12-13 · studio Node 宿主阶段 0：骨架、缝层与 parity 台架（分支 feat/studio-node-host）
 
 - **做了什么**：按迁移计划（`.kilo/plans/1797132717805-studio-node-plugin-host.md`）立起

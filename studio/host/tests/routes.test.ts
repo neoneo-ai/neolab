@@ -177,4 +177,105 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(res.statusCode).toBe(404)
     expect(res.body).toBe('404: Not Found')
   })
+
+  // ---------------- 批 1：素材库 / 版式 / 输入直链 ----------------
+
+  it('GET /studio/outputs：新数据根给空清单 + 两根路径', async () => {
+    const res = await inject('GET', '/studio/outputs')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.out_root).toBe(paths.outRoot())
+    expect(body.uploads_root).toBe(paths.uploadsRoot())
+    expect(body.outputs).toEqual([])
+    expect(body.uploads).toEqual([])
+  })
+
+  it('GET /studio/outputs?limit=abc：坏 limit 显式 500（参照实现 int() 当场炸）', async () => {
+    const res = await inject('GET', '/studio/outputs?limit=abc')
+    expect(res.statusCode).toBe(500)
+    expect(res.json().error.code).toBe('internal')
+  })
+
+  it('GET /studio/inputs：数据目录 + 回落说明 + 清单', async () => {
+    const res = await inject('GET', '/studio/inputs')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.input_root).toBe(paths.inputRoot())
+    expect(body.data_dir).toBe(path.resolve(tmp))
+    expect(body.note).toBe('')
+    expect(body.inputs).toEqual([])
+  })
+
+  it('GET /studio/home/layout：缺文件回空版式', async () => {
+    const res = await inject('GET', '/studio/home/layout')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.cols).toBe(0)
+    expect(body.custom).toEqual([])
+  })
+
+  it('POST /studio/home/layout：归一化落盘（js: scheme 不落、cols 钳白名单）', async () => {
+    const res = await inject('POST', '/studio/home/layout', {
+      cols: 3,
+      custom: [{ id: 'c1', title: '卡', target: 'url', url: 'javascript:alert(1)' }],
+    })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.layout.cols).toBe(3)
+    expect(body.layout.custom[0].url).toBe('')
+    // 读回应一致
+    const got = await inject('GET', '/studio/home/layout')
+    expect(got.json()).toEqual(body.layout)
+  })
+
+  it('POST /studio/home/layout：畸形体回 layout_body_invalid（不是框架错误码）', async () => {
+    const res = await host!.studio.http.app.inject({
+      method: 'POST', url: '/studio/home/layout',
+      payload: '{oops', headers: { 'content-type': 'application/json' },
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).toEqual({
+      success: false, code: 'layout_body_invalid', error: '版式数据读不出来',
+    })
+  })
+
+  it('POST /studio/home/layout/reset：回空版式且文件删掉', async () => {
+    await inject('POST', '/studio/home/layout', { cols: 3 })
+    const res = await inject('POST', '/studio/home/layout/reset', {})
+    expect(res.statusCode).toBe(200)
+    expect(res.json().success).toBe(true)
+    expect(res.json().layout.cols).toBe(0)
+    expect(fs.existsSync(path.join(paths.configsDir(), 'home_layout.json'))).toBe(false)
+  })
+
+  it('GET /engine/inputs/{name}：不吃引擎闸门，缺文件 404 / 穿越 403', async () => {
+    const missing = await inject('GET', '/engine/inputs/nope.png')
+    expect(missing.statusCode).toBe(404)
+    expect(missing.json().error.code).toBe('file_not_found')
+    expect(missing.json().error.message).toBe('输入素材不存在：nope.png')
+
+    const evil = await inject('GET', '/engine/inputs/%2e%2e%2fwin.ini')
+    expect(evil.statusCode).toBe(403)
+    expect(evil.json().error.code).toBe('path_forbidden')
+  })
+
+  it('GET /engine/inputs/{name}：在盘上的文件出 200 + 类型 + no-store + Range 206', async () => {
+    const file = path.join(paths.inputRoot(), 'ref.png')
+    fs.mkdirSync(paths.inputRoot(), { recursive: true })
+    fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]))
+
+    const res = await host!.studio.http.app.inject({ method: 'GET', url: '/engine/inputs/ref.png' })
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toBe('image/png')
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.rawPayload.length).toBe(8)
+
+    const ranged = await host!.studio.http.app.inject({
+      method: 'GET', url: '/engine/inputs/ref.png', headers: { range: 'bytes=2-5' },
+    })
+    expect(ranged.statusCode).toBe(206)
+    expect(ranged.headers['content-range']).toBe('bytes 2-5/8')
+    expect(ranged.rawPayload.length).toBe(4)
+  })
 })

@@ -1,215 +1,18 @@
 {
- "generated_at": "2026-12-13T04:13:25.880Z",
- "smoke": {
-  "ref": {
-   "label": "ref",
-   "ok": true,
-   "output": "== Web 模式端到端冒烟 ==\r\n  PASS  GET /engine/health 200 + ok + cuda  device=cuda vram=21612MiB\r\n  PASS  GET /engine/manifest 契约键齐  families=['krea2', 'minimax_h3', 'moss', 'qwen21', 'z_image']\r\n  PASS  GET / 静态首页 200 + no-store  bytes=2435\r\n  PASS  GET /startup.html 200（桌面启动页随前端一起构建）\r\n  PASS  GET /studio/info engine_ready  engine=6a93034 model_root=F:\\models\r\n  PASS  GET /studio/settings 默认档  port=8765 theme=dark\r\n  PASS  POST /studio/settings 合并落盘\r\n  PASS  POST /studio/settings 未知键显式拒绝\r\n  PASS  POST /studio/settings 主题回写\r\n  PASS  GET /studio/pair 直链带令牌 + 出码基址可拼令牌  listen=loopback pair_base=http://127.0.0.1:18860/pair\r\n  PASS  POST /engine/uploads 201 + 落盘路径  name=0001-ref_smoke.png\r\n  PASS  GET /studio/outputs 列到刚上传的素材  uploads=1\r\n  PASS  POST /engine/uploads 非白名单类型显式拒绝\r\n  PASS  GET /engine/files/{missing} 404 file_not_found\r\n  PASS  GET /engine/files 越界路径显式拒绝  code=path_forbidden\r\n  PASS  GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流\r\n  PASS  POST /engine/image/generate 未知字段显式拒绝\r\n  PASS  POST /engine/image/generate 视频家族出图 = capability_unsupported  msg=minimax_h3 是 video 家族，不接受出图请求（视频走 /e\r\n  PASS  GET /studio/caps 能力闸门带自述  frames_grid=17n+5\r\n  PASS  GET /studio/home/layout 缺文件回落空版式\r\n  PASS  POST /studio/home/layout 归一化落盘  custom=[{'id': 'c1', 'section': '', 'title': '卡', 'sub': '', 'icon': '', 'target': 'url', 'value': '', 'url': ''}]\r\n  PASS  POST /studio/home/layout/reset 回默认版式\r\n  PASS  POST /studio/canvas/project 新建 + 视口钳制  id=canvas-1a26d9bc778\r\n  PASS  GET /studio/canvas/project 读回钳制后的视口  viewport={'x': 1.0, 'y': 2.0, 'k': 5.0}\r\n  PASS  GET /studio/canvas/project 非法 id 显式拒绝\r\n  PASS  POST /studio/canvas/delete 单条删除\r\n  PASS  GET /studio/media/roots 四棵根（gallery / output / input / cloud）  roots=['gallery', 'output', 'input', 'cloud']\r\n  PASS  GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）  status=200 items=1\r\n  PASS  GET /studio/media/asset?mode=thumb 出 JPEG  status=200 bytes=634\r\n  PASS  GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）  status=400 code=media_mode_required\r\n  PASS  GET /studio/media/asset 越界 id 显式拒绝  status=400 code=media_id_invalid\r\n  PASS  POST /studio/recipes/list 通\r\n  PASS  POST /studio/recipes/save 时长钳进边界\r\n  PASS  POST /studio/recipes/delete 通\r\n  PASS  POST /studio/prompts/list 通\r\n  PASS  POST /studio/prompts/load 穿越名显式拒绝\r\n\r\n结果：全部通过\r\n",
-   "checks": [
-    {
-     "verdict": "PASS",
-     "name": "GET /engine/health 200 + ok + cuda"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /engine/manifest 契约键齐"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET / 静态首页 200 + no-store"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /startup.html 200（桌面启动页随前端一起构建）"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/info engine_ready"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/settings 默认档"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/settings 合并落盘"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/settings 未知键显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/settings 主题回写"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/pair 直链带令牌 + 出码基址可拼令牌"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /engine/uploads 201 + 落盘路径"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/outputs 列到刚上传的素材"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /engine/uploads 非白名单类型显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /engine/files/{missing} 404 file_not_found"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /engine/files 越界路径显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /engine/jobs/{unknown}/events 走 HTTP 错误不是流"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /engine/image/generate 未知字段显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /engine/image/generate 视频家族出图 = capability_unsupported"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/caps 能力闸门带自述"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/home/layout 缺文件回落空版式"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/home/layout 归一化落盘"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/home/layout/reset 回默认版式"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/canvas/project 新建 + 视口钳制"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/canvas/project 读回钳制后的视口"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/canvas/project 非法 id 显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/canvas/delete 单条删除"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/media/roots 四棵根（gallery / output / input / cloud）"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/media/list?id=input 列到上传素材（行带齐 id / url / src / kind）"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/media/asset?mode=thumb 出 JPEG"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/media/asset 不给 mode 显式拒绝（不给「默认是啥」留猜的机会）"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/media/asset 越界 id 显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/recipes/list 通"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/recipes/save 时长钳进边界"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/recipes/delete 通"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/prompts/list 通"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/prompts/load 穿越名显式拒绝"
-    }
-   ],
-   "crashed": false
-  },
-  "node": {
-   "label": "node",
-   "ok": false,
-   "output": "== Web 模式端到端冒烟 ==\r\n  FAIL  GET /engine/health 200 + ok + cuda  device=None vram=NoneMiB\r\n  FAIL  GET /engine/manifest 契约键齐  families=[]\r\n  PASS  GET / 静态首页 200 + no-store  bytes=2435\r\n  PASS  GET /startup.html 200（桌面启动页随前端一起构建）\r\n  FAIL  GET /studio/info engine_ready  engine=6a93034 model_root=F:\\models\r\n  PASS  GET /studio/settings 默认档  port=8765 theme=dark\r\n  PASS  POST /studio/settings 合并落盘\r\n  PASS  POST /studio/settings 未知键显式拒绝\r\n  PASS  POST /studio/settings 主题回写\r\n\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\studio\\scripts\\smoke_web.py\", line 266, in <module>\r\n    sys.exit(main())\r\n             ~~~~^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\scripts\\smoke_web.py\", line 138, in main\r\n    status == 200 and \"neo_token=\" in body.get(\"direct_url\", \"\")\r\n                                      ^^^^^^^^\r\nAttributeError: 'bytes' object has no attribute 'get'\r\n",
-   "checks": [
-    {
-     "verdict": "FAIL",
-     "name": "GET /engine/health 200 + ok + cuda"
-    },
-    {
-     "verdict": "FAIL",
-     "name": "GET /engine/manifest 契约键齐"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET / 静态首页 200 + no-store"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /startup.html 200（桌面启动页随前端一起构建）"
-    },
-    {
-     "verdict": "FAIL",
-     "name": "GET /studio/info engine_ready"
-    },
-    {
-     "verdict": "PASS",
-     "name": "GET /studio/settings 默认档"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/settings 合并落盘"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/settings 未知键显式拒绝"
-    },
-    {
-     "verdict": "PASS",
-     "name": "POST /studio/settings 主题回写"
-    }
-   ],
-   "crashed": true
-  }
- },
+ "generated_at": "2026-12-13T04:20:35.755Z",
+ "smoke": null,
  "stacks": {
   "ref": {
    "base": "http://127.0.0.1:18860",
    "port": 18860,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-13-25-nleX61\\ref-data",
-   "pid": 720
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-20-35-c9r1cV\\ref-data",
+   "pid": 26972
   },
   "node": {
    "base": "http://127.0.0.1:18861",
    "port": 18861,
-   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-13-25-nleX61\\node-data",
-   "pid": 32068
+   "dataDir": "D:\\tmp\\neo-parity\\run-2026-12-13T04-20-35-c9r1cV\\node-data",
+   "pid": 12576
   }
  },
  "probes": [
@@ -232,7 +35,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 116,
+   "ms": 13,
    "status": "match"
   },
   {
@@ -243,7 +46,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 56,
+   "ms": 145,
    "status": "match"
   },
   {
@@ -254,7 +57,7 @@
    "expected": false,
    "refStatus": 400,
    "nodeStatus": 400,
-   "ms": 2,
+   "ms": 14,
    "status": "match"
   },
   {
@@ -265,7 +68,84 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 9,
+   "ms": 41,
+   "status": "match"
+  },
+  {
+   "name": "outputs",
+   "method": "GET",
+   "path": "/studio/outputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "inputs",
+   "method": "GET",
+   "path": "/studio/inputs",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "home-layout-get",
+   "method": "GET",
+   "path": "/studio/home/layout",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 1,
+   "status": "match"
+  },
+  {
+   "name": "home-layout-save",
+   "method": "POST",
+   "path": "/studio/home/layout",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 3,
+   "status": "match"
+  },
+  {
+   "name": "home-layout-reset",
+   "method": "POST",
+   "path": "/studio/home/layout/reset",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 200,
+   "nodeStatus": 200,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "inputs-file-missing",
+   "method": "GET",
+   "path": "/engine/inputs/nope.png",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 404,
+   "nodeStatus": 404,
+   "ms": 2,
+   "status": "match"
+  },
+  {
+   "name": "inputs-file-traversal",
+   "method": "GET",
+   "path": "/engine/inputs/%2e%2e%2fwin.ini",
+   "mode": "strict",
+   "expected": false,
+   "refStatus": 403,
+   "nodeStatus": 403,
+   "ms": 1,
    "status": "match"
   },
   {
@@ -276,7 +156,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 924,
+   "ms": 918,
    "status": "match",
    "deviation": [
     {
@@ -380,7 +260,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 123,
+   "ms": 120,
    "status": "match",
    "deviation": [
     {
@@ -647,18 +527,18 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 77,
+   "ms": 105,
    "status": "shape-ok",
    "ref": {
-    "ram_used_mb": 74891,
+    "ram_used_mb": 79191,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23429,
+    "vram_used_mb": 23641,
     "vram_total_mb": 24455
    },
    "node": {
-    "ram_used_mb": 74913,
+    "ram_used_mb": 79209,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23010,
+    "vram_used_mb": 23221,
     "vram_total_mb": 24455
    }
   },
@@ -670,7 +550,7 @@
    "expected": false,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 62,
+   "ms": 63,
    "status": "shape-ok",
    "ref": {
     "source": "nvml",
@@ -678,15 +558,15 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 23429,
+      "mem_used_mb": 23641,
       "mem_total_mb": 24455,
       "util_pct": 0,
       "mem_util_pct": 0,
-      "temp_c": 40,
-      "power_w": 57.7,
+      "temp_c": 50,
+      "power_w": 69.5,
       "power_limit_w": 575,
-      "fan_pct": 30,
-      "clock_mhz": 705,
+      "fan_pct": 44,
+      "clock_mhz": 967,
       "pcie_gen": 5,
       "pcie_gen_max": 5,
       "pcie_width": 8,
@@ -695,9 +575,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 74934,
+    "ram_used_mb": 79209,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23429,
+    "vram_used_mb": 23641,
     "vram_total_mb": 24455
    },
    "node": {
@@ -706,15 +586,15 @@
      {
       "index": 0,
       "name": "NVIDIA GeForce RTX 5090 D v2",
-      "mem_used_mb": 23010,
+      "mem_used_mb": 23221,
       "mem_total_mb": 24455,
       "util_pct": 0,
       "mem_util_pct": 0,
-      "temp_c": 40,
-      "power_w": 57.7,
+      "temp_c": 50,
+      "power_w": 69.5,
       "power_limit_w": 575,
-      "fan_pct": 30,
-      "clock_mhz": 705,
+      "fan_pct": 44,
+      "clock_mhz": 967,
       "pcie_gen": 5,
       "pcie_gen_max": 5,
       "pcie_width": 8,
@@ -723,9 +603,9 @@
     ],
     "cpu_util_pct": null,
     "cpu_cores": null,
-    "ram_used_mb": 74910,
+    "ram_used_mb": 79209,
     "ram_total_mb": 95859,
-    "vram_used_mb": 23010,
+    "vram_used_mb": 23221,
     "vram_total_mb": 24455
    }
   },
@@ -737,12 +617,12 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 200,
-   "ms": 1,
+   "ms": 2,
    "status": "status-match",
    "refBody": {
     "state": "ready",
     "engine_ready": true,
-    "elapsed_ms": 2155,
+    "elapsed_ms": 2174,
     "stage": "引擎就绪",
     "stages": [
      {
@@ -758,22 +638,22 @@
      {
       "phase": "torch",
       "text": "引擎依赖就绪（torch 2.15.0）",
-      "ms": 1081
+      "ms": 1079
      },
      {
       "phase": "api",
       "text": "引擎模块就绪",
-      "ms": 1877
+      "ms": 1871
      },
      {
       "phase": "init",
       "text": "正在初始化引擎",
-      "ms": 1877
+      "ms": 1871
      },
      {
       "phase": "ready",
       "text": "引擎就绪",
-      "ms": 1880
+      "ms": 1874
      }
     ],
     "engine_unavailable": null,
@@ -796,18 +676,18 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 503,
-   "ms": 110,
+   "ms": 269,
    "status": "status-diff",
    "refBody": {
     "ok": true,
     "device": "cuda",
     "cuda": true,
-    "vram_free_mib": 21615,
+    "vram_free_mib": 21672,
     "session": {
      "device": "cuda",
      "dtype": "torch.bfloat16",
      "loaded": null,
-     "vram_free_mib": 21615
+     "vram_free_mib": 21672
     },
     "families": [
      "krea2",
@@ -816,7 +696,7 @@
      "qwen21",
      "z_image"
     ],
-    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T04-13-25-nleX61\\ref-data\\output"
+    "out_root": "D:\\tmp\\neo-parity\\run-2026-12-13T04-20-35-c9r1cV\\ref-data\\output"
    },
    "nodeBody": {
     "error": {
@@ -833,7 +713,7 @@
    "expected": true,
    "refStatus": 200,
    "nodeStatus": 503,
-   "ms": 6,
+   "ms": 7,
    "status": "status-diff",
    "refBody": {
     "version": "1.2",
@@ -1678,7 +1558,7 @@
    "expected": true,
    "refStatus": 400,
    "nodeStatus": 503,
-   "ms": 2,
+   "ms": 1,
    "status": "status-diff",
    "refBody": {
     "error": {
@@ -1719,7 +1599,7 @@
    "expected": false,
    "refStatus": 404,
    "nodeStatus": 404,
-   "ms": 2,
+   "ms": 3,
    "status": "match"
   },
   {
@@ -1757,8 +1637,8 @@
   }
  ],
  "summary": {
-  "probes": 16,
-  "matched": 12,
+  "probes": 23,
+  "matched": 19,
   "statics": 2,
   "staticsMatched": 2,
   "unexpected": 0,
@@ -1766,7 +1646,7 @@
   "deviationEntries": 10
  },
  "logs": {
-  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"276603b6b44fdd6e66dad21bdf0965a0bc0fcdc87491f4bc38fc341d997674bd\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
+  "ref": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\r\nNEO_READY {\"host\": \"127.0.0.1\", \"port\": 18860, \"token\": \"59b59126ec35f0bdf4d7bdd79a5a871b3fb21d187d1df82c71255cb692c30c51\", \"generation\": 0, \"requested_port\": 18860, \"listen\": \"loopback\", \"engine_state\": \"starting\"}\r\n[neo-studio] http://127.0.0.1:18860/  listen=loopback  engine_state=starting\r\nError handling request from 127.0.0.1\r\nTraceback (most recent call last):\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_protocol.py\", line 577, in _handle_request\r\n    resp = await request_handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_app.py\", line 563, in _handle\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_middlewares.py\", line 117, in impl\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 143, in middleware\r\n    return await handler(request)\r\n           ^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\studio\\app\\neostudio\\service.py\", line 340, in upload\r\n    reader = await request.multipart()\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\web_request.py\", line 778, in multipart\r\n    return MultipartReader(\r\n        self._headers,\r\n    ...<4 lines>...\r\n        max_size_error_cls=HTTPRequestEntityTooLarge,\r\n    )\r\n  File \"D:\\Work\\projects\\neolab\\.venv\\Lib\\site-packages\\aiohttp\\multipart.py\", line 720, in __init__\r\n    assert self._mimetype.type == \"multipart\", \"multipart/* content type expected\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: multipart/* content type expected\r\n",
   "node": "[neo-studio] 生效根：模型根=F:\\models（来源 default） 引擎仓库=D:\\Work\\projects\\neolab\\engine（来源 probe）\n[neo-studio] http://127.0.0.1:18861/  listen=loopback  engine_state=failed（阶段 0：引擎未接入，批次 7）\n"
  }
 }

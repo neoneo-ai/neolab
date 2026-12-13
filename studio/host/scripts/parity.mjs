@@ -252,6 +252,18 @@ const PROBES = [
   { name: 'settings-theme', method: 'POST', path: '/studio/settings', body: { theme: 'light' }, mode: 'strict' },
   { name: 'settings-evil', method: 'POST', path: '/studio/settings', body: { evil: 1 }, mode: 'strict' },
   { name: 'settings-theme-back', method: 'POST', path: '/studio/settings', body: { theme: 'dark' }, mode: 'strict' },
+  // 批 1：素材库 / 版式 / 输入直链
+  { name: 'outputs', method: 'GET', path: '/studio/outputs', mode: 'strict' },
+  { name: 'inputs', method: 'GET', path: '/studio/inputs', mode: 'strict' },
+  { name: 'home-layout-get', method: 'GET', path: '/studio/home/layout', mode: 'strict' },
+  {
+    name: 'home-layout-save', method: 'POST', path: '/studio/home/layout',
+    body: { cols: 3, custom: [{ id: 'c1', title: '卡', target: 'url', url: 'javascript:alert(1)' }] },
+    mode: 'strict',
+  },
+  { name: 'home-layout-reset', method: 'POST', path: '/studio/home/layout/reset', body: {}, mode: 'strict' },
+  { name: 'inputs-file-missing', method: 'GET', path: '/engine/inputs/nope.png', mode: 'strict' },
+  { name: 'inputs-file-traversal', method: 'GET', path: '/engine/inputs/%2e%2e%2fwin.ini', mode: 'strict' },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
     deviation: ['engine_ready', 'image_families', 'video_families', 'engine_version', 'notes', 'loras'],
