@@ -10,7 +10,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 
 /** 一张 JPEG 缩略图字节：长边 size、质量 quality。源读不动就抛（调用方显式报码）。 */
-export async function jpegThumbBuffer(source: string, size: number, quality: number): Promise<Buffer> {
+export async function jpegThumbBuffer(source: string | Buffer, size: number, quality: number): Promise<Buffer> {
   return sharp(source)
     .rotate()
     .resize(size, size, { fit: 'inside' })

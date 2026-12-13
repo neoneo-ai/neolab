@@ -257,13 +257,19 @@ function writeFixtures(dataDir) {
   const sub = path.join(out, '子目录')
   fs.mkdirSync(sub, { recursive: true })
   fs.mkdirSync(input, { recursive: true })
+  fs.mkdirSync(path.join(dataDir, 'configs'), { recursive: true })
   const files = [
     [path.join(out, '样本.png'), PNG_1X1],
     [path.join(out, '样本.json'), Buffer.from('{}')],
     [path.join(out, 'notes.txt'), Buffer.from('笔记内容', 'utf8')],
+    // readme.txt 专供 LLM 类型闸探针（notes.txt 会被 delete 探针删掉）
+    [path.join(out, 'readme.txt'), Buffer.from('说明内容', 'utf8')],
     [path.join(sub, 'a.png'), PNG_1X1],
     [path.join(input, '素材.png'), PNG_1X1],
     [path.join(input, '说明.txt'), Buffer.from('说明内容', 'utf8')],
+    // LLM 配置夹具：假密钥（形状真、值必假）——密钥闸与掩码判据都吃它，不打公网
+    [path.join(dataDir, 'configs', 'llm_config.json'),
+      Buffer.from(JSON.stringify({ api_key: 'sk-test1234567890abcd' }), 'utf8')],
   ]
   for (const [p, buf] of files) fs.writeFileSync(p, buf)
   for (const [p] of files) fs.utimesSync(p, FIXED_MTIME, FIXED_MTIME)
@@ -376,10 +382,11 @@ const PROBES = [
   { name: 'media-asset-mode-missing', method: 'GET', path: '/studio/media/asset?id=output/样本.png', mode: 'strict' },
   { name: 'media-asset-bad-id', method: 'GET', path: '/studio/media/asset?id=bogus/x&mode=file', mode: 'strict' },
   { name: 'cloud-status', method: 'GET', path: '/studio/cloud/status', mode: 'strict' },
-  // 云端网络腿批次 5 才接：参照栈打真云端，Node 栈按「缓存为准」显式报 offline —— 按预期差异记账。
-  { name: 'cloud-list', method: 'GET', path: '/studio/media/list?id=cloud', mode: 'status', expected: true },
-  { name: 'prompts-mirror', method: 'POST', path: '/studio/prompts/mirror', body: {}, mode: 'status', expected: true },
-  { name: 'cloud-refresh', method: 'POST', path: '/studio/cloud/refresh', body: {}, mode: 'status', expected: true },
+  // 云端网络腿批次 5 已接：两栈都打真云端 —— 有网同拿一份索引（严格对），
+  // 没网同走回落/显式 offline（也严格对）。镜像/刷新两发重（逐文件下载），只记账。
+  { name: 'cloud-list', method: 'GET', path: '/studio/media/list?id=cloud', mode: 'strict' },
+  { name: 'prompts-mirror', method: 'POST', path: '/studio/prompts/mirror', body: {}, mode: 'status', expected: true, timeoutMs: 120_000 },
+  { name: 'cloud-refresh', method: 'POST', path: '/studio/cloud/refresh', body: {}, mode: 'status', expected: true, timeoutMs: 120_000 },
   // 变动探针放最后（take 复制进 input、delete 删 notes.txt）：上面的只读探针都跑完了。
   {
     name: 'media-take', method: 'POST', path: '/studio/media/take',
@@ -387,6 +394,14 @@ const PROBES = [
     deviation: ['modified'], // 复制时刻是那一发的 now
   },
   { name: 'media-delete', method: 'POST', path: '/studio/media/delete', body: { id: 'output/notes.txt' }, mode: 'strict' },
+  // 批 5：LLM 链（假密钥夹具在位 → 掩码 / 闸门 / 校验全是确定性的，不打公网）
+  { name: 'llm-config-get', method: 'GET', path: '/studio/llm/config', mode: 'strict' },
+  { name: 'llm-config-post-temp', method: 'POST', path: '/studio/llm/config', body: { temperature: 99 }, mode: 'strict' },
+  { name: 'llm-config-post-unknown', method: 'POST', path: '/studio/llm/config', body: { evil: 1 }, mode: 'strict' },
+  { name: 'llm-stream-task-unknown', method: 'POST', path: '/studio/llm/stream', body: { task: 'bogus' }, mode: 'strict' },
+  { name: 'llm-reverse-bad-id', method: 'POST', path: '/studio/llm/reverse', body: { id: 'bogus' }, mode: 'strict' },
+  { name: 'llm-reverse-type', method: 'POST', path: '/studio/llm/reverse', body: { id: 'output/readme.txt' }, mode: 'strict' },
+  { name: 'llm-reverse-video-type', method: 'POST', path: '/studio/llm/reverse-video', body: { id: 'output/readme.txt' }, mode: 'strict' },
   {
     name: 'caps', method: 'GET', path: '/studio/caps', mode: 'strict',
     // frames_grid_note / nodes_unsupported 只在「引擎就绪档」出现：参照栈探针时刻的
@@ -421,8 +436,8 @@ async function runProbe(probe, refBase, nodeBase, normalize) {
   let refRes
   let nodeRes
   try {
-    refRes = await fetchJson(refBase, probe.method, probe.path, probe.body)
-    nodeRes = await fetchJson(nodeBase, probe.method, probe.path, probe.body)
+    refRes = await fetchJson(refBase, probe.method, probe.path, probe.body, probe.timeoutMs)
+    nodeRes = await fetchJson(nodeBase, probe.method, probe.path, probe.body, probe.timeoutMs)
   } catch (exc) {
     // 单发探针自身炸了（连接断 / 超时）：记账为 probe-error，不炸整场台架
     return {

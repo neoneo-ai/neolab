@@ -11,6 +11,7 @@ import { buildCaps } from '../core/caps.ts'
 import { cloudStatusPayload } from '../core/cloud.ts'
 import { statusPayload } from '../core/startup.ts'
 import { engineVersion } from '../core/engine_version.ts'
+import { isReady as llmReady } from '../core/llm.ts'
 
 export const infoPlugin = {
   name: 'studio-info',
@@ -30,7 +31,7 @@ export const infoPlugin = {
 
     // 能力闸门单独一条：前端启动时先取这张表，再决定各页出不出控件。
     svc.http.get('/studio/caps', (_req, reply) => {
-      sendJson(reply, buildCaps(null, false))
+      sendJson(reply, buildCaps(null, llmReady()))
     })
 
     svc.http.get('/studio/info', async (_req, reply) => {
@@ -64,7 +65,7 @@ export const infoPlugin = {
         engine_unavailable: progress.engine_unavailable,
         engine_state: progress.state,
         engine_stage: progress.stage,
-        caps: buildCaps(null, false),
+        caps: buildCaps(null, llmReady()),
       })
     })
   },

@@ -26,6 +26,15 @@ describe('prompt_mirror（参照实现 prompt_mirror.py 的判据镜像）', () 
     process.env.NEO_STUDIO_DATA = tmp
     paths.resetPathCache()
     paths.ensureDirs()
+    // 进程内主索引新鲜度是模块级的：用例之间必须清，否则上一发的索引会顶掉新写的缓存
+    cloud.resetCloudState()
+    // 云端地址钉死端口：镜像同步的取件腿真跑，判据全走「缓存为准 / 显式 offline」，不打公网
+    fs.mkdirSync(paths.configsDir(), { recursive: true })
+    fs.writeFileSync(path.join(paths.configsDir(), 'oss_presets.json'), JSON.stringify({
+      enabled: true,
+      index_url: 'http://127.0.0.1:1/index.json',
+      base_url: 'http://127.0.0.1:1',
+    }), 'utf8')
   })
 
   afterEach(() => {

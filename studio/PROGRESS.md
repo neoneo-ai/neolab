@@ -30,7 +30,14 @@
   会话密钥、归一时整枚剥掉；info 的 cloud 子树按偏差记账；夹具 mtime 钉死消秒级竞态。
   vitest 246/246、parity 65/72 对齐 + 0 意外（预期 7 = 引擎 4 + 云端网络腿 3）、
   smoke 参照栈 0 失败）
-- [ ] 批 5 重 I/O（llm / stream / cloud 网络腿 / **model_hub** —— model_hub 原计划批次漏列，归这里）
+- [x] 批 5a 重 I/O · 云端网络腿 + llm 链（cloud 的「缓存为准」桩换成真取件：原子下载 +
+  体积封顶 + 进程内新鲜度窗 + 离线回落；llm 全量：配置写侧逐键校验 / 密钥掩码只进不出 /
+  本机端点不吃密钥 / 模型列表三候选按序试 / SSE 流式（thinking+content+meta）帧格式逐字 /
+  图片反推旁车缓存（语言+帧数标记）/ 视频取帧 ffmpeg image2pipe+FFD9 切分 /
+  caps.features.llm 接上配置；代理走 undici ProxyAgent 每请求一枚。stream.py（SSE 作业事件）
+  依赖 engine_link 轮询，归批 7。vitest 284/284、parity 75/79 对齐 + 0 意外（预期 4 = 引擎四发）、
+  cloud-list 对真云端严格对齐；抓出一处真忠实 bug：listModels 的 `??` 放空串过去，参照是 `or`）
+- [ ] 批 5b 下载中心（**model_hub** 935 行 —— 原计划批次漏列，归这里）
 - [ ] 批 6 边界（pairing / handoff / startup / auth / launcher 口径）
 - [ ] 批 7 引擎链（engine_link 子进程 + /engine/* 代理；届时摘掉 parity 台架的 expected 标记）
 - [ ] 阶段 2 切换（Tauri sidecar 切 node + Python 栈退役 + 打包）

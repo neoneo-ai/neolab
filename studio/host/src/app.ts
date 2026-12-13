@@ -24,6 +24,7 @@ import { promptsPlugin } from './plugins/prompts.ts'
 import { mediaPlugin } from './plugins/media.ts'
 import { cloudPlugin } from './plugins/cloud.ts'
 import { promptMirrorPlugin } from './plugins/prompt_mirror.ts'
+import { llmPlugin } from './plugins/llm.ts'
 import { markStaleActive } from './core/task_center.ts'
 import * as paths from './core/paths.ts'
 
@@ -56,6 +57,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(mediaPlugin),
     root.plugin(cloudPlugin),
     root.plugin(promptMirrorPlugin),
+    root.plugin(llmPlugin),
     root.plugin(engineGatePlugin),
     root.plugin(staticPlugin),
   ]

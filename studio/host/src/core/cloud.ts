@@ -429,28 +429,126 @@ export function errorShape(exc: unknown): ErrorShape {
   return fail(`云端素材读取失败：${exc instanceof Error ? exc.constructor.name : 'Error'}: ${String(exc)}`, 500, 'cloud_read_failed')
 }
 
-// ---------------- 网络腿（批次 5 接真取件；批次 4 = 「缓存为准」语义） ----------------
+// ---------------- 网络腿（批次 5 接真取件） ----------------
 //
-// 参照实现的这几条是「打云端 → 失败回落缓存 → 没缓存才显式报错」。批次 4 先把
-// **离线回落分支**原样立住：有缓存与参照逐位一致；没缓存显式报 cloud_offline /
-// cloud_download_failed（参照断网时的同一枚码），不假装「暂无数据」。
-// 批次 5 把取件腿接进来后，这里的分支形状不用动。
+// 参照实现的口径：索引按需缓存（新鲜度只记进程内）、文件按需单发下载、
+// 云端挂了回落缓存、连缓存都没有才显式报错 —— 不空转，也不假装「暂无数据」。
+// 下载一律 `.tmp` 落全再换名，半份文件不会留在缓存根里。
 
-/** 主索引：批次 4 = 只读缓存那份；没缓存显式报 offline（参照断网分支同码同形）。 */
-export async function mainIndex(_force = false): Promise<Record<string, unknown>> {
+export const INDEX_TIMEOUT = 30
+export const FILE_TIMEOUT = 180
+export const FILE_BYTES_MAX = 200 * 1024 * 1024
+
+/** 进程内的主索引新鲜度：缓存文件是跨重启的底座，这一层只挡「同一会话里反复打云端」。 */
+const cloudState: { fetchedAt: number; index: Record<string, unknown> | null } = { fetchedAt: 0, index: null }
+
+/** 清进程内新鲜度（测试与强制刷新用）。 */
+export function resetCloudState(): void {
+  cloudState.fetchedAt = 0
+  cloudState.index = null
+}
+
+/** 一发 GET JSON：非 200 与坏 JSON 都显式报码（参照实现 _fetch_json 同口径）。 */
+async function fetchJson(url: string, timeoutSec = INDEX_TIMEOUT): Promise<Record<string, unknown>> {
+  let res: Response
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(timeoutSec * 1000) })
+  } catch (exc) {
+    throw new CloudError('cloud_offline', `云端索引取不到：${String(exc)}`)
+  }
+  if (res.status !== 200) {
+    throw new CloudError('cloud_index_status', `云端索引返回 HTTP ${res.status}`)
+  }
+  let data: unknown
+  try {
+    data = JSON.parse(await res.text())
+  } catch (exc) {
+    throw new CloudError('cloud_index_invalid', `云端索引不是 JSON：${String(exc)}`)
+  }
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new CloudError('cloud_index_invalid', '云端索引顶层不是对象')
+  }
+  return data as Record<string, unknown>
+}
+
+/**
+ * 单文件原子下载：`.tmp` 落全再换名，体积封顶 200MB（超了当场收摊）。
+ * 流式落盘不整份进内存 —— 预览小片与素体都不是小文件。
+ */
+async function fetchFile(url: string, dest: string, timeoutSec = FILE_TIMEOUT): Promise<string> {
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  const tmp = `${dest}.tmp`
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutSec * 1000) })
+    if (res.status !== 200) {
+      throw new CloudError('cloud_download_status', `云端文件返回 HTTP ${res.status}`)
+    }
+    if (!res.body) throw new CloudError('cloud_download_failed', '云端文件没有响应体')
+    const { Readable } = await import('node:stream')
+    const { Transform } = await import('node:stream')
+    const { pipeline } = await import('node:stream/promises')
+    let got = 0
+    const counter = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        got += chunk.length
+        if (got > FILE_BYTES_MAX) {
+          cb(new CloudError('cloud_download_too_large',
+            `云端文件超过 ${FILE_BYTES_MAX / (1024 * 1024)}MB 上限`))
+          return
+        }
+        cb(null, chunk)
+      },
+    })
+    await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), counter,
+      fs.createWriteStream(tmp))
+    fs.renameSync(tmp, dest)
+  } catch (exc) {
+    try {
+      fs.unlinkSync(tmp)
+    } catch {
+      /* tmp 本来就不在 */
+    }
+    throw exc
+  }
+  return dest
+}
+
+/**
+ * 主索引：新鲜期内存 → 打云端 → 云端挂了回落缓存 → 没缓存才显式报错。
+ * 新鲜度只记进程内（sync_interval_hours）：重启后第一发请求会打云端（主索引 9KB），
+ * 打不动就用缓存那份，缓存也没有就是 cloud_offline。
+ */
+export async function mainIndex(force = false): Promise<Record<string, unknown>> {
   const cfg = cloudConfig()
   if (!cfg.enabled || !cfg.index_url) {
     throw new CloudError('cloud_disabled', '云端素材根未启用（configs/oss_presets.json）')
   }
-  const cached = mainIndexCached()
-  if (!cached) {
-    throw new CloudError('cloud_offline', '云端索引取不到且本地无缓存：网络腿未接入（批次 5）')
+  const windowSec = fsutil.num(cfg.sync_interval_hours, 24) * 3600
+  if (!force && cloudState.index !== null
+    && (Date.now() / 1000 - cloudState.fetchedAt) < windowSec) {
+    return cloudState.index
   }
-  return cached
+  try {
+    const index = await fetchJson(String(cfg.index_url))
+    fsutil.writeJsonAtomic(indexCachePath(), index)
+    cloudState.index = index
+    cloudState.fetchedAt = Date.now() / 1000
+    return index
+  } catch (exc) {
+    const cached = mainIndexCached()
+    if (!cached) {
+      throw new CloudError('cloud_offline', `云端索引取不到且本地无缓存：${String(exc)}`)
+    }
+    console.warn(`[cloud] index fetch failed, falling back to cache: ${String(exc)}`)
+    cloudState.index = cached
+    cloudState.fetchedAt = Date.now() / 1000
+    return cached
+  }
 }
 
-/** 目录索引：rev 与主索引一致就用缓存；批次 4 没缓存 / 取不到新 rev 都显式报。 */
-export async function dirIndex(name: string, _force = false): Promise<Record<string, unknown>> {
+/** 目录索引：缓存里那份的 rev 与主索引一致就用缓存，不一致才重取；取不到回落缓存。 */
+export async function dirIndex(name: string, force = false): Promise<Record<string, unknown>> {
+  const cfg = cloudConfig()
   const index = await mainIndex()
   const entry = dirEntry(index, name)
   if (!Object.keys(entry).length) {
@@ -458,32 +556,56 @@ export async function dirIndex(name: string, _force = false): Promise<Record<str
   }
   const cached = fsutil.readJson(dirIndexPath(name), 'cloud dir index')
   const rev = revOf(entry)
-  if (cached && rev && String(cached.rev ?? '') === rev) return cached
-  if (!cached) {
-    throw new CloudError('cloud_offline',
-      `云端目录索引取不到且本地无缓存：${name}（网络腿未接入（批次 5））`)
+  if (cached && !force && rev && String(cached.rev ?? '') === rev) {
+    return cached
   }
-  // rev 不一致但网络腿未接入：参照实现回落缓存那份（镜像侧据此拒删，口径不断）
-  return cached
+  const target = String(entry.index ?? `${name}/${INDEX_FILENAME}`)
+  try {
+    const data = await fetchJson(urlFor(cfg, target))
+    data.rev = rev
+    if (!('name' in data)) data.name = name
+    fsutil.writeJsonAtomic(dirIndexPath(name), data)
+    return data
+  } catch (exc) {
+    if (!cached) {
+      throw new CloudError('cloud_offline', `云端目录索引取不到且本地无缓存：${name}（${String(exc)}）`)
+    }
+    console.warn(`[cloud] dir index fetch failed for ${name}, falling back: ${String(exc)}`)
+    return cached
+  }
 }
 
-/** 云端原文件：已缓存直接给；没缓存显式报下载失败（坐标校验先走，与参照同序）。 */
+/** 把一份云端原文件取到本地缓存（已缓存直接给）；落点走 inside 挡穿越。 */
 export async function ensureFile(name: string, filename: string): Promise<string> {
+  const cfg = cloudConfig()
   const hit = cachedFile(name, filename)
   if (hit) return hit
-  // 落点先算：坐标不安全的显式 cloud_path_forbidden（参照实现 _inside 在前、取件在后）
-  inside(cloudDir(), `${name}/${filename}`)
-  throw new CloudError('cloud_download_failed', '云端文件下载失败：网络腿未接入（批次 5）')
+  const dest = inside(cloudDir(), `${name}/${filename}`)
+  try {
+    await fetchFile(urlFor(cfg, `${name}/${filename}`), dest)
+  } catch (exc) {
+    throw new CloudError('cloud_download_failed', `云端文件下载失败：${String(exc)}`)
+  }
+  return dest
 }
 
-/** 云端缩略图：已缓存直接给；没缓存显式报下载失败。 */
+/** 把一份云端缩略图取到本地缓存（已缓存直接给）。 */
 export async function ensureThumb(thumbRel: string, rev = ''): Promise<string> {
+  const cfg = cloudConfig()
   const cache = thumbPath(thumbRel, rev)
   if (isFile(cache)) return cache
-  throw new CloudError('cloud_download_failed', '云端缩略图下载失败：网络腿未接入（批次 5）')
+  try {
+    await fetchFile(urlFor(cfg, thumbRel), cache)
+  } catch (exc) {
+    throw new CloudError('cloud_download_failed', `云端缩略图下载失败：${String(exc)}`)
+  }
+  return cache
 }
 
-/** 云端预览小片：已缓存直接给；云端关了先显式报未启用（与参照同序）。 */
+/**
+ * 把一份云端预览小片取到本地缓存（已缓存直接给）。
+ * 云端关了就不联网：显式说未启用（与 mainIndex 同一口径），不拿默认 base_url 去撞公网。
+ */
 export async function ensurePreview(previewRel: string, rev = ''): Promise<string> {
   const cache = previewPath(previewRel, rev)
   if (isFile(cache)) return cache
@@ -491,5 +613,10 @@ export async function ensurePreview(previewRel: string, rev = ''): Promise<strin
   if (!cfg.enabled) {
     throw new CloudError('cloud_disabled', '云端素材根未启用（configs/oss_presets.json）')
   }
-  throw new CloudError('cloud_download_failed', '云端预览下载失败：网络腿未接入（批次 5）')
+  try {
+    await fetchFile(urlFor(cfg, previewRel), cache)
+  } catch (exc) {
+    throw new CloudError('cloud_download_failed', `云端预览下载失败：${String(exc)}`)
+  }
+  return cache
 }

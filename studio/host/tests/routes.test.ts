@@ -525,13 +525,74 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(res.json()).toMatchObject({ success: true, enabled: true, index_cached: false, dirs: 0 })
   })
 
-  it('镜像 / 刷新：没缓存显式 cloud_offline（批次 5 接网络腿前就是这个口径）', async () => {
+  it('镜像 / 刷新：云端配置钉死端口后打不通 → 显式 cloud_offline（单元测试不碰公网）', async () => {
+    fs.writeFileSync(path.join(paths.configsDir(), 'oss_presets.json'),
+      JSON.stringify({ enabled: true, index_url: 'http://127.0.0.1:1/index.json' }), 'utf8')
     const mirror = await inject('POST', '/studio/prompts/mirror', {})
     expect(mirror.statusCode).toBe(503)
     expect(mirror.json().code).toBe('cloud_offline')
     const refresh = await inject('POST', '/studio/cloud/refresh', {})
     expect(refresh.statusCode).toBe(503)
     expect(refresh.json().code).toBe('cloud_offline')
+  })
+
+  // ---------------- 批 5：LLM 链 ----------------
+
+  it('GET /studio/llm/config：出厂默认 + 密钥掩码形', async () => {
+    const res = await inject('GET', '/studio/llm/config')
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.success).toBe(true)
+    expect(body.provider).toBe('deepseek')
+    expect(body.base_url).toBe('https://api.deepseek.com/v1')
+    expect('api_key' in body).toBe(false) // 密钥只进不出
+    expect(body.api_key_masked).toBe('')
+    expect(body.api_key_set).toBe(false)
+    expect(body.providers).toHaveLength(8)
+    expect(body.limits).toMatchObject({ prompt_chars: 8000, timeout_max: 600 })
+  })
+
+  it('POST /studio/llm/config：越界夹区间 + 未知键显式拒', async () => {
+    const clamped = await inject('POST', '/studio/llm/config', { temperature: 99 })
+    expect(clamped.statusCode).toBe(200)
+    expect(clamped.json().config.temperature).toBe(2)
+    const unknown = await inject('POST', '/studio/llm/config', { evil: 1 })
+    expect(unknown.statusCode).toBe(400)
+    expect(unknown.json()).toEqual({
+      success: false, code: 'llm_config_field_unknown', error: '不支持的配置项：evil',
+    })
+  })
+
+  it('POST /studio/llm/test：没密钥 → 409 llm_key_missing（不发网络请求）', async () => {
+    const res = await inject('POST', '/studio/llm/test', {})
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toEqual({
+      success: false, code: 'llm_key_missing',
+      error: '未配置 LLM 密钥：设置 → 模型（LLM）里填接口地址与密钥',
+    })
+  })
+
+  it('POST /studio/llm/stream：任务不认识与没密钥都在开流之前给错误码', async () => {
+    const bogus = await inject('POST', '/studio/llm/stream', { task: 'bogus' })
+    expect(bogus.statusCode).toBe(400)
+    expect(bogus.json().code).toBe('llm_task_unknown')
+    const noKey = await inject('POST', '/studio/llm/stream', { task: 'chat', prompt: 'x' })
+    expect(noKey.statusCode).toBe(409)
+    expect(noKey.json().code).toBe('llm_key_missing')
+  })
+
+  it('POST /studio/llm/reverse：密钥闸在素材解析之前（没密钥连旁车缓存都不给吃）', async () => {
+    const res = await inject('POST', '/studio/llm/reverse', { id: 'bogus' })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().code).toBe('llm_key_missing')
+  })
+
+  it('caps.features.llm 接上配置：本机档一配就绪就 true', async () => {
+    const before = await inject('GET', '/studio/caps')
+    expect(before.json().features.llm).toBe(false)
+    await inject('POST', '/studio/llm/config', { provider: 'lmstudio', base_url: 'http://127.0.0.1:1234/v1' })
+    const after = await inject('GET', '/studio/caps')
+    expect(after.json().features.llm).toBe(true)
   })
 
   it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
