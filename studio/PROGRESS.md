@@ -86,6 +86,9 @@
 - [x] 破图事故修复（Fastify async handler + `reply.send(stream)` 空响应体）：sendFile 改
   `writeHead` + pipe `reply.raw`；routes.test 新增真闸判据（inject 实测复现该 bug）。
   vitest 338/338；用户贴的两条破图链接实测全愈。**运行中的旧 dist 实例需重启才见效。**
+- [ ] 阶段 3（dsh/agent = MCP server）：**设计稿已落档**（`studio/docs/phase3-agent-design.md`），
+  未开工——MCP = 稳定契约、dsh 只当客户端（studio 依赖图不进 dsh）；传输 / 工具面分批（只读→生成→写闸）/
+  审计 / 开放问题四则全在文档；3.1 开工前待用户拍板开放问题。
 ---
 ## 2026-12-13 · 破图事故：Fastify async handler 里 `reply.send(stream)` 回空响应体 —— sendFile 改 writeHead + pipe
 

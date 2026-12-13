@@ -1,0 +1,135 @@
+# 阶段 3 设计：dsh/agent 接入（MCP server 起步）
+
+> 状态：**设计稿，未开工**。锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、明说破坏兼容；
+> 产品架构不押注它`，推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，让 agent 能驱动 studio 全部能力」）。
+> 参照端曾有 `/neo_mcp/*`、`/neo_agent/*` 两组路由（迁移时砍掉，见 migration-plan 砍单）——
+> 本设计**不复活旧路由**，走新插件形态。
+
+## 1. 定位与不变量
+
+- **MCP = 稳定契约；dsh 只是客户端之一。** studio 依赖图里永远不进 dsh 系包
+  （dsh developer preview、明说破坏兼容）；dsh、Kilo、Claude、自研客户端一律经 MCP 进来。
+  这样 dsh 怎么破坏兼容都伤不到产品架构——伤到的只是它自己的客户端代码。
+- **工具 = 与 HTTP 路由同一份 core 服务的薄壳。** 不造第二份能力实现：MCP 工具与 `/studio/*`、
+  `/engine/*` 路由调同一批 core 模块（media / prompts / recipes / canvas / task_center / engine 缝），
+  出口错误码与能力位口径逐字同源（仓库纪律：不静默降级）。
+- **继承阶段 2 的边界**：引擎留 Python（HTTP 缝不动）；web 前端阶段 3 零改动；
+  内核 Cordis + 薄缝层（`ctx.studio.*`）不动。
+- **agent 不越引擎权威**：家族 / 量化 / 词表 / 能力位仍以引擎 manifest 与 `caps` 为准；
+  工具只转发与校验形状，不替引擎做决定。
+
+## 2. 接入形态
+
+### 2.1 宿主内嵌 MCP server（3.1 主体）
+
+- **传输**：MCP **Streamable HTTP**，挂现有 Fastify 实例，路径 `/mcp`。
+  理由：studio 是常驻服务；agent 与服务同进程共享 core 服务（零重复实现）；
+  鉴权闸门 / 审计 / 503 策略全部复用现成件；不新增进程生命周期。
+- **SDK**：`@modelcontextprotocol/sdk`（npm latest 1.32.2，活跃），钉版 + `package-lock`。
+  `StreamableHTTPServerTransport` 经 `req.raw` / `res.raw` 适配 Fastify；
+  **若 3.1 实测 SDK 传输与 Fastify 不贴合 → 退路 = 同进程另起 loopback 端口**，
+  决策落本文档与 PROGRESS（二选一，不骑墙）。
+- **鉴权**：`kernel/studio.ts` 的 `API_PATHS` 增 `'/mcp/'`——非回环对端必须带 token
+  （与 UI 同一道闸）；回环直连免 token（与 UI 同口径：本机任何标签页 / 进程本就免 token，
+  agent 场景多为同机同用户，风险面不新增）。
+- **stdio shim（3.4 可选）**：只讲 stdio 的客户端经 `scripts/agent-shim.mjs`（stdio↔HTTP 桥）
+  接进来；不进 3.1。
+
+### 2.2 不做什么
+
+- 不做多用户 / 远程 agent 场景（loopback + token 就是边界）。
+- 不让 agent 驱动引擎内部参数（越 manifest 词表 = 引擎显式拒，码原样回给 agent）。
+- 不复活 `/neo_mcp/*`、`/neo_agent/*` 旧路由形状。
+
+## 3. 工具面（分批）
+
+原则：每个工具 = 名称 + 输入 schema + handler（只调 `ctx.studio.*` 与 core 模块）；
+输出与对应 HTTP 路由**同构**（契约测试见 §5）。
+
+### 3.1 只读（第一批）
+
+| 工具 | 对应路由 / core | 说明 |
+| --- | --- | --- |
+| `studio_media_list` | `/studio/media/list` + `media.ts` | 根 / 目录 / 分页 / kind 视图 |
+| `studio_media_text` | `/studio/media/asset?mode=text` | 文本素材（提示词 / 配方原文） |
+| `studio_prompts_list` / `studio_prompts_load` | `/studio/prompts/*` | 池清单 / 取正文 |
+| `studio_recipes_list` | `/studio/recipes/list` | 配方清单 |
+| `studio_canvas_list` / `studio_canvas_get` | `/studio/canvas/*` | 工程清单 / 单份形状 |
+| `studio_tasks_list` | `/studio/tasks` | 队列 + 历史 |
+| `studio_info` / `studio_caps` | `/studio/info`、`/studio/caps` | 引擎状态 + 能力位（agent 自检入口） |
+| `studio_models_list` | `/studio/models` | 模型库清单 |
+| `studio_settings_get` | `/studio/settings`（**只读子集**） | 不含密钥位；密钥只进不出同口径 |
+
+### 3.2 生成与作业（第二批）
+
+| 工具 | 对应 | 说明 |
+| --- | --- | --- |
+| `studio_gen_image` / `studio_gen_video` | `/engine/image/generate`、`/engine/video/generate` 同一条转发路径 | 提交即回 job id（`--detach` 语义）；引擎 503 闸门同口径 |
+| `studio_job_get` / `studio_job_events` | `/engine/jobs/{id}`、SSE 事件流 | 轮询或 SSE 二选一由客户端定 |
+| `studio_job_cancel` | `/engine/jobs/{id}/cancel` | 步间生效，码原样回 |
+
+实现纪律：转发逻辑若仍住在 `plugins/engine_proxy.ts` 里，3.2 先把它抽成 core 助手再挂工具——
+**路由与工具共用一份转发代码**，不抄第二份。
+
+### 3.3 写操作（第三批，总闸控着）
+
+| 工具 | 对应 | 额外闸 |
+| --- | --- | --- |
+| `studio_prompts_save` / `studio_prompts_delete` | `/studio/prompts/*` | `agent_writes` |
+| `studio_recipes_save` / `studio_recipes_delete` | `/studio/recipes/*` | `agent_writes` |
+| `studio_canvas_place` / `studio_canvas_add_node` | `/studio/canvas/*` | `agent_writes` |
+| `studio_media_take` | `/studio/media/take` | `agent_writes` |
+| `studio_media_delete` | `/studio/media/delete` | `agent_writes` + 审计前后快照 |
+| `studio_media_upload` | `/engine/uploads` | `agent_writes` + 体积闸同路由 |
+
+- **`agent_writes` 设置键**（默认 `false`）：3.3 全部工具的总闸；进 `settings.ts` 白名单，
+  热生效（每请求读，不进 RESTART_KEYS）。关闭时写工具显式回 `agent_writes_disabled`，不静默。
+- 明确**不暴露**：`settings.update`（重启族键 = 用户决定）、model_hub 取件（大下载、人来）、
+  pairing 令牌发放（安全敏感）、云端只读根之外的云端写。
+
+## 4. 安全与审计
+
+- **审计**：每次工具调用（名称 / 参数摘要 / 结果码 / 耗时）追加 `<数据根>/logs/agent-audit.jsonl`；
+  写操作记 before/after 快照。审计失败只 warn，不把工具带崩（task_center 同口径）。
+- **错误码同源**：工具失败回与 HTTP 路由逐字相同的 `{code, message}` 形状（agent 侧可程序化分支）。
+- **密钥只进不出**：任何工具输出不含 LLM / hub 密钥位（现有路由口径）。
+- **审计查看**：3.4 可选设置页「Agent」卡（写闸开关 + 审计入口）；阶段 3 主体不做 UI。
+
+## 5. 分期与验收判据
+
+| 期 | 内容 | 判据 |
+| --- | --- | --- |
+| 3.1 | 传输 + 鉴权 + 只读工具 | vitest（SDK 客户端直驱工具 + `inject` 路由对照）；`scripts/smoke_agent.py`（stdlib 讲 JSON-RPC：initialize → tools/list → tools/call，只读工具输出与 `/studio/*` 路由逐字对照）；PROGRESS + 本文档回填传输决策 |
+| 3.2 | 生成 / 作业 / 取消 | 同上 + GPU 腿判据手动 `--gpu`（自动冒烟不占 GPU，m9 同口径） |
+| 3.3 | 写工具 + `agent_writes` 闸 + 审计 | 闸关闭态显式码判据 + 审计落盘判据 + 删除前后快照判据 |
+| 3.4（可选） | 设置页 Agent 卡 + stdio shim | 视 3.3 出口用户反馈定 |
+
+**共同出口判据（阶段 3 的「parity」精神）**：同一输入下，工具输出与对应 HTTP 路由输出
+结构 / 错误码 / 能力位逐字一致——契约测试进 `host/tests/agent_tools.test.ts`。
+
+## 6. 架构落点
+
+- `host/src/core/agent_tools.ts`：工具注册表（name → schema → handler）+ 审计落盘；
+  handler 只调 core 服务与引擎缝。
+- `host/src/plugins/mcp.ts`：`inject: ["studio"]`；把 SDK 传输适配到 `svc.http`；从注册表挂工具。
+- `kernel/studio.ts`：`API_PATHS` 增 `'/mcp/'`。
+- `core/settings.ts`：`agent_writes` 键（白名单 + 校验 + `current()` 透出）。
+- `kernel/seam.ts` / `kernel/cordis.ts`：零改动（`ctx.studio.*` 够用，不造第二份缝）。
+- 依赖：`@modelcontextprotocol/sdk` 钉版进 `host/package.json` + lock（约束文件不涉及——纯 TS 依赖）。
+
+## 7. 风险
+
+| 风险 | 处置 |
+| --- | --- |
+| dsh 破坏兼容 | 只是客户端；studio 不 import 它（§1） |
+| MCP SDK 演进 / API 不稳 | 钉版 + 传输适配层是唯一接触面（与 Cordis 缝层同一思路） |
+| SDK 传输与 Fastify 不贴合 | 退路 = 同进程独立 loopback 端口（3.1 实测后定夺并落档） |
+| agent 误操作 | `agent_writes` 总闸 + 审计 + 显式码（不静默降级纪律） |
+| 工具面与路由面漂移 | 契约测试（同输入对照）+ 「转发逻辑共用一份代码」纪律 |
+
+## 8. 开放问题（待用户拍板，不阻塞 3.1）
+
+1. 写闸粒度：单一 `agent_writes` 总闸 vs 逐工具白名单？（设计稿取总闸，理由：简单、显式、可审计）
+2. 生成工具默认语义：提交即回（detach）vs 等终态？（设计稿取 detach + `studio_job_get` 复查）
+3. 审计文件：单文件追加 vs 按日切？（设计稿取单文件追加，体量小、判据简单）
+4. 3.4（设置卡 / stdio shim）进阶段 3 还是延后？（设计稿倾向延后，看 3.3 出口反馈）
