@@ -42,7 +42,29 @@ export function sendJson(reply: FastifyReply, payload: unknown, status = 200): v
  * 出文件（`_file_response` 同口径）：内容类型 + 缓存头 + 单发 Range（视频拖动要 206）。
  * **流式**出盘（参照实现 FileResponse 同族语义）：产物视频 / GLB 是 MB 级，整文件缓冲
  * 进内存再发会把事件循环钉住整个读取过程 —— 这里一律 createReadStream。
+ *
+ * **不走 `reply.send(stream)`**：Fastify 实测（2026-12-13 破图事故）—— **async handler 里
+ * `send(stream)` 回空响应体（content-length: 0）**，sync handler 同代码满字节；素材路由全是
+ * async handler，当时整页破图。改 `writeHead` + 直接 pipe 到 `reply.raw`，出盘形状与 handler
+ * 同步/异步无关（pose / 静态那几条 sync 链同走这个出口，形状不变）。
  */
+function streamRaw(
+  reply: FastifyReply,
+  status: number,
+  headers: Record<string, string | number>,
+  stream: fs.ReadStream,
+): void {
+  reply.raw.writeHead(status, headers)
+  if (reply.request.method === 'HEAD') {
+    // HEAD 不许带体：写头就收（流拆掉，别白读盘）
+    stream.destroy()
+    reply.raw.end()
+    return
+  }
+  stream.on('error', () => { reply.raw.destroy() })
+  stream.pipe(reply.raw)
+}
+
 export function sendFile(
   reply: FastifyReply,
   target: string,
@@ -50,9 +72,12 @@ export function sendFile(
   cacheControl = 'no-store',
 ): void {
   const stat = fs.statSync(target)
-  reply.header('Cache-Control', cacheControl)
-    .header('Accept-Ranges', 'bytes')
-    .header('Last-Modified', new Date(stat.mtimeMs).toUTCString())
+  const base: Record<string, string | number> = {
+    'Cache-Control': cacheControl,
+    'Accept-Ranges': 'bytes',
+    'Last-Modified': new Date(stat.mtimeMs).toUTCString(),
+    'Content-Type': ctype,
+  }
   const range = reply.request.headers.range
   const m = typeof range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null
   if (m && (m[1] || m[2])) {
@@ -64,14 +89,14 @@ export function sendFile(
       return
     }
     const clampedEnd = Math.min(end, stat.size - 1)
-    reply.status(206)
-      .header('Content-Range', `bytes ${start}-${clampedEnd}/${stat.size}`)
-      .header('Content-Length', clampedEnd - start + 1)
-      .type(ctype)
-      .send(fs.createReadStream(target, { start, end: clampedEnd }))
+    streamRaw(reply, 206, {
+      ...base,
+      'Content-Range': `bytes ${start}-${clampedEnd}/${stat.size}`,
+      'Content-Length': clampedEnd - start + 1,
+    }, fs.createReadStream(target, { start, end: clampedEnd }))
     return
   }
-  reply.type(ctype).header('Content-Length', stat.size).send(fs.createReadStream(target))
+  streamRaw(reply, 200, { ...base, 'Content-Length': stat.size }, fs.createReadStream(target))
 }
 
 /**

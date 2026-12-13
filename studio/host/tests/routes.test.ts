@@ -514,6 +514,29 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(badId.json().code).toBe('media_id_invalid')
   })
 
+  it('GET /studio/media/asset mode=file：async handler 下流式出盘满字节（破图事故回归判据）', async () => {
+    // Fastify 实测（2026-12-13）：async handler 里 reply.send(stream) 回空响应体
+    // （content-length: 0），sync handler 同代码满字节 —— 素材路由全是 async handler，
+    // 整页破图就是它。sendFile 改 writeHead + pipe reply.raw 后，这一条钉死「满字节 +
+    // 内容类型 + Range 单发」三件事；若有人把 sendFile 改回 reply.send(stream)，这里先红。
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    fs.writeFileSync(path.join(paths.outRoot(), 'stream.png'), PNG_1X1)
+    const res = await inject('GET', '/studio/media/asset?id=output/stream.png&mode=file')
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toBe('image/png')
+    expect(res.rawPayload.length).toBe(PNG_1X1.length)
+    expect(Buffer.compare(res.rawPayload, PNG_1X1)).toBe(0)
+    const ranged = await host!.studio.http.app.inject({
+      method: 'GET',
+      url: '/studio/media/asset?id=output/stream.png&mode=file',
+      headers: { range: 'bytes=0-3' },
+    })
+    expect(ranged.statusCode).toBe(206)
+    expect(ranged.headers['content-range']).toBe(`bytes 0-3/${PNG_1X1.length}`)
+    expect(ranged.rawPayload.length).toBe(4)
+    fs.rmSync(path.join(paths.outRoot(), 'stream.png'), { force: true })
+  })
+
   it('媒体取用 → 删除往返：复制进输入根、只删文件', async () => {
     fs.mkdirSync(paths.outRoot(), { recursive: true })
     fs.writeFileSync(path.join(paths.outRoot(), 'a.png'), PNG_1X1)

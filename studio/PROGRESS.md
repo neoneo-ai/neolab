@@ -83,6 +83,29 @@
   无条件 npm ci、node 探测路径与壳对齐、caps ffmpeg 探测缓存收口、device 死管道与 11 处死导出清理
   （RANDOM_MAX 转接路由常量）、gpu-deps 头注 / engine_gaps §4b / README parity 行收口。
   vitest 337/337、三条冒烟全绿、p0_smoke PASS（指针守卫实证）、parity 退役后不可复跑（留档）。
+- [x] 破图事故修复（Fastify async handler + `reply.send(stream)` 空响应体）：sendFile 改
+  `writeHead` + pipe `reply.raw`；routes.test 新增真闸判据（inject 实测复现该 bug）。
+  vitest 338/338；用户贴的两条破图链接实测全愈。**运行中的旧 dist 实例需重启才见效。**
+---
+## 2026-12-13 · 破图事故：Fastify async handler 里 `reply.send(stream)` 回空响应体 —— sendFile 改 writeHead + pipe
+
+- **症状**（用户实机，2026-12-13 16:4x）：绘图页结果卡与素材页目录卡/缩略图**全破图**；
+  取证：`/studio/media/asset?...mode=file` 与云端 thumb 腿一律 `200` + `content-length: 0` + 空体
+  （直连与走代理同形；前端静态资源正常 = 页面能开但图全裂）。
+- **根因**（隔离二分探针实锤，raw HTTP 与 `light-my-request.inject` 双复现）：本版本 Fastify 在
+  **async handler 里 `reply.send(stream)` 回空响应体**（sync handler 同代码满字节 1791014/1791014）。
+  素材路由全是 async handler；审查轮修复 #4 把 sendFile 从 `readFileSync` 换成 `createReadStream`
+  后，凡走 sendFile 的出盘（media file / thumb / preview / cover / 云端封面）上线即全裂。
+  冒烟当时没拦住是两层巧合叠着：冒烟实例跑的是**流式改动之前的旧 dist**（readFileSync 版），
+  且判据里 mode=file 没对在场产物实测过字节。
+- **修复**：`sendFile` 不再走 `reply.send` —— `reply.raw.writeHead(status, headers)` +
+  `stream.pipe(reply.raw)`（HEAD 只写头就收、流 error 直接 destroy raw），出盘形状与 handler
+  同步/异步无关；pose / 静态那几条 sync 链同走该出口，形状不变。
+- **回归判据**：routes.test 新增「mode=file：async handler 下满字节 + content-type + Range 206」——
+  已验证 inject 复现该 bug（200/0 字节），谁把 sendFile 改回 `send(stream)` 这条先红。
+- **验证**：vitest **338/338**、`tsc --noEmit` 零错；重建 dist 后新实例实测用户贴的两条破图链接：
+  output mode=file `200 / 1791014B / image/png`、云端 thumb `200 / 16609B / image/jpeg`。
+- **遗留**：用户运行中的实例（16:37 起的旧 dist）需重启才见效；重启前页面仍破图属预期。
 ---
 ## 2026-12-13 · studio 迁移分支审查收口：六轨 review 14 项发现全修（分支 feat/studio-node-host）
 
