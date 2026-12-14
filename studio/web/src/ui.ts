@@ -90,6 +90,9 @@ export function buildListBody(o: {
   onPick: (value: string) => void;
   /** 过滤收窄后回调一次：层要按新高度重新锚回触发源（不重锚就缩成一小块飘在半空） */
   onFilter?: (q: string) => void;
+  /** 排序钮只给文件列表（模型 / LoRA 那类带子目录的候选）：尺寸 / 模式 / 家族这些
+   *  列表按时间排没有意义（用户拍「排序只用于模型或 lora 等文件列表」） */
+  sortable?: boolean;
 }): {
   body: HTMLElement;
   mark: (value: string) => void;
@@ -214,37 +217,47 @@ export function buildListBody(o: {
       o.onFilter?.(filter.value.trim().toLowerCase());
     });
   }
-  // 排序切换：输入框同一行的一枚钮来回切（用户拍：不独占一行）—— 名称（默认升序）/
-  // 时间（最新在前）：长清单里「刚换进来的是哪几发」比按名字翻更常用；钮面显当前档
-  let sortMode: "name" | "time" = "name";
-  const applySort = (): void => {
-    const sorted = [...rows].sort((a, b) => sortMode === "time"
-      ? (b.mtime - a.mtime) || a.value.localeCompare(b.value, "en")
-      : a.value.localeCompare(b.value, "en"));
-    rows.length = 0;
-    rows.push(...sorted);
-    for (const r of rows) list.appendChild(r.node);
-    list.appendChild(emptyRow);
-  };
-  const sortLabel = (): string => (sortMode === "name" ? t("名称") : t("时间"));
-  const sortBtn = el("button", {
-    class: "ns-chip-list-dir ns-chip-list-sortbtn",
-    attrs: { type: "button" },
-    text: sortLabel(),
-  }) as HTMLButtonElement;
-  sortBtn.addEventListener("click", () => {
-    sortMode = sortMode === "name" ? "time" : "name";
-    sortBtn.textContent = sortLabel();
-    applySort();
-    applyFilter();
-    landFirst();
-  });
+  // 排序钮只给文件列表（模型 / LoRA 那类带 data-dir 的候选）：尺寸 / 模式 / 家族这些
+  // 列表按时间排没有意义（用户拍「排序只用于模型或 lora 等文件列表」）
+  let sortBtn: HTMLButtonElement | null = null;
+  let applySort: () => void = () => {};
+  if (o.sortable && filter) {
+    let sortMode: "name" | "time" = "name";
+    applySort = (): void => {
+      const sorted = [...rows].sort((a, b) => sortMode === "time"
+        ? (b.mtime - a.mtime) || a.value.localeCompare(b.value, "en")
+        : a.value.localeCompare(b.value, "en"));
+      rows.length = 0;
+      rows.push(...sorted);
+      for (const r of rows) list.appendChild(r.node);
+      list.appendChild(emptyRow);
+    };
+    const sortLabel = (): string => (sortMode === "name" ? t("名称") : t("时间"));
+    sortBtn = el("button", {
+      class: "ns-chip-list-dir ns-chip-list-sortbtn",
+      attrs: { type: "button" },
+    }) as HTMLButtonElement;
+    // 图标打头；标签进 span —— 切换时只换标签不连图标一起替掉（textContent 一把换会把它抹掉）
+    sortBtn.appendChild(icon("arrow-up-down", 12));
+    const sortLabelNode = el("span", { text: sortLabel() });
+    sortBtn.appendChild(sortLabelNode);
+    sortBtn.addEventListener("click", () => {
+      sortMode = sortMode === "name" ? "time" : "name";
+      sortLabelNode.textContent = sortLabel();
+      applySort();
+      applyFilter();
+      landFirst();
+    });
+  }
+  // 过滤行：过滤框够阈值就一定进 DOM（它是键盘导航的落点，藏不得），排序钮才按文件列表加；
   // 输入框吃余宽、排序钮钉右：同一行（钉在壳底，列表怎么缩框都不跑）
-  const filterRow = el("div", { class: "ns-chip-list-filter-row" });
-  if (filter) filterRow.appendChild(filter);
-  filterRow.appendChild(sortBtn);
-  body.appendChild(filterRow);
-  applySort();
+  if (filter) {
+    const filterRow = el("div", { class: "ns-chip-list-filter-row" });
+    filterRow.appendChild(filter);
+    if (sortBtn) filterRow.appendChild(sortBtn);
+    body.appendChild(filterRow);
+    applySort();
+  }
   const mark = (value: string): void => {
     for (const r of rows) r.node.classList.toggle("is-on", r.value === value);
   };
@@ -352,6 +365,9 @@ export function enhanceSelectPopover(sel: HTMLSelectElement): void {
         dir: op.getAttribute("data-dir") ?? "", mtime: Number(op.getAttribute("data-mtime") ?? 0),
         disabled: op.disabled,
       })),
+      // 文件列表的认法：候选带 data-dir（角色格 / LoRA 格都带；家族 / 模式 / 采样这些不带你
+      // 就不是文件列表）。开层时选项早重铺完，这一眼看得准
+      sortable: Array.from(sel.options).some((op) => op.hasAttribute("data-dir")),
       onPick: (v) => {
         sel.value = v;
         sel.dispatchEvent(new Event("change", { bubbles: true }));

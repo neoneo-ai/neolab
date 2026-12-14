@@ -9,6 +9,8 @@ node_modules/
 web/dist/
 # 前端判据的临时编译产物（web/tests/js 跑 node 前用 tsc 现编一份，见 package.json 的 test:js）
 web/.tmp-m7/
+# 前端一次性探针（headless CDP 量几何 / 截图落这里，本机保留；判据不依赖它们）
+web/.tmp/
 # i18n 清单抽取的产物（scripts/i18n_scan.py 生成，判据现扫源码，不依赖这份）
 web/.i18n-strings.json
 # 冒烟/引擎临时日志（脚本把 stdout/stderr 重定向到仓库根的临时文件，跑完即删）

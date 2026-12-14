@@ -810,15 +810,18 @@ body.shell-native #win-controls {
 }
 
 /* 舞台：成片卡片从这滚，底部内边距躲开浮动输入卡 */
-.ns-gen-stage {
-  height: 100%;
-  overflow-y: auto;
-  padding: 26px 28px 250px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 16px;
-  align-content: start;
-}
+      .ns-gen-stage {
+        height: 100%;
+        overflow-y: auto;
+        padding: 26px 28px 250px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 16px;
+        align-content: start;
+        /* 各卡自高（用户拍「没有必要硬拉成一样高」）：grid 默认 stretch 会把同排矮卡拉到
+           和高卡齐 —— 横屏成片卡底下拖一块空黑；逐卡自然高，排里留空就留空 */
+        align-items: start;
+      }
 
 /* 结果条：出了图 / 出了片才出现在结果最上沿的一条（批量「摆到画布」钉在这里）。
    结果的动作不塞在输入框的 chip 行里 —— 那一行是写提示词与选模型的；还没出片就没什么可摆。
@@ -848,7 +851,7 @@ body.shell-native #win-controls {
   overflow: hidden;
 }
 
-/* 竖屏成片满宽铺满会长成两屏高：限高让画面居中、两侧留黑，卡片与横屏同高 */
+/* 竖屏成片满宽铺满会长成两屏高：限高让画面居中、两侧留黑（卡片各自自然高，不互拉齐） */
 .ns-gen-artifact,
 .ns-gen-player {
   display: block;
@@ -1600,9 +1603,12 @@ body.shell-native #win-controls {
   flex: none;
 }
 
-/* 排序切换钮（输入框同行右侧）：药丸一副、钉右不缩 */
+/* 排序切换钮（输入框同行右侧）：药丸一副、钉右不缩；图标打头与标签留缝 */
 .ns-chip-list-sortbtn {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* 锁住的候选（分组标题那类）：列得见、选不中，压暗不抢悬浮 */

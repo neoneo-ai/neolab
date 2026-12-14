@@ -41,6 +41,9 @@ const PATHS: Record<string, string> = {
   fullscreen: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   "arrow-up": '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>',
+  /* 排序钮打头那枚（列表层排序切换）：上下双箭 lucide 形 —— 光一枚「名称 / 时间」药丸
+     看不出是排序（用户拍的），图标先说话 */
+  "arrow-up-down": '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
   clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   sliders: '<path d="M20 4H10"/><path d="M14 12H4"/><path d="M20 20H10"/><path d="M8 2v4"/><path d="M16 10v4"/><path d="M4 18v4"/>',
   anchor: '<circle cx="12" cy="18" r="3"/><path d="M12 15V3"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/>',

@@ -1876,6 +1876,9 @@ export function genParamChips(o: {
       const [w, h] = v.split(",").map(Number);
       width.value = String(w);
       height.value = String(h);
+      // 壳跟权威值同步：程序化赋值不吃 change 事件，不在这里补一句壳就停在旧档上
+      // （看着像「选了不管用」）—— 鼠标点行与键盘回车选行同走这一条
+      syncSizeChip();
       o.onChanged?.();
     },
   });
