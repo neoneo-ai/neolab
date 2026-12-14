@@ -4,17 +4,20 @@
 必须非平坦（平坦 = `image_flat`）。语义判据（同 seed 换 prompt 画面变、逐位可复现）
 由 `scripts/m6_engine_smoke.py` 与测试侧判定，核心只把 `first_step_bitwise` 与轨迹记录下来。
 """
-import json
+import logging
 import time
 from pathlib import Path
 
 import torch
 
+from neolab.core import provenance
 from neolab.core.pipeline import StageRunner, step_trace
 from neolab.core.sampler import sample
 from neolab.core.schema import validate
 from neolab.core.spill_watch import spill_hook
 from neolab.families.base import EngineError
+
+logger = logging.getLogger(__name__)
 
 
 def image_stats(img):
@@ -149,7 +152,13 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         out.mkdir(parents=True, exist_ok=True)
         png = out / f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}_{req.seed}.png"
         t_png = time.perf_counter()
-        Image.fromarray(arr, mode="RGBA" if arr.shape[2] == 4 else "RGB").save(png)
+        img = Image.fromarray(arr, mode="RGBA" if arr.shape[2] == 4 else "RGB")
+        try:
+            # 出处内嵌（provenance）：request JSON 进 PNG 文本 chunk，产物旁不再有 sidecar
+            img.save(png, pnginfo=provenance.png_info(req))
+        except Exception as exc:
+            logger.warning("PNG 出处内嵌失败（产物照常落盘）：%s", exc)
+            img.save(png)
         # 产物落盘也计时：一行 PNG 编码 + 写盘在小图上几十毫秒，大图上是秒级（口径不混进 decode）
         png_seconds = round(time.perf_counter() - t_png, 3)
         if perf is not None:
@@ -184,7 +193,7 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         "dit_residency": runner.dit_residency, "dit_pinned": runner.dit_pinned,
         # 装载档落账（自动降档的显式证据）："resident" = 整副驻卡 / "block_stream" =
         # 块级流式 / None = 本发没走核心决策（角色没装或家族流式自管）。与 residency 的
-        # "政策/落档分离"同构：降档不静默，sidecar 里看得见。
+        # "政策/落档分离"同构：降档不静默，metrics 账里看得见（响应 JSON / 作业快照）。
         "dit_load_mode": session.info.get("dit_load_mode"),
         "te_load_mode": session.info.get("te_load_mode"),
         "lora": runner.lora_stats,
@@ -200,13 +209,3 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
     }
     return {"image": arr, "latent": res["x"], "metrics": metrics,
             "paths": {r: str(p) for r, p in paths.items()}}
-
-
-def write_sidecar(metrics, req, path):
-    """sidecar JSON（产物 + 逐段指标），出图判据的现场记录。"""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"request": req.to_dict(), "metrics": metrics}
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str),
-                    encoding="utf-8")
-    return str(path)

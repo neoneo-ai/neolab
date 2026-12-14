@@ -1,7 +1,7 @@
 """P3 统一生命周期：出图与出片共用同一份阶段机（engine/pipeline.py）。
 
 口径：
-  1 阶段顺序与快照名是共享契约 —— 出图/出片的 sidecar 必须能逐段对齐；
+  1 阶段顺序与快照名是共享契约 —— 出图/出片的 metrics 必须能逐段对齐；
   2 LoRA 只在采样期生效，采样失败/取消/解码失败都必须卸（会话复用的前提）；
   3 TE 编完条件即卸、DiT 解码前卸 —— 卸载政策由阶段机保证，媒体侧不得自行卸；
   4 角色名是家族声明的契约键，核心侧零角色字面量。
@@ -192,7 +192,7 @@ def test_stage_skeleton_is_shared_by_image_and_video():
 
 
 def test_stage_names_are_the_shared_contract():
-    """快照名序列是出图/出片 sidecar 对齐的依据，改名必须显式改契约。"""
+    """快照名序列是出图/出片 metrics 对齐的依据，改名必须显式改契约。"""
     _, session, _ = run_skeleton()
     assert session.info["stages"] == STAGE_NAMES
     assert session.loaded[0] == ("dit",)          # DiT 先装（骨架实体化瞬态要在空卡上吸收）
@@ -520,7 +520,7 @@ def test_residency_default_off_is_the_legacy_release():
 
 
 def test_family_residency_keeps_the_role_and_lands_in_metrics():
-    """家族声明驻留 = 条件塔不进卸载表，落档由阶段机记（sidecar 吃 runner 的落档）。"""
+    """家族声明驻留 = 条件塔不进卸载表，落档由阶段机记（metrics 吃 runner 的落档）。"""
     spec = make_spec(te_residency="cpu")
     session = FakeSession(resident={"te": 4096})
     runner, _, _ = run_skeleton(spec=spec, session=session)

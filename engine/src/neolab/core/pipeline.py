@@ -63,9 +63,9 @@ class StageRunner:
         self.loras = list(loras if loras is not None else (req.lora or []))
         self.assets = None
         self.cond_sec = 0.0
-        self.cond_cache_hit = False   # 本发条件是否走会话缓存命中（sidecar 落账）
+        self.cond_cache_hit = False   # 本发条件是否走会话缓存命中（metrics 落账）
         self.te_freed = 0
-        self.te_residency = "off"      # 条件塔落档（会话按余量降级后的事实，写进 sidecar）
+        self.te_residency = "off"      # 条件塔落档（会话按余量降级后的事实，写进 metrics）
         self.te_pinned = False
         self.dit_freed = 0             # 解码前那个角色（DiT）的落档账（M21 批次 3）
         self.dit_residency = "off"
@@ -93,7 +93,7 @@ class StageRunner:
 
     @property
     def peak_bytes(self):
-        """全程显存峰值（装载/采样逐段取最大，出图/出片 sidecar 的同一本账）。"""
+        """全程显存峰值（装载/采样逐段取最大，出图/出片 metrics 的同一本账）。"""
         return int(self.session.info.get("peak_bytes", 0))
 
     def sampling_roles(self):

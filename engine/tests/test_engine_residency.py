@@ -155,7 +155,7 @@ def test_off_residency_is_the_legacy_release():
 # ------------------------------------------------- 块级流式档：决策落账 + 驻留政策交互
 def test_streaming_options_decide_and_record(monkeypatch, tmp_path):
     """自动降档判据（家族中立）：估常驻 + 余量 > 可用 → block_stream，否则 resident；
-    两档都落 `<role>_load_mode` 与 `streamed` 标记（sidecar 的显式降档证据）。"""
+    两档都落 `<role>_load_mode` 与 `streamed` 标记（metrics 的显式降档证据）。"""
     from safetensors.torch import save_file
 
     p = tmp_path / "m.safetensors"

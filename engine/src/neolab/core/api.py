@@ -13,7 +13,7 @@ import torch
 import neolab.families  # noqa: F401  import 即注册家族插件
 from neolab.core import registry
 from neolab.families.base import FAMILIES, EngineError, default_attn_for, default_quant_for
-from neolab.core.image import generate, write_sidecar
+from neolab.core.image import generate
 from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
 from neolab.core.perflog import PerfLog
@@ -21,7 +21,7 @@ from neolab.core.schema import (GenerateRequest, PreloadRequest, VideoRequest, v
                                   validate_video)
 from neolab.core.session import EngineSession
 from neolab.core.timing_log import append_job_timing
-from neolab.core.video import generate_video, write_video_sidecar
+from neolab.core.video import generate_video
 
 
 # 产物根可配（与 registry 的 MODEL_ROOT 同一口径：import 期读 env，不设环境变量时逐位保持现状）。
@@ -261,13 +261,9 @@ class EngineAPI:
                            progress=progress, cancel=cancel, perf=perf,
                            options={"attn": req.attn, "quant": req.quant})
             self._log_timing(job, out["metrics"])
-            t_side = time.perf_counter()
-            sidecar = write_sidecar(out["metrics"], req, self.out_root /
-                                    f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}_{req.seed}.json")
-            perf.stage("post.sidecar", time.perf_counter() - t_side)
             perf.done(time.time() - float(job.started or job.created),
                       family=spec.id, steps=req.steps)
-            return {"artifacts": [out["metrics"]["png"], sidecar], "metrics": out["metrics"]}
+            return {"artifacts": [out["metrics"]["png"]], "metrics": out["metrics"]}
         except Exception as exc:
             perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
             raise
@@ -284,14 +280,9 @@ class EngineAPI:
                                  options={"quant": req.quant, "lora": req.lora,
                                           "save_latents": True})
             self._log_timing(job, out["metrics"])
-            t_side = time.perf_counter()
-            sidecar = write_video_sidecar(out["metrics"], req, self.out_root /
-                                          f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}"
-                                          f"x{req.frames}_{req.seed}.json")
-            perf.stage("post.sidecar", time.perf_counter() - t_side)
             perf.done(time.time() - float(job.started or job.created),
                       family=spec.id, frames=req.frames, steps=req.steps)
-            return {"artifacts": [out["metrics"]["mp4"], sidecar], "metrics": out["metrics"]}
+            return {"artifacts": [out["metrics"]["mp4"]], "metrics": out["metrics"]}
         except Exception as exc:
             perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
             raise

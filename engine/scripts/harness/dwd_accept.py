@@ -8,7 +8,7 @@
 腿表（每腿独立 try，单腿失败不终止全表；判据全落 reports/dwd_accept.json）：
   base_pre    simple@4   480x256 x22   pruned 基座无 adapter（DWD 腿之前）—— 零残留对照基线
   dwd4        pi_flow@4  768x1344 x124 DWD 4step adapter —— 主验收（采样 + refiner 解码全链路，
-                  mp4 + sidecar + decode_meta.dwd 账）
+                  mp4 + metrics.decode_meta.dwd 账）
   dwd4rep     pi_flow@4  768x1344 x124 与 dwd4 同 seed 同参 —— latent 逐位确定性判据
   dwd2        pi_flow@2  480x256 x56   DWD 2step adapter（2 步口径）
   dwd_anchor  pi_flow@4  480x256 x56   DWD 4step + 首帧锚点 —— 锚点保持（新容差：

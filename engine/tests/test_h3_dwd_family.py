@@ -272,7 +272,7 @@ def test_decode_video_dwd_branch():
     assert dwd["pixels_shape"] == [1, 3, 10, 8, 8]
     assert dwd["rgb_mean"] == list(RGB_AFFINE_MEAN)
     assert dwd["rgb_std"] == list(RGB_AFFINE_STD)
-    # sidecar 契约：out_meta 必须 JSON 可序列化（metrics.decode_meta 直落盘）
+    # metrics 契约：out_meta 必须 JSON 可序列化（decode_meta 进响应/快照账）
     json.dumps(out["meta"])
     assert tuple(out["waveform"].shape) == (2, 16)
     assert out["sample_rate"] == 32000

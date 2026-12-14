@@ -102,7 +102,7 @@ def test_cpu_session_advisory_and_guard_are_noop():
 
 def test_advisory_transient_hook_shapes_prediction(card):
     """形状感知瞬态项（借 ComfyUI `estimate_memory` 的概念）：预估 = 档基准 + 钩子值，
-    基准/瞬态/形状分键落账（Studio 读 sidecar 展示）；over_mib 按合成预估算。"""
+    基准/瞬态/形状分键落账（Studio 读 metrics 展示）；over_mib 按合成预估算。"""
     card["free"] = 1000 * 2**20
     session = EngineSession(device="cuda")
     spec = fake_spec(budget=18000, by_quant={"int8": 15000})

@@ -456,11 +456,11 @@ ZIMAGE = register(FamilySpec(
     # （bf16 档）的 TE，实测占整发墙钟的大头。落 CPU 常驻后下一发只付一次 pinned 上传
     # （`session.promote_roles`，~0.3 s 量级），采样期显存峰值**一位不长**（这就是不选 "vram"
     # 的原因：bf16 档 TE 7.5 GiB 进采样期会把 24G 卡顶穿）。显存不足/量化件落不了 CPU 自动降级
-    # 回 "off"（= 旧行为），落档进 sidecar 的 `te_residency`。
+    # 回 "off"（= 旧行为），落档进 metrics 的 `te_residency`。
     te_residency="cpu",
     # 条件缓存（性能对标 2026-12-10）：同 prompt 连发时命中即跳过 TE 升回/编码/落档整段
     # （int8 档实测 ~0.77 s/发：promote 0.29 + 编码 0.05 + 落档 0.43）。键的正确性口径
-    # 在 `condition_cache_key`（TE 件 + TE 量化档 + prompt）；命中/未命中落 sidecar 的
+    # 在 `condition_cache_key`（TE 件 + TE 量化档 + prompt）；命中/未命中落 metrics 的
     # `cond_cache_hit`，产物逐位复现由同 seed 的 PNG sha256 自证（缓存不动数值路径）。
     condition_cache_key=condition_cache_key,
     # 解码前 DiT（M21 批次 3）：既往 `unload_dit_before_decode` 只有"当场卸"一条路 ——
@@ -469,7 +469,7 @@ ZIMAGE = register(FamilySpec(
     #   · int8：解码期这 6.3 GB 还付得起 → 留在卡上，**一个字节都不搬**（热轮 dit_load = 0.00 s）；
     #   · bf16：卡上余量不够 11.5 GB（采样峰值已到 19.7 GB）→ `keep_role` 自动退 "cpu"，
     #     解码前落 CPU（解码峰值不变），下一发 pinned 上传升回 0.43 s，仍比磁盘重读快 20 倍。
-    # 降级判据用真实空闲显存（`residency_room_mib` / `residency_need_mib` 落 sidecar），
+    # 降级判据用真实空闲显存（`residency_room_mib` / `residency_need_mib` 落 metrics），
     # 所以共享卡（Studio + ComfyUI 在跑）上也安全：付不起就退，退到哪一档都写进 `dit_residency`。
     dit_residency="vram",
 

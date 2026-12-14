@@ -14,7 +14,7 @@
                     ↓
         core/                     通用运行时（家族中立）
                                   api · schema · registry · manifest · sampler
-                                  image · video · image_prep · server
+                                  image · video · image_prep · provenance · server
                                   规则：不 import Comfy、不写家族名、不 import 上层零件
                     ↓  插件契约：core 只 import families/base，不 import 具体家族
         families/                 家族声明（插件挂载点，import 即注册）

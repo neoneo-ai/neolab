@@ -33,7 +33,7 @@ RESIDENCY_MODES = (RESIDENCY_VRAM, RESIDENCY_CPU, RESIDENCY_OFF)
 # 留在卡上要给采样期留的余量（激活 + 峰值 + CUDA 段取整；实测 Windows 段取整 2~3.7x）
 RESIDENCY_MARGIN_MIB = 1024
 
-# 块级流式装载档（`dit_load_mode` / `te_load_mode` 落 session.info → sidecar）：
+# 块级流式装载档（`dit_load_mode` / `te_load_mode` 落 session.info → metrics）：
 #   "resident"     = 整副驻卡（快路，常规显存够时的默认）；
 #   "block_stream" = 块留宿主内存、前向逐块上卡/归还（显存不足时的自动降档，峰值≈单块+激活）。
 # 降档是**显式落账**的（不静默）：实际走了哪档写进 info，与 `dit_residency` 的政策/落档分离同构。
@@ -291,7 +291,7 @@ class EngineSession:
                                 est_mib=None, usable_mib=None):
         """流式档判定落账 + 策略行（`_decide_stream_mode` 的每个分支都从这里走）。
 
-        账落 `info["stream_decisions"][role]`（与 `<role>_load_mode` 同构、sidecar 可读）；
+        账落 `info["stream_decisions"][role]`（与 `<role>_load_mode` 同构、metrics 可读）；
         策略行把**判据的数**带上：估常驻 `est_mib` + 余量 `margin_mib` vs 可用 `usable_mib`，
         以及判据来源 `source`（env 强制 / 自动 / 无卡 / 估不出）。返回 mode 本身。
         """
@@ -336,7 +336,7 @@ class EngineSession:
         """装载前给本次要装的角色定流式档，返回带 `<role>_streaming` 位的新 options。
 
         只对本次 `missing`（真要装）∩ 家族声明的 `stream_roles`（可流式角色集，住家族声明——
-        核心不写角色字面量）决策。落档写 `self.info["<role>_load_mode"]`（sidecar 可读，与
+        核心不写角色字面量）决策。落档写 `self.info["<role>_load_mode"]`（metrics 可读，与
         `dit_residency` 落账同构）。原 options 不改（cache_key 已用它算过，流式位不进缓存键）。
 
         流式档额外落 `<role>_resident_budget_mib`（可用 − 余量）：家族可据此做
@@ -463,7 +463,7 @@ class EngineSession:
 
         `t` 是逐阶段秒数的唯一来源：阶段快照都打在阶段**收尾**处，相邻两个 `t` 的差
         就是前一个阶段的墙钟（`stage_seconds()`）。出图的 13 s 里到底谁吃了 10 s，
-        从此落在阶段名上，不再靠 sidecar 之外的推断。
+        从此落在阶段名上，不再靠事后推断。
         挂了 `perf` 时同一边界再落一条资源行（显存/主存占用当场看得见）。
         """
         t = round(time.perf_counter() - self.t0, 3)

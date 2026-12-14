@@ -1,11 +1,11 @@
 """作业计时账：一行一作业，追加到 `<out_root>/timings.jsonl`（`NEO_TIMING_LOG` 可覆盖）。
 
-为什么要它：`stage_seconds` / `spans` 只躺在每发的 sidecar 里 —— 几十发之后要横向比
-「换代后 decode 到底快没快」就得逐个开 JSON。这一份是**追加账本**：`jq` / pandas 直接读。
+为什么要它：`stage_seconds` / `spans` 只在响应 JSON 与 stderr 里易失 —— 几十发之后要横向比
+「换代后 decode 到底快没快」就没有着落。这一份是**追加账本**：`jq` / pandas 直接读。
 
 三条口径：
 1. **不改数值路径**：只抄 metrics 里已有的计数段，不重算、不采样；
-2. **不记提示词正文**：那是 sidecar 的事（账本要小、要能整份贴出来）；
+2. **不记提示词正文**：完整 request 内嵌在产物元数据里（provenance）—— 账本要小、要能整份贴出来；
 3. **写失败不砸作业**：日志是账不是产物 —— 写不进去落一条 warning，作业照常成功。
 """
 import json

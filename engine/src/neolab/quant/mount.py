@@ -294,7 +294,7 @@ def resident_bytes(model):
     """常驻字节：Parameter + 直挂 QuantizedTensor（含量化附属）。int8 直挂时远小于 bf16 展开。
 
     meta 参数无存储、不计数：骨架走 meta 时把 meta 参数按体积计入，等于把装载瞬态
-    读成常驻（`session.py` 的预算门与 sidecar 的 resident_bytes 都吃这个数）。
+    读成常驻（`session.py` 的预算门与 metrics 的 resident_bytes 都吃这个数）。
     """
     from comfy_kitchen.tensor.base import QuantizedTensor
 

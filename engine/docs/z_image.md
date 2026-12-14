@@ -194,8 +194,8 @@ DiT 数学/采样链的逐位 parity 早已定档（§5b/§5c + `reports/zimage_
    = 连发每发重读 4.2 GiB（int8）/ 7.5 GiB（bf16）的 TE。现在家族不卸塔，由阶段机按
    `FamilySpec.te_residency` 安置，会话按余量自动降级（`vram`→`cpu`→`off`）。
    CPU 常驻 = pinned 落 CPU（`quant/mount.py:module_to_cpu`，量化件落 CPU 已探针验真），
-   复用前 `promote_roles` 升回卡上（pinned + non_blocking）。落档、装载次数、升回次数全进
-   sidecar（`te_residency` / `load_counts` / `promote_counts`）。
+    复用前 `promote_roles` 升回卡上（pinned + non_blocking）。落档、装载次数、升回次数全进
+    metrics（`te_residency` / `load_counts` / `promote_counts`）。
 3. **池政策**：`release_role` 不再 `empty_cache()`（一发内 CUDA 段复用），一发收尾
    `session.settle()` 统一交还（出图/出片入口 `finally`，失败与取消也走到）。
 

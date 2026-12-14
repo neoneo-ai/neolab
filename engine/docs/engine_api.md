@@ -47,6 +47,7 @@
 | `models --gaps` | 清单缺口扫描（按家族汇总缺几项/缺多少 GB） | ✅ | ❌ `gaps_local_only` |
 | `jobs` / `job` / `cancel` / `unload` | 常驻服务的作业与会话 | ❌ `client_mode_required` | ✅ |
 | `download` | 模型取件（清单驱动本地下载：断点续传 + 校验 + 落位） | ✅（仅本地，不建 EngineAPI） | ❌（无 `--base-url`） |
+| `provenance` | 读产物内嵌的 request（出处）：`--save` 落一份可直接喂回 `--request` 的请求体文件 | ✅（仅本地，不建 EngineAPI） | ❌（无 `--base-url`） |
 | `preload` | 预装载家族权重进常驻会话（轮询到终态；`--detach` 只入队） | ✅（本机冷装载基准） | ✅（给常驻服务预热） |
 | `serve` | 起引擎 HTTP 服务（转接 `server.main`，口径不变） | ✅ | — |
 
@@ -63,7 +64,7 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
 ```json
 {"command":"image","transport":"local","device":"cuda","out_root":"E:/studio/data/output",
  "ok":true,"job":{…作业快照…},"metrics":{…指标，与 /engine/jobs/{id} 逐字…},
- "artifacts":["E:/…png","E:/…json"],"wall_seconds":12.3}
+  "artifacts":["E:/…png"],"wall_seconds":12.3}
 ```
 
 被拒 / 作业失败 / 连不上（`code` 逐字透传引擎侧，不翻译）：
@@ -85,9 +86,10 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
 
 ### 参数面（flag 与请求体是同一份契约字段）
 
-- 请求体三条腿：`--request body.json`（`-` = stdin）、`--request-json '{…}'`、逐字段 flag；
-  **flag 覆盖请求体**（flag 是显式意图）。CLI 在入队前先过一遍 `schema.from_dict`，
-  两条腿共用同一份执法（客户端模式不发垃圾）。
+- 请求体打底腿（三选一，**互斥**）：`--from 产物`（产物内嵌的出处，见「出处内嵌」）、
+  `--request body.json`（`-` = stdin）、`--request-json '{…}'`；逐字段 flag 覆盖任何打底腿
+  （**flag 是显式意图**）。CLI 在入队前先过一遍 `schema.from_dict`，
+  本地/客户端两条传输腿共用同一份执法（客户端模式不发垃圾）。
 - 生成通用：`--prompt` `--negative` `--family` `--size 1024x576` `--seed` `--steps` `--cfg`
   `--sampler` `--scheduler` `--shift` `--model 角色=名`（可重复）`--lora 路径[:强度]`（可重复，
   按**最后一个**冒号切强度，Windows 盘符不碎）`--out-prefix` `--quant` `--check-determinism`。
@@ -131,6 +133,9 @@ neolab manifest --family=<族id> --pretty
 neolab models --role=dit --limit=5
 neolab image --prompt "…" --size 1024x1024 --steps 8 --brief
 neolab video --prompt "…" --frames 39 --first-frame E:\refs\a.png
+neolab image --from reports/engine/engine_x.png                   # 复跑：产物内嵌 request 打底
+neolab image --from reports/engine/engine_x.png --seed 999        # 改一位再来（flag 覆盖打底腿）
+neolab provenance reports/engine/engine_x.png --save r.json       # 导出 request（可改后可 --request 回放）
 neolab serve --host 127.0.0.1 --port 8765          # 另开终端
 neolab image --base-url http://127.0.0.1:8765 --prompt "…" --detach
 neolab job <job_id>
@@ -676,7 +681,7 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
   一行 = `at / job / kind / family / wall_seconds / condition_seconds / mean_step_seconds /
   step_seconds / settle_seconds / stage_seconds / spans / peak_bytes / load_counts /
   promote_counts / resident_bytes / request(形状)`。
-- **不记提示词正文、参考图路径、LoRA 文件名**：账本要小、要能整份贴出来；那几样在 sidecar 里。
+- **不记提示词正文、参考图路径、LoRA 文件名**：账本要小、要能整份贴出来；完整 request 内嵌在产物元数据里（见「出处内嵌」）。
 - 写失败只落一条 warning，作业照常成功（账本是账，不是产物）；`timing.py` 只 import 标准库，
   不拖 GPU 库进启动链。
 
@@ -697,13 +702,13 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
   （判据缺席 ≠ 判据为 0）。
 - `stage=` 名字与 `spans` 同一本账：阶段机边界段（`load.dit_load` / `condition` / `sampling` /
   `decode` / `settle` ...）、媒体核心的后处理段（`post.write_mp4` / `post.save_latents` /
-  `post.video_stats` / `post.sidecar` ...）、家族内部段（`family.load.te` / `family.condition.text_embeds` /
+  `post.video_stats` ...）、家族内部段（`family.load.te` / `family.condition.text_embeds` /
   `family.decode.video_vae` / ...，家族经 `timing.span(options|assets, "<名>")` 打）。
   `Timing(perf=...)` 每记一段 span 同步镜像一行 —— 账本与日志是同一本账的两个出口。
 - 作业级行：`job.start`（带 `queue=` 排队秒与 kind/family/quant/attn，t0 对齐入队时刻）、
   `job.done`（整发墙钟 + family/steps/frames）、`job.failed`（错误码 + 一句话）。
 - **策略行**（`strategy=<决策名>`，不带 seconds）：关键决策当场落一行，"为什么走这条路"
-  不必事后翻 sidecar ——
+  不必事后翻账本 ——
 
   | 决策 | 行上的键 |
   | --- | --- |
@@ -725,6 +730,25 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
   `[neolab] http <METHOD> <path> status=<n> [<ms>]`；`/engine/health` 高频探测不进日志。
 
 
+### 出处内嵌（`core/provenance.py`：request 进产物元数据）
+
+产物旁**不再有 sidecar `.json`**（已退役）：完整 request 内嵌进产物自己，分享 / 复跑 / 管理
+都只围着一份文件转；metrics 走易失账本（响应 JSON / 作业快照 / `timings.jsonl` / stderr
+perflog），不进产物。
+
+- 键名 `neolab`，值 = 紧凑 JSON 信封 `{"v": 1, "request": {...}}`（request 即 `req.to_dict()` 原样）；
+- 载体：PNG = zTXt/iTXt 文本 chunk（PIL `PngInfo` 写入、`Image.open().text` 读回）；
+  MP4 = moov/udta 下的 `uuid` user-data box（PyAV 容器元数据只读，走盒级后处理注入；
+  注入要求 moov 是最后一个盒 = pyav 默认布局，否则放弃并 warning、产物照常）；
+- 读回：`provenance.read_request(path)` → 信封 dict（读不出 / 没嵌过 = None，永不抛）；
+- CLI 入口：`neolab image/video --from <产物>` 复跑（打底腿，逐字段 flag 覆盖；与
+  `--request`/`--request-json` 互斥，读不出 = `request_invalid` 显式拒）；
+  `neolab provenance <产物> [--save r.json]` 检视/导出 —— 落的文件与 `--request` 同一契约，
+  导出与回放闭环；
+- 内嵌失败只落 warning 不砸作业（出处是附加不是产物 —— 与计时账本同一条纪律）；内嵌不改
+  像素/帧：PNG 与不内嵌版解码逐位同，同 request 产物仍逐位确定（确定性判据不受影响）。
+
+
 ## 会话复用（缓存键与动态显存调度）
 
 会话按 `(家族, device, dtype, 权重路径集, quant, attn, LoRA 指纹, plato_key)` 建键——装载产物由这些共同
@@ -739,7 +763,7 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
 `budget_transient_mib(options)` 的**形状感知瞬态项**（激活随分辨率/帧数变，ComfyUI
 `estimate_memory` 同概念；形状输入走 options 的 width/height/frames，出图/出片两侧核心都注入；
 钩子缺席/None = 0，档基准自足），预估 > 可用时把
-`info["budget_advisory"]` 落进会话（**每会话一次**，Studio 读 sidecar 做提醒展示；键形含
+`info["budget_advisory"]` 落进会话（**每会话一次**，Studio 读 metrics 做提醒展示；键形含
 `base_peak_mib` / `transient_mib` / `shape` 分账）——**永不拒绝**。不做门槛的理由：静态阈值看不见
 其他进程占用、分辨率驱动的激活需求与碎片状态；不够显存的真实出口是运行期 `vram_oom`
 （结构化诊断 + 完整卸载，不重试）。
@@ -819,7 +843,7 @@ partial residency（2026-12-11，MiniMax-H3 int8 起）：流式档不再二选�
  backend:cudaMallocAsync`）不缩池（reserved 22176 vs 原生 22000）、free 仍 0、步时更慢且不稳
  （reports/perf/h3_video_bench_20261212-164817.json）——分配器后端不是驻留溢页的瓶颈。
 margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定；krea2 试点：图像足迹下驻卡 DiT 瞬态
-≤250 MiB，默认余量已 ~12x 保守，四族斜率标定欠专用探针口径——sidecar 阶段快照看不见步中真峰，
+≤250 MiB，默认余量已 ~12x 保守，四族斜率标定欠专用探针口径——阶段快照看不见步中真峰，
 `reports/perf/p2_prefetch_krea2_20261210.json` §p3_methodology_finding）。
 
 流式预取档（`prefetch=True` 或 `NEO_STREAM_PREFETCH=1`，默认关，不进请求契约）：组 i 计算期间
@@ -1045,10 +1069,10 @@ UI 侧只列合法值。
 
 ### 产物
 
-`{out}_{WxH}_{seed}.mp4`（含音轨时带 AAC 流）+ 同名 `.json` sidecar + `{out}_latents.pt`。
-sidecar 记录双流 sigma 表（`sigmas_video` / `sigmas_audio`）、`streams_shape`、`trajectory`、
-`decode_meta`（潜变量形状 / 解码帧数 / 条件行数 / 上采样与 TAE 标记 / audio VAE 采样率）、
-分阶段显存账与逐秒耗时。
+`{out}_{WxH}_{seed}.mp4`（含音轨时带 AAC 流）+ `{out}_latents.pt`。request 内嵌在 mp4 的
+元数据里（见「出处内嵌」）；metrics 记录双流 sigma 表（`sigmas_video` / `sigmas_audio`）、
+`streams_shape`、`trajectory`、`decode_meta`（潜变量形状 / 解码帧数 / 条件行数 / 上采样与 TAE
+标记 / audio VAE 采样率）、分阶段显存账与逐秒耗时（响应 JSON / 作业快照 / `timings.jsonl`）。
 
 `metrics` 关键字段：`family, grid, tokens, shift, shift_audio, quant, variant, sigmas_video, sigmas_audio,
 streams_shape, trajectory, mean_step_seconds, condition_seconds, first_step_bitwise, peak_bytes,

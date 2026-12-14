@@ -1,7 +1,7 @@
 """阶段计时日志（性能定位）：一发作业一行一条 `[neolab]` 前缀的 stderr 行，逐段秒数与峰值显存。
 
-为什么要它：`spans` / `stage_seconds` 只躺在 sidecar 与 `timings.jsonl` 里 —— 定位"这一发慢在哪一段"
-要先跑完再开 JSON。这一份把同一本账**实时**打到 stderr：阶段一收尾就落一行，卡在哪一段当场看得见。
+为什么要它：`spans` / `stage_seconds` 只躺在响应 JSON 与 `timings.jsonl` 里 —— 定位"这一发慢在哪一段"
+要先跑完再开账本。这一份把同一本账**实时**打到 stderr：阶段一收尾就落一行，卡在哪一段当场看得见。
 行协议（与 CLI `--progress` 同一条通道、同一前缀，stdout 恒为一份 JSON 的口径不变）：
 
     [neolab] job=<id> stage=<名> <k>=<v> ... t=<相对起点的秒>s

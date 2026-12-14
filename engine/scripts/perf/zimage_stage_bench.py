@@ -2,7 +2,8 @@
 
 口径：
   · 走引擎真路（进程内 `EngineAPI`，与 Studio 同一条路），不在脚本里造第二份计时器；
-  · 逐段秒数只吃 sidecar 的 `metrics.stage_seconds`（会话阶段快照的时间戳差分，M21 起有）；
+  · 逐段秒数只吃 `metrics.stage_seconds`（会话阶段快照的时间戳差分，M21 起有；sidecar 已退役，
+    metrics 走响应账）；
   · 常驻是否兑现看 `load_counts`（这一发重读了几次磁盘）/ `promote_counts`（CPU 常驻升回卡上
     几次）/ `te_residency`（落档）——"常驻生效"是账，不是声明；
   · 每发记 PNG 的 sha256：同 seed 逐位复现的产物级证据（首步自检出厂关之后

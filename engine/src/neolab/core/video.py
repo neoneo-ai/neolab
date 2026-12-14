@@ -8,13 +8,13 @@
       语义判据（换 prompt 画面变 / 锚点生效 / 逐位可复现）由 `scripts/m7_video_smoke.py` 判定，
       核心只把 `first_step_bitwise`、轨迹与逐流统计记录下来。
 """
-import json
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from neolab.core import provenance
 from neolab.core.pipeline import StageRunner, require_media_hooks, step_trace
 from neolab.core.sampler import sample_streams, time_shift_sigma
 from neolab.core.schema import validate_video
@@ -47,8 +47,13 @@ def video_stats(frames, waveform):
             "audio_silent": bool(float(w.square().mean().sqrt()) < 1e-6)}
 
 
-def write_mp4(path, frames_chw, waveform, fps, sample_rate):
-    """frames_chw: (3,T,H,W) 值域 [0,1]；waveform: (2,n)。pyav 内置 x264+aac（与已验口径同源）。"""
+def write_mp4(path, frames_chw, waveform, fps, sample_rate, provenance_json=None):
+    """frames_chw: (3,T,H,W) 值域 [0,1]；waveform: (2,n)。pyav 内置 x264+aac（与已验口径同源）。
+
+    provenance_json：请求出处 JSON（`provenance.request_json(req)`）—— 封装完成后注入
+    moov/udta 的 uuid box（PyAV 容器元数据只读，见 `core/provenance.py`）；注入失败只
+    warning，不砸作业。
+    """
     import av
 
     frames = (frames_chw.permute(1, 2, 3, 0).cpu().numpy() * 255).astype("uint8")
@@ -81,6 +86,8 @@ def write_mp4(path, frames_chw, waveform, fps, sample_rate):
                 container.mux(packet)
         for packet in astream.encode():
             container.mux(packet)
+    if provenance_json:
+        provenance.inject_mp4_metadata(path, provenance_json)
 
 
 def mean_abs_frame_diff(a, b):
@@ -206,7 +213,8 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         mp4 = out_root / (f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}x{req.frames}"
                           f"_{req.seed}.mp4")
         t_mp4 = time.perf_counter()
-        write_mp4(mp4, frames, waveform, fps, sample_rate)
+        write_mp4(mp4, frames, waveform, fps, sample_rate,
+                  provenance_json=provenance.request_json(req))
         mp4_seconds = round(time.perf_counter() - t_mp4, 3)
         if perf is not None:
             perf.stage("post.write_mp4", mp4_seconds)
@@ -259,7 +267,7 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         # `dit_load_mode` 在全常驻/整流两档之外多出 `partial_stream(K/N)`。
         "dit_resident_blocks": session.info.get("dit_resident_blocks"),
         "dit_total_blocks": session.info.get("dit_total_blocks"),
-        # Plato Keys 落账（sidecar 证据）：本发条件走的是哪把 donor 投影 key（None = 目标塔）
+        # Plato Keys 落账（metrics 证据）：本发条件走的是哪把 donor 投影 key（None = 目标塔）
         "plato_key": str(getattr(req, "plato_key", "") or "") or None,
         # 装载档落账（与出图侧同一条口径）：核心自动降档的显式证据；None = 本发没走
         # 核心决策（角色没装，或家族流式自管——`stream_roles=()` 排除在决策外）。
@@ -275,12 +283,3 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
     }
     return {"frames": frames, "waveform": waveform, "streams": res["x"], "metrics": metrics,
             "paths": {r: str(p) for r, p in paths.items()}}
-
-
-def write_video_sidecar(metrics, req, path):
-    """sidecar JSON（产物 + 逐段指标），出片判据的现场记录。"""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"request": req.to_dict(), "metrics": metrics}
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    return str(path)

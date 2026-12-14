@@ -35,8 +35,8 @@ LORA_STRENGTH_LIMIT = 2.0    # 源端 LoraLoader 的 strength 窗口 [-2, 2]
 
 # 条件塔 / 解码前 DiT 的驻留档（M21 性能政策位，纯装载/驻留政策，不进数值路径）：
 # "" = 用家族声明的默认档（`FamilySpec.te_residency` / `FamilySpec.dit_residency`）；
-# 其余三档 = 显式要求。会话按显存余量自动降级（vram → cpu → off），**落档**在 sidecar 的
-# `metrics.te_residency` / `metrics.dit_residency` 里，声明与实际分离记录
+# 其余三档 = 显式要求。会话按显存余量自动降级（vram → cpu → off），**落档**在 metrics 的
+# `te_residency` / `dit_residency` 里，声明与实际分离记录
 # （政策兑现与否要有证据）。两位共用同一套词表：off / cpu / vram。
 RESIDENCY_STAGES = ("", "off", "cpu", "vram")
 
@@ -105,12 +105,12 @@ class GenerateRequest:
     quant: str = "int8"         # DiT 装载档：合法值在家族 quant_formats 里（核心不写词表）
     # 条件塔驻留档（M21 性能，纯政策位、不改数值）："" = 用家族声明的默认档；
     # "off" = 编完即卸（既往行为）/ "cpu" = 落 CPU 常驻 / "vram" = 留在卡上。
-    # 会话按余量自动降级，落档进 sidecar 的 `metrics.te_residency`。
+    # 会话按余量自动降级，落档进 `metrics.te_residency`（响应 JSON / 作业快照）。
     residency: str = ""
     # 解码前 DiT 的落档（M21 批次 3，纯政策位、不改数值）："" = 用家族声明的默认档；
     # "off" = 解码前卸掉（既往行为，下一发重读磁盘）/ "cpu" = 落 CPU 常驻（下一发 pinned 升回）/
-    # "vram" = 留卡上（零搬运，解码期显存不腾；是否划算按该族解码峰值自己量）。落档进 sidecar 的
-    # `metrics.dit_residency`。
+    # "vram" = 留卡上（零搬运，解码期显存不腾；是否划算按该族解码峰值自己量）。落档进 metrics 的
+    # `dit_residency`。
     dit_residency: str = ""
     # TeaCache 步间缓存（可移植 sampler 封装，机制在 core/sampler.py）："off" = 跑满步
     # （数值路径逐位同既往）/ "tea" = 输入侧潜变量距离累积跳步、命中复用上一速度场。合法档在

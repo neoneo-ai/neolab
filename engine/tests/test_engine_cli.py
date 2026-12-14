@@ -45,7 +45,7 @@ class StubApi:
                                         "forms": {"lora": 2},
                                         "entries": [{"param": "blocks.0.attn.wq.weight", "rank": 32},
                                                     {"param": "blocks.0.mlp.up.weight", "rank": 32}]}}
-            snap["artifacts"] = ["reports/stub-out/a.png", "reports/stub-out/a.json"]
+            snap["artifacts"] = ["reports/stub-out/a.png"]
         if status == "failed":
             snap.update({"code": "image_flat", "error": "出图平坦（最大通道 std=0.0）",
                          "details": {"worst_std": 0.0}})
@@ -366,7 +366,7 @@ def test_local_generation_runs_to_succeeded_with_full_metrics():
     assert code == EXIT_OK
     assert env["ok"] is True and env["command"] == "image" and env["transport"] == "local"
     assert env["job"]["status"] == "succeeded"
-    assert env["artifacts"] == ["reports/stub-out/a.png", "reports/stub-out/a.json"]
+    assert env["artifacts"] == ["reports/stub-out/a.png"]
     # 默认出口 = 作业快照的指标**逐字**（不删字段、不改名、不压平）
     assert env["metrics"] == api.snapshot("succeeded")["metrics"]
     assert "metrics_brief" not in env["metrics"]
@@ -653,4 +653,99 @@ def test_video_leg_uses_the_video_route():
         ["video", "--prompt", "p", "--frames", "39"] + BASE)
     assert code == EXIT_OK and env["metrics"]["mp4"] == "E:/o.mp4"
     assert transport.calls[0][:2] == ("POST", "/engine/video/generate")
+
+
+# ---------------- 出处复用：--from 打底腿 + provenance 子命令 ---------------- #
+def _png_with_request(tmp_path, name="a.png"):
+    """一张内嵌了出处的 PNG（与产物落盘同一条写入路径）。"""
+    from PIL import Image
+    from neolab.core import provenance
+    from neolab.core.schema import GenerateRequest
+    req = GenerateRequest(prompt="一只在雨里的猫，写实", seed=42, steps=8)
+    p = tmp_path / name
+    Image.new("RGB", (8, 8)).save(p, pnginfo=provenance.png_info(req))
+    return p
+
+
+def test_from_flag_replays_embedded_request(tmp_path):
+    api = StubApi()
+    png = _png_with_request(tmp_path)
+    code, env, _ = run(["image", "--from", str(png), "--quant", "bf16"], api=api)
+    assert code == EXIT_OK and env["ok"] is True and env["command"] == "image"
+    kind, body = api.payloads[0]
+    assert kind == "image"
+    assert body["prompt"] == "一只在雨里的猫，写实" and body["seed"] == 42 and body["steps"] == 8
+    assert body["quant"] == "bf16"
+
+
+def test_from_flag_lets_field_flags_win(tmp_path):
+    api = StubApi()
+    png = _png_with_request(tmp_path)
+    code, env, _ = run(["image", "--from", str(png), "--quant", "bf16", "--seed", "999"], api=api)
+    assert code == EXIT_OK
+    body = api.payloads[0][1]
+    assert body["seed"] == 999 and body["prompt"] == "一只在雨里的猫，写实"
+
+
+def test_from_flag_is_mutually_exclusive_with_request_body(tmp_path):
+    api = StubApi()
+    png = _png_with_request(tmp_path)
+    code, env, _ = run(["image", "--from", str(png), "--request-json", "{}"], api=api)
+    assert (code, env["code"]) == (EXIT_REJECTED, "cli_flag_invalid")
+    assert api.payloads == []
+
+
+def test_from_flag_rejects_unreadable_provenance(tmp_path):
+    from PIL import Image
+    api = StubApi()
+    plain = tmp_path / "plain.png"
+    Image.new("RGB", (8, 8)).save(plain)
+    for arg in (str(plain), str(tmp_path / "nope.png")):
+        code, env, _ = run(["image", "--from", arg, "--quant", "bf16"], api=api)
+        assert (code, env["code"]) == (EXIT_REJECTED, "request_invalid")
+    assert api.payloads == []
+
+
+def test_from_flag_replays_video_request(tmp_path):
+    import torch
+    from neolab.core import provenance
+    from neolab.core.schema import VideoRequest
+    from neolab.core.video import write_mp4
+    api = StubApi()
+    req = VideoRequest(prompt="一只在雨里的猫", seed=5)
+    mp4 = tmp_path / "v.mp4"
+    frames = torch.linspace(0.0, 1.0, 3 * 4 * 32 * 32).reshape(3, 4, 32, 32)
+    write_mp4(mp4, frames, torch.zeros(2, 2048), fps=24, sample_rate=32000,
+              provenance_json=provenance.request_json(req))
+    code, env, _ = run(["video", "--from", str(mp4), "--quant", "bf16"], api=api)
+    assert code == EXIT_OK
+    kind, body = api.payloads[0]
+    assert kind == "video" and body["prompt"] == "一只在雨里的猫" and body["seed"] == 5
+
+
+def test_provenance_subcommand_reads_and_saves(tmp_path):
+    png = _png_with_request(tmp_path)
+    code, env, _ = run(["provenance", str(png)])
+    assert code == EXIT_OK and env["ok"] is True and env["command"] == "provenance"
+    assert env["v"] == 1 and env["saved"] is None
+    assert env["request"]["prompt"] == "一只在雨里的猫，写实" and env["request"]["seed"] == 42
+    saved = tmp_path / "r.json"
+    code, env2, _ = run(["provenance", str(png), "--save", str(saved)])
+    assert code == EXIT_OK and env2["saved"] == str(saved)
+    assert json.loads(saved.read_text(encoding="utf-8")) == env["request"]
+    # 落的文件直接喂回 --request：导出/回放闭环
+    api = StubApi()
+    code, env3, _ = run(["image", "--request", str(saved), "--quant", "bf16"], api=api)
+    assert code == EXIT_OK
+    assert api.payloads[0][1]["seed"] == 42
+
+
+def test_provenance_subcommand_rejects_unreadable(tmp_path):
+    from PIL import Image
+    code, env, _ = run(["provenance", str(tmp_path / "nope.png")])
+    assert (code, env["code"]) == (EXIT_REJECTED, "request_invalid")
+    plain = tmp_path / "plain.png"
+    Image.new("RGB", (8, 8)).save(plain)
+    code, env, _ = run(["provenance", str(plain)])
+    assert (code, env["code"]) == (EXIT_REJECTED, "request_invalid")
 

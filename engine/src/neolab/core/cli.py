@@ -13,6 +13,9 @@
   5. **本地取件**（`download`）：清单驱动的下载（断点续传 + 校验 + 落位），不建 EngineAPI、
      不初始化 GPU session；生成路径永不自动取件 —— 缺模型显式报错，报错带清单指引
      （registry 的 `details.catalog`）。
+  6. **出处复用**（`--from` / `provenance` 子命令）：读产物内嵌的 request（provenance）
+     复跑或导出 —— 同样不建 EngineAPI、不占显存；`--from` 是请求打底腿，与
+     `--request`/`--request-json` 互斥（两个打底来源 = 意图不明，显式拒不猜）。
 
 退出码（agent 判成败不解析文案）：
   0 成功（含 `--detach` 入队成功） / 1 未预期异常 / 2 入队前被拒（家族、能力、码制、路径、
@@ -233,7 +236,7 @@ class HttpEngine:
 
 
 
-# ---------------- 请求体装配（三条腿：JSON 请求体打底 < flag 覆盖） ----------------
+# ---------------- 请求体装配（打底腿：--from 内嵌出处 / --request 文件 / --request-json；flag 覆盖） ----------------
 # 逐字段 flag 的落点 = 请求契约字段名（`schema.GenerateRequest` / `VideoRequest`），
 # 对应表见 docs/engine_api.md。子命令只声明自己契约里存在的字段：视频侧有 --attn
 # （`VideoRequest` 有 attn 位），但没有 --residency / --dit-residency（视频契约无这两字段），
@@ -262,7 +265,27 @@ _ROLE_SHORTHANDS = ("dit", "te", "vae")
 
 
 def load_request_body(args, stdin=None):
-    """`--request 文件` / `--request -`（stdin）/ `--request-json` -> 请求体字典。"""
+    """`--from 产物`（内嵌出处）/ `--request 文件` / `--request -`（stdin）/ `--request-json` -> 请求体字典。
+
+    三条打底腿互斥（`--from` 与另两条同给 = 意图不明，显式拒不猜优先级）；
+    逐字段 flag 覆盖任何打底腿（flag 是显式意图）。
+    """
+    from_artifact = getattr(args, "from_artifact", None)
+    if from_artifact:
+        if getattr(args, "request", None) or getattr(args, "request_json", None):
+            raise CliError("cli_flag_invalid",
+                           "--from 与 --request/--request-json 互斥：两个打底请求来源，意图不明")
+        from neolab.core import provenance
+        path = Path(from_artifact)
+        if not path.is_file():
+            raise CliError("request_invalid", f"--from 产物不存在：{from_artifact}",
+                           EXIT_REJECTED, {"artifact": str(path)})
+        env = provenance.read_request(path)
+        if env is None:
+            raise CliError("request_invalid",
+                           f"--from 产物没有可读出的出处（未内嵌或载体读不回）：{from_artifact}",
+                           EXIT_REJECTED, {"artifact": str(path)})
+        return dict(env["request"])
     raw = None
     if getattr(args, "request", None):
         if args.request == "-":
@@ -286,7 +309,7 @@ def load_request_body(args, stdin=None):
 
 
 def build_payload(args, stdin=None):
-    """请求体 = JSON 请求体打底 + 逐字段 flag 覆盖（flag 是显式意图，赢）。"""
+    """请求体 = 打底腿（`--from` 出处 / JSON 请求体）+ 逐字段 flag 覆盖（flag 是显式意图，赢）。"""
     payload = load_request_body(args, stdin=stdin)
     for dest, field in _VALUE_FLAGS.items():
         value = getattr(args, dest, None)
@@ -363,6 +386,9 @@ def _add_request_input(sp):
     sp.add_argument("--request", help="JSON 请求体文件（与 HTTP 请求体同一契约）；'-' 读 stdin")
     sp.add_argument("--request-json", dest="request_json",
                     help="JSON 请求体字符串（逐字段 flag 覆盖它）")
+    sp.add_argument("--from", dest="from_artifact",
+                    help="产物路径（.png/.mp4）：以内嵌 request（出处）打底，逐字段 flag 覆盖它；"
+                         "与 --request/--request-json 互斥")
 
 
 def _add_generation_flags(sp, video=False):
@@ -509,6 +535,13 @@ def build_parser():
                     help="只出取件计划（落点/源/直链/大小），不触网不写盘")
     dl.add_argument("--quiet", action="store_true", help="进度不打 stderr")
     _add_output_flags(dl)
+
+    prov = sub.add_parser("provenance",
+                          help="读产物内嵌的 request（出处）：复跑打底的检视面；--save 落请求体文件")
+    prov.add_argument("artifact", help="产物路径（.png/.mp4，内嵌过出处才有得读）")
+    prov.add_argument("--save",
+                      help="把 request 另存为这份 JSON 文件（与 --request 的请求体同一契约，可改可回放）")
+    _add_output_flags(prov)
 
     manifest_cmd = sub.add_parser("manifest", help="能力矩阵（族 -> 能力位 / 合法档 / 默认值）")
     manifest_cmd.add_argument("--family", help="只回这一族（切片，省调用侧 token）")
@@ -850,11 +883,42 @@ def run_download(args, ctx, err):
             "count": len(results), "results": results}, EXIT_OK
 
 
+def run_provenance(args):
+    """读产物内嵌的 request（出处）：stdout 恒一份 JSON；`--save` 落一份请求体文件。
+
+    纯本地读文件：不建 EngineAPI、不占显存（与 download 同一条纪律）。
+    `--save` 落的是**裸 request 字典**（与 HTTP 请求体同一契约）—— 可直接喂回
+    `--request` / `neolab image --request`，导出与回放闭环。读不出显式拒
+    （`request_invalid`，退出码 2）：未内嵌 / 载体读不回 / 文件不存在，不猜不静默。
+    """
+    from neolab.core import provenance
+    path = Path(args.artifact)
+    if not path.is_file():
+        raise CliError("request_invalid", f"产物不存在：{args.artifact}",
+                       EXIT_REJECTED, {"artifact": str(path)})
+    env = provenance.read_request(path)
+    if env is None:
+        raise CliError("request_invalid",
+                       f"产物没有可读出的出处（未内嵌或载体读不回）：{args.artifact}",
+                       EXIT_REJECTED, {"artifact": str(path)})
+    saved = None
+    if getattr(args, "save", None):
+        save_path = Path(args.save)
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        save_path.write_text(json.dumps(env["request"], ensure_ascii=False, indent=2),
+                             encoding="utf-8")
+        saved = str(save_path)
+    return {"ok": True, "command": "provenance", "artifact": str(path),
+            "v": env.get("v"), "request": env["request"], "saved": saved}, EXIT_OK
+
+
 def dispatch(api, args, command, ctx, err, stdin, t0):
     if command == "serve":
         return run_serve(args, ctx)
     if command == "download":
         return run_download(args, ctx, err)
+    if command == "provenance":
+        return run_provenance(args)
     if command in ("image", "video"):
         return run_generation(api, args, command, ctx, err, stdin, t0)
     if command == "preload":
@@ -885,8 +949,8 @@ def main(argv=None, api_factory=None, stdout=None, stderr=None, stdin=None):
             ctx["base_url"] = normalize_base_url(args.base_url)
         elif getattr(args, "device", None):
             ctx["device"] = resolve_device(args.device)
-        # download = 本地取件：不建 EngineAPI（不初始化 GPU session，也不走 api 门面 import 链）
-        api = None if command == "download" else (api_factory or default_api_factory)(args, ctx)
+        # download / provenance = 纯本地：不建 EngineAPI（不初始化 GPU session，也不走 api 门面 import 链）
+        api = None if command in ("download", "provenance") else (api_factory or default_api_factory)(args, ctx)
         if ctx["transport"] == "local" and getattr(api, "out_root", None):
             ctx["out_root"] = str(api.out_root)   # 客户端模式看 health 的 out_root（服务端那台的）
         body, code = dispatch(api, args, command, ctx, err, stdin, time.time())

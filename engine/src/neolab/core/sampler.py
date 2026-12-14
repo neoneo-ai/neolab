@@ -276,7 +276,7 @@ def _stream_stats(x, v):
 
 
 def _stats_flush(traj):
-    """把轨迹标量一次性搬回 CPU（全程一次同步），换算成 sidecar 的圆整值（6 位）。
+    """把轨迹标量一次性搬回 CPU（全程一次同步），换算成 metrics 的圆整值（6 位）。
 
     形状口径与既往一致：`traj[步][流][3]`，逐格 `round(float(v), 6)`。
     """

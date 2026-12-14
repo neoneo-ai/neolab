@@ -365,7 +365,7 @@ class FamilySpec:
     # "off" = 当场卸（出厂默认 = 既往政策，数值与显存行为与既往逐条一致）；
     # "vram" = 留在卡上（下一发不再重读磁盘，代价是常驻那份权重）；
     # "cpu" = 落 CPU 常驻（pinned 上传升回卡上，代价是 CPU 内存 + 一次上传）。
-    # 会话按余量自动降级（vram → cpu → off，`session.keep_role`），**落档**写进 sidecar 的
+    # 会话按余量自动降级（vram → cpu → off，`session.keep_role`），**落档**写进 metrics 的
     # `te_residency` —— 政策兑现与否有证据，不靠声明。
     te_residency: str = "off"
     # ---- 解码前那个角色的落档（M21 批次 3）：`unload_dit_before_decode` 打开时，
@@ -373,7 +373,7 @@ class FamilySpec:
     # "off" = 当场卸（出厂默认 = 既往政策：解码前腾显存，下一发从磁盘重读 6.5-13 GiB）；
     # "cpu" = 落 CPU 常驻（解码期显存照旧腾空，下一发 pinned 上传升回 —— 换来"每发不重读磁盘"）；
     # "vram" = 留卡上（零搬运，解码期显存不腾；是否划算按该族解码峰值自己量）。
-    # 会话按余量自动降级（vram → cpu → off），**落档**写进 sidecar 的 `dit_residency`。
+    # 会话按余量自动降级（vram → cpu → off），**落档**写进 metrics 的 `dit_residency`。
     dit_residency: str = "off"
     # ---- 装载顺序政策：默认"DiT 先装"（吸收整块 bf16 骨架的 2x 装载瞬态，见 pipeline 模块
     # docstring）。meta 骨架家族（逐张量落地、瞬态=单张量）置 True，改走"条件先装 TE→编码→

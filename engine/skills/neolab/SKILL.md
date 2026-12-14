@@ -65,7 +65,7 @@ neolab image --family=<族id> --prompt "…" --dry-run
   量化权重走前向旁路、bf16 基座走 bake（采样后逐位还原，下一发 `lora=[]` 不会继承）。
 - 参考图 `--ref` 可重复（要家族 `edit_multi_ref=True`）；扩图备图 = 先用 `core/image_prep.py`
   （`pad_for_outpaint` / `scale_to_total_pixels`）产出画布，当第 1 张参考图传。
-- 产物落 `out_root`（`health` 里查）；每发出图 + sidecar + timings 账。
+- 产物落 `out_root`（`health` 里查）；每发出图/出片（request 内嵌在产物元数据里）+ timings 账。
 
 ## 3. 任务二：一次性出片
 
@@ -152,10 +152,13 @@ python scripts/harness/gpu_window.py --dry-run -- <cmd>
 | 运行控制 | `--timeout`（秒，0=不限，吃整发墙钟含排队与装载） `--poll` `--progress` `--detach`（需 `--base-url`） `--dry-run` `--brief` `--pretty` `--traceback` |
 | 本地 only | `--device auto/cuda/cpu` `--out <产物根>` |
 | 客户端 only | `--base-url` `--header K=V`（可重复） `--http-timeout` |
-| 请求体三条腿 | `--request body.json`（`-` = stdin） / `--request-json '{…}'` / 逐字段 flag；**flag 覆盖请求体**；未知字段 = `request_field_unknown`（不静默丢） |
+| 请求体打底腿 | `--from <产物>`（内嵌出处，与另两条互斥） / `--request body.json`（`-` = stdin） / `--request-json '{…}'`；逐字段 flag 覆盖打底腿；未知字段 = `request_field_unknown`（不静默丢） |
 
 - `--brief` 只剔调试证据（逐 token 轨迹 / sigma 表 / 逐段计时账 / LoRA 注入明细表），显式打
   `metrics_brief: true` + `metrics_dropped`；**默认不瘦**。
+- 复跑/导出出处：`neolab image --from <png/mp4>`（产物内嵌 request 打底，flag 改一位再来）；
+  `neolab provenance <产物> [--save r.json]`（检视/导出，落的文件可直接 `--request` 回放）。
+  产物旁的 sidecar `.json` 已退役 —— request 内嵌在产物元数据里，metrics 走响应/`timings.jsonl`。
 - 性能账：`metrics.stage_seconds` / `metrics.spans`（逐段墙钟，"装载吃了多少秒"不靠推断）、
   `metrics.load_counts`（每角色累计装载次数——连发第 2 发起应为 0 增量）、`metrics.mean_step_seconds`、
   `metrics.peak_bytes`、`metrics.lora`（targets/baked/bypass/unmapped）；每发追加 `<out_root>/timings.jsonl`。

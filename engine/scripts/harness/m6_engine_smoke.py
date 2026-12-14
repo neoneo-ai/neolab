@@ -15,7 +15,7 @@
   3 逐位可复现：同参数跑两遍，PNG 字节逐位同；
   4 首步双前向逐位同（`first_step_bitwise`）；
   5 带参考时同 prompt 的无参考腿画面必须显著不同（参考 token 真进了循环）；
-  6 显存账：峰值显存 + 各角色常驻字节写进 sidecar。
+  6 显存账：峰值显存 + 各角色常驻字节写进 metrics（响应 JSON / 作业快照）。
 """
 import copy
 import json

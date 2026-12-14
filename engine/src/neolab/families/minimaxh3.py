@@ -524,7 +524,7 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                 # 全条件器（visual + 50 层 language_model）：纯文本腿与锚点腿同一份权重，
                 # 视觉塔只 ~0.9GB，常驻开销相对文本塔可忽略，所以无条件装。
                 # 装载档默认 int8 码直挂：常驻 ~24 GiB（bf16 反量化档是 ~48 GiB），且装载免掉
-                # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（sidecar 自证）。
+                # 24.4B 参数的 CPU 反量化。落档写进 assets（embeds 缓存键吃它）与 stats（metrics 自证）。
                 te_quant = str(options.get("te_quant", "int8"))
                 te, te_stats = load_te_full(str(paths["te"]), device="cpu", dtype=dtype, quant=te_quant)
                 attach_te_streaming(te, device=device, buffer_device="cpu")

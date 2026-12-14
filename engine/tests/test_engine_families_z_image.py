@@ -179,7 +179,7 @@ def test_roles_are_three_required_plus_optional_lora():
 
     阶段角色集与卸载政策是显存账的口径：条件只装 TE、采样只装 DiT、解码只装 AE，
     编完安置条件塔 + 解码前卸器（`te_unload_after_condition` / `unload_dit_before_decode`）。
-    条件塔落哪一档是 M21 的驻留政策（`te_residency`），由阶段机落地、sidecar 记落档。
+    条件塔落哪一档是 M21 的驻留政策（`te_residency`），由阶段机落地、metrics 记落档。
     """
     roles = {r.role: r for r in Z.roles}
     assert set(roles) == {"dit", "lora", "te", "vae"}
