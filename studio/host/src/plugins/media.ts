@@ -1,5 +1,6 @@
 /**
- * 素材库路由：kind / roots / dirs（读+挂摘）/ tree / list / asset / provenance / delete / take。
+ * 素材库路由：kind / roots / dirs（读+挂摘）/ tree / list / asset / provenance /
+ * share-package / import-package / delete / take。
  * 参照实现 media.py 的 routes 表。错误面是扁平形状（success/code/error）。
  *
  * 云端腿的网络取件批次 5 才接：现在按「缓存为准」语义走（cloud.ts 的桩），
@@ -19,6 +20,7 @@ import * as mediaDirs from '../core/media_dirs.ts'
 import * as paths from '../core/paths.ts'
 import * as preview from '../core/preview.ts'
 import * as provenance from '../core/provenance.ts'
+import * as share from '../core/share-package.ts'
 import * as uploads from '../core/uploads.ts'
 import {
   KIND_KEYS, KIND_MAX_ITEMS, KIND_TAB_ROOTS, LIST_LIMIT_MAX, MODES, ROOTS, ROOT_LABELS,
@@ -519,6 +521,99 @@ export const mediaPlugin = {
         return
       }
       jsonReply(reply, { id: `${resolved.rootId}/${resolved.rel}`, v: env.v, request: env.request })
+    })
+
+    // 分享打包：产物 + 参考素材 + manifest 一个 zip（neolab 导入包，`<名>-neolab.zip`）。
+    // 素材收不到的（不在盘上）走 x-package-missing 响应头点名 —— 不装都收进去了。
+    // 云端坐标显式拒：本地没落盘，素材无从收起。
+    svc.http.get('/studio/media/share-package', async (req, reply) => {
+      const id = q(req).id ?? ''
+      const parsed = parseId(id)
+      if (parsed !== null && parsed[0] === 'cloud') {
+        fail(reply, '云端产物不打包：本地没落盘，素材无从收起', 403, 'media_root_readonly')
+        return
+      }
+      const resolved = resolveId(id)
+      if (!resolved.ok) {
+        fail(reply, resolved.message, resolved.status, resolved.code)
+        return
+      }
+      const ext = path.extname(resolved.target).toLowerCase()
+      if (!provenance.SUPPORTED_EXTS.has(ext)) {
+        fail(reply, `分享打包只认嵌得住出处的产物（.png / .mp4 / .mov / .m4v）：${ext || '(无扩展名)'}`, 400, 'media_provenance_type_unsupported')
+        return
+      }
+      let built
+      try {
+        built = await share.buildSharePackage(resolved.target, {
+          // 「id 形」素材值（`input/x.png` 这一族）的兜底归一：根表在这一层手里
+          resolve: async (value) => {
+            const p = parseId(value)
+            if (p === null) return null
+            const r = resolveId(value)
+            return r.ok ? r.target : null
+          },
+        })
+      } catch (exc) {
+        if (exc instanceof share.ShareError) {
+          fail(reply, exc.message, exc.status, exc.code)
+          return
+        }
+        fail(reply, `分享打包失败：${String(exc)}`, 400, 'share_package_failed')
+        return
+      }
+      if (built.manifest.missing.length) {
+        reply.header('x-package-missing',
+          encodeURIComponent(built.manifest.missing.map((m) => m.name).join(', ')))
+      }
+      reply.header('content-type', 'application/zip')
+      reply.header('content-disposition',
+        `attachment; filename*=UTF-8''${encodeURIComponent(built.filename)}`)
+      return reply.send(built.zip)
+    })
+
+    // 解包：multipart 的 zip → 素材落输入根 <包名>、产物落产物根（撞名加后缀）、
+    // 内嵌出处改写重嵌（素材路径换成新本机路径）。manifest 验 app 标记 —— 不是
+    // neolab 分享包显式拒；manifest 用完即弃（契约在产物里）。
+    svc.http.post('/studio/media/import-package', async (req, reply) => {
+      const ctype = String(req.headers['content-type'] ?? '').toLowerCase()
+      if (!ctype.startsWith('multipart/')) {
+        fail(reply, '需要 multipart 请求体', 400, 'upload_body_invalid')
+        return
+      }
+      let filename = ''
+      let data: Buffer | null = null
+      try {
+        for await (const part of (req as unknown as { parts(): AsyncIterable<Record<string, unknown>> }).parts()) {
+          if (part.type === 'file' && String(part.fieldname ?? '') === 'file') {
+            filename = String(part.filename ?? '')
+            // toBuffer 内部读 `this._buf` —— 必须挂在 part 对象上调用（engine_proxy 同一发）
+            const toBuffer = part.toBuffer as (() => Promise<Buffer>) | undefined
+            data = toBuffer ? await toBuffer.call(part) : null
+            break
+          }
+        }
+      } catch (exc) {
+        fail(reply, `需要 multipart 请求体：${String(exc)}`, 400, 'upload_body_invalid')
+        return
+      }
+      if (!filename) {
+        fail(reply, 'multipart 里没有 file 字段', 400, 'upload_file_missing')
+        return
+      }
+      try {
+        const report = await share.importSharePackage(data ?? Buffer.alloc(0), filename, {
+          input: paths.inputRoot(),
+          output: paths.outRoot(),
+        })
+        jsonReply(reply, { ...report })
+      } catch (exc) {
+        if (exc instanceof share.ShareError) {
+          fail(reply, exc.message, exc.status, exc.code)
+          return
+        }
+        fail(reply, `解包失败：${String(exc)}`, 400, 'share_package_failed')
+      }
     })
 
     // 删一条素材：只删文件，目录留着 —— 三棵根里都是用户自己铺的层级。

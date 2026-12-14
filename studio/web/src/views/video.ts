@@ -19,7 +19,7 @@ import { takeGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { planMaterialRestore, type MaterialItem } from "../lib/reuse-materials";
 import { seedSummary } from "../lib/gen-params";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir, reuseParams, showRequestJson } from "../lib/result-actions";
+import { deleteOutputFile, openOutputDir, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
 import {
   RESULT_BATCH_LIMIT, dropFromBatches, flattenBatches, mediaNamesOf, pushBatch,
   restoreBatches, runOutcome, stageStatus, type ResultBatch,
@@ -330,6 +330,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         onReuse: () => void reuseParams(artifactMediaId(name), { chips, promptField: page.prompt, fams, kind: "video", applyMaterials })
           .catch((exc) => toast(errText(exc))),
         onViewRequest: () => void showRequestJson(artifactMediaId(name)),
+        onShare: () => void sharePackage(artifactMediaId(name)),
       } : {}),
       // 删掉这一段：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
       onDelete: () => void deleteOutputFile(name).then((ok) => {

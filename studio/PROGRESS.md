@@ -3,6 +3,37 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-14 · 分享打包：产物 + 参考素材一个 zip（neolab 导入包），解包改写出处重嵌
+
+- **做了什么**：出处复用的跨机器边界是磁盘路径 —— 单发产物分享出去，参考素材跟不过去，
+  对面「复用参数」只能说「素材恢复不了」。这一发补齐：结果卡 / 素材库灯箱「分享打包」钮 →
+  宿主按 request 收料打进 zip（`<产物名>-neolab.zip`：manifest + 产物 + `materials/`；
+  **包标识两处** —— manifest `app: "neolab-studio"` + 文件名 `-neolab`，解包侧验标记，
+  不是本功能的包显式拒；打包时没收到的素材走 `x-package-missing` 响应头点名）。素材库页头
+  「解包」→ 素材落输入根 `<包名>/`、产物落产物根（撞名加序号不覆盖）、**内嵌出处改写成
+  新本机路径后重嵌**（PNG = iTXt chunk 替换 + CRC32、MP4 = moov/udta uuid box 原位替换 +
+  size 修正；zip 手搓 STORE 写 / 读兼容别家的 DEFLATE，零新依赖），manifest 用完即弃 ——
+  契约在产物里。解包后「复用参数 / 画布落位」连素材一起回来。
+- **诚实降级**：打包时不在盘上的素材进 missing（导出 toast、解包回执、复用时三处点名）；
+  重嵌失败产物照常落但 `rewritten=false` 说破；同一素材被多个素材位指着只落一份
+  （按 origPath 映射，一个原值换得动所有指它的格子）。
+- **判据结果**：host vitest **373/373**（新增 `share-package.test.ts` 15 条：zip STORE 往返 /
+  DEFLATE 兼容读 / CRC 校验，PNG 改写后出处读得回 + **sharp 验像素逐位同**，MP4 原位替换 /
+  新建 udta / moov 非末尾放弃，打包收料与 missing，解包 keystone（出处已改写成新本机路径）、
+  撞名序号、非 neolab 包拒，routes inject 打包 200 + 云端 403 / 解包 multipart 全链）；
+  **跨语言自证**：TS 改写的 PNG/MP4 用引擎 Python `read_request` 读得回（iTXt 与盒级手术
+  两侧互认）。web typecheck 零错、m26 6 条、m25 13 条、m9d i18n 1787 项、m19 17 条回归绿。
+  顺手钉住一个真 bug：`sharePackageDownload` 初版漏了 `?id=`（typecheck 的 unused-param
+  报出来的，m26 已加断言）。
+- **产物文件**：host `core/zip.ts`（新）、`core/provenance-rewrite.ts`（新）、
+  `core/share-package.ts`（新）、`plugins/media.ts`（share-package / import-package 两路由）、
+  `tests/share-package.test.ts`（新）；web `engine.ts`（`sharePackageDownload` /
+  `importPackageUpload`）、`lib/result-actions.ts`（`sharePackage`）、`composer.ts`
+  （结果卡第三枚钮）、`styles.css`、`views/assets.ts`（灯箱钮 + 页头解包钮）、
+  `views/image.ts` / `views/video.ts`（接线）、`lib/i18n-en.ts` 10 条、
+  `tests/js/m26-share-package.test.mjs`（新）+ `package.json` 链尾。
+- **下一步**：多选批量打包；把 zip 直接拖进素材库解包（现在要走页头钮选文件）。
+
 ## 2026-12-14 · 画布出处复用：产物节点两枚钮 + 「复用参数」落预填生成节点（出处不限根）
 
 - **做了什么**：画布产物节点（image / video / video_in，且节点里落着文件——主图位优先，
@@ -49,7 +80,17 @@
   `views/image.ts` / `views/video.ts`（接槽 + 回填器）、`lib/i18n-en.ts` 13 条、
   `tests/js/m25-canvas-provenance.test.mjs` + `package.json`（编译清单 + 链尾）。
 - **下一步**：「把产物拖进画布即恢复」待议；卡片面（gallery-grid）没铺这两枚——卡上动作栏
-  本来只有勾选 + 删除，出处是详情级动作，铺在灯箱里不加卡面密度。跨机器分享的边界记一笔：
+  本来只有勾选 + 删除，出处是详情级动作，铺在灯箱里不加卡面密度。
+- **同日修（用户实测报的）**：画布「复用参数」落的生成节点一度建成千级方框 —— 镜像把产物
+  分辨率（1024×1024）写进了 `metadata.width/height`，而那两个字段是**节点框大小**
+  （`createCanvasNode` 照单读；菜单加节点不传这两枚所以没踩）。镜像已撤：参数种子整份在
+  `params` 里，卡面摘要与运行侧要的散字段 `writeParams` 改参后会自己重镜；m25 加了一条
+  `doesNotMatch` 钉死。顺带记一个同源存量怪癖（这一发没动）：**复制**走过 `writeParams`
+  的生成节点，`duplicateNodes → createCanvasNode` 会把框大小从 metadata 带过去。
+  落位同轮收紧（用户要求「别覆盖其他元素」）：生成列 → 素材列（竖排、列起点固定）→
+  提示词列，三格全过 `placeGrid`（对在场全部节点逐格找空位）——覆盖在构造上不存在；
+  用户看到的「压一片」正是大框 bug 的余症（查位框 330×262、实落框 1024×1024，框对不上）。
+  m25 钉死三处 `placeGrid` 接线。跨机器分享的边界记一笔：
   素材位是磁盘路径，出处只保证「参数 + 坐标」——文件不在这台机器上就恢复不了，说破不装。
 
 ## 2026-12-14 · 出处复用：结果卡「复用参数 / 查看 request」两枚（引擎侧 sidecar 退役前一轮已落，`262f332`）

@@ -907,13 +907,14 @@ body.shell-native #win-controls {
 
 .ns-gen-place:hover { border-color: var(--ns-accent); }
 
-/* 目录 / 删掉 / 复用参数 / 查看 request：结果卡右侧那几枚图标小钮（`.ns-gen-open` 带
+/* 目录 / 删掉 / 复用参数 / 查看 request / 分享打包：结果卡右侧那几枚图标小钮（`.ns-gen-open` 带
    margin-left:auto 把动作推到右端，这几枚跟着排，不再各推一次）。删除是危险动作：
    常态压成暗字，hover 才吃红 */
 .ns-gen-open-dir,
 .ns-gen-del,
 .ns-gen-reuse,
-.ns-gen-req {
+.ns-gen-req,
+.ns-gen-share {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -927,7 +928,8 @@ body.shell-native #win-controls {
 
 .ns-gen-open-dir:hover,
 .ns-gen-reuse:hover,
-.ns-gen-req:hover { color: var(--ns-accent); border-color: var(--ns-line); }
+.ns-gen-req:hover,
+.ns-gen-share:hover { color: var(--ns-accent); border-color: var(--ns-line); }
 
 .ns-gen-del:hover { color: var(--ns-err); border-color: var(--ns-err); }
 

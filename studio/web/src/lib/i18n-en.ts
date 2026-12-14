@@ -1976,4 +1976,15 @@ export const EN: Record<string, string> = {
   "首尾帧锚点画布出片链没接，请用出视频页": "first/last-frame anchors are not wired in the canvas video chain - use the video page",
   "未恢复的素材（已不在盘上）：{0}": "unrestored materials (gone from disk): {0}",
   "已落 {0} 个上游素材节点": "dropped {0} upstream material node(s)",
+  /* ---- 分享打包 / 解包（neolab 导入包：产物 + 参考素材 + 清单一个 zip） ---- */
+  "分享打包": "Share package",
+  "分享打包（产物 + 参考素材 + 清单）": "Share package (artifact + reference materials + manifest)",
+  "分享打包失败 {0}": "Share packaging failed {0}",
+  "分享包已下载：{0}": "Shared package downloaded: {0}",
+  "分享包已下载：{0}（没在盘上、没收到：{1}）": "Shared package downloaded: {0} (not on disk, not collected: {1})",
+  "解包": "Unpack package",
+  "解包失败 {0}": "Unpack failed {0}",
+  "解包完成 · 产物 {0} · 素材 {1} 件": "Unpacked · artifact {0} · {1} material(s) placed",
+  "，{0} 当时就没在包里，需重选": ", {0} wasn't in the package - pick them again",
+  "，出处改写失败：素材需重选": ", provenance rewrite failed - pick materials again",
 };

@@ -12,7 +12,7 @@
  * 产物自己的元数据里（引擎 `core/provenance.py` 写、宿主 `core/provenance.ts` 读），
  * 走 `GET /studio/media/provenance`。「复用参数」= ComfyUI「拖图恢复工作流」的平面参数表版。
  */
-import { artifactMediaId, openDir, studio } from "../engine";
+import { artifactMediaId, openDir, sharePackageDownload, studio } from "../engine";
 import { applyStoredValues, errText, type GenParamChips } from "../composer";
 import { el, modal, toast } from "../ui";
 import { t, tf } from "./i18n";
@@ -113,6 +113,26 @@ export async function reuseParams(
 function baseNameOf(mediaId: string): string {
   const parts = String(mediaId || "").split(/[\\/]+/).filter(Boolean);
   return parts[parts.length - 1] || String(mediaId || "");
+}
+
+/** 「分享打包」：产物 + 参考素材 + 清单一个 zip（neolab 导入包）—— 对面机器解包后
+ *  「复用参数」连素材一起回来。打包时不在盘上的素材宿主点名（x-package-missing 头），
+ *  这里 toast 说破，不装都收进去了。入参同 `reuseParams`：媒体 id，不限根。 */
+export async function sharePackage(mediaId: string): Promise<void> {
+  try {
+    const { blob, filename, missing } = await sharePackageDownload(mediaId);
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { attrs: { href: url, download: filename } }) as HTMLAnchorElement;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(missing.length
+      ? tf("分享包已下载：{0}（没在盘上、没收到：{1}）", filename, missing.join("、"))
+      : tf("分享包已下载：{0}", filename));
+  } catch (exc) {
+    toast(errText(exc));
+  }
 }
 
 /** 「查看 request」：弹内嵌 request 的完整 JSON（产物就是契约，看得见才对得上号）。

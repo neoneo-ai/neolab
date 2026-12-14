@@ -24,7 +24,7 @@ import { seedSummary } from "../lib/gen-params";
 import type { HandoffItem } from "../lib/canvas-handoff";
 import type { PageContext } from "../lib/registry";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir, reuseParams, showRequestJson } from "../lib/result-actions";
+import { deleteOutputFile, openOutputDir, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
 import { t, tf } from "../lib/i18n";
 
 function codeOf(exc: unknown): string {
@@ -219,6 +219,8 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
         .catch((exc) => toast(errText(exc))),
       // 查看 request：内嵌的完整请求摊开看（产物就是契约）
       onViewRequest: () => void showRequestJson(artifactMediaId(name)),
+      // 分享打包：产物 + 参考素材 + 清单一个 zip —— 对面解包后「复用参数」连素材一起回来
+      onShare: () => void sharePackage(artifactMediaId(name)),
       // 删掉这张：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
       onDelete: () => void deleteOutputFile(name).then((ok) => {
         if (!ok) return;

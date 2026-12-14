@@ -1259,6 +1259,58 @@ export async function uploadReference(file: File): Promise<{ path: string; name:
   return await res.json();
 }
 
+/** 分享包下载：产物 + 参考素材 + 清单一个 zip（neolab 导入包）。打包时没收到的素材
+ *  （不在盘上）宿主走 `x-package-missing` 头点名 —— 这里接住上屏，不装都收进去了。 */
+export async function sharePackageDownload(id: string): Promise<{ blob: Blob; filename: string; missing: string[] }> {
+  const h: Record<string, string> = {};
+  if (token) h["X-Neo-Token"] = token;
+  let res: Response;
+  try {
+    res = await fetch(`/studio/media/share-package${q({ id })}`, { headers: h });
+  } catch (exc) {
+    throw new EngineError("service_unreachable", tf("引擎服务不可达：{0}", String(exc)), 0);
+  }
+  if (!res.ok) {
+    // /studio/* 那边是平的一份 {"success":false,"code","error"}（与 engineErrorOf 同口径）
+    const body = await res.json().catch(() => ({}));
+    const flat = body as { code?: string; error?: string };
+    throw new EngineError(flat.code ?? `http_${res.status}`,
+      flat.error ?? tf("分享打包失败 {0}", res.status), res.status);
+  }
+  const missing = res.headers.get("x-package-missing");
+  const cd = res.headers.get("content-disposition") ?? "";
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  return {
+    blob: await res.blob(),
+    filename: m ? decodeURIComponent(m[1]) : "package-neolab.zip",
+    missing: missing ? decodeURIComponent(missing).split(", ").filter(Boolean) : [],
+  };
+}
+
+/** 解包：neolab 分享包（multipart，与 uploadReference 同一副）—— 素材落输入根、
+ *  产物落产物根、内嵌出处改写重嵌；manifest 验 app 标记，不是分享包显式拒。 */
+export async function importPackageUpload(
+  file: File,
+): Promise<{ artifact: string; pack: string; materials: number; missing: string[]; rewritten: boolean }> {
+  const form = new FormData();
+  form.append("file", file);
+  const h: Record<string, string> = {};
+  if (token) h["X-Neo-Token"] = token;
+  let res: Response;
+  try {
+    res = await fetch(`/studio/media/import-package${qs()}`, { method: "POST", body: form, headers: h });
+  } catch (exc) {
+    throw new EngineError("service_unreachable", tf("引擎服务不可达：{0}", String(exc)), 0);
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const flat = body as { code?: string; error?: string };
+    throw new EngineError(flat.code ?? `http_${res.status}`,
+      flat.error ?? tf("解包失败 {0}", res.status), res.status);
+  }
+  return await res.json();
+}
+
 
 /** 作业进度流：终态后服务端主动收流，这里负责把订阅关掉。 */
 export function openJobEvents(

@@ -59,9 +59,16 @@ ok("页面接线：复用 = 拉出处 → 生成节点 + 文本节点 → 连线
   assert.match(pageSrc, /createCanvasNode\("gen", spot, meta\)/);
   assert.match(pageSrc, /createCanvasNode\("text", textSpot, \{ content: prompt \}\)/,
     "提示词住文本节点 —— 画布自己的口径，gen.ts inputs 认它");
+  // 落位三格全过 placeGrid（对在场全部节点逐格找空位）：覆盖在构造上不存在 ——
+  // 用户看到的「压一片」是大框 bug 的余症（查位框 330×262、实落框 1024×1024）
+  assert.match(pageSrc, /placeGrid\(state\.nodes, genBox, \{ x: node\.position\.x - genBox\.width - 60/);
+  assert.match(pageSrc, /placeGrid\(state\.nodes, \{ width: spec\.w, height: spec\.h \}, \{ x: matColX, y: matY \}/);
+  assert.match(pageSrc, /placeGrid\(state\.nodes, \{ width: 340, height: 240 \}, \{ x: textColX, y: spot\.y \}/);
   assert.match(pageSrc, /fromNodeId: textNode\.id, toNodeId: genNode\.id/, "连线方向：上游（文本）→ 生成");
   assert.match(pageSrc, /writeGate\(\(\) => void reuseRequestOnCanvas/, "离线锁住时写侧先挡");
   assert.match(pageSrc, /params: \{ \.\.\.seed \}/, "参数整份进 metadata.params（随画布落盘）");
+  assert.doesNotMatch(pageSrc, /meta\.width = seed\.width/,
+    "尺寸散字段是节点框大小 —— 镜像产物分辨率进去就是建一台千级方框的生成节点（用户实测报的）");
   assert.match(pageSrc, /snapshotCanvas\(state\)\);[^\n]*\n\s*const genNode = createCanvasNode\("gen"/,
     "整批一次压栈：撤销一次退干净");
 });

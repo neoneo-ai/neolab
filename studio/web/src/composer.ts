@@ -648,6 +648,8 @@ export function resultCard(o: {
   onReuse?: () => void;
   /** 「查看 request」：给了才铺 —— 弹内嵌 request 的完整 JSON（产物就是契约） */
   onViewRequest?: () => void;
+  /** 「分享打包」：给了才铺 —— 产物 + 参考素材 + 清单一个 zip（动作本体在 lib/result-actions.ts） */
+  onShare?: () => void;
   /** 「删掉这张」：给了才铺 —— 删的是产物根里那张文件，卡随文件一起收 */
   onDelete?: () => void;
   /** 「点开大图」：给了才让画面可点（出图页吃通用灯箱那一套：滚轮缩放 + 平移 + F 全屏）。
@@ -707,6 +709,14 @@ export function resultCard(o: {
           attrs: { type: "button", title: t("查看内嵌 request") },
           on: { click: () => o.onViewRequest?.() },
         }, [icon("eye", 12)])
+        : null,
+      // 分享打包：产物 + 参考素材 + 清单一个 zip —— 对面机器解包后「复用参数」连素材一起回来
+      o.onShare
+        ? el("button", {
+          class: "ns-gen-share",
+          attrs: { type: "button", title: t("分享打包（产物 + 参考素材 + 清单）") },
+          on: { click: () => o.onShare?.() },
+        }, [icon("send", 12)])
         : null,
       // 删掉这张成片：文件真出根（后端连画布引用一起摘），删成了调用方收卡
       o.onDelete

@@ -829,19 +829,25 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
         return;
       }
       const genBox = { width: 330, height: 262 };
+      // 落位分列、每格过 placeGrid（对在场全部节点逐格找空位，谁也不压谁）：生成节点贴
+      // 产物左侧一列，素材再往左一列竖排，提示词最左一列。列起点只是「想要的位置」，
+      // 压着东西时 placeGrid 自己往空处挪 —— 覆盖是不存在的，列只是让这一摊读得顺。
       const spot = placeGrid(state.nodes, genBox, { x: node.position.x - genBox.width - 60, y: node.position.y });
       const meta: CanvasNodeMeta = { kind, params: { ...seed } };
       if (seed.family) meta.family = seed.family;
-      if (typeof seed.width === "number") meta.width = seed.width;
-      if (typeof seed.height === "number") meta.height = seed.height;
+      // 尺寸不进散字段：metadata.width/height 是**节点框大小**（createCanvasNode 照单读），
+      // 镜像 1024×1024 进去就是建一台千级方框的生成节点（用户实测报的那台大卡）。参数种子
+      // 整份在 params 里，卡面摘要与运行侧要的那两位 writeParams 改参后会自己重镜。
       if (kind === "video" && typeof seed.fps === "number") meta.fps = seed.fps;
       history.push(snapshotCanvas(state));   // 一次撤销退掉这一发铺出来的全部节点
       const genNode = createCanvasNode("gen", spot, meta);
       state.nodes.push(genNode);
+      // 素材一列竖排（列起点固定，不随 placeGrid 的挪动漂移），提示词列再往左一列
+      const matColX = spot.x - 400;   // 生成列左一格：三类输入节点宽都是 340，格步 = 宽 + 60
       let matY = spot.y;
       for (const { m, type } of mats) {
         const spec = faceFor(type);
-        const at = placeGrid(state.nodes, { width: spec.w, height: spec.h }, { x: spot.x - spec.w - 60, y: matY });
+        const at = placeGrid(state.nodes, { width: spec.w, height: spec.h }, { x: matColX, y: matY });
         matY = at.y + spec.h + 24;
         const matMeta: CanvasNodeMeta = type === "image"
           ? { path: m.mediaId, kind: "image", images: [m.mediaId] }
@@ -853,7 +859,8 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
         });
       }
       if (prompt) {
-        const textSpot = placeGrid(state.nodes, { width: 340, height: 240 }, { x: spot.x - 380, y: spot.y });
+        const textColX = mats.length ? matColX - 400 : matColX;
+        const textSpot = placeGrid(state.nodes, { width: 340, height: 240 }, { x: textColX, y: spot.y });
         const textNode = createCanvasNode("text", textSpot, { content: prompt });
         state.nodes.push(textNode);
         state.connections.push({

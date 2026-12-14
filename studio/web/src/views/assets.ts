@@ -22,6 +22,7 @@
 import {
   openDir,
   studio,
+  importPackageUpload,
   type DirKind,
   type LibraryTabId,
   type MediaAsset,
@@ -42,7 +43,7 @@ import {
 } from "../lib/gallery-layout";
 import { acceptsPick, createLibraryModal, type PickAccept } from "../lib/lib-modal";
 import { errText, setMaterialPicker, type SlotItem } from "../composer";
-import { PROVENANCE_EXTS, showRequestJson } from "../lib/result-actions";
+import { PROVENANCE_EXTS, sharePackage, showRequestJson } from "../lib/result-actions";
 import { setGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { t, tf } from "../lib/i18n";
 
@@ -531,6 +532,10 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
         class: "btn", text: t("复用参数"), attrs: { type: "button" },
         on: { click: () => reuseFromLibrary(item) },
       }));
+      acts.appendChild(el("button", {
+        class: "btn", text: t("分享打包"), attrs: { type: "button" },
+        on: { click: () => void sharePackage(item.id) },
+      }));
     }
     // 云端坐标是只读根：详情里不铺「删除这条」（卡片上同一发，见 gallery-grid.ts）。
     // 认的是这一条的坐标，不是「当前在哪一层」—— 归类视图里云端条目与本机条目混着铺。
@@ -767,6 +772,30 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
 
   const headRow = el("div", { class: "ns-g-row" });
 
+  /* 「解包」：挑一个 neolab 分享包 → 素材落输入根、产物落产物根、内嵌出处改写重嵌。
+     隐藏 input 不进版面（detached 也点得动），选完即清 value —— 同一个包再挑一次也触发。 */
+  const importInput = el("input", { class: "ns-hidden", attrs: { type: "file", accept: ".zip" } }) as HTMLInputElement;
+  importInput.addEventListener("change", () => {
+    const file = importInput.files?.[0];
+    importInput.value = "";
+    if (file) void unpackPackage(file);
+  });
+
+  /** 解包回执照实说：落了几件、当时就没在包里的点名、出处改写失败也说破。 */
+  async function unpackPackage(file: File): Promise<void> {
+    try {
+      const rep = await importPackageUpload(file);
+      const bits = [tf("解包完成 · 产物 {0} · 素材 {1} 件", rep.artifact, rep.materials)];
+      if (rep.missing.length) bits.push(tf("，{0} 当时就没在包里，需重选", rep.missing.join("、")));
+      if (!rep.rewritten) bits.push(t("，出处改写失败：素材需重选"));
+      toast(bits.join(""));
+      await loadCounts();
+      await load();
+    } catch (exc) {
+      toast(errText(exc));
+    }
+  }
+
   /** 顶栏那一行按所在根重铺：云端根与素材 tab 根层多云端状态条与同步钮，本机固定根才有「打开根目录」。 */
   function renderHeadRow(): void {
     clear(headRow);
@@ -777,6 +806,7 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
       headRow.appendChild(syncBtn);
     }
     headRow.appendChild(el("span", { class: "ns-g-spacer" }));
+    headRow.appendChild(iconBtn("plus", t("解包"), () => importInput.click()));
     headRow.appendChild(iconBtn("refresh", t("重读这一页"), () => { void loadCounts(); void load(); }));
     const dirKind = ROOT_DIRKIND[root];
     if (dirKind) {
