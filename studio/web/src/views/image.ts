@@ -19,11 +19,12 @@ import { setCanvasHandoff } from "../lib/canvas-handoff";
 import { Lightbox } from "../lib/lightbox";
 import { presetSeedFits, readPreset } from "../lib/home-preset";
 import { flushGenMemory, readGenMemory, rememberGenMemory } from "../lib/gen-memory";
+import { takeGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { seedSummary } from "../lib/gen-params";
 import type { HandoffItem } from "../lib/canvas-handoff";
 import type { PageContext } from "../lib/registry";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir } from "../lib/result-actions";
+import { deleteOutputFile, openOutputDir, reuseParams, showRequestJson } from "../lib/result-actions";
 import { t, tf } from "../lib/i18n";
 
 function codeOf(exc: unknown): string {
@@ -109,7 +110,13 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     /* 家族出厂档在共用件里铺完面板（shift / 采样核 / 调度器 / DiT 档 / 注意力全按家族重铺），
        存过的那几格要在它之后钉回去才钉得住（composer.applyStoredValues）。 */
     applyStoredValues({ chips, seed: memorySeed });
-    toast(tf("已接上次的出图参数 · {0}", seedSummary(memorySeed) || model.family()));
+    toast(tf("已接上次的出图参数 · {0}", seedSummary(memorySeed) || chips.family()));
+  }
+  // 素材库灯箱那发「复用参数」：显式意图压过记忆种子 —— 坐标进槽、跳页，这里自己拉出处填
+  const reuseHandoff = takeGenReuseHandoff("image");
+  if (reuseHandoff) {
+    void reuseParams(reuseHandoff.id, { chips, promptField: page.prompt, fams, kind: "image" })
+      .catch((exc) => toast(errText(exc)));
   }
 
   /* 提示词一体胶囊（源端绘画页右上角那一发）：原本「提示词 / 骰子抽一条 / 存为提示词」三颗胶囊并排，
@@ -198,7 +205,7 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     });
   };
 
-  /** 一张成图卡：动作三枚（摆这张 / 目录 / 删掉）+ 滚动档的收口都挂在这一处 */
+  /** 一张成图卡：动作几枚（摆这张 / 目录 / 复用参数 / 查看 request / 删掉）+ 滚动档的收口都挂在这一处 */
   const clipNode = (name: string, meta: string): HTMLElement => {
     const node = resultCard({
       kind: "image", name, url: artifactUrl(name), meta,
@@ -207,6 +214,11 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
       // 摆这一张：单张交接排最前，落进画布就是这一发的主图
       onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: "image", hero: true }]),
       onOpenDir: () => void openOutputDir(),
+      // 复用参数：这一发内嵌的 request 钉回面板（素材位钉不回的，toast 里说破）
+      onReuse: () => void reuseParams(artifactMediaId(name), { chips, promptField: page.prompt, fams, kind: "image" })
+        .catch((exc) => toast(errText(exc))),
+      // 查看 request：内嵌的完整请求摊开看（产物就是契约）
+      onViewRequest: () => void showRequestJson(artifactMediaId(name)),
       // 删掉这张：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
       onDelete: () => void deleteOutputFile(name).then((ok) => {
         if (!ok) return;

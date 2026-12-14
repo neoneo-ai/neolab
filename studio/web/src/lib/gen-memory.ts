@@ -107,6 +107,22 @@ export function sanitizeGenSeed(raw: unknown): GenParamSeed {
   return out;
 }
 
+/** 引擎请求契约（出处信封里的 `request`）→ 这一侧的参数表：白名单过一遍 `sanitizeGenSeed`
+ *  （认不出的键整颗丢 —— refs/first_frame 这些素材位与 residency/out_prefix 这些政策位
+ *  本来就不在 `GenParamSeed` 里，钉不进面板，落家族出厂档），再补两处口径差：
+ *  契约的 LoRA 键叫 `lora`（这一侧叫 `loras`）；`family="auto"` = 生成时那发的真实家族
+ *  由引擎解析，种子不钉（页面保持当前家族，认不出的家族名钉进去也是内核显式拒）。 */
+export function requestToSeed(request: unknown): GenParamSeed {
+  const raw = (request && typeof request === "object" ? request : {}) as Record<string, unknown>;
+  const seed = sanitizeGenSeed(raw);
+  const lora = Array.isArray(raw.lora) ? raw.lora : null;
+  if (lora && !seed.loras) {
+    seed.loras = sanitizeGenSeed({ loras: lora }).loras;
+  }
+  if (seed.family === "auto") delete seed.family;
+  return seed;
+}
+
 /** 这一页最近用过的家族与参数：读不到（没存过 / 存坏了 / 没有存储口）给 null，页面照出厂档铺。
  *  家族不在这一页吃得下的那一叠里（引擎换了家族表、这家没验收 t2i）就整发不铺 ——
  *  拿 A 家的档去喂 B 家是内核显式拒的（family_not_for_page），宁落出厂档。 */

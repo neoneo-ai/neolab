@@ -18,9 +18,10 @@ import { EngineError, engine, studio } from "../../engine";
 import { onPageLeave, pickFromLibrary } from "../../composer";
 import { openPresetPicker } from "../../lib/preset-picker";
 import {
-  ADD_GROUPS, ADD_MENU, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, createCanvasNode,
-  createHistory, duplicateNodes, emptyCanvasState, faceFor, fitImageSize, isDisabled, limitIssue,
-  readCanvas, resolveAssetId, resolveDiskPath, serializeCanvas, snapshotCanvas,
+  ADD_GROUPS, ADD_MENU, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, assetBaseName,
+  createCanvasNode, createHistory, duplicateNodes, emptyCanvasState, faceFor, fitImageSize, heroOf,
+  isDisabled, limitIssue, nodePath, readCanvas, resolveAssetId, resolveDiskPath, serializeCanvas,
+  snapshotCanvas,
 } from "../../lib/canvas-store";
 import {
   addConnection, fitViewport, gridGeometry, moveNodes, placeGrid, removeNodes,
@@ -30,6 +31,9 @@ import type { AddRow, CanvasAssetRoot, CanvasNode, CanvasNodeMeta, CanvasState }
 import { mediaKindOf } from "../../lib/media-kind";
 import { handoffPositions, takeCanvasHandoff } from "../../lib/canvas-handoff";
 import type { HandoffItem } from "../../lib/canvas-handoff";
+import { requestToSeed } from "../../lib/gen-memory";
+import { planMaterialRestore, type MaterialKey } from "../../lib/reuse-materials";
+import { showRequestJson } from "../../lib/result-actions";
 import { ensureActivePath, renderActiveConnection, renderConnections } from "./connections";
 import { applyNodeGeometry, paintGenStatus, paintSelection, renderNodes } from "./nodes";
 import type { NodeHooks } from "./nodes";
@@ -353,6 +357,16 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
       node.metadata.disabled = !isDisabled(node);
       markDirty();
       renderNodesLayer();
+    },
+    // 出处两枚：查看弹同一份 JSON（与出图 / 出片页结果卡一件）；复用 = 落一台预填的生成节点
+    onViewRequest: (node) => {
+      const id = provenanceIdOf(node);
+      if (id) void showRequestJson(id);
+    },
+    onReuseRequest: (node) => {
+      const id = provenanceIdOf(node);
+      if (!id) return;
+      writeGate(() => void reuseRequestOnCanvas(node, id));
     },
     onMediaSize: (node, w, h) => {
       // 素材按原图比例落那一格（fitImageSize 永不超出这一类的默认框）：读不出比例就保持默认那一档
@@ -779,6 +793,90 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     selectNodes(created.map((node) => node.id));
     fitView();
     toast(t("已摆到画布"));
+  }
+
+  /** 产物节点 → 出处的媒体 id：主图位优先（运行落点的图片节点只有 images），再退 path；
+   *  旧画布文件里的绝对路径按根表归一 —— 出处不限根，认不出的给空（钮按了也没得读，不猜）。 */
+  function provenanceIdOf(node: CanvasNode): string {
+    const raw = heroOf(node) || nodePath(node);
+    return raw ? resolveAsset(raw) : "";
+  }
+
+  /** 「复用参数」（画布版）：产物内嵌的 request → 一台预填的生成节点 + 一枚带提示词的文本节点，
+   *  接在生成节点上游 —— 画布没有全局面板，「接下来就能跑」就是这一发的恢复
+   *  （ComfyUI 拖图恢复工作流的画布版；提示词住文本节点是画布自己的口径，gen.ts inputs 认它）。
+   *  素材位是复现的另一半：参考素材落回上游素材节点接进生成节点（gen.ts inputs 只吃直接上游，
+   *  图节点进 refs / ref_images、video_in / audio_in 各归各桶）；首尾帧锚点画布出片链没接线 ——
+   *  不强落（落了会被当参考图，语义就错了），说破。素材已不在盘上的收名字说破，不静默丢。 */
+  async function reuseRequestOnCanvas(node: CanvasNode, mediaId: string): Promise<void> {
+    try {
+      const res = await studio.mediaProvenance(mediaId);
+      const request = (res.request && typeof res.request === "object" ? res.request : {}) as Record<string, unknown>;
+      const seed = requestToSeed(request);
+      const kind = mediaKindOf(mediaId) === "video" ? "video" : "image";
+      const rootsRes = await studio.mediaRoots();
+      const roots = (rootsRes.roots || []).map((r) => ({ id: r.id, dir: r.path }));
+      const plan = planMaterialRestore(request, roots);
+      const matKeys: [MaterialKey, string][] = [
+        ["refs", "image"], ["ref_images", "image"], ["ref_videos", "video_in"], ["ref_audios", "audio_in"],
+      ];
+      const mats = matKeys.flatMap(([key, type]) =>
+        (plan.byKey[key] ?? []).map((m) => ({ m, type })));
+      const prompt = typeof request.prompt === "string" ? request.prompt.trim() : "";
+      const need = 1 + (prompt ? 1 : 0) + mats.length;
+      if (state.nodes.length + need > MAX_NODES) {
+        toast(tf("节点数量到上限 {0}，先删掉一些再加", MAX_NODES));
+        return;
+      }
+      const genBox = { width: 330, height: 262 };
+      const spot = placeGrid(state.nodes, genBox, { x: node.position.x - genBox.width - 60, y: node.position.y });
+      const meta: CanvasNodeMeta = { kind, params: { ...seed } };
+      if (seed.family) meta.family = seed.family;
+      if (typeof seed.width === "number") meta.width = seed.width;
+      if (typeof seed.height === "number") meta.height = seed.height;
+      if (kind === "video" && typeof seed.fps === "number") meta.fps = seed.fps;
+      history.push(snapshotCanvas(state));   // 一次撤销退掉这一发铺出来的全部节点
+      const genNode = createCanvasNode("gen", spot, meta);
+      state.nodes.push(genNode);
+      let matY = spot.y;
+      for (const { m, type } of mats) {
+        const spec = faceFor(type);
+        const at = placeGrid(state.nodes, { width: spec.w, height: spec.h }, { x: spot.x - spec.w - 60, y: matY });
+        matY = at.y + spec.h + 24;
+        const matMeta: CanvasNodeMeta = type === "image"
+          ? { path: m.mediaId, kind: "image", images: [m.mediaId] }
+          : { path: m.mediaId, kind: type === "video_in" ? "video" : "audio" };
+        const matNode = createCanvasNode(type, at, matMeta);
+        state.nodes.push(matNode);
+        state.connections.push({
+          id: `conn-${matNode.id}-${genNode.id}`, fromNodeId: matNode.id, toNodeId: genNode.id,
+        });
+      }
+      if (prompt) {
+        const textSpot = placeGrid(state.nodes, { width: 340, height: 240 }, { x: spot.x - 380, y: spot.y });
+        const textNode = createCanvasNode("text", textSpot, { content: prompt });
+        state.nodes.push(textNode);
+        state.connections.push({
+          id: `conn-${textNode.id}-${genNode.id}`, fromNodeId: textNode.id, toNodeId: genNode.id,
+        });
+      }
+      commit();
+      selectNodes([genNode.id]);
+      const name = assetBaseName(mediaId);
+      const notes: string[] = [];
+      if (mats.length) notes.push(tf("已落 {0} 个上游素材节点", mats.length));
+      if (plan.byKey.first_frame?.length || plan.byKey.last_frame?.length) {
+        notes.push(t("首尾帧锚点画布出片链没接，请用出视频页"));
+      }
+      if (plan.missing.length) {
+        notes.push(tf("未恢复的素材（已不在盘上）：{0}", plan.missing.map((m) => m.name).join("、")));
+      }
+      toast(notes.length
+        ? tf("已落好预填的生成节点 · {0}（{1}）", name, notes.join(" · "))
+        : tf("已落好预填的生成节点 · {0}", name));
+    } catch (exc) {
+      toast(errNote(exc));
+    }
   }
 
   /* ---------- 离线锁：health 抛 service_unreachable 才算离线 ---------- */

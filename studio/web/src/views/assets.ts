@@ -42,6 +42,8 @@ import {
 } from "../lib/gallery-layout";
 import { acceptsPick, createLibraryModal, type PickAccept } from "../lib/lib-modal";
 import { errText, setMaterialPicker, type SlotItem } from "../composer";
+import { PROVENANCE_EXTS, showRequestJson } from "../lib/result-actions";
+import { setGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { t, tf } from "../lib/i18n";
 
 const PAGE_LIMIT = 60;
@@ -518,6 +520,18 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
         on: { click: () => { if (o.onPick) o.onPick([item]); } },
       }));
     }
+    // 出处两枚：嵌得住的载体（.png/.mp4/.mov/.m4v）才铺 —— 读不读得回由路由按内容说
+    // （没内嵌显式 404），页面侧不预筛、不限根：素材库 / 输入 / 自定义根里的一视同仁。
+    if (PROVENANCE_EXTS.has(extOf(item.id))) {
+      acts.appendChild(el("button", {
+        class: "btn", text: t("查看 request"), attrs: { type: "button" },
+        on: { click: () => void showRequestJson(item.id) },
+      }));
+      acts.appendChild(el("button", {
+        class: "btn", text: t("复用参数"), attrs: { type: "button" },
+        on: { click: () => reuseFromLibrary(item) },
+      }));
+    }
     // 云端坐标是只读根：详情里不铺「删除这条」（卡片上同一发，见 gallery-grid.ts）。
     // 认的是这一条的坐标，不是「当前在哪一层」—— 归类视图里云端条目与本机条目混着铺。
     if (o.deletable && !isCloudId(item.id)) {
@@ -543,6 +557,22 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
     });
     document.body.appendChild(win.root);
     win.open();
+  }
+
+  /* ---------- 出处两枚：查看弹同一份 JSON 窗；复用 = 坐标进交接槽、跳去生成页自己填 ---------- */
+
+  /** 小写扩展名：出处载体闸只认这几族（与引擎写侧的载体一一对应） */
+  function extOf(name: string): string {
+    const dot = String(name || "").lastIndexOf(".");
+    return dot < 0 ? "" : name.slice(dot).toLowerCase();
+  }
+
+  /** 「复用参数」：素材库页没有面板 —— 坐标落进交接槽、跳到对应生成页，
+   *  页拿着坐标自己拉出处填进去（gen-reuse-handoff + result-actions.reuseParams）。 */
+  function reuseFromLibrary(item: MediaAsset): void {
+    const kind = [".mp4", ".mov", ".m4v"].includes(extOf(item.id)) ? "video" : "image";
+    if (!setGenReuseHandoff(item.id, kind)) return;
+    location.hash = kind === "video" ? "/video" : "/image";
   }
 
   /* ---------- 删除确认：坐标与路径同框，删完重读这一页 ---------- */

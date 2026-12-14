@@ -1953,4 +1953,27 @@ export const EN: Record<string, string> = {
     "The negative prompt follows the family capability bit: families without negative_cfg hide this group",
   "档自动跟当前选中 DiT 文件的 header 码制事实走（与引擎执法同源），不动这一格就跟着文件走；要换别的装载路（如 bf16 反量化档）才改它":
     "The format auto-follows the header quant fact of the selected DiT file (same source as the engine's check); leave it alone and it tracks the file; change it only to take a different loading path (e.g. the bf16 dequant path)",
+  /* ---- 出处复用（结果卡「复用参数 / 查看 request」：request 内嵌在产物元数据里） ---- */
+  "复用参数（读产物内嵌的 request）": "Reuse params (read the request embedded in the artifact)",
+  "查看内嵌 request": "View the embedded request",
+  "内嵌 request · {0}": "Embedded request · {0}",
+  "这一发是 {0} 出的：本页出不了，其余参数照钉": "This one came from {0}: this page cannot run it - the rest of the params are pinned as-is",
+  "已复用 {0} 的参数 · {1}": "Reused the params of {0} · {1}",
+  "已复用 {0} 的参数 · {1}（{2}）": "Reused the params of {0} · {1} ({2})",
+  "参考素材不在参数表里，需重选": "reference materials are not in the param table - pick them again",
+  /* ---- 画布出处复用（产物节点两枚：查看 request / 复用参数 = 落预填生成节点） ---- */
+  "查看 request": "View request",
+  "查看产物内嵌的 request": "View the request embedded in the artifact",
+  "落一台按这份 request 预填的生成节点": "Drop a generation node pre-filled from this request",
+  "复用参数": "Reuse params",
+  "已落好预填的生成节点 · {0}": "Dropped a pre-filled generation node · {0}",
+  "已落好预填的生成节点 · {0}（{1}）": "Dropped a pre-filled generation node · {0} ({1})",
+  /* ---- 素材位回填（复用参数的复现另一半：素材跟着 request 走，回不了的收名字说破） ---- */
+  "回填参考素材 {0} 件": "restored {0} reference material(s)",
+  "{0} 恢复不了（已不在盘上），需重选": "{0} could not be restored (gone from disk) - pick them again",
+  "这一族没有这些素材的模式档：素材在格里但不会进这一发请求":
+    "this family has no mode for these materials: they sit in the slots but won't go into this request",
+  "首尾帧锚点画布出片链没接，请用出视频页": "first/last-frame anchors are not wired in the canvas video chain - use the video page",
+  "未恢复的素材（已不在盘上）：{0}": "unrestored materials (gone from disk): {0}",
+  "已落 {0} 个上游素材节点": "dropped {0} upstream material node(s)",
 };

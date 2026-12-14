@@ -623,6 +623,11 @@ export const studio = {
   mediaText: (id: string) =>
     call<{ id: string; text: string }>(`/studio/media/asset${q({ id, mode: "text" })}`),
   mediaDelete: (id: string) => studioPost<{ id: string }>(`/studio/media/delete`, { id }),
+  /** 产物内嵌出处（request）：结果卡「复用参数 / 查看 request」的读侧。
+   *  sidecar `.json` 已退役 —— request 就嵌在 png/mp4 自己的元数据里。 */
+  mediaProvenance: (id: string) =>
+    call<{ id: string; v: number; request: Record<string, unknown> }>(
+      `/studio/media/provenance${q({ id })}`),
   /** 取用为引擎素材：复制进输入根，交回引擎能直接吃的 path 与全套直链。 */
   mediaTake: (id: string) => studioPost<MediaAsset>("/studio/media/take", { id }),
   /** 自定义目录（M9g）：挂进来的目录是一条真根，坐标首段是 `d-<10 hex>`。

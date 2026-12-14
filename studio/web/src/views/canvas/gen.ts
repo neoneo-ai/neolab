@@ -436,6 +436,8 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     onDelete: () => undefined,
     onCopy: () => undefined,
     onToggleDisabled: () => undefined,
+    onViewRequest: () => undefined,
+    onReuseRequest: () => undefined,
     onMediaSize: () => undefined,
     // 坐标归一由页面拿着根表做，这一层只转交（GenCtl 认 NodeHooks 的完整形状）
     resolveAsset: (raw: string) => ctx.resolveAsset(raw),

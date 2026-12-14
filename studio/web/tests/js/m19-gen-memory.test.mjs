@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   GEN_MEMORY_COALESCE_MS, GEN_MEMORY_KEY, clearGenMemory, flushGenMemory, genMemoryKey,
-  readGenMemory, rememberGenMemory, sanitizeGenSeed, setGenStore,
+  readGenMemory, rememberGenMemory, requestToSeed, sanitizeGenSeed, setGenStore,
 } from "../../.tmp-m7/lib/gen-memory.js";
 import { EN } from "../../.tmp-m7/lib/i18n-en.js";
 
@@ -193,6 +193,52 @@ async function main() {
     for (const key of ["已接上次的出图参数 · {0}", "已接上次的出片参数 · {0}"]) {
       assert.ok(EN[key] && EN[key].includes("{0}"), `缺英文：${key}`);
     }
+  });
+
+  /* ---------- 7. 出处复用：引擎请求契约 → 这一侧参数表 ---------- */
+  ok("requestToSeed：白名单收干净 + 契约 lora → loras + family=auto 不钉", () => {
+    const seed = requestToSeed({
+      prompt: "一只猫", family: "auto", steps: 8, width: 1024, height: 576, seed: 42,
+      cfg: 1, sampler: "euler", scheduler: "simple", shift: null, attn: "", quant: "int8",
+      negative: "", lora: [{ path: "L/a.safetensors", strength: 0.8 }],
+      models: { dit: "d.safetensors" }, refs: ["r.png"], out_prefix: "engine",
+      check_determinism: false, step_cache: "off", step_cache_threshold: 0,
+    });
+    assert.equal(seed.family, undefined, "family=auto = 真实家族引擎侧解析的，种子不钉（页面保持当前家族）");
+    assert.equal(seed.steps, 8);
+    assert.equal(seed.width, 1024);
+    assert.equal(seed.seed, 42);
+    assert.equal(seed.quant, "int8");
+    assert.equal(seed.step_cache_threshold, 0);
+    assert.equal(seed.loras.length, 1, "契约的 lora 键 → 这一侧 loras");
+    assert.equal(seed.loras[0].strength, 0.8);
+    assert.deepEqual(seed.models, { dit: "d.safetensors" });
+    assert.equal(seed.refs, undefined, "素材位不进参数表（钉不回的，页面侧说破）");
+    assert.equal(seed.prompt, undefined, "提示词不是参数表（复用走 promptField）");
+    assert.equal(seed.shift, undefined, "null 的数丢这一格");
+    assert.equal(seed.attn, undefined, "空字符串不占格");
+    assert.equal(seed.out_prefix, undefined, "契约里认不出的键整颗丢");
+  });
+
+  ok("requestToSeed：显式 family 钉得住；请求不是对象给空表", () => {
+    assert.equal(requestToSeed({ family: "krea2", steps: 8 }).family, "krea2");
+    assert.deepEqual(requestToSeed(null), {});
+    assert.deepEqual(requestToSeed("不是一发"), {});
+  });
+
+  ok("出处两枚动作的英文与接线（结果卡 → 复用/查看）", () => {
+    for (const key of [
+      "复用参数（读产物内嵌的 request）", "查看内嵌 request", "内嵌 request · {0}",
+      "已复用 {0} 的参数 · {1}", "已复用 {0} 的参数 · {1}（{2}）",
+      "这一发是 {0} 出的：本页出不了，其余参数照钉", "参考素材不在参数表里，需重选",
+    ]) {
+      assert.ok(EN[key] && EN[key].length, `缺英文：${key}`);
+    }
+    const actionsSrc = srcOf("../../src/lib/result-actions.ts");
+    assert.ok(actionsSrc.includes("studio.mediaProvenance"), "复用/查看走宿主的出处路由");
+    assert.ok(actionsSrc.includes("requestToSeed"), "契约 → 参数表走共用映射");
+    assert.ok(imageSrc.includes("onReuse:") && imageSrc.includes("onViewRequest:"), "出图页结果卡接了两枚");
+    assert.ok(videoSrc.includes("onReuse:") && videoSrc.includes("onViewRequest:"), "出片页结果卡接了两枚");
   });
 
   console.log(`M19 生成页最近参数 ${n} 条判据全通`);

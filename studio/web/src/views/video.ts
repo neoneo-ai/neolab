@@ -1,7 +1,7 @@
 /** 生视频页：整页舞台 + 钉在页底的聊天框输入卡（版式照原桌面端出视频页）。
  *  一句话 + 首帧（可选尾帧 / 参考素材）直接出一段视频；帧数只列 17n+5 网格上的合法值。 */
 import {
-  artifactMediaId, artifactUrl, EngineError, engine, openJobEvents, studio, uploadReference,
+  artifactMediaId, artifactUrl, assetUrl, EngineError, engine, openJobEvents, studio, uploadReference,
   type Manifest, type StudioTaskRow,
 } from "../engine";
 import {
@@ -15,9 +15,11 @@ import { takeVideoReverseHandoff } from "../lib/reverse-view";
 import { setCanvasHandoff } from "../lib/canvas-handoff";
 import { presetSeedFits, readPreset } from "../lib/home-preset";
 import { flushGenMemory, readGenMemory, rememberGenMemory } from "../lib/gen-memory";
+import { takeGenReuseHandoff } from "../lib/gen-reuse-handoff";
+import { planMaterialRestore, type MaterialItem } from "../lib/reuse-materials";
 import { seedSummary } from "../lib/gen-params";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir } from "../lib/result-actions";
+import { deleteOutputFile, openOutputDir, reuseParams, showRequestJson } from "../lib/result-actions";
 import {
   RESULT_BATCH_LIMIT, dropFromBatches, flattenBatches, mediaNamesOf, pushBatch,
   restoreBatches, runOutcome, stageStatus, type ResultBatch,
@@ -176,6 +178,43 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     applyStoredValues({ chips, seed: memorySeed });
     toast(tf("已接上次的出片参数 · {0}", seedSummary(memorySeed) || chips.family()));
   }
+  // 素材库灯箱那发「复用参数」：显式意图压过记忆种子 —— 坐标进槽、跳页，这里自己拉出处填
+  const reuseHandoff = takeGenReuseHandoff("video");
+  if (reuseHandoff) {
+    void reuseParams(reuseHandoff.id, { chips, promptField: page.prompt, fams, kind: "video", applyMaterials })
+      .catch((exc) => toast(errText(exc)));
+  }
+
+  /** 素材位回填器（「复用参数」的复现另一半）：请求里的磁盘路径按根表换回坐标、
+   *  缩略图走直链，五格整份换上 —— 请求带了素材位就是整份复现，没带的那几格清空：
+   *  不清的话用户上一发的锚点会漏进这一发，复现出来的是「这一发 + 多了点素材」，
+   *  比缺素材还难查。模式档跟着回来的素材走（submit 只读看得见的格 —— 模式搬不动
+   *  就说破，素材在格里也不进这一发请求）。 */
+  async function applyMaterials(request: Record<string, unknown>): Promise<{ restored: number; missing: string[]; note: string }> {
+    const res = await studio.mediaRoots();
+    const roots = (res.roots || []).map((r) => ({ id: r.id, dir: r.path }));
+    const plan = planMaterialRestore(request, roots);
+    const item = (m: MaterialItem): SlotItem =>
+      ({ path: m.path, name: m.name, url: assetUrl(m.mediaId, "thumb"), kind: m.kind, id: m.mediaId });
+    firstSlot.set((plan.byKey.first_frame ?? []).map(item));
+    lastSlot.set((plan.byKey.last_frame ?? []).map(item));
+    refImages.set((plan.byKey.ref_images ?? []).map(item));
+    refVideos.set((plan.byKey.ref_videos ?? []).map(item));
+    refAudios.set((plan.byKey.ref_audios ?? []).map(item));
+    const hasAnchors = Boolean(plan.byKey.first_frame?.length || plan.byKey.last_frame?.length);
+    const hasRefs = Boolean(plan.byKey.ref_images?.length || plan.byKey.ref_videos?.length || plan.byKey.ref_audios?.length);
+    const want = hasAnchors ? "fl2va" : hasRefs ? "ref2va" : "";
+    let note = "";
+    if (want && !Array.from(modeChip.select.options).some((op) => op.value === want)) {
+      note = t("这一族没有这些素材的模式档：素材在格里但不会进这一发请求");
+    } else if (want) {
+      modeChip.select.value = want;
+      applyMode();
+    }
+    const restored = firstSlot.items.length + lastSlot.items.length
+      + refImages.items.length + refVideos.items.length + refAudios.items.length;
+    return { restored, missing: plan.missing.map((m) => m.name), note };
+  }
 
   /** 模式 = 素材落点 + 参数面 + DiT 变体一起换（内核按资产推模式，UI 先把它不吃的控件收掉）。
    *  锚点与全参考是两条独立机制：首尾帧要 fl2va / hybrid 权重，全参考要 ref2va / hybrid 权重。
@@ -277,13 +316,21 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
 
   const syncPlace = (): void => { placeBtn.disabled = !(batches[0]?.names.length); };
 
-  /** 一段成片卡（出片也会交回抽出来的帧图，卡种按名字认）：三枚动作 + 档的收口在这一处 */
+  /** 一段成片卡（出片也会交回抽出来的帧图，卡种按名字认）：动作 + 档的收口在这一处。
+   *  出处两枚只铺在成片卡上 —— 抽出来的帧图是引擎中间产物，没内嵌过 request。 */
   const clipNode = (name: string, meta: string): HTMLElement => {
+    const isVideo = handoffKindOf(name) === "video";
     const node = resultCard({
-      kind: handoffKindOf(name) === "video" ? "video" : "image",
+      kind: isVideo ? "video" : "image",
       name, url: artifactUrl(name), meta,
       onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: handoffKindOf(name), hero: true }]),
       onOpenDir: () => void openOutputDir(),
+      // 复用参数：这一段内嵌的 request 钉回面板（素材位/锚点回填得动，回不了的 toast 说破）
+      ...(isVideo ? {
+        onReuse: () => void reuseParams(artifactMediaId(name), { chips, promptField: page.prompt, fams, kind: "video", applyMaterials })
+          .catch((exc) => toast(errText(exc))),
+        onViewRequest: () => void showRequestJson(artifactMediaId(name)),
+      } : {}),
       // 删掉这一段：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
       onDelete: () => void deleteOutputFile(name).then((ok) => {
         if (!ok) return;

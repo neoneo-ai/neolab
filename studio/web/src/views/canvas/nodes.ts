@@ -16,8 +16,8 @@ import { setIcon, setIconLabel } from "../../lib/icons";
 import { t } from "../../lib/i18n";
 import { assetUrl } from "../../engine";
 import {
-  RUN_LABELS, UNIMPLEMENTED_RUNS, assetBaseName, faceFor, genStatusText, isDisabled, metaStr, nodeContent,
-  nodeImages, nodePath, runKind,
+  RUN_LABELS, UNIMPLEMENTED_RUNS, assetBaseName, faceFor, genStatusText, heroOf, isDisabled, metaStr,
+  nodeContent, nodeImages, nodePath, runKind,
 } from "../../lib/canvas-store";
 import type { CanvasNode } from "../../lib/canvas-store";
 
@@ -37,6 +37,9 @@ export interface NodeHooks {
   onDelete(node: CanvasNode): void;
   onCopy(node: CanvasNode): void;
   onToggleDisabled(node: CanvasNode): void;
+  /** 出处两枚（产物节点才有）：看内嵌的 request / 落一台按它预填的生成节点（页面自己接） */
+  onViewRequest(node: CanvasNode): void;
+  onReuseRequest(node: CanvasNode): void;
   /** 运行态与控件卡（gen.ts 交下来）：没有运行态的那几类不会用到 */
   genState(node: CanvasNode): GenRunState | null;
   genControls(node: CanvasNode): HTMLElement[];
@@ -231,6 +234,10 @@ export function paintGenStatus(
   return true;
 }
 
+/** 出处两枚只铺在产物节点上：图片 / 视频落点 / 视频输入 —— request 内嵌在产物自己的
+ *  元数据里（sidecar 已退役），读不读得回由宿主路由显式说，不在这一层猜。 */
+const PROVENANCE_BAR = new Set(["image", "video", "video_in"]);
+
 /** 附加操作栏：停用 / 复制 / 删除每类节点都有一枚，图片节点多一枚主图钮（整片只留一枚），
  *  没填上图的多一枚「选图」。这一排默认不出现，该节点被选中时才浮在节点上沿外头。
  *  栏首那一枚是固定抓手：整张铺满播控的视频卡上没有按得中的空白，每一张卡都从这一枚起手拖 */
@@ -266,6 +273,14 @@ function nodeBar(node: CanvasNode, desc: ReturnType<typeof faceFor>, hooks: Node
     });
     setIconLabel(prompt, "list", t("提示词"));
     kids.push(prompt);
+  }
+  // 出处两枚：有文件落着的产物节点才铺 —— 主图位优先（运行落点的图片节点只有 images），
+  // 再退 path。看的是内容不是户口：哪个根里的 png/mp4 都铺，读不读得回由路由显式说
+  if (PROVENANCE_BAR.has(node.type) && (heroOf(node) || nodePath(node))) {
+    kids.push(nodeAct("view-request", t("查看 request"), "eye",
+      () => hooks.onViewRequest(node), t("查看产物内嵌的 request")));
+    kids.push(nodeAct("reuse-request", t("复用参数"), "sliders",
+      () => hooks.onReuseRequest(node), t("落一台按这份 request 预填的生成节点")));
   }
   kids.push(nodeAct("copy", t("复制"), "copy", () => hooks.onCopy(node), t("复制节点")));
   kids.push(nodeAct("delete", t("删除"), "trash", () => hooks.onDelete(node), t("删除节点")));

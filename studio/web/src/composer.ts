@@ -288,7 +288,7 @@ export function mediaSlot(o: {
   kind?: "image" | "video" | "audio";
   library?: boolean;
   onPick: (file: File) => Promise<SlotItem>;
-}): { el: HTMLElement; items: SlotItem[]; clear: () => void; pick: () => void } {
+}): { el: HTMLElement; items: SlotItem[]; clear: () => void; pick: () => void; set: (next: SlotItem[]) => void } {
   const multiple = !!o.multiple;
   const max = o.max ?? 1;
   const items: SlotItem[] = [];
@@ -449,6 +449,14 @@ export function mediaSlot(o: {
     clear: () => {
       for (const it of items) URL.revokeObjectURL(it.url);
       items.length = 0;
+      render();
+    },
+    /** 程序化整份放入（「复用参数」把出处素材回填的那一发）：先收掉名下的 object URL，
+     *  再整份换上重画；超出容量只收前 max 枚 —— 这一发不劝，计数由调用方说破。 */
+    set: (next: SlotItem[]): void => {
+      for (const it of items) URL.revokeObjectURL(it.url);
+      items.length = 0;
+      items.push(...next.slice(0, max));
       render();
     },
   };
@@ -636,6 +644,10 @@ export function resultCard(o: {
   onPlace?: () => void;
   /** 「打开所在目录」：给了才铺（参考端 `.ns-gen-open-dir`，动作本体在 lib/result-actions.ts） */
   onOpenDir?: () => void;
+  /** 「复用参数」：给了才铺 —— 读产物内嵌的 request 回生成面板（动作本体在 lib/result-actions.ts） */
+  onReuse?: () => void;
+  /** 「查看 request」：给了才铺 —— 弹内嵌 request 的完整 JSON（产物就是契约） */
+  onViewRequest?: () => void;
   /** 「删掉这张」：给了才铺 —— 删的是产物根里那张文件，卡随文件一起收 */
   onDelete?: () => void;
   /** 「点开大图」：给了才让画面可点（出图页吃通用灯箱那一套：滚轮缩放 + 平移 + F 全屏）。
@@ -679,6 +691,22 @@ export function resultCard(o: {
           attrs: { type: "button", title: t("打开所在目录") },
           on: { click: () => o.onOpenDir?.() },
         }, [icon("folder", 12)])
+        : null,
+      // 复用参数：出处那两枚之一 —— 这一发怎么出的，钉回面板接着改
+      o.onReuse
+        ? el("button", {
+          class: "ns-gen-reuse",
+          attrs: { type: "button", title: t("复用参数（读产物内嵌的 request）") },
+          on: { click: () => o.onReuse?.() },
+        }, [icon("sliders", 12)])
+        : null,
+      // 查看 request：出处那两枚之二 —— 内嵌的完整请求摊开看
+      o.onViewRequest
+        ? el("button", {
+          class: "ns-gen-req",
+          attrs: { type: "button", title: t("查看内嵌 request") },
+          on: { click: () => o.onViewRequest?.() },
+        }, [icon("eye", 12)])
         : null,
       // 删掉这张成片：文件真出根（后端连画布引用一起摘），删成了调用方收卡
       o.onDelete
@@ -1527,6 +1555,11 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
     pinned.push("negative");
   }
   if (pinNumber(c.fps, s.fps, 1, 240)) pinned.push("fps");
+  // 时长 chip（出片）：选项值就是帧数（网格对齐过）；存过的帧数不在表里就不动（pinSelect 同口径）
+  if (o.chips.chips.duration && typeof s.frames === "number"
+    && pinSelect(o.chips.controls.duration, s.frames)) {
+    pinned.push("frames");
+  }
   if (!rows.audio.hidden && pinSelect(c.audio, s.audio === undefined ? "" : s.audio ? "true" : "false")) pinned.push("audio");
   if (!rows.keyframeNoise.hidden && pinNumber(c.keyframeNoise, s.keyframe_noise, 0.001, 1)) {
     pinned.push("keyframe_noise");

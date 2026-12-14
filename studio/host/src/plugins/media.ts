@@ -1,5 +1,5 @@
 /**
- * 素材库路由：kind / roots / dirs（读+挂摘）/ tree / list / asset / delete / take。
+ * 素材库路由：kind / roots / dirs（读+挂摘）/ tree / list / asset / provenance / delete / take。
  * 参照实现 media.py 的 routes 表。错误面是扁平形状（success/code/error）。
  *
  * 云端腿的网络取件批次 5 才接：现在按「缓存为准」语义走（cloud.ts 的桩），
@@ -18,6 +18,7 @@ import { strictInt } from '../core/fsutil.ts'
 import * as mediaDirs from '../core/media_dirs.ts'
 import * as paths from '../core/paths.ts'
 import * as preview from '../core/preview.ts'
+import * as provenance from '../core/provenance.ts'
 import * as uploads from '../core/uploads.ts'
 import {
   KIND_KEYS, KIND_MAX_ITEMS, KIND_TAB_ROOTS, LIST_LIMIT_MAX, MODES, ROOTS, ROOT_LABELS,
@@ -491,6 +492,33 @@ export const mediaPlugin = {
         return
       }
       fileReply(reply, target)
+    })
+
+    // 产物出处：读产物内嵌的 request（PNG 文本 chunk / MP4 moov/udta 的 uuid box）——
+    // 结果卡「复用参数 / 查看 request」的读侧。产物旁的 sidecar `.json` 已退役。
+    svc.http.get('/studio/media/provenance', async (req, reply) => {
+      const id = q(req).id ?? ''
+      const parsed = parseId(id)
+      if (parsed !== null && parsed[0] === 'cloud') {
+        fail(reply, '云端产物没有本地出处可读：先把那一份取到本机', 403, 'media_root_readonly')
+        return
+      }
+      const resolved = resolveId(id)
+      if (!resolved.ok) {
+        fail(reply, resolved.message, resolved.status, resolved.code)
+        return
+      }
+      const ext = path.extname(resolved.target).toLowerCase()
+      if (!provenance.SUPPORTED_EXTS.has(ext)) {
+        fail(reply, `出处只认内嵌过元数据的产物（.png / .mp4 / .mov / .m4v）：${ext || '(无扩展名)'}`, 400, 'media_provenance_type_unsupported')
+        return
+      }
+      const env = await provenance.readProvenance(resolved.target)
+      if (env === null) {
+        fail(reply, `产物没有可读出的出处（未内嵌或载体读不回）：${resolved.rel}`, 404, 'provenance_unavailable')
+        return
+      }
+      jsonReply(reply, { id: `${resolved.rootId}/${resolved.rel}`, v: env.v, request: env.request })
     })
 
     // 删一条素材：只删文件，目录留着 —— 三棵根里都是用户自己铺的层级。

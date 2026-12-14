@@ -3,6 +3,82 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-14 · 画布出处复用：产物节点两枚钮 + 「复用参数」落预填生成节点（出处不限根）
+
+- **做了什么**：画布产物节点（image / video / video_in，且节点里落着文件——主图位优先，
+  运行落点的图片节点只有 `images`，闸门吃 `heroOf || nodePath`）的浮出动作栏加两枚：
+  **查看 request**（与出图 / 出片页结果卡同一件 `showRequestJson`）、**复用参数** =
+  拉内嵌 request → 在产物节点旁落一台**预填的生成节点**（`metadata.params` 整份 +
+  family/width/height 镜像）+ 一枚带提示词的**文本节点**接上游（提示词住文本节点是画布
+  自己的口径，`gen.ts inputs` 认它）——画布没有全局面板，「接下来就能跑」就是这一发的恢复。
+  素材位（refs / 首尾帧锚点）不重连，toast 说破；离线锁写侧先挡；整批一次压栈撤销退干净。
+- **出处不限根（用户问出来的真 bug，同轮修掉）**：宿主路由本来就认所有本地素材根
+  （gallery / output / input / 自定义 `d-…`，扩展名闸 + 内容说了算；云端显式拒），
+  但 web 接线里画布那发走了 `artifactMediaId()`——它把任意坐标强扭成 `output/<末段>`，
+  素材库 / 输入根 / 自定义根里的产物全变 404。修法：`reuseParams` / `showRequestJson`
+  入参改收**媒体 id**（归一由调用方做：结果页 `artifactMediaId(产物名)`、画布
+  `resolveAssetId(节点坐标)`——旧画布文件里的绝对路径也认）；m25 钉住
+  `doesNotMatch(pageSrc, /artifactMediaId/)`。
+- **同轮加铺 · 素材库灯箱**（用户点名「条目上可以铺」）：`openLightbox` 的动作行加同一对钮
+  —— 只铺嵌得住的载体（`.png/.mp4/.mov/.m4v`，`PROVENANCE_EXTS` 住 result-actions 不各写一份）。
+  「查看 request」= 同一扇窗（`showRequestJson(坐标)`）；「复用参数」= 素材库页没有面板，
+  坐标进**交接槽**（新 `lib/gen-reuse-handoff.ts`，与提示词交接同形态：模块槽、取走即清、
+  TTL 120s、页型对不上留着）+ 跳 `/image` 或 `/video` —— 生成页接住后走 `reuseParams`
+  同一发（显式意图压过记忆种子；素材位说破 / 家族闸门都在那一发里）。槽里只存坐标不存参数：
+  数据没有第二份。
+- **同轮第二发 · 素材位回填**（用户点名：「基于参考图生成视频，参数虽然一样，没有参考图
+  结果相差很大」——复现的另一半）：请求里的素材位（refs / ref_* / first_frame / last_frame）
+  是**磁盘路径**（引擎只吃那个），新 `lib/reuse-materials.ts` 按根表归一回媒体 id
+  （纯函数，m25 真跑），归不回的收名字说破不静默丢。**出视频页**接回填器：`mediaSlot`
+  新增程序化入口 `set()`（先收 object URL 再整份重画），五格整份换上 —— 请求带了素材位
+  就是整份复现，没带的那几格清空（不清的话上一发的锚点会漏进这一发，比缺素材还难查）；
+  模式档跟着回来的素材走（锚点 → 首尾帧、参考 → 全参考），模式搬不动就说破
+  （「素材在格里但不会进这一发请求」）。**画布**把素材落回上游素材节点接进生成节点
+  （图 → `image` 节点、视频 / 音频各归各桶，`gen.ts inputs` 只吃直接上游）；首尾帧锚点
+  画布出片链没接线，不强落（落了会被当参考图，语义就错），说破。toast 报数：回填几件 /
+  哪几件恢复不了（已不在盘上）/ 模式搬不动。
+- **判据结果**：web `tsc --noEmit` 零错；`m25` **13 条**（新增 planMaterialRestore 真跑
+  4 断言 + 出视频页 / 画布 / 共用槽接线 3 节）；`m9d` i18n 闸 1777 项全覆盖；`m19` 17 条
+  回归绿；host 侧零改动。记账不变：`test:js` 链从 m8 起红是存量破坏（9 个文件读已退役的
+  `studio/app/…py`），m25 单发可跑、已挂脚本尾。
+- **产物文件**：`views/canvas/nodes.ts`（两枚钮 + `PROVENANCE_BAR`）、`views/canvas/page.ts`
+  （`provenanceIdOf` / `reuseRequestOnCanvas` + 素材节点）、`views/canvas/gen.ts`（桩）、
+  `lib/result-actions.ts`（媒体 id 入参 + `requestHasMaterial` / `PROVENANCE_EXTS` /
+  `applyMaterials` 一档）、`lib/gen-reuse-handoff.ts`（新）、`lib/reuse-materials.ts`（新）、
+  `composer.ts`（mediaSlot `set`）、`views/assets.ts`（灯箱两枚 + `reuseFromLibrary`）、
+  `views/image.ts` / `views/video.ts`（接槽 + 回填器）、`lib/i18n-en.ts` 13 条、
+  `tests/js/m25-canvas-provenance.test.mjs` + `package.json`（编译清单 + 链尾）。
+- **下一步**：「把产物拖进画布即恢复」待议；卡片面（gallery-grid）没铺这两枚——卡上动作栏
+  本来只有勾选 + 删除，出处是详情级动作，铺在灯箱里不加卡面密度。跨机器分享的边界记一笔：
+  素材位是磁盘路径，出处只保证「参数 + 坐标」——文件不在这台机器上就恢复不了，说破不装。
+
+## 2026-12-14 · 出处复用：结果卡「复用参数 / 查看 request」两枚（引擎侧 sidecar 退役前一轮已落，`262f332`）
+
+- **做了什么**：引擎把 request 内嵌进产物元数据（PNG 文本 chunk / MP4 moov/udta 的 `uuid` box）之后，
+  Studio 接上读侧。宿主新增 `core/provenance.ts`（tEXt/zTXt/iTXt + uuid box 扫描，常量与引擎
+  `core/provenance.py` 逐字对齐；读不出 = null 永不抛）+ 路由 `GET /studio/media/provenance?id=…`
+  （云端坐标显式拒 403、非媒体扩展名 400、没内嵌 404 `provenance_unavailable`）。
+  Web 侧结果卡加两枚图标钮（`sliders` / `eye`）：**复用参数** = 内嵌 request →
+  `requestToSeed`（gen-memory 白名单映射：`lora`→`loras`、`family="auto"` 不钉）→ 换家族
+  （`setFamily`；不在本页家族堆就说破不换）→ 模型面板（`applySeed`）→ 面板格钉回
+  （`applyStoredValues`，本轮新钉时长 chip 的帧数——选项值就是帧数，不在表里不动）→
+  提示词进框 → 落档（`flushGenMemory`）；素材位（参考图 / 首尾帧锚点）钉不回，toast 说破不静默。
+  **查看 request** = 弹完整 JSON（一次一份、关窗摘 DOM）。出片页只在成片卡上铺这两枚
+  （抽出来的帧图是引擎中间产物，没内嵌过出处）。
+- **判据结果**：host vitest **358/358**（新增 `provenance.test.ts` 11 条 —— fixture 是引擎 Python 侧
+  真实写出的 PNG/MP4，钉的是跨语言契约；合成段覆盖三种 chunk / uuid 直挂 / 截断 / 错 UUID / 坏形状；
+  路由 inject 3 条）；web `tsc --noEmit` 零错、`m19` **17 条**（新增 3：requestToSeed 白名单 /
+  lora 改名 / auto 家族 + 两枚动作的英文与接线）、`m9d` i18n 全量闸 1765 项全覆盖、`m7` 11 条。
+  记账：`test:js` 的 `m8-home` 读已退役的 `studio/app/…py` 参照文件 ENOENT —— **存量破坏**
+  （阶段 2 Python 退役时 `studio/app` 整体移除，与本轮无关），待修。
+- **产物文件**：`studio/host/src/core/provenance.ts`、`studio/host/tests/provenance.test.ts`、
+  `studio/host/tests/fixtures/provenance_demo.{png,mp4}`（引擎侧真产物，424 B / 2.7 KB）；
+  web：`engine.ts`（`mediaProvenance`）、`gen-memory.ts`（`requestToSeed`）、`result-actions.ts`
+  （`reuseParams` / `showRequestJson`）、`composer.ts`（resultCard 两钮 + 帧数钉回）、
+  `views/image.ts` / `views/video.ts` 接线、`styles.css`、`i18n-en.ts` 7 条。
+- **下一步**：要更贴 ComfyUI 可做「把产物拖进画布 / 生成页 = 直接恢复」；编辑页结果板暂不铺
+  这两枚（改图链不吃生成参数面板）。
+
 ## 2026-12-13 · studio Node 迁移进度板（分支 `feat/studio-node-host`，每批收口同轮更新）
 
 - **板口径**：计划 `.kilo/plans/1797132717805-studio-node-plugin-host.md`；每批收口判据 =
