@@ -10,7 +10,7 @@
  */
 import { t } from "./i18n";
 
-export type SettingsTabId = "startup" | "pair" | "llm" | "caps" | "dirs" | "theme" | "lang" | "about";
+export type SettingsTabId = "startup" | "pair" | "llm" | "providers" | "caps" | "dirs" | "theme" | "lang" | "about";
 
 export interface SettingsTab {
   id: SettingsTabId;
@@ -31,6 +31,7 @@ export const SETTINGS_PANELS = {
   pair: "settings-pair",
   caps: "settings-caps",
   llm: "settings-llm",
+  providers: "settings-providers",
   theme: "settings-theme",
   lang: "settings-language",
   about: "settings-about",
@@ -65,6 +66,13 @@ export const SETTINGS_TABS: SettingsTab[] = [
     group: t("生成"),
     hint: t("增强 / 反推 / 逐格描述三条链的接口与密钥：密钥只写进数据目录，不出本机。"),
     panels: [SETTINGS_PANELS.llm],
+  },
+  {
+    id: "providers",
+    label: t("外部提供方"),
+    group: t("生成"),
+    hint: t("tela / ComfyUI 两家外部引擎的接入配置：只作客户端连接，零 import、零随包分发；第三方为独立进程/服务，坏了可整体停用回 inhouse。"),
+    panels: [SETTINGS_PANELS.providers],
   },
   {
     id: "caps",

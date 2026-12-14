@@ -26,6 +26,9 @@ export interface JobSnapshot {
   steps: number;
   family: string;
   kind: string;
+  /** 引擎提供方（inhouse 缺省 / tela / comfyui）：实时引擎作业没这枚 = inhouse；
+   *  历史行由 task_center 落库（providerOf 同口径）。 */
+  provider?: string;
   created: number;
   started: number | null;
   finished: number | null;
@@ -371,6 +374,15 @@ export const engine = {
   sessionLoad: (payload: { family: string; models: Record<string, unknown>; quant?: string }) =>
     call<JobSnapshot>("/engine/session/load", { method: "POST", body: JSON.stringify(payload) }),
   settings: () => call<Record<string, unknown>>("/studio/settings"),
+  /** 外部 provider 注册表状态面（可用性 + 降级明账）；探测失败不炸这一发。 */
+  providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string }>; external_in_flight: boolean }>("/studio/providers"),
+  /** 显式选家的视频生成（inhouse 缺省）；外部家在途时第二家 409 provider_busy。 */
+  submitProviderVideo: (payload: Record<string, unknown>) =>
+    call<{ id: string; provider: string; status: string; degraded: string[] }>("/studio/providers/video/generate", { method: "POST", body: JSON.stringify(payload) }),
+  providerJob: (id: string) =>
+    call<{ id: string; provider: string; status: string; stage: string; step: number; steps: number; artifacts: string[]; error: string; started: number | null; finished: number | null }>(`/studio/providers/jobs/${encodeURIComponent(id)}`),
+  providerCancel: (id: string) =>
+    call<{ id: string; provider: string; status: string }>(`/studio/providers/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   saveSettings: (patch: Record<string, unknown>) =>
     call<{ settings: Record<string, unknown> }>("/studio/settings", {
       method: "POST",
@@ -497,11 +509,22 @@ export interface StudioTelemetry {
   vram_total_mb: number | null;
 }
 
+/** 诊断日志的一行（host `diag_log` 环）：引擎 stderr / 外部 provider 错误 / 链接生命周期。
+ *  `source` = 引擎标识（engine / tela / comfyui / host）—— 错误认得出是哪家。 */
+export interface StudioLogLine {
+  ts: number;
+  level: string;
+  source: string;
+  text: string;
+}
+
 /** `/studio/tasks` 的一行（task_center.py 的表形状）：JSON 两列由后端拆回对象。 */
 export interface StudioTaskRow {
   job_id: string;
   kind: string;
   family: string;
+  /** 引擎提供方（inhouse 缺省 / tela / comfyui）：历史行没这枚 = inhouse（providerOf 同口径）。 */
+  provider?: string;
   status: string;
   stage: string;
   step: number;
@@ -593,6 +616,8 @@ export const studio = {
   memory: () => call<StudioMemory>("/studio/memory"),
   /** 监控页的逐卡遥测：NVML 优先、`nvidia-smi` 兜底，都没有给 `source="unavailable"`。 */
   telemetry: () => call<StudioTelemetry>("/studio/telemetry"),
+  /** 监控页「日志」面板：诊断日志环的最近几条（旧的在前）+ 落盘路径；读不到给空，不编数。 */
+  logs: (tail = 80) => call<{ lines: StudioLogLine[]; path: string }>(`/studio/logs${q({ tail })}`),
   /** 任务中心的持久历史（M16）：引擎队列是进程内存的，这一发读的是 Neo-Studio 落的那份 SQLite。 */
   tasks: (limit = 48) => call<{ rows: StudioTaskRow[]; limit: number }>(`/studio/tasks${q({ limit })}`),
 

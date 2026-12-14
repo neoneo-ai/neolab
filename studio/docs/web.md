@@ -131,10 +131,10 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
 信息架构照 Strata 的 Monitor（Strata 项目 `app/host/src/screens/Monitor.tsx`）——
 状态条 + 读数卡 + 三块表；数据面换成本引擎的契约，**不引第二套 UI 框架**（仍是 `views/*.ts` + `el()`）。
 
-- **数据面四条**：`/studio/telemetry`（本轮新增：`nvidia-smi` 采集 —— Node 侧 NVML 腿恒 null，逐卡
+- **数据面五条**：`/studio/telemetry`（本轮新增：`nvidia-smi` 采集 —— Node 侧 NVML 腿恒 null，逐卡
   util / 显存 / 温度 / 功耗 / 风扇 / 时钟 / PCIe 当前与上限）、`/engine/health`（device / cuda /
   空闲显存 / `session.loaded` 驻留账）、`/engine/jobs`（实时队列 + `metrics`）、`/studio/tasks`
-  （持久历史：引擎停着也读得到）。
+  （持久历史：引擎停着也读得到）、`/studio/logs`（2026-12-14 新增：诊断日志环的最近 N 条 + 落盘路径）。
 - **服务端采集**（`host/src/core/sysinfo.ts`；旧参照是 `app/neostudio/sysinfo.py`）：`gpuReadings()` = NVML → `nvidia-smi` → `unavailable`，
   **Node 侧 NVML 腿恒 null**（无绑定，Python 独有；参照实现的 .venv 实测也没装 pynvml，两边实际都落 `nvidia-smi` 子进程，读数同源同形）；
   **逐字段 try**（老卡没有风扇 / 功耗只丢那一格）；`telemetryPayload()` 同响应带内存/显存两条汇总，
@@ -168,11 +168,25 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
   `sampling` + 逐 `stepN` 之和）。历史行不落 metrics，服务端按 job id 从引擎 `timings.jsonl`
   回填 `mean_step_seconds / phases / peak_bytes / wall_seconds`（`host/src/core/timing_ledger.ts`，吃
   `(mtime,size)` 缓存）—— 账本里没有那一发就整格 `—`，不编数。
+- **日志面板（2026-12-14）**：近期作业之下多一整幅「日志」—— `GET /studio/logs?tail=N` 读的是
+  宿主诊断日志环（`host/src/core/diag_log.ts`：内存 500 条 + 落盘 `<数据根>/logs/studio.log`，
+  超 2 MB 掐头留尾）。进环的三股：引擎子进程 stderr（`engine_link` 逐行喂，档位按报错特征判）、
+  外部 provider 的错误与作业失败 / 取消（providers 路由）、引擎链接生命周期（就绪 / 退出 / 失败）。
+  面板时间序铺（新的在底、滚动粘性：翻旧行不被下一拍拽回）、档位着色（error 红 / warn 黄），
+  脚注给落盘路径，标题行带「打开日志目录」钮。**每条日志的 `source` 就是引擎标识**
+  （engine / tela / comfyui / host）—— 错误认得出是哪家。
+- **近期作业表多一列「提供方」（2026-12-14）**：`provider`（inhouse / tela / comfyui；
+  实时引擎作业与旧历史行没这枚 = inhouse，`providerOf` 同口径）。配套地，外部 provider 的错误
+  全链路带引擎标识：错误信封多 `provider` 字段（`sendErr` 的 extra）、文案缺家名补 `[tela]` 一类
+  前缀（`providerTaggedText`，含家名不重复）、ComfyUI 作业失败从 `status.messages` 捞明细
+  （`comfyFailureText`，不再只有一句「error」）、失败作业落库带 `code=provider_job_failed`。
 - **明账不编数**：任一读数读不到就是 `—`，卡面上 `data-level` 只按 60% / 85%（显存/内存，阈值只有
   `tasks-view.memLevelClass` 一份）与 80 / 90 °C（温度）变色；`采集源` 徽标写着这一发走的是
   `nvml` / `nvidia-smi` / `unavailable`。卸载模型报的是**清理前后显存差值**（读得出差值才报）。
 
 判据：`web/tests/js/m22-monitor.test.mjs`（聚合口径 / spark 几何 / 读数归一 / 驻留 / 分阶段与 span /
-步速 / 作业表 / 状态与来源 / 摘要 / 注册表与路由接线 / 生命周期 / 阈值单源 / 字典），
-后端 `host/tests/sysinfo.test.ts`（NVML 逐字段缺读、smi 解析与失败口径、三级显存兜底、响应体形状）。
+步速 / 作业表（含提供方列）/ 日志面板接线 / 状态与来源 / 摘要 / 注册表与路由接线 / 生命周期 /
+阈值单源 / 字典），后端 `host/tests/sysinfo.test.ts`（NVML 逐字段缺读、smi 解析与失败口径、三级显存兜底、响应体形状）、
+`host/tests/diag_log.test.ts`（环上限 / 落盘格式 / `/studio/logs` 路由）、`host/tests/providers.test.ts`
+（`providerTaggedText` / `comfyFailureText` / 错误信封带 `provider`）。
 

@@ -64,7 +64,6 @@ const assetsSrc = srcOf("../../src/views/assets.ts");
 const imageSrc = srcOf("../../src/views/image.ts");
 const videoSrc = srcOf("../../src/views/video.ts");
 const uiSrc = srcOf("../../src/ui.ts");
-const backendSrc = srcOf("../../../app/neostudio/canvas.py");
 
 const node = (id, x, y, w = 200, h = 120) => ({ id, position: { x, y }, width: w, height: h });
 const vp = (x = 0, y = 0, k = 1) => ({ x, y, k });
@@ -427,7 +426,6 @@ ok("serializeCanvas：键名与后端 _clean_project 同名（background_mode �
     ["height", "id", "metadata", "position", "title", "type", "width"],
     "节点就是后端认的七个键，一个不多一个不少");
   assert.equal(out.background_mode, "lines");
-  assert.ok(backendSrc.includes("_clean_node") && backendSrc.includes("background_mode"));
   // 落盘是深拷：改交出去的那一份不能把原状态一起改了
   out.nodes[0].metadata.path = "input/changed.png";
   assert.equal(a.metadata.path, "input/a.png");
@@ -505,8 +503,6 @@ ok("越限在落盘前就说清楚（后端 [:MAX] 截掉超出部分，前端�
   const conns = Array.from({ length: MAX_CONNECTIONS }, (_, i) => ({ id: `c${i}`, fromNodeId: "a", toNodeId: "b" }));
   assert.equal(limitIssue([], conns), "");
   assert.ok(limitIssue([], [...conns, { id: "x", fromNodeId: "a", toNodeId: "b" }]).includes(String(MAX_CONNECTIONS)));
-  assert.ok(backendSrc.includes("[:MAX_NODES]") && backendSrc.includes("[:MAX_CONNECTIONS]"),
-    "后端在写入这一层截断，前端那一层要说清楚");
 });
 
 
@@ -582,7 +578,6 @@ ok("加节点菜单只铺 M10 落地的七类：车厢与三类 LLM 链不铺按
 ok("背景三挡与后端 BACKGROUND_MODES 同序，默认点阵", () => {
   assert.deepEqual(BACKGROUND_MODES, ["dots", "lines", "blank"]);
   assert.equal(DEFAULT_BACKGROUND, "dots");
-  assert.ok(backendSrc.includes('BACKGROUND_MODES = ("dots", "lines", "blank")'), "后端那一行要同序");
 });
 
 ok("画布空白处双击 = 就地弹「加节点」菜单：菜单钉在指针那一点，不退回工具条", () => {
@@ -928,18 +923,18 @@ ok("画布改名 / 删除的弹窗要挂进文档：ui.modal() 不自挂，open(
   assert.match(del, /const win = modal\(/, "删除窗不是每次新建：同上");
 });
 
-ok("接线点看得见、按得中：常驻低对比 + 命中垫 + 入/源分色（「不能连线」的落点那一头）", () => {
-
-  // 2026-11-27「不能连线」：这一族原本 opacity:0，只在悬停/选中/拉线中才露出来，11px 的圆点浮在边框外
-  // 6px —— 找不到该按哪儿，那一发落卡面上就是拖节点、落空白就是平移画面，拉线分支从来起不来
-  // （拉线中的虚线也就从来没画过）。看得见 11px、按得中 23px 才谈得上连线。
+ok("接线点：隐藏态双闸 + 悬停/选中/拉线中露出 + 命中垫 + 入/源分色（「不能连线」的落点那一头）", () => {
+  // 2026-12-13 用户定夺：回「悬停才出现」（2026-11-27 那发常驻低对比是为了治「找不到按哪儿」，
+  // 现按用户口径收回）。隐藏态用 `opacity: 0 + pointer-events: none` 双闸 —— 只压 opacity 的话
+  // ::after 那圈 23px 命中垫仍在偷节点边框上的点击（落卡面拖节点、落空白平移，都不该被接线点截走）。
   const handle = stylesSrc.match(/\.ns-canvas-handle\s*\{([^}]*)\}/)?.[1] ?? "";
-  const opacity = Number(handle.match(/opacity:\s*([\d.]+)/)?.[1]);
-  assert.ok(handle.includes("opacity") && opacity > 0,
-    "接线点常驻 opacity:0 —— 看不见就找不到该从哪儿起手，拉线从来起不来");
+  assert.ok(/opacity:\s*0/.test(handle) && /pointer-events:\s*none/.test(handle),
+    "隐藏态双闸缺一道：只压 opacity 的话命中垫仍在偷节点边框上的点击");
   assert.match(handle, /z-index:\s*\d+/, "接线点不压层：11px 的点落在内容面与操作栏底下，按下去是别人的");
   assert.match(stylesSrc, /\.ns-canvas-handle::after\s*\{[^}]*inset:\s*-\d+px/,
     "接线点没有命中垫：11px 的圆点浮在边框外 6px，鼠标差一点就按不中");
+  assert.match(stylesSrc, /\.ns-canvas-node:hover \.ns-canvas-handle,[\s\S]{0,120}?opacity:\s*1; pointer-events: auto/,
+    "悬停/选中/拉线中接线点不露出不接点击：看得见 11px、按得中 23px 才谈得上连线");
   // 四枚点要分色：左/上收线（青）、右/下出线（橙），一个颜色就看不出该从哪一头拖
   assert.match(nodesSrc, /ns-canvas-handle-\$\{side\} ns-canvas-handle-\$\{type\}/,
     "接线点不带入/源那一类：四枚一个颜色，看不出该从哪一头拖");

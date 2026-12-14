@@ -111,15 +111,41 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   const memorySeed = presetSeed ? null : readGenMemory("video", fams);
   let built: GenParamChips | null = null;
   /* adapter 那一格动了要重铺模式档（全参考在蒸馏 adapter 下是引擎显式拒的）：
-     上一次见过的 adapter 选择记在这里，变了才重铺，不给每格参数改动都陪跑一遍。 */
+      上一次见过的 adapter 选择记在这里，变了才重铺，不给每格参数改动都陪跑一遍。 */
   let lastAdapter = "";
   let lastDit = "";
+  /* 引擎提供方（P2 双家）：显式选、永不自动路由（inhouse 缺省）。档位住模型家族弹窗底部
+     （「引擎提供方」一格），chip 壳上带非缺省后缀；外部家不可用 = 弹窗内提示 + 状态行明说，
+     生成时后端按显式失败码拒（provider_unavailable / provider_busy），界面不装成功。 */
+  let providersState: { id: string; available: boolean; mode: string }[] = [];
+  const providerNote = el("p", { class: "ns-panel-hint", text: t("读取中…") });
+  const paintProviderNote = (): void => {
+    const bad = providersState.filter((p) => !p.available && p.id !== "inhouse");
+    providerNote.textContent = bad.length
+      ? tf("{0} 当前不可用：{1}", bad.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细"))
+      : t("三家探测正常");
+  };
   const chips = genParamChips({
     kind: "video",
     families: fams,
     manifest,
     seed: presetSeed ?? memorySeed ?? undefined,
     title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
+    provider: {
+      options: [
+        { value: "inhouse", label: t("inhouse（缺省）") },
+        { value: "tela", label: "tela" },
+        { value: "comfyui", label: "ComfyUI" },
+      ],
+      value: "inhouse",
+      note: providerNote,
+      onChange: (sel) => {
+        const hit = providersState.find((p) => p.id === sel);
+        if (hit && !hit.available) {
+          page.setStatus(tf("「{0}」当前不可用：{1}", sel, t("看设置「外部提供方」一栏的探测明细")));
+        }
+      },
+    },
     // 面板里任何一格动了就进档（攒一档再落盘）；adapter 进出还要重铺模式档
     onChanged: () => {
       if (built) rememberGenMemory("video", built.values());
@@ -157,8 +183,20 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     onChange: () => applyMode(),
   });
 
-  /* 尺寸 chip 与时长 chip 都在共用胶囊那一件里（壳上只铺像素 / 秒数，比例与帧数进悬浮）：
-     出片那一档才有时长位，生图页拿到的是 null —— append 前把空位挑掉。 */
+  /* 探测一拍：弹窗内提示位与状态行同源（不可用的家点名说清，不装绿） */
+  void engine.providers().then((res) => {
+    providersState = res.providers.map((p) => ({ id: p.id, available: p.available, mode: p.mode }));
+    paintProviderNote();
+    const unavailable = providersState.filter((p) => !p.available && p.id !== "inhouse");
+    if (unavailable.length) {
+      page.setStatus(tf("{0} 当前不可用：{1}",
+        unavailable.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细")));
+    }
+  }).catch(() => {
+    providerNote.textContent = t("探测失败：生成时后端按显式失败码拒");
+    /* 探测失败不拦页面 */
+  });
+
   page.chips.append(
     chips.chips.model, modeChip.el, chips.chips.size,
     ...[chips.chips.duration, chips.chips.param].filter((c): c is HTMLElement => c !== null),
@@ -387,6 +425,41 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     }
   }
 
+  /* 页面开着时补新成片进结果区：别处跑完的作业（队列面板 / 别的标签 / CLI）不走本页提交轮询，
+     不补这一发就得关页重开才看得见（2026-12-14 用户追问：测试结果不显示在最近列表）。
+     生命周期照 monitor 同口径：页面不可见不采、neo:page-leave 立刻停表。只读 /studio/tasks，
+     只加卡不动旧卡与在跑状态行。 */
+  let mergeTimer: ReturnType<typeof setInterval> | null = null;
+  async function mergeNewResults(): Promise<void> {
+    let rows: StudioTaskRow[] = [];
+    try {
+      rows = (await studio.tasks(24)).rows ?? [];
+    } catch {
+      return;
+    }
+    let added = 0;
+    for (const batch of [...restoreBatches(rows, "video", RESULT_BATCH_LIMIT)].reverse()) {
+      for (const name of batch.names) {
+        if (nodes.has(name)) continue;
+        page.addResult(clipNode(name, batch.meta));
+        added += 1;
+      }
+    }
+    if (added) syncPlace();
+  }
+  function startMergeTick(): void {
+    if (mergeTimer) return;
+    mergeTimer = setInterval(() => {
+      if (document.visibilityState !== "hidden") void mergeNewResults();
+    }, 10_000);
+  }
+  function stopMergeTick(): void {
+    if (mergeTimer) clearInterval(mergeTimer);
+    mergeTimer = null;
+  }
+  window.addEventListener("neo:page-leave", stopMergeTick, { once: true });
+  startMergeTick();
+
   /* 提示词一体胶囊（照生图页同一副壳）：文字入口挑一条、骰子抽一条、存为一枚图标小钮。
      「增强 / 反推」不在这一行：写细归提示词库那几页，视频反推有自己的一页（逐帧上屏那一条）。
      三条全是本地动作，不吃 LLM 闸门；两条填词都落进这一页现成的提示词框。 */
@@ -488,6 +561,65 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     showBatch(names, meta);
   }
 
+  /** 外部 provider 作业轨（P2 双家）：外部作业没有 SSE（/engine/jobs/{id}/events 是引擎口），
+   *  走 /studio/providers/jobs/{id} 轮询 —— 状态行同口径（queued/running/completed/failed），
+   *  产物落 <数据根>/output 后经 /engine/files 直链铺结果区。终态即停轮、收口铺图。 */
+  let providerTimer: ReturnType<typeof setInterval> | null = null;
+  let providerJobId = "";
+
+  function stopProviderPoll(): void {
+    if (providerTimer) clearInterval(providerTimer);
+    providerTimer = null;
+  }
+
+  function pollExternalJob(id: string, meta: string): void {
+    providerJobId = id;
+    stopProviderPoll();
+    const tick = async (): Promise<void> => {
+      try {
+        const job = await engine.providerJob(id);
+        const status = String(job.status ?? "");
+        // 排队态带阶段文案：comfyui 的实例队列余数走 ws 推、适配器接住放在 stage 里 ——
+        // 有就说破前面几发，没有才回缺省那句。
+        if (status === "queued") page.setStatus(job.stage ? String(job.stage) : t("排队中…"));
+        if (status === "running") {
+          page.setStatus(stageStatus(job.stage, job.step, job.steps));
+          page.setProgress(job.steps > 0 ? job.step / job.steps : null);
+        }
+        if (status === "completed" || status === "failed" || status === "cancelled") {
+          stopProviderPoll();
+          page.endRun();
+          if (status === "completed") {
+            await finishExternalRun(job, meta);
+          } else {
+            page.setStatus(status === "failed" ? t("失败") : t("已取消"));
+            if (status === "failed") page.showErr("provider_job_failed", job.error || t("外部作业失败"));
+          }
+          return;
+        }
+      } catch (exc) {
+        stopProviderPoll();
+        page.endRun();
+        page.setStatus(t("进度流断了"));
+        page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));
+      }
+    };
+    void tick();
+    providerTimer = setInterval(() => void tick(), 2000);
+  }
+
+  async function finishExternalRun(
+    job: { artifacts: string[] }, meta: string,
+  ): Promise<void> {
+    const names = mediaNamesOf(job.artifacts);
+    if (!names.length) {
+      page.setStatus(tf("已完成 · {0} 段", 0));
+      return;
+    }
+    page.setStatus(tf("已完成 · {0} 段", names.length));
+    showBatch(names, meta);
+  }
+
   async function submit(): Promise<void> {
     const mode = modeChip.select.value;
     const first = firstSlot.el.hidden ? "" : (firstSlot.items[0]?.path ?? "");
@@ -514,30 +646,83 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       page.setStatus(t("加速 adapter 不支持全参考模式：去掉 adapter 或换文生视频 / 首尾帧"));
       return;
     }
-    // 参数那几键由共用胶囊出（composer.genParamChips）：帧数取时长 chip 的现值，隐藏的落点不进请求
-    const payload: Record<string, unknown> = {
-      prompt: page.prompt.value,
-      ...chips.payload(),
-      first_frame: first,
-      last_frame: last,
-      ref_images: imgs,
-      ref_videos: vids,
-      ref_audios: auds,
-    };
-    const meta = metaText();
-    // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
+    const provider = chips.model.provider();
+    const meta = provider === "inhouse" ? metaText() : tf("外部 · {0} · {1}", provider, modeChip.select.value);
+    if (provider === "inhouse") {
+      // 参数那几键由共用胶囊出（composer.genParamChips）：帧数取时长 chip 的现值，隐藏的落点不进请求
+      const payload: Record<string, unknown> = {
+        prompt: page.prompt.value,
+        ...chips.payload(),
+        first_frame: first,
+        last_frame: last,
+        ref_images: imgs,
+        ref_videos: vids,
+        ref_audios: auds,
+      };
+      // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
+      flushGenMemory("video", chips.values());
+      try {
+        const job = await engine.submitVideo(payload, "video");
+        track(job.id, meta);
+      } catch (exc) {
+        // 引擎错误码原样上屏，不翻译成「生成失败」。
+        page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));
+      }
+      return;
+    }
+    // 外部家：显式选（后端同卡不并发闸在途时 409 显式拒）；无 SSE，走轮询轨。
+    // 素材面按家给口径：comfyui 首版只吃 t2v（素材图没搬，显式拒）；tela 的首尾帧 /
+    // 全参考走 CLI 素材位（素材缺不缺由适配器点名拒）；音频参考 tela 不认。
+    if (provider === "comfyui" && (first || last || imgs.length || vids.length || auds.length)) {
+      page.setStatus(t("外部提供方首版只吃纯文本出片：去掉素材或换 inhouse"));
+      return;
+    }
+    if (provider === "tela" && auds.length) {
+      page.setStatus(t("tela 参考位不认音频参考：去掉音频参考或换 inhouse"));
+      return;
+    }
+    if (model.models().adapter) {
+      page.setStatus(t("外部提供方首版不吃加速 adapter：去掉 adapter 或换 inhouse"));
+      return;
+    }
+    // 这一发的参数（含 provider 档）立刻落档：重开页面不重选提供方（2026-12-14 用户追问）
     flushGenMemory("video", chips.values());
     try {
-      const job = await engine.submitVideo(payload, "video");
-      track(job.id, meta);
+      const job = await engine.submitProviderVideo({
+        provider,
+        prompt: page.prompt.value,
+        mode: modeChip.select.value,
+        first_frame: first,
+        last_frame: last,
+        ref_images: imgs,
+        ref_videos: vids,
+        ref_audios: auds,
+        width: Number(width.value) || 864,
+        height: Number(height.value) || 480,
+        frames: Number(chips.frames()) || 73,
+        steps: Number(steps.value) || 20,
+        seed: Number(seed.value) || 0,
+        cfg: 1.0,
+      });
+      page.beginRun(t("排队中…"));
+      queueTrack(job.id, "video");
+      pollExternalJob(job.id, meta);
     } catch (exc) {
-      // 引擎错误码原样上屏，不翻译成「生成失败」。
+      // provider 错误码原样上屏（provider_unavailable / provider_busy / provider_asset_missing …）
       page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));
     }
   }
 
   page.run.addEventListener("click", () => void submit());
   page.cancel.addEventListener("click", () => {
+    if (providerJobId) {
+      const id = providerJobId;
+      providerJobId = "";
+      stopProviderPoll();
+      engine.providerCancel(id).catch((exc) => { page.setStatus(errText(exc)); });
+      page.endRun();
+      return;
+    }
     if (!jobId) return;
     engine.cancel(jobId).catch((exc) => { page.setStatus(errText(exc)); });
   });

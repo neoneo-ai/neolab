@@ -182,9 +182,9 @@ ok("终态三条与轮询间隔：关掉自动刷新就不排这一发", () => {
 
 /* ---------------- 设置页 · 档表与深链 ---------------- */
 
-ok("设置页八档四段：id 唯一、每档都有说明与至少一块面板", () => {
+ok("设置页九档四段：id 唯一、每档都有说明与至少一块面板", () => {
   assert.deepEqual(SETTINGS_TABS.map((tab) => tab.id),
-    ["startup", "pair", "llm", "caps", "dirs", "theme", "lang", "about"]);
+    ["startup", "pair", "llm", "providers", "caps", "dirs", "theme", "lang", "about"]);
   assert.deepEqual([...new Set(SETTINGS_TABS.map((tab) => tab.group))],
     ["启动与连接", "生成", "本机", "界面"], "段的划分照参考端那四段");
   assert.equal(new Set(SETTINGS_TABS.map((tab) => tab.id)).size, SETTINGS_TABS.length, "档 id 不能重复");

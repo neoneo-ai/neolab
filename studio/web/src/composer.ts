@@ -904,6 +904,10 @@ export interface ModelPanelHandle {
   setPlatoKey: (v: unknown) => boolean;
   /** 节点存过的那一份钉回面板（画布节点重铺时用） */
   applySeed: (seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[]; platoKey?: string }) => void;
+  /** 引擎提供方现值（inhouse / tela / comfyui）：面板没铺 provider 档时恒空串 */
+  provider: () => string;
+  /** 程序侧换 provider（预设 / 记忆钉回）：认 option 表里的值，认不到不动 */
+  setProvider: (v: string) => void;
   /** 收掉这颗 chip 的浮层与 document 监听（画布节点重画 / 卸节点时用） */
   dispose: () => void;
 }
@@ -931,6 +935,18 @@ export function modelPanel(o: {
   platoKeys?: boolean;
   /** 面板里任何一格改动都通知一次（换家族 / 换角色 / LoRA 进出）：画布靠这一位把参数写回节点 */
   onChanged?: () => void;
+  /** 引擎提供方档（出片页 P2 双家）：给了就在面板底部铺「引擎提供方」一格
+   *  （显式选、永不自动路由；chip 壳上带非缺省后缀）。不给 = 面板没有这一档 */
+  provider?: {
+    options: { value: string; label: string }[];
+    value?: string;
+    /** 缺省值（chip 后缀判据：等于它就不带后缀）；不给 = options[0].value */
+    defaultValue?: string;
+    title?: string;
+    /** 可用性提示位（调用方填探测结果；面板只负责摆位） */
+    note?: HTMLElement;
+    onChange?: (v: string) => void;
+  };
   /** 已读到手（或**在飞**）的模型清单：给了就不另扫一发 —— 首页卡片弹窗开局就要铺面板，
    *  不该等清单到手才铺家族与参数那几格。给数组是已经在手；给 Promise 是"面板先开、候选随后到"
    *  （行一到就重铺角色行与 LoRA 行，并回一次 `onLoaded`）。
@@ -1008,6 +1024,26 @@ export function modelPanel(o: {
   const panelHint = el("p", { class: "ns-panel-hint", text: "" });
   panel.appendChild(panelHint);
 
+  /* 引擎提供方档（P2 双家，出片页给）：面板底部一行（标签 + 下拉并排，照角色行版式）——
+     它决定「这一发谁来跑」，与家族/权重同弹窗但不混进行里；chip 壳上带非缺省后缀。 */
+  let providerSel: HTMLSelectElement | null = null;
+  const providerDefault = o.provider?.defaultValue ?? o.provider?.options[0]?.value ?? "";
+  if (o.provider) {
+    const row = el("div", { class: "ns-model-row" });
+    row.appendChild(el("label", { class: "ns-model-label", text: t("引擎提供方") }));
+    providerSel = select(o.provider.options.map((op) => ({ value: op.value, label: op.label })));
+    providerSel.value = o.provider.value && o.provider.options.some((op) => op.value === o.provider!.value)
+      ? o.provider.value : providerDefault;
+    providerSel.title = o.provider.title ?? t("inhouse = 自研引擎（缺省）；tela / ComfyUI = 用户自装的外部引擎，只作客户端连接");
+    providerSel.addEventListener("change", () => {
+      updateBadge();
+      o.provider?.onChange?.(providerSel!.value);
+    });
+    row.appendChild(providerSel);
+    panel.appendChild(row);
+    if (o.provider.note) panel.appendChild(o.provider.note);
+  }
+
   /** 家族出厂那一发（manifest 的 RoleSpec.default）：「自动」到底吃哪一发，要在脸上说清 */
   function defaultOf(role: string): string {
     return (o.manifest.families[fam]?.roles ?? []).find((r) => r.role === role)?.default ?? "";
@@ -1023,7 +1059,10 @@ export function modelPanel(o: {
   }
 
   function updateBadge(): void {
-    chipValue.textContent = o.manifest.families[fam]?.display ?? fam;
+    const famLabel = o.manifest.families[fam]?.display ?? fam;
+    // 非缺省 provider 上壳：不点开面板也看得见这一发选的是哪家（inhouse 缺省不带后缀）
+    const prov = providerSel?.value ?? "";
+    chipValue.textContent = o.provider && prov && prov !== providerDefault ? `${famLabel} · ${prov}` : famLabel;
     const overrides = Object.values(roleSelect).filter((s) => s.value).length;
     const loraN = loraList.querySelectorAll(".ns-lora-row").length;
     chipBadge.textContent = overrides || loraN ? `+${overrides + loraN}` : "";
@@ -1474,6 +1513,13 @@ export function modelPanel(o: {
     },
     refresh: () => { for (const role of Object.keys(roleSelect)) fillRole(role); },
     applySeed,
+    provider: () => providerSel?.value ?? "",
+    setProvider: (v: string) => {
+      if (!providerSel || !o.provider) return;
+      if (!o.provider.options.some((op) => op.value === v)) return;
+      providerSel.value = v;
+      updateBadge();
+    },
     dispose: () => { disposed = true; host.dispose(); },
   };
 }
@@ -1647,6 +1693,11 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
     o.chips.markQuantManual();
     pinned.push("quant");
   }
+  // 提供方档钉回：记忆 / 节点存档里的显式选择压过缺省（setProvider 认 option 表，认不到不动）
+  if (s.provider && o.chips.model.provider() !== s.provider) {
+    o.chips.model.setProvider(s.provider);
+    if (o.chips.model.provider() === s.provider) pinned.push("provider");
+  }
   if (!rows.negative.hidden && typeof s.negative === "string") {
     c.negative.value = s.negative;
     pinned.push("negative");
@@ -1709,6 +1760,8 @@ export function genParamChips(o: {
   onChanged?: () => void;
   /** 已读到手（或在飞）的模型清单：家族面板开局就铺得出 LoRA 候选（首页卡片弹窗） */
   modelRows?: ModelLibraryRow[] | Promise<ModelLibraryRow[]>;
+  /** 引擎提供方档（出片页 P2 双家）：透传 modelPanel —— 面板底部铺「引擎提供方」一格 */
+  provider?: Parameters<typeof modelPanel>[0]["provider"];
 }): GenParamChips {
   const isVideo = o.kind === "video";
   const sizeChoices = isVideo ? VIDEO_SIZE_CHOICES : IMAGE_SIZE_CHOICES;
@@ -1824,6 +1877,7 @@ export function genParamChips(o: {
     seed: { models: seedIn.models, loras: seedIn.loras, platoKey: seedIn.plato_key },
     // donor 投影行住模型面板「扩展」档（出片专属；家族能力位门控在 modelPanel 里）
     platoKeys: isVideo,
+    provider: o.provider,
     modelRows: o.modelRows,
     // adapter 那一格动了 = 配对档重收（调度器选项 / 步数窗口 / D7 的 TAE·放大显隐）
     onChanged: () => { if (pairingReady) syncAdapterPairing(true); o.onChanged?.(); },
@@ -2244,6 +2298,9 @@ export function genParamChips(o: {
     }
     // 注意力档出图出片都随节点走（VideoRequest 也有 attn 键）：只有一档时这一格收掉，不落盘
     if (!rows.attn.hidden) v.attn = attn.value;
+    // 引擎提供方档：面板铺了才有值（没铺恒空串，不占档）；存下来重开不重选（2026-12-14 用户追问）
+    const prov = model.provider();
+    if (prov) v.provider = prov;
     // 步间缓存同一条口径：档位收掉（家族词表只有一档）不落盘；阈值只在 tea 档时有意义，
     // 0 = 家族默认档不落盘（存一颗 0 与「没存过」是同一回事，档里不占格）
     if (!rows.stepCache.hidden) {

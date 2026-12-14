@@ -611,12 +611,7 @@ await ok("预设卡的副标题（钉的那一发参数就是卡面那一行字�
   assert.equal(presetCardDetail({}), "", "空预设连详情都不说");
 });
 
-await ok("卡面要说得出钉住的那一发：DiT 模型文件名上卡面，旧口径那行标签认得是机器写的（后端副标题上限同值）", () => {
-  const py = readFileSync(fileURLToPath(new URL("../../../app/neostudio/home_layout.py", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
-  assert.match(py, new RegExp(`_MAX_SUB = ${PRESET_SUB_MAX}\\b`),
-    `后端 _MAX_SUB 与前端 PRESET_SUB_MAX 同值（${PRESET_SUB_MAX}）：60 字收不下一枚模型名，钉住的东西就写不上卡面`);
-  assert.ok(/seed\["models"\] = models/.test(py),
-    "后端收 models（DiT 文件名那一发）：钉住的模型要在卡面上说得出");
+await ok("卡面要说得出钉住的那一发：DiT 模型文件名上卡面，旧口径那行标签认得是机器写的", () => {
   assert.ok(isAutoCardSub("int8 · 8 步 · 1024×1024"), "旧口径的那行标签认得是机器写的（口径换版才敢重铺）");
   assert.ok(isAutoCardSub("fp8_scaled · 30 steps · 1280×736 · 2 LoRA"), "英文界面写的标签行照认");
   assert.ok(!isAutoCardSub("涂抹要重绘的区域，遮罩当第二张参考图"), "人写的一句话不在这张表里，一个字都不动");

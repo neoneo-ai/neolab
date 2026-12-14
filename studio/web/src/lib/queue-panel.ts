@@ -246,6 +246,46 @@ export function initQueuePanel(opts: {
     Lightbox.open({ items: [{ kind, url: artifactUrl(name), title: artifactName(name) }], index: 0 });
   }
 
+  /** 视频首帧抓一次缓存成 data URL：面板每 tick 重铺行 DOM，<video> 元素每次重建都要
+   *  重新解码 = 肉眼可见的闪动（2026-12-14 用户报「这页不断在刷新」）。解码只做一发，
+   *  之后铺缓存的 img（即时、不闪）；解不出留空格，不摆碎图。 */
+  const thumbFrameCache = new Map<string, string>();
+  const thumbFramePending = new Map<string, Promise<string>>();
+  function grabVideoFrame(url: string): Promise<string> {
+    const hit = thumbFramePending.get(url);
+    if (hit) return hit;
+    const p = new Promise<string>((resolve, reject) => {
+      const vid = document.createElement("video");
+      vid.muted = true;
+      vid.preload = "auto";
+      vid.src = url;
+      vid.onloadeddata = () => {
+        try {
+          vid.currentTime = Math.min(0.1, (vid.duration || 0.2) / 2);
+        } catch {
+          reject(new Error("seek-failed"));
+        }
+      };
+      vid.onseeked = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = THUMB_W * 2;
+          canvas.height = Math.round((vid.videoHeight / Math.max(1, vid.videoWidth)) * THUMB_W * 2) || THUMB_W;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) { reject(new Error("no-ctx")); return; }
+          ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/png"));
+        } catch (exc) {
+          reject(exc instanceof Error ? exc : new Error(String(exc)));
+        }
+      };
+      vid.onerror = () => reject(new Error("decode-failed"));
+    });
+    thumbFramePending.set(url, p);
+    void p.then((data) => { thumbFrameCache.set(url, data); }).catch(() => undefined);
+    return p;
+  }
+
   function thumbEl(job: JobSnapshot): HTMLElement {
     const box = el("div", { class: "ns-queue-thumb" });
     const first = (job.artifacts ?? [])[0];
@@ -257,8 +297,32 @@ export function initQueuePanel(opts: {
       box.addEventListener("click", () => void openArtifactDir());
       return box;
     }
-    // 只有图铺缩略格：视频首帧要后端 ffmpeg 现压，压不出来就空着——摆一张碎图比空着更糟
-    if (!first || mediaKindOf(first) !== "image") return box;
+    // 图铺缩略格；视频首帧让浏览器自己解（muted + metadata 预载，本地直链字节），
+    // 不再等后端压一份 —— 压不出来就一直空着的那格就是这改之前的样子；解不出元素留空，不摆碎图。
+    if (!first) return box;
+    const firstKind = mediaKindOf(first);
+    if (firstKind === "video") {
+      const url = artifactUrl(first);
+      box.title = tf("{0}（点开预览）", artifactName(first));
+      box.addEventListener("click", () => openArtifact(first));
+      const cached = thumbFrameCache.get(url);
+      if (cached) {
+        box.appendChild(el("img", {
+          attrs: { src: cached, alt: artifactName(first), loading: "lazy", decoding: "async" },
+        }));
+        return box;
+      }
+      void grabVideoFrame(url).then(
+        (data) => {
+          if (box.isConnected) {
+            box.appendChild(el("img", { attrs: { src: data, alt: artifactName(first), loading: "lazy" } }));
+          }
+        },
+        () => { /* 解不出：格留空，不摆碎图 */ },
+      );
+      return box;
+    }
+    if (firstKind !== "image") return box;
     const img = el("img", {
       attrs: { src: assetUrl(artifactMediaId(first), "thumb", THUMB_W), alt: artifactName(first), loading: "lazy", decoding: "async" },
     });
@@ -289,9 +353,12 @@ export function initQueuePanel(opts: {
 
     const meta = [el("span", { class: "ns-queue-time", text: clockOf(job.created), attrs: { title: t("提交时间") } })];
     if (job.status !== "queued") {
+      // 耗时要有「开始」才算得出：外部腿的 comfyui 作业没有开始时刻（实例不广播执行消息），
+      // 0 ms 是编出来的数 —— 没有开始就摆破折号，不拿进队时间冒充。
+      const started = Number(job.started ?? 0);
       meta.push(el("span", {
         class: "ns-queue-dur",
-        text: formatElapsed(jobElapsedMs(job)),
+        text: started ? formatElapsed(jobElapsedMs(job)) : "—",
         attrs: { title: job.status === "running" ? t("已用时长") : t("生成耗时") },
       }));
     }
@@ -374,6 +441,15 @@ export function initQueuePanel(opts: {
     chips.hidden = list2.length <= 1;
   }
 
+  /** 重铺签名：行内容没动就不重铺 DOM —— 每 tick 整列重建 + 视频首帧重解码 = 肉眼可见的
+   *  闪动（2026-12-14 用户报「这页不断在刷新 / 图标间歇闪动」）。签名吃状态 / 步数 / 产物数 / 错误。 */
+  function sigNow(): string {
+    return [...jobs.values()]
+      .map((j) => `${j.id}:${j.status}:${j.step}:${(j.artifacts ?? []).length}:${j.error ?? ""}`)
+      .join("|");
+  }
+  let lastPaintSig = "";
+
   function paint(): void {
     const all = sorted();
     const shown = filterJobs(all, filter);
@@ -407,20 +483,64 @@ export function initQueuePanel(opts: {
     applyEntry();
     if (online) await pullLive();
     paint();
+    lastPaintSig = sigNow();
   }
 
-  /** 轮询只跑实时那条：历史每 2s 重读没有意义（落库就在读侧那一发，轮一次等于写一次）。 */
+  /** 轮询只跑实时那条：历史每 2s 重读没有意义（落库就在读侧那一发，轮一次等于写一次）；
+   *  但外部 provider 作业不在引擎实时腿里（/engine/jobs 没有它、也没有 SSE），
+   *  这一发顺带逐条补 /studio/providers/jobs/{id}，否则行永远冻在 queued/running。 */
   async function pullLive(): Promise<void> {
     if (!online) return;
     try {
       const res = await engine.jobs();
+      // 外部作业的历史行：宿主巡检把终态落库，本面板历史是展开那一发读的 ——
+      // 外部作业在途时每 tick 重读历史按 id 并进来（实时腿随后覆盖同 id），行不冻在 queued。
+      if (activeJobs().some((j) => j.provider && j.provider !== "inhouse")) {
+        try {
+          const rows = await loadHistoryRows();
+          for (const job of seedJobs(rows, [])) jobs.set(job.id, job);
+        } catch { /* 瞬态失败：等下一 tick */ }
+      }
       merge(res.jobs);
-      paint();
+      await pullExternal();
+      const sig = sigNow();
+      if (sig !== lastPaintSig) {
+        lastPaintSig = sig;
+        paint();
+      }
       for (const job of activeJobs()) subscribe(job.id);
     } catch (exc) {
       // 面板里不弹错误框：顶栏那颗灯已经说了在线 / 已停止，这里只把话留在空态那一行
       if ((exc as { code?: string }).code === "service_unreachable") setOnline(false);
     }
+  }
+
+  /** 外部作业轨（与 video 页同口径）：逐条轮在途的外部作业，终态把行收口（含产物与耗时收口用的 finished）。 */
+  async function pullExternal(): Promise<void> {
+    const external = activeJobs().filter((j) => j.provider && j.provider !== "inhouse");
+    if (external.length === 0) return;
+    await Promise.all(external.map(async (job) => {
+      try {
+        const snap = await engine.providerJob(job.id);
+        const hit = jobs.get(job.id);
+        if (!hit) return;
+        jobs.set(job.id, {
+          ...hit,
+          status: (snap.status === "completed" ? "succeeded"
+            : snap.status === "failed" ? "failed"
+            : snap.status === "running" ? "running" : "queued") as JobSnapshot["status"],
+          stage: snap.stage ?? hit.stage,
+          step: snap.step ?? hit.step,
+          steps: snap.steps ?? hit.steps,
+          artifacts: mediaArtifacts(snap.artifacts ?? hit.artifacts),
+          error: snap.error || hit.error,
+          started: snap.started ?? hit.started,
+          finished: snap.finished ?? hit.finished,
+        });
+      } catch {
+        /* 瞬态轮询失败：行留上一发状态，下一 tick 再补；宿主重启后的终态由历史重读兜（stale 清理） */
+      }
+    }));
   }
 
   /** 读数那一格的颜色档：`warn` / `crit` 两档由 tasks-view 的占比阈值定。 */

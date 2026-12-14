@@ -1905,6 +1905,70 @@ export const EN: Record<string, string> = {
   "采样秒/步": "Sample s/step",
   "采样中（按采样段实测）": "Sampling (measured over the sampling phase)",
 
+  /* ---- 监控页：日志面板（诊断日志环）与作业表提供方列 ---- */
+  "提供方": "Provider",
+  "日志": "Logs",
+  "在资源管理器里打开日志目录": "Open the logs folder in Explorer",
+  "主机与引擎的诊断日志（引擎 stderr / 外部 provider 错误 / 生命周期）；错误自带引擎标识，一眼认得出是哪家":
+    "Diagnostic logs from host and engine (engine stderr / external provider errors / lifecycle); errors carry the engine identity so you can tell which one at a glance",
+  "还没有日志：提交一发作业或出错时这里会出现记录":
+    "No logs yet - records appear here once you submit a job or something fails",
+  "日志文件：{0}": "Log file: {0}",
+  "外部 · {0} · {1}": "External · {0} · {1}",
+
+  /* ---- 外部提供方（P2 双家：tela / ComfyUI 接入面） ---- */
+  "引擎提供方": "Engine provider",
+  "inhouse = 自研引擎（缺省）；tela / ComfyUI = 用户自装的外部引擎，只作客户端连接":
+    "inhouse = in-house engine (default); tela / ComfyUI = external engines installed by the user, used only as a client connection",
+  "外部提供方": "External providers",
+  "tela / ComfyUI 两家外部引擎的接入配置：只作客户端连接，零 import、零随包分发；第三方为独立进程/服务，坏了可整体停用回 inhouse。":
+    "Connection settings for the two external engines tela / ComfyUI: client connection only, zero imports, zero bundled distribution; third parties are standalone processes/services - if one breaks you can disable it entirely and fall back to inhouse.",
+  "tela / ComfyUI 两家外部引擎：只作客户端连接 · 用户自装前置":
+    "The two external engines tela / ComfyUI: client connection only · user self-install prerequisite",
+  "留空 = %LOCALAPPDATA%\\tela\\bin\\tela.exe": "Empty = %LOCALAPPDATA%\\tela\\bin\\tela.exe",
+  "CLI 一次性（缺省）": "CLI one-shot (default)",
+  "serve 常驻": "serve resident",
+  "ComfyUI 地址": "ComfyUI address",
+  "ComfyUI 工作流模板": "ComfyUI workflow template",
+  "ComfyUI 界面导出 API 格式 JSON（Workflow → Export（API））；Studio 按节点类型填格提交（latent / KSampler / 提示词文本格 / 保存格），多命中或缺命中点名拒；留空 = 缺省图（台架同源 H3 t2v 出厂链）":
+    "Export API-format JSON from the ComfyUI UI (Workflow → Export (API)); Studio fills the cells by node type (latent / KSampler / prompt text / save node) and submits; ambiguous or missing hits fail explicitly; empty = built-in default graph (bench-same H3 t2v chain)",
+  "ComfyUI unet 名": "ComfyUI UNet name",
+  "实例 extra_model_paths 平面下的相对名；留空 = 台架基线缺省": "Relative name on the instance's extra_model_paths plane; empty = bench baseline default",
+  "ComfyUI 文本编码器名": "ComfyUI text encoder name",
+  "ComfyUI 视频 VAE 名": "ComfyUI video VAE name",
+  "ComfyUI 音频 VAE 名": "ComfyUI audio VAE name",
+  "同上；CLIPLoader 的 clip_name": "Same; CLIPLoader clip_name",
+  "同上；VAELoader 的 vae_name": "Same; VAELoader vae_name",
+  "同上；音频 VAELoader 的 vae_name": "Same; audio VAELoader vae_name",
+  "用户自管实例（缺省 8188）；Studio 永不 bind 该端口，只作客户端连接":
+    "User-managed instance (default 8188); Studio never binds that port, it only connects as a client",
+  "tela 形态": "tela mode",
+  "cli = 一次性进程（简单可靠）；serve = 常驻热态（快，需自管进程）":
+    "cli = one-shot process (simple and reliable); serve = resident hot process (fast, needs a self-managed process)",
+  "tela 路径": "tela path",
+  "tela.exe 绝对路径；留空走默认安装位": "Absolute path to tela.exe; empty uses the default install location",
+  "tela serve 端口": "tela serve port",
+  "serve 形态的监听端口段基准（缺省 18890，避开引擎 18866+ 与 Studio 8765）":
+    "Base of the listening port range for serve mode (default 18890, avoiding engine 18866+ and Studio 8765)",
+  "已保存 · 外部提供方配置生效": "Saved · external provider settings are in effect",
+  "许可红线：第三方 = 独立进程/HTTP 服务，neolab 零 import、零源码复制、零随包分发；tela BUSL-1.1（个人/非商业允许，2030 转 Apache），ComfyUI GPL-3.0（HTTP 客户端连接不构成衍生）。详见 docs/third-party-providers.md。":
+    "Licensing red lines: third parties = standalone processes / HTTP services; neolab has zero imports, zero source copying, zero bundled distribution; tela BUSL-1.1 (personal / non-commercial allowed, moves to Apache in 2030), ComfyUI GPL-3.0 (an HTTP client connection does not constitute a derivative). See docs/third-party-providers.md for details.",
+  "外部作业在途": "external job in flight",
+  "探测失败": "Probe failed",
+  "{0} 当前不可用：{1}": "{0} is currently unavailable: {1}",
+  "「{0}」当前不可用：{1}": "「{0}」 is currently unavailable: {1}",
+  "看设置「外部提供方」一栏的探测明细": "see the probe details under External providers in settings",
+  "三家探测正常": "All three probes healthy",
+  "inhouse（缺省）": "inhouse (default)",
+  "探测失败：生成时后端按显式失败码拒": "Probe failed: the backend rejects with an explicit failure code at generation time",
+  "外部作业失败": "External job failed",
+  "进度流断了": "Progress stream broken",
+  "外部提供方首版只吃纯文本出片：去掉素材或换 inhouse":
+    "The first version of external providers only takes plain-text video jobs: remove the materials or switch to inhouse",
+  "tela 参考位不认音频参考：去掉音频参考或换 inhouse": "tela reference slots don't take audio refs: drop the audio ref or use inhouse",
+  "外部提供方首版不吃加速 adapter：去掉 adapter 或换 inhouse":
+    "The first version of external providers does not take the acceleration adapter: remove the adapter or switch to inhouse",
+
   "下一步": "Next",
   "上一步": "Back",
   "跳过": "Skip",

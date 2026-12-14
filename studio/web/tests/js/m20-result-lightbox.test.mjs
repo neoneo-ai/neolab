@@ -108,7 +108,8 @@ ok("不吃 onOpenDetail 时画面原样：出片页播放器不接、不挂可�
   const at = videoSrc.indexOf("const clipNode = (name: string, meta: string)");
   assert.ok(at >= 0, "出片页读不到结果卡那一段");
   const block = videoSrc.slice(at, videoSrc.indexOf("/** 铺一发进结果区", at));
-  assert.ok(/kind: handoffKindOf\(name\) === "video" \? "video" : "image"/.test(block),
+  assert.ok(/const isVideo = handoffKindOf\(name\) === "video"/.test(block)
+    && /kind: isVideo \? "video" : "image"/.test(block),
     "出片页结果卡那一段读歪了");
   assert.ok(!block.includes("onOpenDetail"),
     "出片页也接了点开大图：播放器自带控件与全屏，那一发是要播、要拖进度条");

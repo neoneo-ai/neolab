@@ -1,12 +1,11 @@
 /**
  * M15 反推两条页判据：语言档 / 帧数档 / 时间窗几何 / 帧时间标签 / 结果文案 / 交接位 / 页面形态。
  *
- * 钉的口径（与后端 app/neostudio/llm.py 逐条对齐，两边各说一次就会漂）：
+ * 钉的口径（参照实现已退役，现口径仍是这几条）：
  *   1) 语言档认 normalize_reverse_lang：只认 en，别的（空、zh、english）全落中文；
- *   2) 帧数上限 12 = 后端 REVERSE_MAX_FRAMES，默认 8 = 后端 VIDEO_FRAMES_DEFAULT，
- *      「全片」每 6 秒一帧 = 后端 video_frame_bytes 的口径（不探时长），封顶就是后端收下的那一档
+ *   2) 帧数上限 12、默认 8、「全片」每 6 秒一帧（不探时长），封顶就是模型收下的那一档
  *      —— 页上写 48 帧、模型只吃 12 帧是最难查的漂；
- *   3) 帧时间标签 `分:秒.毫秒三位` = 后端 _fmt_ts：没有时间标签的多张图在模型眼里互不相关，
+ *   3) 帧时间标签 `分:秒.毫秒三位`：没有时间标签的多张图在模型眼里互不相关，
  *      标签是视频反推的命门，格式漂了就问不出运镜与先后；
  *   4) 时间窗几何：窗宽不塌成零（零宽窗抽出来是一串同一时刻的重复帧，白烧一次调用）、
  *      右缘不越片尾、贴边往内挪；单帧取窗心，不抽同一时刻；
@@ -81,11 +80,7 @@ ok("帧数档：夹进 1..12，认不出的落默认 8", () => {
   assert.equal(clampFrameCount(2, 0), 1);
   assert.equal(frameCountOptions(3).map((r) => r.value).join(","), "1,2,3");
 });
-ok("常量与后端逐条对齐（app/neostudio/llm.py 读实）", () => {
-  const py = srcOf("../../../app/neostudio/llm.py");
-  assert.match(py, /REVERSE_MAX_FRAMES\s*=\s*12/);
-  assert.match(py, /VIDEO_FRAMES_DEFAULT\s*=\s*8/);
-  assert.match(py, /VIDEO_FRAME_INTERVAL\s*=\s*6/);
+ok("常量：帧上限与整片步长", () => {
   assert.equal(REVERSE_MAX_FRAMES, 12);
   assert.equal(REVERSE_ALL_STEP_SEC, 6);
   assert.equal(REVERSE_ALL_MAX_FRAMES, REVERSE_MAX_FRAMES);

@@ -308,6 +308,10 @@ async function main() {
     const running = jobRows([{ ...JOB, status: "running", metrics: {} }], null, 1,
       new Map([["j1", { seconds: 10, steps: 5 }]]))[0];
     assert.equal(running.sec_per_step, 2);
+    // 提供方：实时引擎作业没这枚 = inhouse；外部家原样上屏（错误认得出是哪家）
+    assert.equal(engineered.provider, "inhouse");
+    assert.equal(jobRows([{ ...JOB, id: "ext", provider: "tela" }], null, 1)[0].provider, "tela");
+    assert.equal(jobRows([{ ...JOB, id: "ext2", provider: "comfyui" }], null, 1)[0].provider, "comfyui");
   });
 
   /* ---------- 8. 状态 / 来源 / 摘要 ---------- */
@@ -429,6 +433,26 @@ async function main() {
     }
     assert.ok(view.includes("phaseCell(row.phases.load)"), "装载那一格没接");
     assert.ok(view.includes("phaseCell(row.phases.decode)"), "解码那一格没接");
+  });
+
+  ok("近期作业：提供方列 —— 外部家（tela / comfyui）的作业认得出是哪家", () => {
+    const view = srcOf("../../src/views/monitor.ts");
+    assert.ok(view.includes('t("提供方")'), "表头缺提供方");
+    assert.ok(view.includes("row.provider"), "provider 没上屏");
+    const lib = srcOf("../../src/lib/monitor-view.ts");
+    assert.ok(lib.includes('job.provider || "inhouse"'), "provider 缺省不是 inhouse 就是空串冒充");
+  });
+
+  ok("日志面板：吃 /studio/logs、时间序铺、档位着色、滚动粘性、打开日志目录钮", () => {
+    const view = srcOf("../../src/views/monitor.ts");
+    assert.ok(view.includes("studio.logs("), "日志面板没接 /studio/logs");
+    assert.ok(view.includes("ns-monitor-logview"), "日志容器类名不在");
+    assert.ok(view.includes('"data-level"'), "日志档位着色不在");
+    assert.ok(view.includes("logStick"), "滚动粘性不在（翻旧行会被下一拍拽回底部）");
+    assert.ok(view.includes('openDir("logs")'), "没有打开日志目录的钮");
+    assert.ok(view.includes("paintLogs()"), "paint 没铺日志");
+    const css = srcOf("../../src/styles.css");
+    assert.ok(css.includes(".ns-monitor-logview"), "日志面板样式不在");
   });
 
   ok("阈值只有一份：页面不吃第二套 60% / 85%", () => {

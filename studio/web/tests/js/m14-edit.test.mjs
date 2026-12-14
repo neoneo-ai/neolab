@@ -344,10 +344,7 @@ ok("样式：行块与画布各一处定义（手机端覆盖另计），色值�
   assert.ok(css.includes(".neo-gallery-edit-outpaint-row[hidden] { display: none; }"), "行块收起要真收起");
 });
 
-ok("后端契约：caps 带 loras 表，前端类型跟着有这一键", () => {
-  const py = srcOf("../../../app/neostudio/caps.py");
-  assert.ok(py.includes("LORA_PRESETS") && py.includes("def probe_loras"), "LoRA 探测表要在后端");
-  assert.ok(py.includes("\"loras\": loras"), "能力表要下发 loras");
+ok("前端 Caps 类型认 loras 键（缺键按空表）", () => {
   const ts = srcOf("../../src/engine.ts");
   assert.ok(ts.includes("loras?: Record<string, CapsLora>"), "前端 Caps 类型要认这一键（旧版后端缺键按空表）");
 });
@@ -382,11 +379,7 @@ ok("没有签名就没有这条根据：旧版后端缺 family / 引擎认不出
   assert.equal(loraFamilyFor(MACHINE("sd15")), "krea2", "签名报的家族不在能力表里：不算这条根据");
 });
 
-ok("签名从后端透到闸门：caps 的 LoRA 行带 family，前端类型与闸门函数都认这一键", () => {
-  const py = srcOf("../../../app/neostudio/caps.py");
-  assert.ok(py.includes("def engine_lora_family"), "后端要有问引擎 LoRA 签名那一发（registry.lora_family）");
-  assert.ok(py.includes("from neolab.core import registry"), "签名吃引擎，后端不自己写族名");
-  assert.ok(py.includes('"family": engine_lora_family('), "探测行要带 family");
+ok("签名透到闸门：caps 的 LoRA 行带 family，前端类型与闸门函数都认这一键", () => {
   const ts = srcOf("../../src/engine.ts");
   assert.ok(/export interface CapsLora \{[^}]*family\?: string/.test(ts), "前端 CapsLora 要认 family（旧版后端缺键按空串）");
   const lib = srcOf("../../src/lib/edit-modes.ts");

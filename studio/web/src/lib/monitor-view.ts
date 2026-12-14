@@ -381,6 +381,8 @@ export interface JobRow {
   status: string;
   status_label: string;
   family: string;
+  /** 引擎提供方（inhouse / tela / comfyui）：外部家的错误要认得出是哪家。 */
+  provider: string;
   kind: string;
   step: number;
   steps: number;
@@ -408,6 +410,8 @@ export function jobRows(jobs: JobSnapshot[], caps: Caps | null, limit = 12,
         status: job.status,
         status_label: jobStatusLabel(job.status),
         family: jobFamilyLabel(job.family, caps),
+        // 实时引擎作业没这枚 = inhouse（providerOf 同口径）：表里不拿空串冒充「认不出」。
+        provider: String(job.provider || "inhouse"),
         kind: jobKindLabel(job.kind),
         step: Number(job.step) || 0,
         steps: Number(job.steps) || 0,

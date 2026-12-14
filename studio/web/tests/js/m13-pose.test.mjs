@@ -3,11 +3,11 @@
  * 桥请求的回复与超时 / 姿势→编辑页的交接 / 注册表与样式接线。
  *
  * 口径钉在 lib/pose-bridge.ts 与 lib/pose-handoff.ts 两层（DOM 与请求在 views/pose.ts，不进 Node）：
- *   1) 桥的名单与后端 app/neostudio/pose.py 的 BRIDGE_MESSAGES 逐字同名 —— 名单是姿势包、宿主、
- *      后端测试三处共用的契约，改一处就要三处崩；
+ *   1) 桥的名单与姿势包 BRIDGE_MESSAGES 逐字同名 —— 名单是姿势包、宿主、
+ *      页面三处共用的契约，改一处就要三处崩；
  *   2) 入站闸：来源不是本页这张 iframe 不收，origin 不同源不收，桥外的 postMessage 不收；
  *   3) 控制图挑档：骨架 > 深度 > 法线 > 线稿 > 剪影，只有 shaded 的那一批没有控制图；
- *   4) 落盘名闸与后端 _clean_scene_name / _clean_export_label 同一口径（Windows 禁字符、点号收尾）；
+ *   4) 落盘名闸与导出标签闸同一口径（Windows 禁字符、点号收尾）；
  *   5) 桥请求：回复只认回复端口，不回包走超时（一次点击不许把面板锁死）；
  *   6) 交接：取一次就没了、过期不取、坐标归一成 gallery/Pose/<文件>；
  *   7) 接线：注册表把姿势页置为 ready 且不出顶栏页签、main 映射 renderPose、引擎六条接口齐、
@@ -44,12 +44,8 @@ const readPose = () => ["context", "widgets", "chrome", "library", "props", "met
   .map((name) => read(`web/src/views/pose/${name}.ts`))
   .join("\n");
 
-/* ---------- 1) 桥的名单：与后端逐字同名 ---------- */
+/* ---------- 1) 桥的名单 ---------- */
 {
-  const py = read("app/neostudio/pose.py");
-  for (const msg of BRIDGE_MESSAGES) {
-    assert.ok(py.includes(`"${msg}"`), `后端桥名单缺 ${msg}`);
-  }
   assert.equal(BRIDGE_MESSAGES.length, 7);
   assert.equal(BRIDGE.ready, "pose:ready");
   assert.equal(BRIDGE.theme, "pose:theme");
@@ -83,20 +79,15 @@ const readPose = () => ["context", "widgets", "chrome", "library", "props", "met
     "画布还没挂上（没有帧窗口）时一条都不收");
 }
 
-/* ---------- 3) 桥的能力位：键位与后端 BRIDGE_CAPS 同名，缺项落 False ---------- */
+/* ---------- 3) 桥的能力位：缺项落 False ---------- */
 {
-  const py = read("app/neostudio/pose.py");
   const caps = parsePoseCaps({ caps: { pose: true, export: true, scene: true, hostUi: true } });
-  for (const key of Object.keys(caps)) {
-    assert.ok(py.includes(`"${key}"`), `后端 BRIDGE_CAPS 没有这一键：${key}`);
-  }
   /* hostUi 是宿主面板档的总闸，不许在这一份测试里写死成 False：后端声明 True → 宿主原样镜像进
      pose:theme → 页面 ui/hostMode.js 把 <html data-host-ui> 钉住，产物 CSS 的
      html[data-host-ui] 规则收起 #toolbar / #rigPanel / 各 aside / #hint。
      旧后端进程带着 hostUi=False 回来时，页面会把入口页首帧自己打上的标记**撤掉** ——
      左侧那套单机 demo 工具栏盖回画布，两份控件抢同一块画布（这一条就是那条回归的钉子）。 */
   assert.equal(caps.hostUi, true, "宿主面板档：hostUi 必须原样镜像后端给的 True");
-  assert.ok(/"hostUi":\s*True/.test(py), "后端 BRIDGE_CAPS 没声明 hostUi=True，页面不会收起自己的控件");
   assert.equal(parsePoseCaps({ caps: {} }).hostUi, false, "旧后端不带这一键时落 False，不许崩");
   assert.equal(caps.photo3d, false);
 
@@ -237,8 +228,6 @@ const readPose = () => ["context", "widgets", "chrome", "library", "props", "met
   /* 删除走独立一条路由：把 `_delete` 混进场景对象再存一次，后端不认这个键，盘上那份原样留着 */
   assert.ok(engine.includes("/studio/pose/scene/delete"), "引擎客户端没有删除姿势那条路由");
   assert.ok(!/_delete\s*:\s*true/.test(readPose()), "姿势页还在用 `_delete` 混进场景对象当删除");
-  assert.ok(read("app/neostudio/pose.py").includes('post(API + "/scene/delete")'),
-            "后端没有删除姿势那条路由");
 
   const edit = read("web/src/views/edit.ts");
   assert.ok(edit.includes("takePoseHandoff") && edit.includes('setMode("pose")'), "编辑页不认姿势交接");
@@ -261,19 +250,6 @@ const readPose = () => ["context", "widgets", "chrome", "library", "props", "met
                      ".ns-pose-item-name", ".ns-pose-item-acts", ".ns-pose-prop-page-dots"]) {
     assert.ok(css.includes(cls), `样式缺 ${cls}`);
   }
-
-  const py = read("app/neostudio/pose.py");
-  for (const route of ["/status", "/scenes", "/scene", "/export_image", "/export_set"]) {
-    assert.ok(py.includes(`API + "${route}"`), `后端缺路由 ${route}`);
-  }
-  assert.ok(py.includes('DIST_PREFIX = "/pose-dist"') && py.includes('MODELS_PREFIX = "/models"'));
-  assert.ok(py.includes('".wasm": "application/wasm"'), "wasm 类型不修就是 Chrome 拒绝执行");
-  assert.ok(py.includes('".glb": "model/gltf-binary"'));
-  assert.ok(py.includes("MAX_SET_FILES = 12"));
-
-  const paths = read("app/neostudio/paths.py");
-  assert.ok(paths.includes("def pose_dist_dirs") && paths.includes("def packaged_pose_dir"));
-  assert.ok(paths.includes("NEO_STUDIO_PACKAGED_POSE"));
 
   const gitignore = read(".gitignore");
   assert.ok(!/^\/?pose\//m.test(gitignore), "姿势包是随包资产，不能被 .gitignore 吃掉");
@@ -493,18 +469,8 @@ const readPose = () => ["context", "widgets", "chrome", "library", "props", "met
   assert.ok(PROP_PAGE_KEY.length > 0, "道具页码要有持久化的键");
 }
 
-/* ---------- 11) 宿主面板档的接线：后端库状态 / 引擎只读接口 / 页面用弹窗与同步指引 ---------- */
+/* ---------- 11) 宿主面板档的接线：引擎只读接口 / 页面用弹窗与同步指引 ---------- */
 {
-  const py = read("app/neostudio/pose.py");
-  for (const field of ['"lib_dir"', '"lib_installed"', '"lib_entries"']) {
-    assert.ok(py.includes(field), `后端状态缺 ${field}`);
-  }
-  assert.ok(py.includes("paths.pose_lib_dir()"), "后端没有 pose_lib_dir 出处");
-
-  const paths = read("app/neostudio/paths.py");
-  assert.ok(paths.includes("def pose_lib_dir"), "paths.py 没有 pose_lib_dir");
-  assert.ok(paths.includes('POSE_LIB_DIRNAME = "lib"'), "库目录名没有钉住（同步脚本与后端要同名）");
-
   const engine = read("web/src/engine.ts");
   assert.ok(engine.includes("poseLibIndex") && engine.includes('"/pose-lib/index.json"'), "引擎缺库索引接口");
   assert.ok(engine.includes("poseLibFile") && engine.includes("`/pose-lib/"), "引擎缺库文件接口");

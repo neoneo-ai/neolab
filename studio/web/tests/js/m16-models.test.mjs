@@ -607,7 +607,10 @@ ok("结果卡：打开目录 + 删掉，给了才铺（三页共用一条动作�
 
 ok("CSS：结果卡两枚小钮有落点，删除常态压暗、hover 才吃红", () => {
   const cardCss = srcOf("../../src/styles.css");
-  assert.ok(/\.ns-gen-open-dir,\s*\.ns-gen-del\s*\{/.test(cardCss), "两枚小钮没有基础规则");
+  // 基础规则是分组选择器（钮会加：reuse / req / share 跟着排），判「两枚都在同一组里」而不是钉死组里只有两枚
+  const groups = [...cardCss.matchAll(/((?:\.ns-gen-[\w-]+,\s*)*\.ns-gen-[\w-]+\s*\{[^}]*\})/g)].map((m) => m[1]);
+  assert.ok(groups.some((g) => g.includes(".ns-gen-open-dir") && g.includes(".ns-gen-del")),
+    "两枚小钮没有基础规则");
   assert.ok(cardCss.includes(".ns-gen-del:hover"), "删除没有 hover 档（危险动作要看得出来）");
 });
 
@@ -998,16 +1001,10 @@ ok("「扫描中…」是占位符：清单到手就摘掉，不留在盘上装�
 });
 
 /* ---- M16 续：出图结果直接上结果区（SSE 收口口径 + 结果区滚动档 + 打开页面恢复）----
- * 根因两层：壳的 `progress` 载荷剥掉 artifacts（app/neostudio/stream.py），页面一看见 "succeeded"
+ * 根因两层：壳的 `progress` 载荷剥掉 artifacts，页面一看见 "succeeded"
  * 就关流（views/image.ts / views/video.ts）—— 于是「已完成 · 0 张」+ 空舞台，图在库与队列面板里躺着。
  * 判据住在 lib/job-stream.ts：事件收口、产物出处、结果区滚动档、历史恢复。 */
 const J = await import("../../.tmp-m7/lib/job-stream.js");
-
-ok("终态那拍 progress 带产物：壳的载荷不再剥 artifacts（库里有图、舞台空着的那条根因）", () => {
-  const py = srcOf("../../../app/neostudio/stream.py");
-  assert.ok(py.includes('snap.get("artifacts")'), "载荷读的是快照里的 artifacts");
-  assert.ok(/fields\["artifacts"\]\s*=\s*list\(artifacts\)/.test(py), "终态的 progress 投出 artifacts");
-});
 
 ok("事件收口只认带产物的那一份：progress 报成功没带产物就等 final，final 与 timeout 一律收口", () => {
   assert.equal(J.runOutcome("progress", "queued", []), "run");

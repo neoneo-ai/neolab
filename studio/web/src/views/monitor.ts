@@ -1,15 +1,17 @@
 /**
- * 监控页：引擎 / 显存 / 驻留 / 分阶段 / 近期作业，一整页。
+ * 监控页：引擎 / 显存 / 驻留 / 分阶段 / 近期作业 / 日志，一整页。
  *
  * 信息架构照 Strata 的 Monitor（Strata 项目 `app/host/src/screens/Monitor.tsx`）：
  * 状态条 + 读数卡 + 驻留账 / 分阶段 / 近期作业三块；数据面换成本引擎的契约
  * （`/studio/telemetry`、`/engine/health`、`/engine/jobs`、`/studio/tasks`）。
+ * 日志面板吃 `/studio/logs`（host 诊断日志环：引擎 stderr / 外部 provider 错误 / 生命周期，
+ * 错误自带引擎标识）—— 作业表里的错误码在这份账里能翻到出处。
  *
  * 生命周期照 `views/models.ts` 的取件轮询与 `queue-panel.ts` 的显存轮询同一条：
  * 3s 一发，页面不可见（`visibilityState === "hidden"`）不采，离开页面（`neo:page-leave`）立刻停表。
  * 类名 `.ns-monitor*`，色值只吃 `--ns-*` token，不引第二套色板。
  */
-import { engine, openDir, openJobEvents, studio, type Caps, type EngineHealth, type JobSnapshot, type StudioTaskRow } from "../engine";
+import { engine, openDir, openJobEvents, studio, type Caps, type EngineHealth, type JobSnapshot, type StudioLogLine, type StudioTaskRow } from "../engine";
 import { clear, el, toast } from "../ui";
 import { icon } from "../lib/icons";
 import { t, tf } from "../lib/i18n";
@@ -53,8 +55,15 @@ interface MonitorState {
   history: StudioTaskRow[];
   samples: MonitorSample[];
   caps: Caps | null;
+  /** 诊断日志环的最近几条（`/studio/logs`；旧的在前）。 */
+  logs: StudioLogLine[];
+  /** 日志落盘路径（面板脚注显示；读侧失败时留着上一发的）。 */
+  logPath: string;
   at: number;
 }
+
+/** 日志面板一次取的条数（环上限 500，面板只铺最近这一截）。 */
+const LOG_TAIL = 80;
 
 /** 一张读数卡的把手：值 / 单位 / 副读数 / spark 只更新文本与路径，不重建骨架。 */
 interface CardRefs {
@@ -88,7 +97,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   clear(host);
   const state: MonitorState = {
     telemetry: null, health: null, healthError: null,
-    jobs: [], history: [], samples: [], caps: null, at: 0,
+    jobs: [], history: [], samples: [], caps: null, logs: [], logPath: "", at: 0,
   };
   let stopped = false;
   let timer: number | null = null;
@@ -102,6 +111,8 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   const residentHost = el("div", { class: "ns-monitor-panel-body" });
   const stagesHost = el("div", { class: "ns-monitor-panel-body" });
   const jobsHost = el("div", { class: "ns-monitor-panel-body" });
+  const logView = el("div", { class: "ns-monitor-logview" });
+  const logPathFoot = el("p", { class: "ns-monitor-foot ns-monitor-log" });
 
   const unloadBtn = el("button", {
     class: "btn btn-ghost", attrs: { type: "button", title: t("卸掉引擎里常驻的权重，把显存还回来") }, text: t("卸载模型"),
@@ -114,6 +125,16 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   });
   const dirBtn = el("button", {
     class: "btn btn-ghost", attrs: { type: "button", title: t("在资源管理器里打开产物目录") }, text: t("输出目录"),
+  });
+  const logDirBtn = el("button", {
+    class: "btn btn-ghost", attrs: { type: "button", title: t("在资源管理器里打开日志目录") }, text: t("打开日志目录"),
+  });
+
+  /** 日志面板的滚动粘性：用户往上翻旧行时不把他拽回底部；贴着底就随新线跟进。 */
+  let logStick = true;
+  logView.addEventListener("scroll", () => {
+    const gap = logView.scrollHeight - logView.scrollTop - logView.clientHeight;
+    logStick = gap < 40;
   });
 
   host.appendChild(el("div", { class: "ns-monitor" }, [
@@ -142,6 +163,15 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       el("h2", { class: "ns-monitor-panel-title", text: t("近期作业") }),
       el("p", { class: "ns-monitor-panel-note", text: t("实时队列 + 持久历史，新的在前；错误码原样上屏") }),
       jobsHost,
+    ]),
+    el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
+      el("div", { class: "ns-monitor-panel-head" }, [
+        el("h2", { class: "ns-monitor-panel-title", text: t("日志") }),
+        logDirBtn,
+      ]),
+      el("p", { class: "ns-monitor-panel-note", text: t("主机与引擎的诊断日志（引擎 stderr / 外部 provider 错误 / 生命周期）；错误自带引擎标识，一眼认得出是哪家") }),
+      logView,
+      logPathFoot,
     ]),
     el("p", { class: "ns-monitor-hint", text: t("读数出自服务进程（NVML / nvidia-smi）与引擎契约；读不到就是「—」，不编数。") }),
   ]));
@@ -496,6 +526,8 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
         class: "ns-monitor-status", attrs: { "data-status": row.status }, text: row.status_label,
       })]),
       el("td", { text: row.family || "—" }),
+      // 引擎提供方：外部家（tela / comfyui）的作业在这格认得出是哪家 —— 错误标识的另一条腿。
+      el("td", { text: row.provider || "—" }),
       el("td", { text: row.kind || "—" }),
       el("td", { class: "ns-monitor-num", text: row.steps > 0 ? `${row.step}/${row.steps}` : "—" }),
       el("td", { class: "ns-monitor-num", text: row.sec_per_step === null ? "—" : row.sec_per_step.toFixed(2) }),
@@ -509,11 +541,35 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       el("td", { class: "ns-monitor-code", attrs: { title: row.error || "" }, text: row.code || "—" }),
     ]);
     jobsHost.appendChild(table(
-      [t("时间"), t("状态"), t("家族"), t("类型"), t("步"), t("采样秒/步"),
+      [t("时间"), t("状态"), t("家族"), t("提供方"), t("类型"), t("步"), t("采样秒/步"),
         t("装载"), t("条件编码"), t("采样"), t("解码"), t("峰值显存"), t("耗时"), t("错误码")],
       body,
       t("队列还是空的：到绘图 / 视频页提交一发"),
     ));
+  }
+
+  /** 日志面板：时间序铺（新的在底），档位着色吃 `data-level`；脚注给落盘路径。 */
+  function paintLogs(): void {
+    clear(logView);
+    if (!state.logs.length) {
+      logView.appendChild(el("p", {
+        class: "ns-monitor-empty",
+        text: t("还没有日志：提交一发作业或出错时这里会出现记录"),
+      }));
+    } else {
+      for (const line of state.logs) {
+        logView.appendChild(el("div", {
+          class: "ns-monitor-logline", attrs: { "data-level": line.level },
+        }, [
+          el("span", { class: "ns-monitor-logtime", text: clockOf(line.ts / 1000) }),
+          el("span", { class: "ns-monitor-logsource", text: line.source }),
+          el("span", { class: "ns-monitor-logtext", text: line.text }),
+        ]));
+      }
+    }
+    if (logStick) logView.scrollTop = logView.scrollHeight;
+    logPathFoot.textContent = state.logPath ? tf("日志文件：{0}", state.logPath) : "";
+    logPathFoot.setAttribute("title", state.logPath);
   }
 
   /* ---------- 拼装与轮询 ---------- */
@@ -526,19 +582,21 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     paintResident();
     paintStages(last);
     paintJobs(jobRows(jobs, state.caps, 12, windowsOf()));
+    paintLogs();
   }
 
   async function tick(): Promise<void> {
     if (stopped) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     const at = Date.now();
-    const [telemetry, health, jobs, history] = await Promise.all([
+    const [telemetry, health, jobs, history, logs] = await Promise.all([
       studio.telemetry().catch(() => null),
       engine.health()
         .then((value) => ({ value, error: null as { code?: string; message?: string } | null }))
         .catch((exc) => ({ value: null, error: exc as { code?: string; message?: string } })),
       engine.jobs().then((res) => res.jobs ?? []).catch(() => [] as JobSnapshot[]),
       studio.tasks(24).then((res) => res.rows ?? []).catch(() => [] as StudioTaskRow[]),
+      studio.logs(LOG_TAIL).catch(() => null),
     ]);
     if (stopped) return;
     state.telemetry = telemetry;
@@ -546,6 +604,10 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     state.healthError = health.error;
     state.jobs = jobs;
     state.history = history;
+    if (logs) {
+      state.logs = logs.lines ?? [];
+      if (logs.path) state.logPath = logs.path;
+    }
     state.at = at;
     state.samples = pushSample(state.samples, sampleOf(telemetry, at));
     // 运行中的作业订上它的进度流（采样窗口），终态/消失的一律退订
@@ -604,6 +666,15 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     void (async () => {
       try {
         toast(tf("已在资源管理器打开：{0}", await openDir("output")));
+      } catch (exc) {
+        toast(errText(exc));
+      }
+    })();
+  });
+  logDirBtn.addEventListener("click", () => {
+    void (async () => {
+      try {
+        toast(tf("已在资源管理器打开：{0}", await openDir("logs")));
       } catch (exc) {
         toast(errText(exc));
       }

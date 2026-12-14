@@ -36,7 +36,6 @@ const promptsSrc = srcOf("../../src/views/prompts.ts");
 const imageSrc = srcOf("../../src/views/image.ts");
 const videoSrc = srcOf("../../src/views/video.ts");
 const pickerSrc = srcOf("../../src/lib/preset-picker.ts");
-const backendSrc = srcOf("../../../app/neostudio/prompts.py");
 const stylesSrc = srcOf("../../src/styles.css");
 const promptsViewSrc = srcOf("../../src/lib/prompts-view.ts");
 
@@ -175,9 +174,8 @@ ok("出图搜索词取正文首行，夹到素材库读得到的长度里", () =
   assert.equal(COVER_SEARCH_CHARS, 60);
 });
 
-ok("常量与后端同值：摘要批量超过就是后端默默截断，卡上少一行摘要", () => {
-  assert.equal(PREVIEW_BATCH, 60, "与 app/neostudio/prompts.py 的 PREVIEW_MAX_NAMES 同值");
-  assert.match(backendSrc, /PREVIEW_MAX_NAMES\s*=\s*60/);
+ok("常量：摘要批量与分页档", () => {
+  assert.equal(PREVIEW_BATCH, 60, "摘要批量上限");
   assert.equal(PAGE_SIZE, 24);
   assert.equal(CARD_COLUMN_WIDTH, 280);
   assert.equal(CARD_MAX_COLUMNS, 7);
@@ -229,8 +227,6 @@ ok("预览位两条链都认，缺一就不铺：云端走 480p 小片，本地�
   assert.deepEqual(cardPreviewMedia(row("人物/武士", { cover: "x.jpg", cover_media: cachedMovie })),
     { media: cachedMovie, src: "/prev/v.mp4", original: "/raw/v.mp4" },
     "卡片要小片、灯箱要原片：两条各归各的，不把 2MB 原片挂上卡片");
-  assert.match(backendSrc, /media_row\["preview_src"\]/,
-    "后端从不发 preview_src：词库页那条预览链永远铺不出预览（用户看到的「没有自动播」）");
   assert.equal(cardPreviewMedia(row("人物/武士", { cover: "x.jpg", cover_media: { ...local, kind: "image" } })), null,
     "指针指的是图就不是预览位");
   assert.equal(cloudPreviewMedia(row("video/x", { cover: "x.jpg", media: cloudImage })), null, "云端图像不是预览");
@@ -349,9 +345,6 @@ ok("云端预设只读：设封面与删除这两颗钮在卡上与灯箱里都�
   assert.ok(stylesSrc.includes(".ns-pl-readonly"), "只读那一行在样式里有落点");
   assert.ok(promptsSrc.includes("promptsSetCover") && promptsSrc.includes("promptsDelete"),
     "写侧两条都接了后端");
-  assert.match(backendSrc, /@routes\.post\("\/studio\/prompts\/set_cover"\)/);
-  assert.match(backendSrc, /@routes\.post\("\/studio\/prompts\/delete"\)/);
-  assert.ok(backendSrc.includes("prompts_readonly_pool"), "后端同一处也挡：换个入口照样改不动云端预设");
 });
 
 ok("删除要按两次：第一颗只点名，重画即 disarm", () => {
@@ -392,16 +385,6 @@ ok("池子规则只有一处出处：浮层与词库页共用 prompts-view 的�
   assert.ok(pickerSrc.includes('from "./prompts-view"'), "浮层吃 prompts-view");
   assert.ok(pickerSrc.includes("isVideoPromptName") || pickerSrc.includes("poolOf"));
   assert.ok(!/split\("\s*\/"\s*\)\[0\]\s*===\s*"video"/.test(pickerSrc), "浮层不再自己判首段 video");
-});
-
-ok("后端条目形状与前端读法逐位对得上：cover / _mtime / dir_cover.filename", () => {
-  assert.match(backendSrc, /row\["cover"\]\s*=\s*cover\.name/, "卡片图位认 cover");
-  assert.ok(backendSrc.includes('"_mtime"'), "排序与「多久前」认 _mtime");
-  assert.match(backendSrc, /row\["dir_cover"\][\s\S]{0,120}"filename": thumb_rel\.rsplit/,
-    "目录封面带 filename：前端认有文件名才算有一张图位");
-  assert.match(backendSrc, /@routes\.get\("\/studio\/prompts\/cover"\)/);
-  assert.ok(backendSrc.includes("max-age=0, must-revalidate"),
-    "封面缓存不能 immutable：一年期会把重启窗口里那次失败钉死在 URL 上");
 });
 
 console.log(`m9e-prompts: ${n} 条判据全通`);

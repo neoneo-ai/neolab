@@ -1,13 +1,13 @@
 /**
  * M11 技能页判据（纯逻辑 + 页面契约）：两池闸门 / 筛子 / 上限计数 / 默认参数白名单 / 空态 / 删除两段。
  *
- * 钉的是 lib/skills-view.ts 那一层（请求与 DOM 在 views/skills.ts，不进 Node）。与后端
- * app/neostudio/skills.py 逐字对齐的三处：
- *   1) 两池：presets 预设只读、custom 用户可写 —— 界面照抄后端的 read_only，不自己判池名；
- *      后端同一处挡（save/delete 预设池给 403），界面先把那颗钮收掉；
- *   2) 上限：正文 20000 字、标题 60 字、说明 200 字 —— 夹取在后端，这一层只负责写之前说清；
- *   3) 默认参数白名单九项（DEFAULT_KEYS）：白名单外的键后端整份忽略，界面不铺（铺了就是填了也丢）。
- * 技能读写要真服务，由后端判据 tests/test_skills.py 与 tests/test_llm.py 跑（133 条全通）；本文件只钉纯逻辑与页面契约。
+ * 钉的是 lib/skills-view.ts 那一层（请求与 DOM 在 views/skills.ts，不进 Node）。参照实现
+ * （阶段 2 退役的 Python 栈）逐字对齐过的三处，现口径仍是这三处：
+ *   1) 两池：presets 预设只读、custom 用户可写 —— 界面照抄 read_only，不自己判池名；
+ *      服务端同一处挡（save/delete 预设池给 403），界面先把那颗钮收掉；
+ *   2) 上限：正文 20000 字、标题 60 字、说明 200 字 —— 夹取在服务端，这一层只负责写之前说清；
+ *   3) 默认参数白名单九项：白名单外的键服务端整份忽略，界面不铺（铺了就是填了也丢）。
+ * 技能读写要真服务，服务端判据由宿主测试跑；本文件只钉纯逻辑与页面契约。
  * 跑法：npm run test:js
  */
 import assert from "node:assert/strict";
@@ -26,7 +26,6 @@ import { EN } from "../../.tmp-m7/lib/i18n-en.js";
 let n = 0;
 const ok = (label, fn) => { fn(); n += 1; console.log(`  ok  ${label}`); };
 const srcOf = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
-const backendSrc = srcOf("../../../app/neostudio/skills.py");
 
 const row = (over = {}) => ({
   id: "skill-a", title: "写实", desc: "皮肤质感", source: "custom", defaults: {},
@@ -34,23 +33,12 @@ const row = (over = {}) => ({
   category: "custom", tags: [], inputs: [], max_tokens: 0, result_key: "", ...over,
 });
 
-/* ---------------- 上限与白名单：与后端逐字对齐 ---------------- */
+/* ---------------- 上限与白名单 ---------------- */
 
-ok("三条上限与后端同值：正文 20000 / 标题 60 / 说明 200", () => {
+ok("三条上限：正文 20000 / 标题 60 / 说明 200", () => {
   assert.equal(SKILL_BODY_MAX, 20000);
   assert.equal(SKILL_TITLE_MAX, 60);
   assert.equal(SKILL_DESC_MAX, 200);
-  assert.ok(backendSrc.includes("BODY_MAX = 20000"), "后端正文上限改了，前端没跟上");
-  assert.ok(backendSrc.includes("TITLE_MAX = 60"), "后端标题上限改了，前端没跟上");
-  assert.ok(backendSrc.includes("DESC_MAX = 200"), "后端说明上限改了，前端没跟上");
-});
-
-ok("默认参数行就是后端 DEFAULT_KEYS 那九项，一项不多一项不少", () => {
-  const declared = backendSrc.match(/DEFAULT_KEYS = \(([^)]*)\)/);
-  assert.ok(declared, "后端 DEFAULT_KEYS 读不到");
-  const backendKeys = declared[1].split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
-  assert.deepEqual(SKILL_DEFAULT_FIELDS.map((f) => f.key), backendKeys);
-  assert.deepEqual(skillDefaultKeys(), backendKeys);
 });
 
 /* ---------------- 两池闸门 ---------------- */
@@ -158,14 +146,8 @@ ok("删除按两次：第一发只换文案，第二发才落 delete", () => {
 
 const quoted = (raw) => raw.split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
 
-ok("分类键名与顺序与后端 CATEGORIES 逐字一致，隐藏的三类与 GEN_CATEGORIES 一致", () => {
-  const declared = backendSrc.match(/CATEGORIES = \(\s*([\s\S]*?)\)/);
-  assert.ok(declared, "后端 CATEGORIES 读不到");
-  assert.deepEqual(skillCategoryKeys(), quoted(declared[1]));
+ok("分类表：顺序 0-7，隐藏的三类与 GEN_CATEGORIES 一致", () => {
   assert.deepEqual(SKILL_CATEGORIES.map((s) => s.order), [0, 1, 2, 3, 4, 5, 6, 7]);
-  const gen = backendSrc.match(/GEN_CATEGORIES = \(([^)]*)\)/);
-  assert.ok(gen, "后端 GEN_CATEGORIES 读不到");
-  assert.deepEqual(SKILL_GEN_CATEGORIES, quoted(gen[1]));
   assert.deepEqual(SKILL_CATEGORIES.filter((s) => s.hidden).map((s) => s.key), SKILL_GEN_CATEGORIES);
 });
 
@@ -286,7 +268,6 @@ ok("预设池在界面上不铺写钮：只读口径只有一处出处（lib 那
   assert.ok(gate.length >= 2, "卡面与编辑窗都要认只读闸门");
   assert.ok(!page.includes("read_only"), "页面不自己判只读位：口径在 skills-view 那一层，铺两处就是两处会跑偏");
   assert.ok(view.includes("row.read_only"), "只读位由 skills-view 抄后端交回的 read_only");
-  assert.ok(backendSrc.includes('source == "presets"'), "后端只读位认的是预设池");
 });
 
 ok("技能页进了路由与注册表：页签派生与渲染表都认这一页", () => {

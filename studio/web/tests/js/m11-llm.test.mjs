@@ -76,11 +76,9 @@ ok("闸门关上那句说清去哪填，闸门开着不给文案", () => {
   assert.ok(llmGateNote(null).includes("密钥"), "caps 读不到也给同一句去处");
 });
 
-ok("五条任务名与后端 TASK_SYSTEMS 同名单", () => {
-  const backend = srcOf("../../../app/neostudio/llm.py");
+ok("五条任务名都在名单里", () => {
   for (const task of ["enhance", "reverse", "reverse_video", "storyboard", "chat"]) {
     assert.ok(LLM_TASK_LABEL[task], `缺任务名 ${task}`);
-    assert.ok(backend.includes(`"${task}"`), `后端没有任务 ${task}`);
   }
 });
 
@@ -175,15 +173,6 @@ ok("dropdown 档列表没取回来时不发模型名：拉取失败不覆盖已�
     "列表在的时候空串就是用户自己清空的：这一发要落盘");
 });
 
-ok("后端供应商档带参考端元数据：前端照它铺表单，不写死供应商名单", () => {
-  const backend = srcOf("../../../app/neostudio/llm.py");
-  for (const key of ["show_api_key", "requires_api_key", "model_mode", "dropdown", "hybrid"]) {
-    assert.ok(backend.includes(key), `后端 provider 档缺 ${key}`);
-  }
-  assert.ok(backend.includes("http://127.0.0.1:1234/v1"), "LM Studio 默认端口是 1234");
-  assert.ok(backend.includes("http://127.0.0.1:11434/v1"), "Ollama 默认端口是 11434");
-});
-
 ok("保存只发改过的格：整份交回会把没动的档一起钉死", () => {
   assert.deepEqual(llmConfigPatch(CFG, FORM), {});
   const patch = llmConfigPatch(CFG, {
@@ -258,15 +247,6 @@ ok("状态行报来源与数量；没去取时那句人话说清缺哪一格", (
   assert.equal(llmModelsSkipNote("http://localhost:1234/v1", false), "");
 });
 
-ok("后端取列表三条口径：本机不吃密钥、候选按顺序试、全空逐条报出（llm.py 源码契约）", () => {
-  const backend = srcOf("../../../app/neostudio/llm.py");
-  assert.ok(backend.includes("def is_local_endpoint"), "本机端点判据没搬过来");
-  assert.ok(backend.includes('("lmstudio"') && backend.includes('("ollama"') && backend.includes('("openai"'),
-    "候选要三条按顺序试：只看 OpenAI 兼容口时未加载的模型会缺失");
-  assert.ok(backend.includes("llm_models_unreachable"), "全空要逐条报出为什么空");
-  assert.ok(backend.includes("MODELS_TIMEOUT"), "取列表不吃配置的 timeout：冷加载五分钟是界面卡死");
-});
-
 ok("设置页自动那一发：进页就取、地址改过就取、只认最后一发、取回就自动填", () => {
   const settings = srcOf("../../src/views/settings.ts");
   assert.ok(settings.includes("void doModels(true)"), "进页不自动取，模型名就得手填");
@@ -282,10 +262,6 @@ ok("设置页自动那一发：进页就取、地址改过就取、只认最后�
 ok("推理强度第一档是「不送这一位」：空串 = 请求体不带这一字段", () => {
   assert.equal(LLM_REASONING_OPTIONS[0].value, "");
   assert.deepEqual(LLM_REASONING_OPTIONS.map((o) => o.value), ["", "low", "medium", "high"]);
-  const backend = srcOf("../../../app/neostudio/llm.py");
-  for (const v of ["low", "medium", "high"]) {
-    assert.ok(backend.includes(`"${v}"`), `后端 REASONING_EFFORTS 缺 ${v}`);
-  }
 });
 
 /* ---------------- 流式帧累计 ---------------- */

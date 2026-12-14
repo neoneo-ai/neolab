@@ -42,6 +42,8 @@ function textOf(exc: unknown): string {
 interface RunEntry extends GenRunState {
   jobId: string | null;
   stop: (() => void) | null;
+  /** 这一发走外部 provider 轮询轨（无 SSE）：取消口与收流把手跟着分叉 */
+  provider?: boolean;
 }
 
 /** 生成节点上的共用参数胶囊按节点存一份（签名 + 那一套控件）：画布每改一格参数就整层重画，
@@ -88,6 +90,31 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     }
     return manifest;
   }
+
+  /* 引擎提供方（与出视频页同口径）：档位住模型家族弹窗底部（共用件的 provider 格，不铺第二份）；
+     探测结果跨节点共享提示位 —— 不可用的家点名说清、不装绿，生成时后端按显式失败码拒。 */
+  let providersState: { id: string; available: boolean }[] = [];
+  let providersProbeFailed = false;
+  const providerNotes: HTMLElement[] = [];
+  function providerNoteText(): string {
+    if (providersProbeFailed) return t("探测失败：生成时后端按显式失败码拒");
+    if (!providersState.length) return t("读取中…");
+    const bad = providersState.filter((p) => !p.available && p.id !== "inhouse");
+    return bad.length
+      ? tf("{0} 当前不可用：{1}", bad.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细"))
+      : t("三家探测正常");
+  }
+  function paintProviderNotes(): void {
+    const text = providerNoteText();
+    for (const note of providerNotes) note.textContent = text;
+  }
+  void engine.providers().then((res) => {
+    providersState = res.providers.map((p) => ({ id: p.id, available: p.available }));
+    paintProviderNotes();
+  }).catch(() => {
+    providersProbeFailed = true;
+    paintProviderNotes();
+  });
 
   /** 这一链可用的家族：出图看 image_families、出片看 video_families（caps 是后端算好的那份） */
   function familiesFor(kind: string): { value: string; label: string }[] {
@@ -189,6 +216,29 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         families: fams,
         manifest,
         seed: saved,
+        // provider 档只给出片链（外部路由只有出片那一口，出图不铺这格，与出视频页同口径）；
+        // 提示位按节点建（面板挂节点身上），探测到手由 paintProviderNotes 回填。
+        ...(kind === "video" ? {
+          provider: {
+            options: [
+              { value: "inhouse", label: t("inhouse（缺省）") },
+              { value: "tela", label: "tela" },
+              { value: "comfyui", label: "ComfyUI" },
+            ],
+            value: "inhouse",
+            note: (() => {
+              const note = el("p", { class: "ns-panel-hint", text: providerNoteText() });
+              providerNotes.push(note);
+              return note;
+            })(),
+            onChange: (sel) => {
+              const hit = providersState.find((p) => p.id === sel);
+              if (hit && !hit.available) {
+                ctx.setStatus(tf("「{0}」当前不可用：{1}", sel, t("看设置「外部提供方」一栏的探测明细")));
+              }
+            },
+          },
+        } : {}),
         // 改一格参数 = 写回节点 + 整层重画（签名没变，接回的是同一块控件与同一副面板）
         onChanged: () => { writeParams(node); ctx.renderNodes(); },
       }),
@@ -349,6 +399,57 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     });
   }
 
+  /** 外部 provider 作业轨：无 SSE（/engine/jobs/{id}/events 是引擎口），与出视频页同口径
+   *  轮询 /studio/providers/jobs/{id}；终态收口卡面（结果写回下游 / 错误原样上屏）。 */
+  function trackExternal(node: CanvasNode, kind: string, jobId: string): void {
+    const st = entry(node.id);
+    const labels = RUN_LABELS[kind];
+    st.status = "queued"; st.jobId = jobId; st.done = 0; st.total = 0; st.error = undefined;
+    st.provider = true;
+    queueTrack(jobId, "canvas");   // 顶栏「队列」的落点：面板里点「到该页」回到画布这一页
+    ctx.renderNodes();
+    const settle = (status: string, names: string[], error: string): void => {
+      st.stop?.();
+      st.stop = null;
+      st.jobId = null;
+      st.provider = false;
+      if (status === "succeeded") {
+        st.status = "succeeded";
+        st.done = names.length;
+        st.total = 0;
+        applyResult(node, kind, names);
+        ctx.renderNodes();
+        ctx.setStatus(genStatusText(labels, "succeeded", { done: names.length, total: 0 }));
+        return;
+      }
+      st.status = "failed";
+      st.error = error;
+      ctx.renderNodes();
+      ctx.setStatus(st.error);
+      toast(labels.failToast);
+    };
+    const tick = async (): Promise<void> => {
+      if (st.jobId !== jobId) return;   // 收口之后在飞的那一拍不落字
+      let job: Awaited<ReturnType<typeof engine.providerJob>>;
+      try {
+        job = await engine.providerJob(jobId);
+      } catch (exc) {
+        settle("failed", [], `${codeOf(exc)} · ${textOf(exc)}`);
+        return;
+      }
+      const status = String(job.status ?? "");
+      st.done = Number(job.step ?? 0);
+      st.total = Number(job.steps ?? 0);
+      if (status === "completed") { settle("succeeded", job.artifacts ?? [], ""); return; }
+      if (status === "failed") { settle("failed", [], job.error || labels.fail); return; }
+      if (status === "running") st.status = "running";
+      ctx.updateGenStatus(node.id);
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), 2000);
+    st.stop = () => clearInterval(timer);
+  }
+
   async function run(node: CanvasNode): Promise<void> {
     const kind = runKind(node);
     if (!kind) return;
@@ -371,6 +472,41 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     // 参数那一整份由卡上的共用胶囊出（composer.genParamChips，与绘画页 / 出视频页同一件）：
     // 家族出厂档、内核自定义、LoRA、时长 → 帧数都在那一发里，节点不再各读散字段拼一份
     const kept = chipCache.get(node.id);
+    const provider = kept ? kept.chips.model.provider() : "inhouse";
+    if (kept && provider && provider !== "inhouse") {
+      // 外部家：显式选、缺件显式拒（素材面 / 加速 adapter 是引擎契约面，外部首版不吃），
+      // 永不静默降级回 inhouse；无 SSE，作业轨走轮询口（trackExternal）。
+      if (images.length || videos.length || audios.length) {
+        const tip = t("外部提供方首版只吃纯文本出片：去掉素材或换 inhouse");
+        ctx.toast(tip); ctx.setStatus(tip); return;
+      }
+      if (kept.chips.model.models().adapter) {
+        const tip = t("外部提供方首版不吃加速 adapter：去掉 adapter 或换 inhouse");
+        ctx.toast(tip); ctx.setStatus(tip); return;
+      }
+      const v = kept.chips.values();
+      try {
+        const job = await engine.submitProviderVideo({
+          provider,
+          prompt,
+          width: Number(v.width) || 864,
+          height: Number(v.height) || 480,
+          frames: Number(kept.chips.frames()) || 73,
+          steps: Number(v.steps) || 20,
+          seed: Number(v.seed) || 0,
+          cfg: 1.0,
+        });
+        trackExternal(node, kind, job.id);
+      } catch (exc) {
+        // provider 错误码原样上屏（provider_unavailable / provider_busy / provider_asset_missing …）
+        const code = codeOf(exc), message = textOf(exc);
+        st.status = "failed";
+        st.error = `${code} · ${message}`;
+        ctx.renderNodes();
+        ctx.setStatus(st.error);
+      }
+      return;
+    }
     const payload: Record<string, unknown> = {
       prompt,
       ...(kept ? kept.chips.payload() : { family, width: metaNum(node, "width", 1024), height: metaNum(node, "height", 1024) }),
@@ -401,7 +537,11 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
   function stop(nodeId: string): void {
     const st = runs.get(nodeId);
     if (!st?.jobId) return;
-    engine.cancel(st.jobId).catch(() => { /* 作业已经收尾：取消晚到一步不算错 */ });
+    const jobId = st.jobId;
+    const external = st.provider === true;
+    st.provider = false;
+    const cancel = external ? engine.providerCancel(jobId) : engine.cancel(jobId);
+    cancel.catch(() => { /* 作业已经收尾：取消晚到一步不算错 */ });
     st.stop?.();
     st.stop = null;
     st.status = "cancelled";
