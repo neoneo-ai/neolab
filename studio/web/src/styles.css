@@ -1402,6 +1402,221 @@ body.shell-native #win-controls {
   display: none;
 }
 
+/* 尺寸列表层（chipList 的浮层，壳仍是 ns-param-panel 那一副）：宽度收得只装像素对、
+   高度钉住内部滚 —— 二十档不照原生下拉一次铺满半屏还没有行距；行有行距与悬浮亮底，
+   选中档同色浅染 + 加粗（全站选中档一条语言，见 .chip-on）。排在 .ns-param-panel 之后：
+   同特异度靠后压过面板默认的宽度与高度。滚交给列表区、过滤框钉壳底：面板自己不滚，
+   框就不会跟着收窄跑。 */
+.ns-chip-list-panel {
+  width: min(184px, calc(100vw - 16px));
+  max-height: min(52vh, 384px);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 壳里的两段：列表区（滚）在上、过滤框（不滚）钉底 */
+.ns-chip-list-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ns-chip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+/* 尺寸朝向记号（横 / 竖 / 方矩形）：行与胶囊壳上关键值前那一枚，与字留一个字宽 */
+.ns-size-orient {
+  margin-right: 6px;
+}
+
+/* 列表层底上的过滤框：钉壳底贴着锚点上方 —— 列表怎么收窄框都不跑（sticky 那套是框在
+   层顶时代的补丁，框挪到底之后用不着了） */
+/* 输入框 + 排序钮同一行：框吃余宽、钮钉右（排序不独占一行，用户拍的） */
+.ns-chip-list-filter-row {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin-top: 4px;
+  flex: none;
+}
+
+.ns-chip-list-filter {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--ns-fg);
+  background: var(--ns-field);
+  border: 1px solid var(--ns-field-bd);
+  border-radius: 6px;
+}
+
+.ns-chip-list-filter:focus {
+  outline: none;
+  border-color: var(--ns-field-bd-hover);
+}
+
+/* 子目录过滤芯片（列表层输入框上面一排）：模型 / LoRA 候选把子目录拉平成文件名，
+   这里按目录收窄；单选切换，点选中的那颗回全部。单行一排（用户拍「还是放一行」），
+   横着滚：左右箭头 / 横向滚动条都走得通，标签排不许把列表层的高度吃掉 */
+.ns-chip-list-dirs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* 横滚交给两侧箭头钮：滚动条那 ~5px 行高省掉（用户拍的）。横向必须可缩
+     （flex 1 1 auto + min-width 0）：flex none 会把滚区撑成内容宽、sw==cw 永假溢，
+     箭头永久 disabled、右侧标签被面板裁掉够不着；纵向收缩由 navRow 的 flex none 挡 */
+  scrollbar-width: none;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ns-chip-list-dirs::-webkit-scrollbar {
+  display: none;
+}
+
+/* 标签排两侧换页箭头：滚到头那头 disabled 压暗 */
+.ns-chip-list-dirnav-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  flex: none;
+}
+
+/* 字号要压过 `.ns-param-panel button { font: inherit }` 那一档（特异度输给它就是 12px）：
+   选择器带上面板类才真收得进 10px */
+.ns-param-panel .ns-chip-list-dir {
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.ns-chip-list-dirnav {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ns-muted);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+  cursor: pointer;
+  flex: none;
+}
+
+.ns-chip-list-dirnav:hover {
+  color: var(--ns-fg);
+}
+
+.ns-chip-list-dirnav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ns-chip-list-dir {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid var(--ns-border);
+  background: transparent;
+  color: var(--ns-muted);
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 1px 5px;
+  border-radius: 999px;
+  cursor: pointer;
+  /* 单行横滚：药丸不许被压扁挤窄，宽度自己说了算 */
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-chip-list-dir:hover {
+  color: var(--ns-fg);
+  border-color: var(--ns-border-soft);
+}
+
+.ns-chip-list-dir.is-on {
+  color: var(--ns-accent);
+  border-color: var(--ns-accent);
+  background: color-mix(in srgb, var(--ns-accent) 12%, transparent);
+}
+
+.ns-chip-list-row {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  /* 列表区是滚的列 flex：行是 flex 子项，默认 shrink 会把二十几行挤进容器高度
+     （一行只剩十几像素密铺成一条）—— 钉住自然高度，溢出交给滚动 */
+  flex: none;
+  /* 模型文件那类长名单：单行截断，全名进悬浮（hover title 带着） */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 宽度随内容自适应：模式 / 时长那类短清单不收成窄条也不铺到顶（max-content 收到最长
+   那行 + 行边距），模型文件那类长名单封到 360px 单行截断（全名进悬浮） */
+.ns-chip-list-panel-auto {
+  width: max-content;
+  min-width: 140px;
+  max-width: min(360px, calc(100vw - 16px));
+}
+
+.ns-chip-list-row:hover {
+  background: var(--ns-hover);
+}
+
+/* 键盘导航光标（is-active）：与选中档（is-on 同色浅染）分开的一副 —— 内描边 + 控件悬起底 */
+.ns-chip-list-row.is-active {
+  background: var(--ns-field-hover);
+  box-shadow: inset 0 0 0 1px var(--ns-border-soft);
+}
+
+/* 滤空说明行：空面板看着像坏了，一行压暗的字说破 */
+.ns-chip-list-empty {
+  color: var(--ns-muted);
+  font-size: 11px;
+  text-align: center;
+  padding: 6px 10px;
+  flex: none;
+}
+
+/* 排序切换钮（输入框同行右侧）：药丸一副、钉右不缩 */
+.ns-chip-list-sortbtn {
+  flex: none;
+}
+
+/* 锁住的候选（分组标题那类）：列得见、选不中，压暗不抢悬浮 */
+.ns-chip-list-row:disabled {
+  color: var(--ns-faint);
+  cursor: default;
+  background: transparent;
+}
+
+.ns-chip-list-row.is-on {
+  background: color-mix(in srgb, var(--ns-orange) 16%, transparent);
+  font-weight: 600;
+}
+
 /* 弹窗里的原生控件吃容器字号：通用 `.input` 写的是 `font: inherit`，弹窗自己不写字号时它跟着 body 14px，
    于是「生成家族」顶上那枚家族选择 14px、下面角色行 12px 并排（探针实测就是这个差） */
 .ns-param-panel .input,

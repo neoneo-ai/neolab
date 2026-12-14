@@ -100,9 +100,10 @@ describe('model_families（参照实现 model_families.py 的判据镜像）', (
     expect(models[0].supported).toBe(true)
     expect(models[2].supported).toBe(false) // n/a 不在 manifest 家族表
     // 行键集与参照实现一致
-    expect(Object.keys(models[0])).toEqual([
-      'name', 'path', 'rel', 'dir', 'role', 'quant', 'quant_form', 'vae_kind', 'adapter_variant',
-      'size_gb', 'engine_family', 'family', 'display', 'family_source', 'fail_code', 'tags', 'main', 'supported',
+  expect(Object.keys(models[0])).toEqual([
+    'name', 'path', 'rel', 'dir', 'role', 'quant', 'quant_form', 'vae_kind', 'adapter_variant',
+    // mtime_ms 是 Node 侧加给清单层「按时间排」的字段（参照实现没有这一枚，记账差异）
+    'size_gb', 'mtime_ms', 'engine_family', 'family', 'display', 'family_source', 'fail_code', 'tags', 'main', 'supported',
     ])
     expect(models[0].quant).toBe('plain') // 缺省码制
     expect(models[0].rel).toBe(path.join('qwen21', 'a.safetensors').replace(/\\/g, '/'))

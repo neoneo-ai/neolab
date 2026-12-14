@@ -30,6 +30,7 @@ import {
   stateText,
 } from "../lib/model-hub";
 import { missingItems, usable } from "../lib/model-gaps";
+import { sizeText } from "../lib/models-view";
 import { batchIdsOf, familyOf, probeSizeOf, shouldPollHub } from "../lib/wizard";
 import { button, clear, el, errorBox, panel, toast } from "../ui";
 import { t, tf } from "../lib/i18n";
@@ -206,7 +207,7 @@ export async function renderWizard(host: HTMLElement, _ctx: PageContext = { quer
     return el("div", { class: "ns-wizard-gap-row" }, [
       el("span", { class: "ns-wizard-gap-id mono", text: item.id }),
       el("span", { class: "ns-wizard-gap-role", text: item.role }),
-      el("span", { class: "ns-wizard-gap-size", text: item.size_gb ? `${item.size_gb.toFixed(1)} GB` : "-" }),
+      el("span", { class: "ns-wizard-gap-size", text: sizeText(item.size_gb) }),
       el("span", {
         class: `ns-wizard-gap-flag is-${item.required ? "required" : "optional"}`,
         text: item.required ? t("必需") : t("可选"),

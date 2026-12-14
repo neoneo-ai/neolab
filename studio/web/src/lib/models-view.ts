@@ -257,8 +257,12 @@ export function engineVerified(r: ModelLibraryRow): boolean {
   return !!fam && fam === engine && r.supported === true;
 }
 
+/** 体积写法（单一源，模型库 / 生成面板 / 向导共用）：1GB 以上一位小数；小于 1GB 用 MB
+ *  （用户拍「小于 1G 用 M 表示更友好」—— 0.21GB 这种读着别扭，215MB 一眼是体积）；
+ *  零 / 读不出给短横。 */
 export function sizeText(gb: number): string {
-  return Number.isFinite(gb) && gb > 0 ? `${gb.toFixed(gb >= 1 ? 1 : 2)} GB` : "-";
+  if (!(Number.isFinite(gb) && gb > 0)) return "-";
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1024)} MB`;
 }
 
 /** 标签输入：逗号（中英文）与空白都算分隔符；重复的去掉（与后端 `_tags` 同口径） */

@@ -1553,12 +1553,14 @@ export const EN: Record<string, string> = {
   "{0} · 比例 {1}": "{0} · ratio {1}",
   "{0} · 比例 {1} · 长边 {2}": "{0} · ratio {1} · long edge {2}",
   "{0} · 比例 {1} · 短边 {2}": "{0} · ratio {1} · short edge {2}",
-  "出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），低显存 480P 另备；全部 32 对齐 · 选「自定义」弹窗填宽高":
-    "Video size follows the source Neo-Studio official canvas rule (short edge 768, area cap 768x1344); low-VRAM 480P presets also available. All multiples of 32 · pick Custom to type the box in a dialog",
+  "输入关键词过滤": "Type to filter",
+  "无匹配档": "No match",
+  "向左滚动标签": "Scroll tags left",
+  "向右滚动标签": "Scroll tags right",
   "出图尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高":
     "Output size: all multiples of 32 · pick Custom to type the box in a dialog",
   "出片尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高":
-    "Output size: all multiples of 32 · pick Custom to type the box in a dialog",
+    "Video size: all multiples of 32 · pick Custom to type the box in a dialog",
   "时长在「时长」chip 里选秒数，帧数按 17n+5 网格自动取；锚点与参考素材按家族能力位给，越界由引擎显式报错":
     "Pick the seconds in the Duration chip; frames snap to the 17n+5 grid. Anchors and reference assets follow the family's capability bits; out-of-range values fail explicitly in the engine",
   "从视频提示词列表里挑一条填进提示词": "Pick a video prompt from the list and fill it in",

@@ -28,7 +28,16 @@ export const SOURCE_NONE = 'none'
 export const FAMILY_LIMIT = 48
 // `lite=1` 的字段集（参数面板挑候选要用的那些）
 export const LITE_KEYS = ['name', 'path', 'rel', 'dir', 'role', 'quant', 'quant_form', 'vae_kind',
-  'adapter_variant', 'size_gb', 'engine_family', 'family', 'family_source', 'main', 'supported']
+  'adapter_variant', 'size_gb', 'mtime_ms', 'engine_family', 'family', 'family_source', 'main', 'supported']
+
+/** 文件 mtime（毫秒）：清单层「按时间排」吃这一枚；读不动 = 0（排末尾，不编时间） */
+function mtimeOf(filePath: string): number {
+  try {
+    return fs.statSync(filePath).mtimeMs
+  } catch {
+    return 0
+  }
+}
 
 /** 相对路径归一：反斜杠换正斜杠、去首尾斜杠、去 `./`。空 = 空串。 */
 export function rel(value: unknown): string {
@@ -175,6 +184,8 @@ export interface ModelRow {
   vae_kind: string
   adapter_variant: string
   size_gb: number
+  /** 文件 mtime（毫秒）：清单层「按时间排」吃这一枚；读不动 = 0（排末尾，不编时间） */
+  mtime_ms: number
   engine_family: string
   family: string
   display: string
@@ -216,6 +227,7 @@ export async function listing(api: EngineProvider | null, lite = false): Promise
         // 蒸馏 adapter 的形态档：phase1 / dwd 一类；非 adapter 角色 / 认不出 = 空串。
         adapter_variant: String(entry.adapter_variant ?? ''),
         size_gb: Number.isFinite(sizeGb) ? sizeGb : 0,
+        mtime_ms: mtimeOf(filePath),
         engine_family: engineFamilyRaw,
         // 家族这一格只有签名一个来源：认得出落家族名，认不出（含 `n/a`）落「未分类」。
         family: family || UNCLASSIFIED,

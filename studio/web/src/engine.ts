@@ -80,6 +80,8 @@ export interface ModelLibraryRow extends ModelRow {
   family: string;
   display: string;
   family_source: string;
+  /** 文件 mtime（毫秒，宿主清单 stat 出来那一枚）：列表层「按时间排」吃它 */
+  mtime_ms?: number;
   /** `unsupported(code)` 里的那个 code；认得出或 `n/a` = 空串 */
   fail_code: string;
   tags: string[];

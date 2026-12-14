@@ -7,8 +7,8 @@
  */
 import { EngineError, studio, type Caps, type Manifest, type ModelLibraryRow, type ModelRow, type RoleSpecInfo } from "./engine";
 import { libraryRows } from "./lib/model-cache";
-import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates, quantStageOfRow } from "./lib/models-view";
-import { button, clear, el, modal, numberInput, select, textarea, toast } from "./ui";
+import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates, quantStageOfRow, sizeText } from "./lib/models-view";
+import { button, buildListBody, clear, el, enhanceSelectPopover, modal, numberInput, select, textarea, toast } from "./ui";
 import {
   GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, ATTN_LABEL, STEP_CACHE_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
   frameGridOf, framesForSeconds, rollSeed, secondsOfFrames, type GenParamSeed,
@@ -478,6 +478,8 @@ export function chipSelect(o: {
     attrs: { title: o.title ?? o.label },
   }, o.options.map((op) => el("option", { text: op.label, attrs: { value: op.value } }))) as HTMLSelectElement;
   if (o.value) select.value = o.value;
+  // 胶囊里的原生弹出也换可滚列表层（模式 / 时长那几枚同样吃行距与高度上限）
+  enhanceSelectPopover(select);
   select.addEventListener("change", () => o.onChange?.(select.value, select));
   const node = el("label", {
     class: "ns-chip",
@@ -498,6 +500,8 @@ export function chipPanel(o: {
   value?: string;
   title?: string;
   body: HTMLElement;
+  /** 浮层追加类：尺寸列表层靠它把宽度从参数面板的 380px 收窄（壳与开合行为仍走这一件） */
+  panelClass?: string;
   onPanelOpen?: () => void;
 }): {
   el: HTMLElement;
@@ -505,11 +509,16 @@ export function chipPanel(o: {
   open: () => void;
   close: () => void;
   setValue: (text: string) => void;
+  /** 只挪层不过 onPanelOpen：过滤收窄后重锚回壳用（chipList 的过滤回调走这一条） */
+  reposition: () => void;
   /** 收掉这颗 chip：摘 document 监听 + 把挂在 body 上的浮层摘干净（画布节点重画时用，
    *  节点没了不能把浮层留在新页面上） */
   dispose: () => void;
 } {
-  const panel = el("div", { class: "ns-param-panel", attrs: { hidden: "true" } }, [o.body]);
+  const panel = el("div", {
+    class: o.panelClass ? `ns-param-panel ${o.panelClass}` : "ns-param-panel",
+    attrs: { hidden: "true" },
+  }, [o.body]);
   const value = el("span", { class: "ns-chip-value", text: o.value ?? "" });
   const caret = el("span", { class: "ns-chip-caret", text: "▾" });
   value.hidden = !o.value;
@@ -532,6 +541,10 @@ export function chipPanel(o: {
     // 打开面板那一下按输入框现值重算壳上的关键值：家族预设那一类是代码直接写的 `.value`，
     // 不吃 input 事件 —— 光靠监听，壳会停在旧值上（探针实测「25 步」配着面板里的「8 步」）
     o.onPanelOpen?.();
+    reposition();
+  };
+  /** 只挪层、不过 onPanelOpen（过滤收窄后重锚用；开的那一发走 place —— onPanelOpen 会收过滤框） */
+  const reposition = (): void => {
     const r = btn.getBoundingClientRect();
     const w = panel.offsetWidth;
     const h = panel.offsetHeight;
@@ -555,6 +568,9 @@ export function chipPanel(o: {
   const onDocPress = (e: Event) => {
     const target = e.target as Node;
     if (wrap.contains(target) || panel.contains(target)) return;
+    // 点进别的浮层（select 换层那类叠在这层上的列表层）不拽层：家族面板与 LoRA 下拉
+    // 同开时点下拉里的过滤框，这层不能跟着收 —— 收了浮层就悬空没锚
+    if (target instanceof Element && target.closest(".ns-param-panel")) return;
     close();
   };
   document.addEventListener("pointerdown", onDocPress, true);
@@ -570,7 +586,57 @@ export function chipPanel(o: {
   };
   onPageLeave(dispose);
 
-  return { el: wrap, panel, open: place, close, setValue, dispose };
+  return { el: wrap, panel, open: place, close, setValue, reposition, dispose };
+}
+
+/** 尺寸 chip：胶囊壳 + 上方浮出的**可滚列表层**（chipPanel 同形：body 上 fixed、朝上开、
+ *  点外收、离场 dispose）。二十档尺寸塞不进原生下拉 —— 系统下拉一次铺满整档、占半屏还
+ *  没有行距可言；列表层钉住高度内部滚，行有行距与悬浮/选中档，比例名进每行悬浮。
+ *  壳上只铺当前档的像素对（认不出的自由尺寸落「自定义」那一行）。 */
+export function chipList(o: {
+  label: string;
+  items: { value: string; label: string; title?: string; icon?: string }[];
+  value?: string;
+  title?: string;
+  onChange?: (v: string) => void;
+}): { el: HTMLElement; setValue: (v: string) => void; dispose: () => void } {
+  let cur = o.value ?? "";
+  const markOf = (name: string | undefined): SVGElement | null => {
+    if (!name) return null;
+    const mk = icon(name, 12);
+    mk.classList.add("ns-size-orient");
+    return mk;
+  };
+  // 行渲染 / 过滤框 / 选中标记 / 滚进视野与 select 换层同一件（ui.buildListBody）
+  const listBody = buildListBody({
+    items: o.items,
+    onPick: (v) => { chip.close(); o.onChange?.(v); },
+    // 过滤收窄后层会缩：重锚回壳，别缩成一小块飘在半空（与 select 换层同一条规矩）
+    onFilter: () => chip.reposition(),
+  });
+  const labelOf = (v: string): string => o.items.find((it) => it.value === v)?.label ?? "";
+  const chip = chipPanel({
+    label: o.label,
+    value: labelOf(cur),
+    title: o.title,
+    panelClass: "ns-chip-list-panel",
+    body: listBody.body,
+    onPanelOpen: () => { listBody.resetFilter(); listBody.mark(cur); listBody.landFirst(); listBody.focusFilter(); },
+  });
+  /* 胶囊壳上关键值前面同一枚朝向记号（与列表行同源；当前档换了跟着换） */
+  const valNode = chip.el.querySelector(".ns-chip-value");
+  let shellMark: SVGElement | null = null;
+  const syncMark = (): void => {
+    shellMark?.remove();
+    shellMark = markOf(o.items.find((it) => it.value === cur)?.icon) ?? null;
+    if (shellMark && valNode) valNode.before(shellMark);
+  };
+  syncMark();
+  return {
+    el: chip.el,
+    setValue: (v: string): void => { cur = v; chip.setValue(labelOf(v)); listBody.mark(cur); syncMark(); },
+    dispose: chip.dispose,
+  };
 }
 
 /** 参数面板里的一行：标签定宽 84px，控件吃余宽（参考端紧凑档那一版式）。 */
@@ -782,13 +848,21 @@ export function turboOf(name: string): boolean {
 }
 
 function sizeTag(gb: number): string {
-  return Number.isFinite(gb) && gb > 0 ? `${gb.toFixed(gb >= 1 ? 1 : 2)}GB` : "";
+  // 体积写法跟 models-view.sizeText 单一源（小于 1GB 用 MB）；弹层标签不取那个空格
+  return Number.isFinite(gb) && gb > 0 ? sizeText(gb).replace(/\s/g, "") : "";
 }
 
 /** 某一角色的候选权重：只出引擎签名认进这一家的那几发（别家的权重 = 内核显式报错，
  *  不静默换家族）。TE / VAE（图像 / 视频 / 音频）走 `componentCandidates`：只吃引擎形状
  *  签名（家族）+ VAE 的形状 kind（视频 / 音频分），不吃目录 / 名称规则；视频 / 音频按
  *  kind 区分，不靠文件名猜。其余角色（DiT）走 `familyMatch`。 */
+/** 路径的子目录（列表层目录过滤芯片吃这一枚）：反斜杠归一后取最后一段斜杠之前的部分 */
+function dirOf(p: string): string {
+  const s = String(p ?? "").replace(/\\/g, "/");
+  const i = s.lastIndexOf("/");
+  return i < 0 ? "" : s.slice(0, i);
+}
+
 function roleCandidates(rows: ModelLibraryRow[], role: string, fam: string): ModelLibraryRow[] {
   if (role === "te" || role === "vae" || role === "video_vae" || role === "audio_vae")
     return componentCandidates(rows, role, fam);
@@ -985,7 +1059,8 @@ export function modelPanel(o: {
       if (def && r.name === def) tags.push(t("家族默认"));
       sel.appendChild(el("option", {
         text: `${r.name}${tags.length ? ` · ${tags.join(" · ")}` : ""}`,
-        attrs: { value: r.name },
+        // 子目录进 option（data-dir）：列表层输入框上面那排目录过滤芯片吃这一枚
+        attrs: { value: r.name, "data-dir": r.dir || "", "data-mtime": String(r.mtime_ms ?? 0) },
       }));
     }
     sel.value = shown.some((r) => r.name === keep) ? keep
@@ -1221,7 +1296,11 @@ export function modelPanel(o: {
     const list = loraCandidates(rows, fam);
     clear(sel);
     for (const r of list) {
-      sel.appendChild(el("option", { text: loraOption(r).label, attrs: { value: r.path } }));
+      sel.appendChild(el("option", {
+        text: loraOption(r).label,
+        // 目录芯片吃相对 dir（引擎清单那一枚）；path 是绝对路径，dirOf 兜底；mtime 吃清单 stat 那一枚
+        attrs: { value: r.path, "data-dir": r.dir || dirOf(r.path), "data-mtime": String(r.mtime_ms ?? 0) },
+      }));
     }
     if (keep) {
       // 存过的那一发不在候选里（模型清单没扫到、文件挪了家）：把存的这一个也列出来 ——
@@ -1229,12 +1308,20 @@ export function modelPanel(o: {
       if (!list.some((r) => r.path === keep)) {
         sel.appendChild(el("option", {
           text: `${t("已存 · 不在候选")} · ${keep.replace(/\\/g, "/").split("/").pop() || keep}`,
-          attrs: { value: keep },
+          // 存的那一发是绝对路径、认不出相对目录：目录过滤开着时列不出是事实，不编；mtime 同理 = 0
+          attrs: { value: keep, "data-dir": "", "data-mtime": "0" },
         }));
       }
       sel.value = keep;
     } else {
       sel.value = list.length ? list[0].path : "";
+    }
+    // 壳上长名字截断读不全：当前选中项的全名进悬浮 title（换一档跟着换）
+    const syncTitle = (): void => { sel.title = sel.selectedOptions[0]?.label ?? ""; };
+    syncTitle();
+    if (!sel.dataset.titleBound) {
+      sel.dataset.titleBound = "1";
+      sel.addEventListener("change", syncTitle);
     }
   }
 
@@ -1748,17 +1835,27 @@ export function genParamChips(o: {
   });
   pairingReady = true;
 
-  const sizeChip = chipSelect({
+  /* 比例名进每行悬浮（列表层的行直接吃 title；壳上只铺像素对 —— 「1024×1024 · 方 1:1」
+     「480×256 · 横 16:9」这种长标签顶开整行） */
+  const sizeTitle = new Map(sizeChoices.map(([w, h, label]) =>
+    [`${w},${h}`, isVideo
+      ? tf("{0} · 比例 {1} · 短边 {2}", `${w}×${h}`, label, String(Math.min(w, h)))
+      : tf("{0} · 比例 {1} · 长边 {2}", `${w}×${h}`, label, String(Math.max(w, h)))]));
+  /* 二十档尺寸塞不进原生下拉（系统下拉一次铺满整档、占半屏还没有行距可言）—— 走 chipList：
+     可滚列表层，行有行距与悬浮/选中档，钉住高度内部滚 */
+  const sizeChip = chipList({
     label: t("尺寸"),
-    /* 壳上只铺像素（关键值就是尺寸），比例名进悬浮 —— 「1024×1024 · 方 1:1」「480×256 · 横 16:9」
-       这种长标签顶开整行 */
-    options: [
-      ...sizeChoices.map(([w, h]) => ({ value: `${w},${h}`, label: `${w}×${h}` })),
+    items: [
+      ...sizeChoices.map(([w, h]) => ({
+        value: `${w},${h}`, label: `${w}×${h}`, title: sizeTitle.get(`${w},${h}`),
+        // 朝向记号：横 / 竖 / 方，列表行与胶囊壳上各打一枚，比比例名先认出来
+        icon: w > h ? "orient-land" : w < h ? "orient-port" : "orient-sq",
+      })),
       { value: "custom", label: t("自定义") },
     ],
     value: `${width.value},${height.value}`,
     title: isVideo
-      ? t("出片尺寸：官方 canvas 短边 768、面积上限 768×1344（参照源 Neo-Studio），低显存 480P 另备；全部 32 对齐 · 选「自定义」弹窗填宽高")
+      ? t("出片尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高")
       : t("出图尺寸：全部 32 对齐 · 选「自定义」弹窗填宽高"),
     onChange: (v) => {
       // 「自定义」走弹窗（宽高不在参数面板里铺行了）：填完写回权威值，chip 落回「自定义」
@@ -1785,19 +1882,10 @@ export function genParamChips(o: {
   /** 宽高是权威值：手改之后 chip 落回「自定义」，chip 与参数面板不打架。 */
   function syncSizeChip(): void {
     const hit = sizeChoices.find(([w, h]) => w === Number(width.value) && h === Number(height.value));
-    sizeChip.select.value = hit ? `${hit[0]},${hit[1]}` : "custom";
+    sizeChip.setValue(hit ? `${hit[0]},${hit[1]}` : "custom");
   }
   width.addEventListener("change", () => { syncSizeChip(); o.onChanged?.(); });
   height.addEventListener("change", () => { syncSizeChip(); o.onChanged?.(); });
-  // 比例名落在悬浮上（chipSelect 的 option 不吃 title，这里按值补进 DOM）
-  const sizeTitle = new Map(sizeChoices.map(([w, h, label]) =>
-    [`${w},${h}`, isVideo
-      ? tf("{0} · 比例 {1} · 短边 {2}", `${w}×${h}`, label, String(Math.min(w, h)))
-      : tf("{0} · 比例 {1} · 长边 {2}", `${w}×${h}`, label, String(Math.max(w, h)))]));
-  for (const opt of Array.from(sizeChip.select.options)) {
-    const tip = sizeTitle.get(opt.value);
-    if (tip) opt.title = tip;
-  }
 
   /* 时长档 = 秒数（5/8/10/12/15）：帧数不在这一行填 —— 家族声明的 frames_rule 网格上算出
      最接近 秒数 × fps 的合法值，壳上只显秒数，帧数进悬浮，越界由引擎 frames_invalid 显式拒。 */
@@ -2256,6 +2344,8 @@ export function genParamChips(o: {
     dispose: () => {
       model.dispose();
       paramChip.dispose();
+      // 尺寸列表层的浮层挂在 body 上：画布节点重画 / 页面重建时不收就会飘着没人认
+      sizeChip.dispose();
     },
   };
 }

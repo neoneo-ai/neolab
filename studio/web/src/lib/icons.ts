@@ -69,6 +69,11 @@ const PATHS: Record<string, string> = {
   thermometer: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
   bolt: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
   cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  /* 尺寸朝向记号：横 / 竖 / 方矩形。尺寸列表层每行与胶囊壳上打一枚 —— 横竖像素对扫一眼
+     分不清，朝向比比例名先认出来（进 ICON_NAMES 候选表是既有先例：多几枚可选不是坏处） */
+  "orient-land": '<rect width="18" height="12" x="3" y="6" rx="2"/>',
+  "orient-port": '<rect width="12" height="18" x="6" y="3" rx="2"/>',
+  "orient-sq": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
 };
 
 /** 可用的图标名：给「选一枚图标」这类界面当候选表（首页自建卡的图标选择走这里）。 */

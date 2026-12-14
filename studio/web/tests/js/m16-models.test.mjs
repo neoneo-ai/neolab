@@ -182,9 +182,9 @@ ok("家族卡段头的汇总点得到", () => {
   assert.equal(summaryOf(LIB, "没这一家"), null);
 });
 
-ok("体积写法：1GB 以上一位、以下两位、零给短横", () => {
+ok("体积写法：1GB 以上一位、小于 1GB 用 MB、零给短横", () => {
   assert.equal(sizeText(6.54), "6.5 GB");
-  assert.equal(sizeText(0.253), "0.25 GB");
+  assert.equal(sizeText(0.253), "259 MB");
   assert.equal(sizeText(0), "-");
 });
 
