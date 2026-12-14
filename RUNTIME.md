@@ -35,7 +35,7 @@ Studio 的 Python 测试沙箱约定（basetemp 钉 D:）随 Python 栈退役作
 | --- | --- |
 | 8765 | 引擎服务 / Studio 服务默认端口（被占时宿主顺延 8766..8770，`studio/scripts/dev-web.ps1` 从日志读实际端口） |
 | 5173 | vite 热更新 dev（`studio/scripts/dev-web.ps1 -Dev`；代理钉 8765，服务顺延后热更新页代理不通） |
-| 8188 / 8191 | **不碰** —— 原版 ComfyUI 与原版 Neo-Studio 桌面服务的端口 |
+| 8188 / 8191 | **永不 bind** —— 原版 ComfyUI 与原版 Neo-Studio 桌面服务的端口；8188 = 用户管理的 ComfyUI，Studio provider 只许作客户端连接（HTTP + WS），台架临时实例走 8195 段 |
 
 ## GPU window 纪律
 

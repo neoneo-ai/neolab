@@ -27,6 +27,8 @@ reports/*.mp4
 reports/*.wav
 reports/*.latents.pt
 reports/*_latents.pt
+reports/tela
+reports/comfyui-provider
 _a4_keep
 tmp
 tmp/_*.py

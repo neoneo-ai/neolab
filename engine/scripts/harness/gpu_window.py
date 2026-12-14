@@ -104,7 +104,7 @@ def die(msg):
 def parse_args(argv):
     opts = {"mode": "auto", "strata": DEFAULT_STRATA, "engine": DEFAULT_ENGINE, "api_key": "",
             "reserve_mib": 20000, "min_free_mib": 18000, "poll_s": 2.0, "window_timeout_s": 180.0,
-            "restore_timeout_s": 1500.0, "keep_down": False, "perf": False, "allow_dirty": False,
+            "restore_timeout_s": 300.0, "keep_down": False, "perf": False, "allow_dirty": False,
             "engine_session_unload": False, "dry_run": False, "report": str(REPORT),
             "settle_ram_gb": 0.0, "min_free_ram_gb": 0.0, "hold_down": False,
             "dirty_above_mib": 0.0, "cmds": []}
@@ -567,41 +567,8 @@ def main():
                                  "vram_free_mib_after": out.get("vram_free_mib"),
                                  "cache_refilled": bool(filled), "cache_gate": cache_gate}
             elif mode == "unload":
-                tries = []
-                deadline = time.time() + opts["restore_timeout_s"]
-                while time.time() < deadline:
-                    code, out, hdr = http_json(opts["strata"], "/load", key, {}, timeout=1200)
-                    tries.append({"status": code, "body": out.get("status") or out.get("error"),
-                                  "retry_after": hdr.get("retry-after")})
-                    ok = code == 200 and out.get("status") == "loaded"
-                    if ok:
-                        break
-                    time.sleep(float(hdr.get("retry-after") or opts["poll_s"]))
-                # `/load` 200 只代表命令收下，不代表 LLM 真回到卡上：本机实测 /load 0.01s 就回 loaded，
-                # 而 expert cache 还在 6548/13068 MiB 慢慢填 —— 下一轮任务会和这段热身抢显存。
-                # 恢复必须等 expert cache 填回窗口前的量级才算数。新 schema 的 /metrics 无字段时，
-                # cache_gate 明确标注 unavailable：/load 200 仍算恢复成功，但不当缓存在的证据。
-                if want:
-                    deadline = time.time() + opts["restore_timeout_s"]
-                    filled = False
-                    while time.time() < deadline:
-                        _code2, st2, _ = http_json(opts["strata"], "/metrics", key)
-                        eng2 = st2.get("engine") or {}
-                        filled = (eng2.get("expert_cache_mib") or 0) >= 0.6 * want
-                        if filled:
-                            break
-                        time.sleep(opts["poll_s"])
-                    cache_gate = "ok" if filled else "below-60%"
-                else:
-                    filled, cache_gate = None, "unavailable"
-                _code3, st3, _ = http_json(opts["strata"], "/metrics", key)
-                eng3 = st3.get("engine") or {}
-                rep["restore"] = {"mode": "unload", "loaded": ok, "tries": tries[-6:],
-                                  "state_after": (st3.get("live") or {}).get("state"),
-                                  "expert_cache_mib_after": eng3.get("expert_cache_mib"),
-                                  "vram_free_mib_after": eng3.get("vram_free_mib"),
-                                  "cache_refilled": bool(filled), "cache_gate": cache_gate}
-                ok = ok and (filled is None or bool(filled))
+                rep["restore"] = {"mode": "unload",
+                                  "skipped": "no proactive load: Strata auto-loads on session"}
             else:
                 rep["restore"] = {"mode": mode, "skipped": "no restore step for this mode"}
             rep["restore_seconds"] = round(time.perf_counter() - t1, 2)
