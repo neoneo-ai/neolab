@@ -3,6 +3,71 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-14 · 监控页日志面板 + 外部 provider 错误的引擎标识全链路
+
+- **背景**：外部 provider（tela / ComfyUI）作业出错时，任务卡与监控页只有通用码
+  （`provider_response_invalid` 一类），认不出错是哪家；ComfyUI 作业失败甚至只有一句
+  「error」。引擎子进程 stderr 只在内存里留 8KB 尾巴（装配失败才用得上），运行中无从查起。
+- **做了什么**：
+  - host：`core/diag_log.ts` 诊断日志环（内存 500 条 + 落盘 `<数据根>/logs/studio.log`，
+    超 2MB 掐头留尾；落盘失败只 warn，不把正事带崩）；`engine_link.ts` 把引擎 stderr 逐行喂进环
+    （档位按报错特征判 error / warn / info）+ 生命周期（就绪 / 退出 / 失败 / 停止）；
+    `GET /studio/logs?tail=N`（sysinfo_routes，回环内最近 N 条 + 落盘路径）。
+  - provider 错误引擎标识：`sendErr` 加 extra 字段（错误信封多 `provider`，码本身不变）；
+    `providerTaggedText`（文案缺家名补 `[tela]` / `[comfyui]` 前缀，已含家名不重复）；
+    `comfyFailureText`（ComfyUI 作业失败从 `status.messages` 捞 `exception_message` / `message`
+    明细，家名恒在文案里）；tela serve 轮询失败文案带家名；外部作业失败落库带
+    `code=provider_job_failed` + 带家名文案；探测 / 提交 / 轮询 / 取消全进诊断环
+    （`source` = provider id）。
+  - web：监控页「日志」面板（时间序铺、新的在底、滚动粘性、档位着色、落盘路径脚注 +
+    「打开日志目录」钮；生命周期同页：不可见不采、离页停表）；「近期作业」多一列「提供方」
+    （`JobSnapshot.provider`，实时引擎作业与旧历史行没这枚 = inhouse，`providerOf` 同口径）。
+  - i18n：新句全进字典；顺手补齐 P2 外部提供方界面遗留的 30 条唯一英文缺项 ——
+    m9d 全量闸此前排在 m8 断链之后从没跑到，这一轮直跑才暴露（m9d 现全过：字典 1827 项）。
+  - 判据修：m11「八档」→「九档」（P2 的 providers 档进了档表，判据没跟上）。
+- **判据结果**：host `npm test` 395 全绿（36 文件；`diag_log.test.ts` 新 4 条、`providers.test.ts`
+  新 3 条 + 信封断言）+ `npm run typecheck` 零错；web `tsc --noEmit` 零错 + m22（34 条，含日志面板
+  与提供方列接线）/ m9d / m11（47 条）/ m7（11 条）全过。`test:js` 的 m8-home 仍读已退役的
+  `app/neostudio/home_layout.py`（不在盘），先于本改动即坏，记档不修（同 P2 条口径）。
+- **产物文件**：host `src/core/diag_log.ts`、`src/core/engine_link.ts`、`src/core/providers.ts`、
+  `src/plugins/providers.ts`、`src/plugins/sysinfo_routes.ts`、`src/kernel/http.ts`、
+  `tests/diag_log.test.ts`、`tests/providers.test.ts`；web `views/monitor.ts`、`views/video.ts`、
+  `lib/monitor-view.ts`、`lib/tasks-view.ts`、`lib/i18n-en.ts`、`engine.ts`、`styles.css`；
+  docs `docs/web.md`（数据面五条 + 日志面板 + 提供方列）、`docs/third-party-providers.md`
+  （错误标识一节）、README 模块表一行。
+- **下一步**：日志环目前只进引擎 stderr 与 provider 事件；宿主自身业务日志（任务中心 / 云端 /
+  提示词镜像等）若要进环，在各落点调 `logLine` 即可 —— 环与落盘口径已就位。
+
+---
+## 2026-12-14 · 外部提供方 P2 双家（tela + ComfyUI）落地
+
+- **背景**：Phase 1 双家验证过关（G1：tela serve 热态 26.3s / 引擎热轮 59.3s 同场；
+  ComfyUI 用户实例口径 33.0–34.6s 热轮；产物质量目检全过，账在
+  `engine/reports/tela/evaluation.md` 与 `engine/reports/comfyui-provider/evaluation.md`）。
+  操作者定档：双家都做；Q1 = 仅 Studio 宿主、Q2 = 只连用户实例 8188、
+  Q3 = tela CLI（缺省）+ serve 双形态、Q4 = 静图缺件不自动补。
+- **做了什么**：
+  - host：`core/providers.ts`（契约 + 注册表 + 三适配器 + 同卡不并发闸 + 角色解析缺件显式拒）、
+    `plugins/providers.ts`（`/studio/providers` 状态面 / 显式选家生成 / 外部作业轮询 / 取消）、
+    `settings.ts` 白名单四键（`comfyui_base_url` / `tela_mode` / `tela_exe` / `tela_serve_port`，
+    热生效）、`task_center.ts` provider 列（旧库 ALTER 补列）。
+  - web：出片页「引擎提供方」并入模型家族弹窗（面板底部独立一档 + chip 壳非缺省后缀，
+     显式选、永不自动路由；不可用当场明说）、设置页「外部提供方」
+    一档（四格 + 保存 + 探测状态行）、`engine.ts` 四枚封装、`StudioTaskRow.provider`。
+  - 文档：`docs/third-party-providers.md`（许可红线 / 端口纪律 / 降级语义 / 边界复核）、
+    README 模块表一行。
+  - 配套修：`engine/scripts/harness/gpu_window.py` restore 不再主动 `/load`（Strata 会话
+    自动加载）+ `restore_timeout_s` 1500→300；`engine/scripts/perf/provider_ab.py` 就绪探针
+    `/readyz`、轮询时钟、serve `--steps 20`、`TELA_CACHE` 绝对路径。
+- **判据结果**：`npm test` 386 全绿 + `npm run typecheck` 零错（host）；web `tsc --noEmit`
+  零错 + `vite build` 过；`test:js` 依赖已退役 Python 栈（阶段 2 退役、`app/neostudio` 不在盘）
+  先于本改动即坏，与本变更无关（记档不修）。
+- **产物文件**：host `src/core/providers.ts`、`src/plugins/providers.ts`、`tests/providers.test.ts`；
+  web `views/video.ts`、`views/settings.ts`、`lib/settings-view.ts`、`engine.ts`；
+  文档 `docs/third-party-providers.md`。
+- **下一步**：P2.7 真机各一发（tela H3 视频 + ComfyUI 一条 workflow）产物落 `data/output`
+  且任务卡降级明账上屏；卸载/停用 provider = 回到现状逐位一致复核。
+
 ## 2026-12-14 · 结果卡各卡自然高，不再硬拉齐
 
 - **报的症**（用户带截图拍「没有必要硬拉成一样高」）：舞台是 grid、默认 stretch 把同排矮卡

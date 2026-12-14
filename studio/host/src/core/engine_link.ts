@@ -21,6 +21,14 @@ import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { EngineModelEntry, EngineProvider } from './engine_provider.ts'
 import * as paths from './paths.ts'
+import { logLine } from './diag_log.ts'
+
+/** stderr 行的档位：带报错特征的落 error / warn（监控页日志面板按档着色），其余 info。 */
+function stderrLevel(line: string): 'info' | 'warn' | 'error' {
+  if (/error|exception|traceback|fatal|out of memory|failed|失败/i.test(line)) return 'error'
+  if (/warning|warn/i.test(line)) return 'warn'
+  return 'info'
+}
 
 export const STATE_STARTING = 'starting'
 export const STATE_READY = 'ready'
@@ -184,6 +192,8 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     handle.unavailable = info
     handle.state = STATE_FAILED
     handle.stage(phase, text)
+    // 失败进诊断日志环（监控页「日志」面板可见）：码 + 人话一行，明细去 /studio/startup/status 看。
+    logLine('error', 'engine', `${info.code}: ${info.message}`)
   }
 
   const resolve = (): void => {
@@ -191,6 +201,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     settled = true
     handle.state = STATE_READY
     handle.stage('ready', '引擎就绪')
+    logLine('info', 'engine', `引擎就绪 · ${String(handle.progress().elapsed_ms)} ms · ${handle.base}`)
   }
 
   // 仓库在不在位先判一刀：引擎包目录应为 <仓库根>/src/neolab（与参照实现同码同文案）。
@@ -242,7 +253,13 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     }
 
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-8000)
+      const text = chunk.toString('utf8')
+      stderrTail = (stderrTail + text).slice(-8000)
+      // 引擎 stderr 逐行进诊断日志环（监控页「日志」面板的数据源之一）：
+      // health 探测不进引擎日志（server.py 的 access_log 已排除），这里收到的都是有诊断价值的。
+      for (const line of text.split(/\r?\n/)) {
+        if (line.trim()) logLine(stderrLevel(line), 'engine', line)
+      }
     })
     child.stdout?.on('data', () => { /* 服务日志不进面板：stderr 才是诊断口 */ })
     // 解释器根本拉不起来（ENOENT / EACCES 这类）：Node 不在 spawn 处同步抛，
@@ -260,6 +277,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     const exitPromise = new Promise<{ code: number | null }>((resolveExit) => {
       child?.on('exit', (code) => {
         exited = { code }
+        logLine(code === 0 ? 'info' : 'error', 'engine', `引擎子进程退出（code=${code}）`)
         resolveExit({ code })
       })
     })
@@ -306,6 +324,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     handle,
     settled: settledPromise,
     stop(): void {
+      logLine('info', 'engine', '引擎链接停止（服务关闭 / handoff）')
       try {
         child?.kill()
       } catch {

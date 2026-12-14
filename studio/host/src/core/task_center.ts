@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS studio_tasks (
     job_id         TEXT PRIMARY KEY,
     kind           TEXT NOT NULL DEFAULT '',
     family         TEXT NOT NULL DEFAULT '',
+    provider       TEXT NOT NULL DEFAULT '',
     status         TEXT NOT NULL DEFAULT '',
     stage          TEXT NOT NULL DEFAULT '',
     step           INTEGER NOT NULL DEFAULT 0,
@@ -63,13 +64,21 @@ CREATE INDEX IF NOT EXISTS idx_studio_tasks_created ON studio_tasks(created DESC
 CREATE INDEX IF NOT EXISTS idx_studio_tasks_status ON studio_tasks(status);
 `
 
+/** 旧库补列：CREATE IF NOT EXISTS 不动已存在的表，provider 列靠这一枚 ALTER（老行 = 空 = inhouse）。 */
+const MIGRATE_PROVIDER = `ALTER TABLE studio_tasks ADD COLUMN provider TEXT NOT NULL DEFAULT ''`
+
+/** 词表迁移：外部 provider 曾把 completed 写进任务行（适配器的引擎侧词），页面口径与
+ *  结果区恢复只认 succeeded —— 老行一次性翻译（2026-12-14 实测：completed 行进不了
+ *  结果区、成功 chip 也不数它）。没老行时 0 行 no-op。 */
+const MIGRATE_STATUS_TEXT = `UPDATE studio_tasks SET status = 'succeeded' WHERE status = 'completed'`
+
 const UPSERT = `
 INSERT INTO studio_tasks (
-    job_id, kind, family, status, stage, step, steps, label, page,
+    job_id, kind, family, provider, status, stage, step, steps, label, page,
     request_json, artifacts_json, count, code, error, created, updated, started, finished
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(job_id) DO UPDATE SET
-    kind=excluded.kind, family=excluded.family, status=excluded.status,
+    kind=excluded.kind, family=excluded.family, provider=excluded.provider, status=excluded.status,
     stage=excluded.stage, step=excluded.step, steps=excluded.steps,
     label=excluded.label, page=excluded.page,
     request_json=excluded.request_json, artifacts_json=excluded.artifacts_json,
@@ -86,6 +95,7 @@ export interface TaskSnapshot {
   id?: unknown
   kind?: unknown
   family?: unknown
+  provider?: unknown
   status?: unknown
   stage?: unknown
   step?: unknown
@@ -217,6 +227,12 @@ function connect(): DatabaseSync {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode=WAL')
   db.exec(SCHEMA)
+  try {
+    db.exec(MIGRATE_PROVIDER)
+  } catch {
+    /* 已有 provider 列（新库或补过列的旧库）：no-op */
+  }
+  db.exec(MIGRATE_STATUS_TEXT)
   return db
 }
 
@@ -262,7 +278,7 @@ export function recordSnapshot(snap: TaskSnapshot, page = ''): void {
     const db = connect()
     try {
       db.prepare(UPSERT).run(
-        jobId, kind, orEmptyText(snapshot.family),
+        jobId, kind, orEmptyText(snapshot.family), orEmptyText(snapshot.provider),
         orEmptyText(snapshot.status), orEmptyText(snapshot.stage),
         intOrZero(snapshot.step), intOrZero(snapshot.steps),
         taskLabel(request.prompt), resolvedPage,

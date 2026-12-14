@@ -138,6 +138,12 @@ async function readMp4Payload(file: string): Promise<string | null> {
   try {
     const size = (await fh.stat()).size
     for await (const box of iterBoxes(fh, 0, size)) {
+      // 顶层 uuid：补嵌写侧追在文件尾的那一枚（追尾不动既有字节，stco 偏移照旧）。
+      if (box.type === 'uuid') {
+        const hit = await uuidPayload(fh, box)
+        if (hit !== null) return hit
+        continue
+      }
       if (box.type !== 'moov') continue
       for await (const child of iterBoxes(fh, box.body, box.end)) {
         if (child.type === 'uuid') {
@@ -151,7 +157,6 @@ async function readMp4Payload(file: string): Promise<string | null> {
           }
         }
       }
-      break // moov 只会有一个
     }
     return null
   } finally {
@@ -178,5 +183,33 @@ export async function readProvenance(file: string): Promise<ProvenanceEnvelope |
     }
   } catch {
     return null
+  }
+}
+
+function u32(v: number): Buffer {
+  const b = Buffer.alloc(4)
+  b.writeUInt32BE(v)
+  return b
+}
+
+/** 写侧（读侧契约的镜像）：信封塞成一个**顶层** uuid box 追在文件尾。
+ *  追尾不移动任何既有字节 —— moov 里的 stco/co64 记的是绝对偏移，往 moov 里插盒子会把
+ *  mdat 整体后移、块偏移全错（解码读错字节 = 黑屏，2026-12-14 实测四枚产物全坏）。
+ *  顶层未知盒子播放器按 ISO BMFF 忽略；读侧认 moov/udta（引擎写侧）与顶层（这里）两处。
+ *  形状不对 / 写盘失败回 false，永不抛；PNG 写侧不在（外部腿只出片）。 */
+export async function embedMp4Provenance(file: string, request: Record<string, unknown>): Promise<boolean> {
+  try {
+    const payload = Buffer.from(JSON.stringify({ v: 1, request }), 'utf8')
+    if (8 + 16 + payload.length >= 0xFFFFFFFF) return false
+    const uuidBox = Buffer.concat([
+      u32(8 + 16 + payload.length),
+      Buffer.from('uuid', 'latin1'),
+      META_UUID,
+      payload,
+    ])
+    await fs.appendFile(file, uuidBox)
+    return true
+  } catch {
+    return false
   }
 }

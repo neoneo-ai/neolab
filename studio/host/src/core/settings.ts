@@ -9,7 +9,8 @@ import path from 'node:path'
 import * as paths from './paths.ts'
 
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
-  'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes'] as const
+  'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes',
+  'comfyui_base_url', 'tela_mode', 'tela_exe', 'tela_serve_port'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
 // auto 只是「选了哪一档」，不是生效值：深浅由读的一方落（前端 matchMedia、桌面壳读系统注册表）。
 export const THEMES = new Set(['dark', 'light', 'auto'])
@@ -97,6 +98,12 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     frameless: Boolean(cfg.frameless ?? true),
     // Agent 写闸（阶段 3.3）：缺省 false —— 写工具一律显式拒；热生效（每请求读，不进重启族）。
     agent_writes: Boolean(cfg.agent_writes ?? false),
+    // 外部 provider（P2 双家）：ComfyUI 用户实例地址 / tela 形态与路径 / tela serve 端口。
+    // 全部热生效（provider 缝每请求读设置），不进重启族。
+    comfyui_base_url: String(cfg.comfyui_base_url ?? '').trim(),
+    tela_mode: String(cfg.tela_mode ?? '').trim() === 'serve' ? 'serve' : 'cli',
+    tela_exe: String(cfg.tela_exe ?? '').trim(),
+    tela_serve_port: String(cfg.tela_serve_port ?? '').trim(),
     editable: [...EDITABLE],
     restart_keys: [...RESTART_KEYS],
     restart_required: restartRequired(cfg, boot),
@@ -194,6 +201,28 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
       clean[key] = text
     } else if (key === 'listen_host') {
       clean[key] = String(value).trim()
+    } else if (key === 'comfyui_base_url' || key === 'tela_exe') {
+      // URL / 可执行文件路径：留空 = 清掉覆盖回缺省；非空只收 trim 后字符串（存在性由探测口报，
+      // 不在设置层硬拒 —— 装没装是运行时事实，设置层只管「这一格填的是什么」）。
+      const text = String(value).trim()
+      if (key === 'comfyui_base_url' && text && !/^https?:\/\//i.test(text)) {
+        throw new SettingError('settings_comfyui_base_url_invalid', `ComfyUI 地址必须是 http(s) URL：${text}`)
+      }
+      clean[key] = text
+    } else if (key === 'tela_mode') {
+      if (!['cli', 'serve'].includes(String(value))) {
+        throw new SettingError('settings_tela_mode_invalid', `tela 形态只认 cli / serve：${String(value)}`)
+      }
+      clean[key] = value
+    } else if (key === 'tela_serve_port') {
+      const text = String(value).trim()
+      if (text) {
+        const port = toInt(text)
+        if (port === null || port < 1 || port > 65535) {
+          throw new SettingError('settings_tela_serve_port_invalid', `tela serve 端口不是 1..65535 的整数：${text}`)
+        }
+      }
+      clean[key] = text
     } else {
       // 白名单内但未做校验：显式拒绝，不静默接受
       throw new SettingError('settings_field_unhandled', `设置项未实现校验：${key}`)

@@ -22,6 +22,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 首页 | 意图卡页 + 原地编辑（卡片增删 / 排序 / 改字 / 列数）落 `home_layout.json`；坏文件回落默认版式不空屏；口径见 [docs/home-cards.md](docs/home-cards.md) | 完成 |
 | 出图页 | 文生图全链路 + 提示词入口 + 结果区灯箱看大图 + 记住最近用的家族与参数 | 完成 |
 | 出片页 | 双流视频 + 帧网格 `17n+5` + 首尾帧锚点 + 记住最近用的家族与参数 | 完成 |
+| 外部提供方（P2 双家） | inhouse 缺省 / tela（CLI·serve）/ ComfyUI（只客户端连 8188）；显式选永不自动路由；同卡不并发闸（409 provider_busy）；任务卡 provider 列 + 降级明账；判据见 [docs/third-party-providers.md](docs/third-party-providers.md) | 完成（host 386 测试全绿；web 选择器 + 设置档；真机各一发待 P2.7） |
 | 编辑页 | 九发出图（多图编辑 / 机位 / 融合 / 局部重绘带 mask / 姿势 / 删除 / 扩图 / 换头 / 换身）；LoRA 三发钉家族（`loraFamilyFor`）；能力位不足显式 `capability_unsupported` 原码上屏 | 完成 |
 | 画布页 | 纯前端：节点 / 连线 / 生成 / 手势四层 + 撤销；离线可铺可存可重开（逐位还原）、连跑两节点各自收流、400 节点 / 800 连线越限上屏、带 `recipe` 的画布不崩；拖素材落点 + 结果板「摆到画布」 | 完成 |
 | 素材库页 | 树 / 分页 / 缩略图 / 灯箱 / 删除 / `take` 取用链（取用一律走 `POST /studio/media/take`） | 完成 |
@@ -32,7 +33,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 模型库 | 家族 = 引擎签名一条腿（手动规则层整层删除）；签名缓存重扫（默认只清认不出的）；`family` 只做展示分组，能力闸门走 `engine_family`；口径见 [docs/models-library.md](docs/models-library.md) | 完成 |
 | 任务中心 | 队列面板 + 显存/内存读数（`nvidia-smi`；Node 侧 NVML 腿恒 null）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |
 | LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框 | 完成 |
-| 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
+| 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业（含提供方列）/ 日志（诊断日志环：引擎 stderr 与外部 provider 错误，自带引擎标识）；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
 | 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
 | Agent 面（MCP） | Streamable HTTP `/mcp` + 26 枚工具（12 只读同构剥 token + 5 生成作业 detach + 9 写操作 `agent_writes` 总闸）+ 审计 jsonl + `API_PATHS` 闸门；dsh 只是客户端之一（studio 依赖图不进 dsh）；判据见 [docs/phase3-agent-design.md](docs/phase3-agent-design.md) | 完成（3.1–3.3；设置卡 / stdio shim 未开工） |

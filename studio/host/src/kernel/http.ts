@@ -28,9 +28,16 @@ export function rawText(req: FastifyRequest): string {
   return body === null || body === undefined ? '' : String(body)
 }
 
-/** studio 错误信封：与 service.py 的 `_err` 一致 —— `{"error":{"code","message"}}`。 */
-export function sendErr(reply: FastifyReply, code: string, message: string, status = 400): void {
-  reply.status(status).type('application/json').send({ error: { code, message } })
+/** studio 错误信封：与 service.py 的 `_err` 一致 —— `{"error":{"code","message"}}`。
+ *  `extra` 并入附加标识字段（外部 provider 的错误带 `provider`：一眼认得出是哪家）。 */
+export function sendErr(
+  reply: FastifyReply,
+  code: string,
+  message: string,
+  status = 400,
+  extra?: Record<string, unknown>,
+): void {
+  reply.status(status).type('application/json').send({ error: { code, message, ...(extra ?? {}) } })
 }
 
 /** 成功响应：JSON + 状态码（与 `_json` 一致）。 */

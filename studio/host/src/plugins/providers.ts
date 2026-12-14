@@ -1,0 +1,358 @@
+/**
+ * 外部 provider 路由（P2 双家：tela + ComfyUI）：
+ *
+ * - GET  /studio/providers            注册表状态面（各家可用性与降级明账；探测失败不炸这一发）
+ * - POST /studio/providers/video/generate  显式选家的视频生成（inhouse 缺省，走现成引擎代理语义）
+ * - GET  /studio/providers/jobs/:job_id   外部作业轮询（inhouse 作业不在这条 —— 走 /engine/jobs）
+ * - POST /studio/providers/jobs/:job_id/cancel 外部作业取消
+ *
+ * 语义（计划 §3 + P2 决策）：
+ * - 作业**显式选** provider，永不自动路由；provider 不可用 = 显式失败码（503）；
+ * - 同卡不并发两 provider 重作业：外部作业在途时新外部提交显式拒（409 provider_busy）；
+ * - 产物落 <数据根>/output（inhouse 同款产物根，删除/打开目录沿用现成产物文件服务）；
+ * - 任务卡 `provider` 列显式标注；无 metrics/出处 = 降级明账（request._degraded），不假数；
+ * - inhouse 分支不新开进程：转发现有 /engine/* 代理（engine_proxy 同一份 forwardEngine）。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { studioOf } from '../kernel/seam.ts'
+import { rawText, sendErr, sendJson } from '../kernel/http.ts'
+import * as taskCenter from '../core/task_center.ts'
+import * as paths from '../core/paths.ts'
+import { logLine } from '../core/diag_log.ts'
+import {
+  PROVIDERS, PROVIDER_INHOUSE, PROVIDER_TELA, PROVIDER_COMFYUI,
+  ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf,
+  providerTaggedText, forwardInhouseVideo,
+  type ProviderAdapter, type SubmitParams,
+} from '../core/providers/index.ts'
+
+const gate = new ProviderGate()
+/** 外部作业登记：job id → provider 与提交时刻（闸的 in-flight 判据与取消口共用）。 */
+const externalJobs = new Map<string, { provider: string; created: number; prompt: string }>()
+/**
+ * 适配器按 provider 共享一份（2026-12-14 实机事故）：tela CLI 的进程跟踪表是**实例字段**，
+ * 每请求新建适配器 = submit 与 poll 落在两个实例上，poll 必报 provider_job_not_found。
+ * 配置（comfyui 地址 / tela 形态与路径 / serve 端口）变了才重建 —— 设置热生效口径不变。
+ */
+const adapterCache = new Map<string, { cfgKey: string; adapter: ProviderAdapter }>()
+
+/** 导出给判据直打：适配器共享是纯映射（同配置同实例、配置变才重建），不该等真子进程来验。 */
+export function adapterFor(svc: ReturnType<typeof studioOf>, id: string): ProviderAdapter | null {
+  if (id === PROVIDER_INHOUSE) return null
+  const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
+  const cfgKey = JSON.stringify(cfg)
+  const hit = adapterCache.get(id)
+  if (hit && hit.cfgKey === cfgKey) return hit.adapter
+  const adapter = makeAdapter(id as 'tela' | 'comfyui', cfg, paths.modelRoot(), paths.outRoot())
+  adapterCache.set(id, { cfgKey, adapter })
+  return adapter
+}
+
+/** 测试钩子：清适配器缓存（换数据根 / 换配置后不留旧实例）。 */
+export function resetProviderAdapters(): void {
+  adapterCache.clear()
+  externalJobs.clear()
+}
+
+/**
+ * 终态对账收口（轮询口与宿主巡检共用）：落库（失败带错误码 + 引擎标识文案）+ 放闸 + 摘登记。
+ * 返回上屏文案；非终态只落库不收口（闸还占着）。
+ */
+function settleExternal(
+  jobId: string,
+  provider: string,
+  snap: Awaited<ReturnType<ProviderAdapter['poll']>>,
+  prompt = '',
+): string {
+  const failed = snap.status === 'failed'
+  // 任务行的状态说页面口径（succeeded / failed）：completed 是适配器的引擎侧词，
+  // 这里不翻译，结果区恢复（只认 succeeded）与成功 / 失败 chip 就全漏它（2026-12-14 实测）。
+  const status = snap.status === 'completed' ? 'succeeded' : snap.status
+  const errorText = failed
+    ? providerTaggedText(provider, snap.error ? String(snap.error) : '外部作业失败')
+    : ''
+  if (failed) logLine('error', provider, `作业 ${jobId} 失败：${errorText}`)
+  taskCenter.recordSnapshot({
+    id: jobId, kind: 'video', family: 'minimax_h3', provider,
+    status, stage: snap.stage, step: snap.step, steps: snap.steps,
+    artifacts: snap.artifacts, error: errorText,
+    code: failed ? 'provider_job_failed' : '', finished: snap.finished,
+    started: snap.started,
+    // prompt 回进 request：任务行 label 从 request.prompt 派生（taskLabel），
+    // 收口把它丢了 label 就被覆盖成空（面板上那枚「无」就是它）。
+    request: { provider, job_id: jobId, prompt },
+  })
+  if (snap.status === 'completed' || snap.status === 'failed') {
+    gate.release(provider as 'tela' | 'comfyui')
+    externalJobs.delete(jobId)
+  }
+  return errorText
+}
+
+export const providersPlugin = {
+  name: 'studio-providers',
+  inject: ['studio'],
+  apply(ctx: Context): void {
+    const svc = studioOf(ctx)
+
+    // ---------------- 注册表状态面 ----------------
+
+    svc.http.get('/studio/providers', async (_req, reply) => {
+      const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
+      const rows: Array<Record<string, unknown>> = []
+      for (const id of PROVIDERS) {
+        if (id === PROVIDER_INHOUSE) {
+          rows.push({
+            id, available: svc.engineHandle?.ready === true,
+            detail: svc.engineHandle?.unavailable ?? null,
+            degraded: [], mode: 'inhouse',
+          })
+          continue
+        }
+        const adapter = adapterFor(svc, id)
+        try {
+          const unavail = await adapter?.probe() ?? null
+          rows.push({
+            id, available: unavail === null, detail: unavail,
+            degraded: ['metrics', 'provenance', 'determinism', 'session_ledger'],
+            mode: id === PROVIDER_TELA ? cfg.telaMode : 'client',
+          })
+        } catch (exc) {
+          const text = providerTaggedText(id, String(exc))
+          logLine('error', id, `探测失败：${text}`)
+          rows.push({ id, available: false, detail: { code: 'provider_unavailable', message: text }, degraded: [], mode: '' })
+        }
+      }
+      sendJson(reply, { providers: rows, external_in_flight: gate.inFlight })
+    })
+
+    // ---------------- 视频生成（显式选家） ----------------
+
+    svc.http.post('/studio/providers/video/generate', async (req, reply) => {
+      let body: Record<string, unknown>
+      try {
+        body = JSON.parse(String(req.body ?? '')) as Record<string, unknown>
+      } catch {
+        sendErr(reply, 'provider_body_invalid', '生成请求体不是合法 JSON', 400)
+        return
+      }
+      const id = String(body.provider ?? PROVIDER_INHOUSE).trim() || PROVIDER_INHOUSE
+      if (!(PROVIDERS as readonly string[]).includes(id)) {
+        sendErr(reply, 'provider_unknown', `不认识 provider：${id}（认 inhouse / tela / comfyui）`, 400)
+        return
+      }
+      const prompt = String(body.prompt ?? '').trim()
+      if (!prompt) {
+        sendErr(reply, 'provider_prompt_missing', '生成请求缺 prompt', 400)
+        return
+      }
+      const params: SubmitParams = {
+        kind: 'video',
+        prompt,
+        width: Number(body.width) || 864,
+        height: Number(body.height) || 480,
+        frames: Number(body.frames) || 73,
+        steps: Number(body.steps) || 20,
+        seed: Number.isFinite(Number(body.seed)) ? Number(body.seed) : 0,
+        cfg: Number(body.cfg) || 1.0,
+      }
+
+      if (id === PROVIDER_INHOUSE) {
+        // 转发现有引擎代理（语义逐条对齐：闸门三态、落库、错误形状透传都在 inhouse 腿）。
+        const out = await forwardInhouseVideo(svc, rawText(req), 'application/json')
+        reply.status(out.status).header('content-type', out.contentType).send(out.raw)
+        return
+      }
+
+      // 模式档与素材位：按家给口径 ——
+      //   comfyui 首版只有 t2v 那幅图：非 t2va 或带素材 = 显式拒（素材图没搬，不拿 t2v 图替模式）；
+      //   tela 认 t2va / fl2va / ref2va（首尾帧 / 全参考走 CLI 素材位），素材缺不缺适配器点名拒；
+      //   inhouse 不吃这一闸（引擎原生认模式档，缺素材引擎自己显式拒）。
+      const mode = String(body.mode ?? '').trim() || 't2va'
+      const mats = [
+        body.first_frame, body.last_frame,
+        ...(Array.isArray(body.ref_images) ? body.ref_images : []),
+        ...(Array.isArray(body.ref_videos) ? body.ref_videos : []),
+        ...(Array.isArray(body.ref_audios) ? body.ref_audios : []),
+      ].map((v) => String(v ?? '').trim()).filter(Boolean)
+      if (id === PROVIDER_COMFYUI && (mode !== 't2va' || mats.length)) {
+        const text = providerTaggedText(id,
+          `ComfyUI 腿首版只吃文生视频（t2va）：${mode !== 't2va' ? `${mode} 的素材图` : '素材图'}没搬`)
+        sendErr(reply, 'provider_mode_unsupported', text, 400, { provider: id })
+        return
+      }
+      if (id === PROVIDER_TELA && !['t2va', 'fl2va', 'ref2va'].includes(mode)) {
+        sendErr(reply, 'provider_mode_unsupported',
+          providerTaggedText(id, `tela 腿不认模式档 ${mode}`), 400, { provider: id })
+        return
+      }
+      params.mode = mode
+      params.firstFrame = String(body.first_frame ?? '').trim()
+      params.lastFrame = String(body.last_frame ?? '').trim()
+      params.refImages = (Array.isArray(body.ref_images) ? body.ref_images : []).map((v) => String(v ?? ''))
+      params.refVideos = (Array.isArray(body.ref_videos) ? body.ref_videos : []).map((v) => String(v ?? ''))
+      params.refAudios = (Array.isArray(body.ref_audios) ? body.ref_audios : []).map((v) => String(v ?? ''))
+
+      // 外部家：闸 + 适配器。
+      try {
+        gate.acquire(id as 'tela' | 'comfyui')
+      } catch (exc) {
+        if (exc instanceof ProviderBusy) {
+          logLine('warn', id, exc.message)
+          sendErr(reply, exc.code, exc.message, 409, { provider: id })
+          return
+        }
+        throw exc
+      }
+      const adapter = adapterFor(svc, id)
+      let snap: Awaited<ReturnType<ProviderAdapter['submit']>> | null = null
+      try {
+        snap = await adapter!.submit(params)
+      } catch (exc) {
+        gate.release(id as 'tela' | 'comfyui')
+        if (exc instanceof ProviderError) {
+          // 引擎标识跟着错误走：信封带 provider 字段，文案缺家名就补 `[provider]` 前缀。
+          const text = providerTaggedText(exc.provider, exc.detail?.message ?? exc.message)
+          logLine('error', exc.provider, `提交被拒：${text}`)
+          sendErr(reply, exc.code, text, 503, { provider: exc.provider })
+          return
+        }
+        const text = providerTaggedText(id, `提交失败：${String(exc)}`)
+        logLine('error', id, text)
+        sendErr(reply, 'provider_job_failed', text, 503, { provider: id })
+        return
+      }
+      externalJobs.set(String(snap.id), { provider: id, created: Date.now(), prompt: params.prompt })
+      taskCenter.recordSnapshot({
+        id: snap.id, kind: 'video', family: 'minimax_h3', provider: id,
+        status: 'queued', step: 0, steps: params.steps, artifacts: [],
+        created: snap.created, started: snap.started, request: { ...params, provider: id },
+      })
+      sendJson(reply, {
+        id: snap.id, provider: id, status: 'queued', family: 'minimax_h3',
+        degraded: ['metrics', 'provenance', 'determinism', 'session_ledger'],
+      }, 201)
+    })
+
+    // ---------------- 外部作业读侧 ----------------
+
+    svc.http.get('/studio/providers/jobs/:job_id', async (req, reply) => {
+      const jobId = String((req.params as Record<string, string>)?.job_id ?? '')
+      const reg = externalJobs.get(jobId)
+      if (!reg) {
+        sendErr(reply, 'provider_job_not_found', `外部 provider 无此作业：${jobId}`, 404)
+        return
+      }
+      const adapter = adapterFor(svc, reg.provider as 'tela' | 'comfyui')
+      if (!adapter) {
+        const text = providerTaggedText(reg.provider, `适配器不可用：${reg.provider}`)
+        logLine('error', reg.provider, text)
+        sendErr(reply, 'provider_unavailable', text, 503, { provider: reg.provider })
+        return
+      }
+      try {
+        const snap = await adapter.poll(jobId)
+        // 失败作业：错误码 + 带引擎标识的文案一起落库（监控页「错误码」列与提示都有出处）。
+        const errorText = settleExternal(jobId, reg.provider, snap, reg.prompt)
+        sendJson(reply, {
+          id: jobId, provider: reg.provider, status: snap.status, stage: snap.stage ?? '',
+          step: snap.step ?? 0, steps: snap.steps ?? 0,
+          artifacts: snap.artifacts ?? [], error: errorText,
+          started: snap.started ?? null, finished: snap.finished ?? null,
+        })
+      } catch (exc) {
+        if (exc instanceof ProviderError) {
+          if (exc.code === 'provider_job_not_found') {
+            gate.release(reg.provider as 'tela' | 'comfyui')
+            externalJobs.delete(jobId)
+          }
+          const text = providerTaggedText(exc.provider, exc.detail?.message ?? exc.message)
+          logLine('error', exc.provider, `轮询 ${jobId} 失败：${text}`)
+          sendErr(reply, exc.code, text, 503, { provider: exc.provider })
+          return
+        }
+        const text = providerTaggedText(reg.provider, `轮询失败：${String(exc)}`)
+        logLine('error', reg.provider, `轮询 ${jobId} 失败：${text}`)
+        sendErr(reply, 'provider_response_invalid', text, 503, { provider: reg.provider })
+      }
+    })
+
+    svc.http.post('/studio/providers/jobs/:job_id/cancel', async (req, reply) => {
+      const jobId = String((req.params as Record<string, string>)?.job_id ?? '')
+      const reg = externalJobs.get(jobId)
+      if (!reg) {
+        sendErr(reply, 'provider_job_not_found', `外部 provider 无此作业：${jobId}`, 404)
+        return
+      }
+      const adapter = adapterFor(svc, reg.provider as 'tela' | 'comfyui')
+      if (adapter) {
+        try {
+          await adapter.cancel(jobId)
+        } catch {
+          /* cancel 尽力而为：状态由轮询口对账，不装成功 */
+        }
+      }
+      logLine('info', reg.provider, `作业已取消：${jobId}`)
+      gate.release(reg.provider as 'tela' | 'comfyui')
+      externalJobs.delete(jobId)
+      sendJson(reply, { id: jobId, provider: reg.provider, status: 'cancelled' })
+    })
+
+    // ---------------- 宿主巡检对账 ----------------
+
+    /**
+     * 外部作业的生命周期原来只靠客户端轮询推：没人轮（生成页关掉 / 队列面板轮询只吃引擎实时腿）
+     * 任务卡就永远停在 queued/running（2026-12-14 实测：成片已落盘面板仍报排队中）。
+     * 这一发 5s 巡检主动 poll 在途作业，终态交 settleExternal 收口（放闸 + 摘登记 + 落库）；
+     * 与客户端轮询撞同一条作业是安全的：放闸与摘登记都幂等。
+     */
+    /** 每作业连败计数：瞬态错（网络抖）等下一发巡检；持久失败（路由缺 / 实例漂移）连败 6 发
+     *  （30s）就按失败收口 —— 不让闸被僵尸作业一直占着（2026-12-14 实测：history 路由 404，
+     *  巡检每 5s 空转，后续外部提交全 provider_busy，只有重启才解）。成功一发清零。 */
+    const pollFails = new Map<string, { fails: number; last: string }>()
+    const sweep = setInterval(() => {
+      for (const [jobId, reg] of [...externalJobs]) {
+        const adapter = adapterFor(svc, reg.provider as 'tela' | 'comfyui')
+        if (!adapter) continue
+        void adapter.poll(jobId)
+          .then((snap) => {
+            pollFails.delete(jobId)
+            settleExternal(jobId, reg.provider, snap, reg.prompt)
+          })
+          .catch((exc) => {
+            // 摘了登记（宿主重启过 / 从没提交过）：收口放闸；其余瞬态错留给下一发巡检。
+            if (exc instanceof ProviderError && exc.code === 'provider_job_not_found') {
+              pollFails.delete(jobId)
+              gate.release(reg.provider as 'tela' | 'comfyui')
+              externalJobs.delete(jobId)
+              return
+            }
+            const hit = pollFails.get(jobId) ?? { fails: 0, last: '' }
+            hit.fails += 1
+            hit.last = exc instanceof ProviderError
+              ? providerTaggedText(reg.provider, exc.detail?.message ?? exc.message)
+              : providerTaggedText(reg.provider, `轮询失败：${String(exc)}`)
+            pollFails.set(jobId, hit)
+            if (hit.fails >= 6) {
+              pollFails.delete(jobId)
+              const text = `${hit.last} · 连败 30s 先按失败收口`
+              logLine('error', reg.provider, `作业 ${jobId} ${text}`)
+              taskCenter.recordSnapshot({
+                id: jobId, kind: 'video', family: 'minimax_h3', provider: reg.provider,
+                status: 'failed', stage: '', step: 0, steps: 0,
+                artifacts: [], error: text, code: 'provider_job_failed',
+                finished: Date.now() / 1000,
+                request: { provider: reg.provider, job_id: jobId, prompt: reg.prompt },
+              })
+              gate.release(reg.provider as 'tela' | 'comfyui')
+              externalJobs.delete(jobId)
+            }
+          })
+      }
+    }, 5000)
+    sweep.unref()
+  },
+}
