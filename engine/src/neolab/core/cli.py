@@ -100,7 +100,7 @@ def header_pairs(items):
     for item in items or []:
         key, sep, value = str(item).partition("=")
         if not sep or not key.strip():
-            raise CliError("cli_flag_invalid", f"--header 需要 键=值 形式，收到 {item!r}")
+            raise CliError("cli_flag_invalid", f"--header requires key=value form, got {item!r}")
         out[key.strip()] = value.strip()
     return out
 
@@ -141,7 +141,7 @@ def lora_entries(items):
         else:
             out.append({"path": raw.strip(), "strength": 1.0})
     if any(not e["path"] for e in out):
-        raise CliError("cli_flag_invalid", "--lora 收到空路径")
+        raise CliError("cli_flag_invalid", "--lora received an empty path")
     return out
 
 
@@ -284,7 +284,7 @@ def load_request_body(args, stdin=None):
         from neolab.core import provenance
         path = Path(from_artifact)
         if not path.is_file():
-            raise CliError("request_invalid", f"--from 产物不存在：{from_artifact}",
+            raise CliError("request_invalid", f"--from artifact does not exist: {from_artifact}",
                            EXIT_REJECTED, {"artifact": str(path)})
         env = provenance.read_request(path)
         if env is None:
@@ -299,7 +299,7 @@ def load_request_body(args, stdin=None):
         else:
             path = Path(args.request)
             if not path.is_file():
-                raise CliError("request_invalid", f"--request 文件不存在：{args.request}")
+                raise CliError("request_invalid", f"--request file does not exist: {args.request}")
             raw = path.read_text(encoding="utf-8")
     elif getattr(args, "request_json", None):
         raw = args.request_json
@@ -308,9 +308,9 @@ def load_request_body(args, stdin=None):
     try:
         body = json.loads(raw)
     except ValueError as exc:
-        raise CliError("request_invalid", f"请求体不是合法 JSON：{exc}") from exc
+        raise CliError("request_invalid", f"request body is not valid JSON: {exc}") from exc
     if not isinstance(body, dict):
-        raise CliError("request_invalid", "请求体必须是 JSON 对象（{...}）")
+        raise CliError("request_invalid", "request body must be a JSON object ({...})")
     return body
 
 
@@ -771,7 +771,7 @@ def run_generation(api, args, kind, ctx, err, stdin, t0):
     status = str(snap.get("status"))
     if status != "succeeded":
         code = snap.get("code") or ("job_cancelled" if status == "cancelled" else "job_failed")
-        raise CliError(code, snap.get("error") or f"作业 {snap.get('id')} 终态 {status}",
+        raise CliError(code, snap.get("error") or f"job {snap.get('id')} reached terminal state {status}",
                        EXIT_JOB_FAILED,
                        {"job_id": snap.get("id"), "status": status,
                         "stage": snap.get("stage"),
@@ -826,7 +826,7 @@ def run_preload(api, args, ctx, err, t0):
     status = str(snap.get("status"))
     if status != "succeeded":
         code = snap.get("code") or ("job_cancelled" if status == "cancelled" else "job_failed")
-        raise CliError(code, snap.get("error") or f"作业 {snap.get('id')} 终态 {status}",
+        raise CliError(code, snap.get("error") or f"job {snap.get('id')} reached terminal state {status}",
                        EXIT_JOB_FAILED,
                        {"job_id": snap.get("id"), "status": status,
                         "stage": snap.get("stage"),
@@ -959,7 +959,7 @@ def run_provenance(args):
     from neolab.core import provenance
     path = Path(args.artifact)
     if not path.is_file():
-        raise CliError("request_invalid", f"产物不存在：{args.artifact}",
+        raise CliError("request_invalid", f"artifact does not exist: {args.artifact}",
                        EXIT_REJECTED, {"artifact": str(path)})
     env = provenance.read_request(path)
     if env is None:
