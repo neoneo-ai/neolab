@@ -1,7 +1,7 @@
 /** 生图页：整页舞台 + 钉在页底的聊天框输入卡（版式照原桌面端绘画页）。
  *  字段严格对齐引擎契约（GET /engine/manifest 给的档），能力位不足由引擎显式报错、码原样上屏。 */
 import {
-  artifactMediaId, artifactUrl, EngineError, engine, openJobEvents, studio,
+  artifactMediaId, artifactName, artifactUrl, EngineError, engine, openJobEvents, studio,
   type Manifest, type StudioTaskRow,
 } from "../engine";
 import {
@@ -208,7 +208,7 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
   /** 一张成图卡：动作几枚（摆这张 / 复用参数 / 查看 request / 删掉）+ 滚动档的收口都挂在这一处 */
   const clipNode = (name: string, meta: string): HTMLElement => {
     const node = resultCard({
-      kind: "image", name, url: artifactUrl(name), meta,
+      kind: "image", name: artifactName(name), url: artifactUrl(name), meta,
       // 点开这一张 → 通用灯箱（与队列同一套）
       onOpenDetail: () => openDetail(name),
       // 摆这一张：单张交接排最前，落进画布就是这一发的主图
@@ -233,8 +233,10 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     return node;
   };
 
-  /** 铺一发进结果区：先进档（过档交回被摘掉的最旧那一发），再补卡、收卡 */
-  const showBatch = (names: string[], meta: string): void => {
+  /** 铺一发进结果区：先进档（过档交回被摘掉的最旧那一发），再补卡、收卡。
+   *  产物名归一到素材坐标（幂等）：活快照绝对路径与任务行相对名同键去重，防双卡。 */
+  const showBatch = (namesIn: string[], meta: string): void => {
+    const names = namesIn.map(artifactMediaId);
     const res = pushBatch(batches, { meta, names });
     batches = res.batches;
     for (const name of res.dropped) {
@@ -259,7 +261,8 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
       return;
     }
     if (liveStarted) return;
-    const restored = restoreBatches(rows, "image", RESULT_BATCH_LIMIT);
+    const restored = restoreBatches(rows, "image", RESULT_BATCH_LIMIT)
+      .map((b) => ({ ...b, names: b.names.map(artifactMediaId) }));
     if (!restored.length) return;
     batches = restored;
     // 卡永远插在最上沿：从最旧那一发铺起，最新那一发才停在结果条底下

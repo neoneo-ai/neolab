@@ -778,11 +778,11 @@ export function resultCard(o: {
             on: { click: () => o.onShare?.() },
           }, [icon("send", 12)])
           : null,
-        // 续接此段：记录 id 自动带进「续接自」，接着生成下一段（链式出片；只铺成片卡）
+        // 续接此段：记录 id 自动带进「续接自」（id 不上屏，chip 摆人话标签），接着生成下一段
         o.onContinue
           ? el("button", {
             class: "ns-gen-cont",
-            attrs: { type: "button", title: t("续接此段：把记录 id 带进「续接自」，接着生成下一段") },
+            attrs: { type: "button", title: t("续接此段：带着这一段的记录接着生成下一段") },
             text: t("续接此段"),
             on: { click: () => o.onContinue?.() },
           })

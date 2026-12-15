@@ -3,7 +3,8 @@
  * = 落预填生成节点 + 上游素材节点）、素材库灯箱两枚（查看同一扇窗 / 复用 = 坐标进交接槽
  * 跳生成页）、交接槽本体行为、素材位归一（planMaterialRestore）与回填接线
  * （出视频页五格整份换上 + 模式档跟着走；画布落素材节点、锚点不强落）；
- * 另钉画布视频节点「续接此段」一枚（解析链 = 历史行 → 作业快照 → 落续接生成节点，就地生成不跳页）。
+ * 另钉画布视频节点「续接此段」一枚（解析链 = 记录 store → 任务行预填；无记录 = 明说
+ * 外部视频续接暂不支持；落预填生成节点就地生成不跳页）。
  *
  * 钉的是 views/canvas/*、views/assets.ts、views/video.ts 与 lib/result-actions 的接线
  * （DOM 与请求不进 Node，与 m10 同口径只做源码扫描；纯函数在 .tmp-m7 里真跑）；
@@ -31,18 +32,22 @@ const assetsSrc = srcOf("../../src/views/assets.ts");
 const imageSrc = srcOf("../../src/views/image.ts");
 const videoSrc = srcOf("../../src/views/video.ts");
 
-ok("画布视频节点「续接此段」：只铺有文件的视频类节点；解析链 = 历史行 → 作业快照 → 落续接生成节点（就地生成，不跳页）", () => {
+ok("画布视频节点「续接此段」：只铺有文件的视频类节点；解析链 = 记录 store → 任务行预填 → tail 坐标兜底（落预填生成节点，就地生成不跳页）", () => {
   assert.match(nodesSrc, /new Set\(\["video", "video_in"\]\)/, "续接只认视频类节点");
   assert.match(nodesSrc, /CONTINUE_BAR\.has\(node\.type\) && \(heroOf\(node\) \|\| nodePath\(node\)\)/,
     "闸门 = 类型在册 + 有文件落着（与出处两枚同一口径）");
   assert.match(nodesSrc, /nodeAct\("continue", t\("续接此段"\), "plug"/);
   assert.match(nodesSrc, /hooks\.onContinue\(node\)/);
   assert.match(pageSrc, /onContinue: \(node\) => \{/);
-  assert.match(pageSrc, /studio\.tasks\(/, "解析链没查历史行（产物名对 job）");
-  assert.match(pageSrc, /continuation_record/, "作业快照没取续接记录 id");
+  assert.match(pageSrc, /continuationRecord/, "画布续接没先问记录 store（问作业快照 = 引擎重启就死链）");
+  assert.ok(!pageSrc.includes("probeVideoSize"), "tail 兜底已撤：画布探针不该回流");
+  assert.match(pageSrc, /studio\.tasks\(/, "解析链没查历史行（产物名对 job 预填参数）");
+  assert.ok(!pageSrc.includes("cont = mediaId"), "tail 坐标兜底不该回流（外部视频续接暂不支持）");
+  assert.match(pageSrc, /这段视频没有链上记录/, "没记录没明说，不装带上了");
   assert.match(pageSrc, /addNode\("gen"/, "解析到了没落生成节点（要就地生成）");
-  assert.match(pageSrc, /cont: id/, "生成节点没带续接源");
-  assert.match(pageSrc, /这一段没有续接记录/, "解析不到没明说，不装带上了");
+  assert.match(pageSrc, /cont, params/, "生成节点没带续接源与预填参数");
+  assert.ok(!pageSrc.includes("这一段没有续接记录"),
+    "死端 toast 撤了（tail 兜底接住任何有文件的视频，不该再拒）");
   assert.ok(!pageSrc.includes("/video?cont="), "续接还在跳去出片页（用户要就地生成），不该回流");
   assert.match(genSrc, /payload\.continue_from = cont/, "生成节点 payload 没带续接源");
   assert.match(genSrc, /ns-cont-chip/, "生成节点卡面没亮续接源 chip");
@@ -51,7 +56,7 @@ ok("画布视频节点「续接此段」：只铺有文件的视频类节点；�
     "落一台接着这一段的视频生成节点，在画布上就地生成",
     "已落一台续接生成节点，按运行钮就地生成这一段",
     "这一节点还没落着文件",
-    "这一段没有续接记录（引擎重启、老作业或非续接家族），续不上",
+    "这段视频没有链上记录：外部视频续接暂不支持，只续链上记录",
   ]) {
     assert.ok(EN[key] && EN[key].length, `缺英文：${key}`);
   }

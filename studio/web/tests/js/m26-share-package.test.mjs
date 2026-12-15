@@ -23,6 +23,10 @@ const composerSrc = srcOf("../../src/composer.ts");
 const assetsSrc = srcOf("../../src/views/assets.ts");
 const imageSrc = srcOf("../../src/views/image.ts");
 const videoSrc = srcOf("../../src/views/video.ts");
+const canvasPageSrc = srcOf("../../src/views/canvas/page.ts");
+const canvasGenSrc = srcOf("../../src/views/canvas/gen.ts");
+const tasksSrc = srcOf("../../src/lib/tasks-view.ts");
+const queueSrc = srcOf("../../src/lib/queue-panel.ts");
 const stylesSrc = srcOf("../../src/styles.css");
 
 ok("engine 两条助手：打包下载（id 进查询串、文件名 + missing 头）与解包（multipart）", () => {
@@ -72,16 +76,28 @@ ok("续接此段：resultCard 给 onContinue 才铺胶囊钮，出片页成片�
   assert.match(videoSrc, /caps\.continuation !== true/, "能力位没门控");
   assert.match(videoSrc, /payload\.continue_from = contSource/, "提交没带续接源");
   assert.match(videoSrc, /snapMetrics\?\.continuation_record/, "结果卡不从作业快照取记录 id");
-  assert.ok(!videoSrc.includes("contInput"), "手贴记录 id 的输入格撤下了（前端不这么用），不该回流");
+  // 手填入口的契约换过一次：早先「前端不手贴」撤了输入格；本轮需求（在不是自己生成的
+  // 视频上续接 = tail 兜底）要路径入口 —— 现契约 = 输入格与 chip 互斥交换（见下块钉）
   for (const key of [
-    "续接此段", "续接此段：把记录 id 带进「续接自」，接着生成下一段",
-    "续接自：{0}", "清除续接",
+    "续接此段", "续接此段：带着这一段的记录接着生成下一段",
+    "续接自：{0}", "清除续接", "上一段",
     "当前家族不支持续接链（能力位 capabilities.continuation）",
     "记录 id 已不可得（引擎重启或记录被逐出），续不上这一段",
-    "已带入记录 id：{0}",
+    "已带上这一段的续接源，接着生成下一段",
   ]) {
     assert.ok(EN[key] && EN[key].length, `缺英文：${key}`);
   }
+  // id 不上屏：chip 摆人话标签（提示词前缀 / 「上一段」），记录 id 只进 continue_from
+  assert.ok(!videoSrc.includes("contSource.slice(0, 16)"), "chip 还在摆记录 id 前缀");
+  assert.ok(!canvasGenSrc.includes("contId.slice(0, 12)"), "画布 chip 还在摆记录 id 前缀");
+  assert.match(videoSrc, /shown \|\| t\("上一段"\)/, "chip 没有「上一段」回落");
+  assert.match(videoSrc, /payload\.continue_from = contSource/, "提交带续接源（id 走请求不走屏）");
+  // 问记录 store 吃根内相对名：媒体坐标 `output/<名>` 直接塞进去引擎拼成
+  // `out_root/output/<名>` 查不到 = 恢复卡续接钮全丢（2026-12-15 真机踩过）
+  assert.match(videoSrc, /engine\.continuationRecord\(artifactName\(name\)\)/,
+    "恢复卡问记录 store 没去根前缀（按钮全丢）");
+  // 回执按批发、不依赖 jobId：历史行缺 job_id 也照问照铺（用户定案 2026-12-15）
+  assert.match(videoSrc, /batches\.map\(async \(b\)/, "resolveContIds 还在按 jobId 过滤");
 });
 
 ok("卡面链信息：恢复卡 meta 带续接标记（历史行 request.continue_from）；活卡带续接段号；成片卡读真实时长", () => {
@@ -105,6 +121,8 @@ ok("卡面链信息：恢复卡 meta 带续接标记（历史行 request.continu
   assert.match(engineSrc, /continuation\/record/, "engine.ts 没记录查询助手");
   assert.ok(!videoSrc.includes("batch.jobId ? { jobId: batch.jobId }"),
     "恢复卡还在只凭 jobId 铺续接钮（引擎重启就是死按钮）");
+  assert.ok(!videoSrc.includes("ns-cont-input"),
+    "手填续接格撤了（入口在画布视频节点，用户定案 2026-12-15），不该回流");
   for (const key of ["续接 ←{0}", "续接段 {0}", "尾路", "记录路", "{0}s"]) {
     assert.ok(EN[key] && EN[key].length, `缺英文：${key}`);
   }
@@ -126,6 +144,32 @@ ok("链全片 = 一等产物：独立结果卡（chain.mp4 按文件名认、met
   assert.deepEqual(got[0].names, ["2026-12-15/seg1.mp4", "2026-12-15/seg1.chain.mp4"],
     "链全片没进恢复卡栈");
   assert.ok(EN["拼接全片"] && EN["拼接全片"].length, "缺英文：拼接全片");
+});
+
+ok("一键链编排在画布：工具栏链段数 + 一键链（chain_id 全链共用 + D8 限制住调用方 + 段号后缀）+ gen runNode 覆写口 + 队列行 / 任务卡链标签", () => {
+  assert.match(canvasPageSrc, /async function runChain/, "画布没一键链编排");
+  assert.match(canvasPageSrc, /chain_id: chainId/, "链段没共用 chain_id（任务中心分不了组）");
+  assert.match(canvasPageSrc, /链限制/, "D8 链限制没在前端拦（≤8 段；<10s 段 ≤4 段）");
+  assert.match(canvasPageSrc, /out_prefix: `\$\{chainId\}_s\$\{i\}`/, "链段没带段号后缀（同参互覆）");
+  assert.match(canvasPageSrc, /cont = String\(rec\?\.id \?\? ""\)/, "链段没接力上一段记录 id");
+  assert.match(canvasGenSrc, /runNode/, "gen ctl 没可等待的运行口（链串行闸等不了）");
+  assert.match(canvasGenSrc, /if \(ov\) Object\.assign\(payload, ov\)/, "gen run 没接覆写（chain_id/out_prefix 进不去）");
+  assert.ok(!videoSrc.includes("runChain"), "一键链搬去画布了，出片页编排不该回流");
+  assert.match(tasksSrc, /chainTagOf/, "任务卡标题没链标签");
+  assert.match(queueSrc, /ns-queue-chain/, "队列行没链标签");
+  for (const key of ["链段数", "一键链", "链限制：≤8 段；<10s 段 ≤4 段（D8）", "链·{0}",
+                     "选中一台视频生成节点作链头", "链第 {0} 段没起来：{1}"]) {
+    assert.ok(EN[key] && EN[key].length, `缺英文：${key}`);
+  }
+});
+
+ok("产物名归一：结果区去重键统一素材坐标（活快照绝对路径 / 任务行相对名不再摆双卡）", () => {
+  assert.match(videoSrc, /const names = namesIn\.map\(artifactMediaId\)/, "video 页活入口没归一");
+  assert.match(videoSrc, /names: b\.names\.map\(artifactMediaId\)/, "video 页恢复/补卡入口没归一");
+  assert.match(imageSrc, /const names = namesIn\.map\(artifactMediaId\)/, "image 页活入口没归一");
+  assert.match(imageSrc, /names: b\.names\.map\(artifactMediaId\)/, "image 页恢复入口没归一");
+  assert.match(videoSrc, /name: artifactName\(name\), url: artifactUrl\(name\)/, "video 卡标题没取 basename");
+  assert.match(imageSrc, /name: artifactName\(name\), url: artifactUrl\(name\)/, "image 卡标题没取 basename");
 });
 
 ok("新增文案有英文（i18n 全量闸同跑，这里钉住这一发）", () => {

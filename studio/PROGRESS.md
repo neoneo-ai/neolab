@@ -3,6 +3,92 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-15 · 修：续接 chip 不摆记录 id + chip 不再被拉成大药丸
+
+- **背景**（用户截图指正）：出片页「续接自」chip 摆记录 id 前缀（`91d00c8fbc1059d3…`）——
+  id 是内部程序关心的，用户不认；且 chip 在 deck 行里被 stretch 拉成一颗大药丸。
+- **修**：chip 改摆人话标签 = 这一段的提示词前缀（活卡取提交时提示词、恢复卡取历史行
+  `request.prompt`），拿不到回落「上一段」；记录 id 只进 `continue_from`，不上屏。
+  画布生成节点同款 chip 同口径（`metadata.contLabel` / 节点提示词前缀 / 「上一段」）。
+  chip 带 `align-self: center`（压过 deck stretch）+ 标签截断（`max-width` + ellipsis）。
+  toast 与钮 title 不再念 id（「已带上这一段的续接源，接着生成下一段」）。
+- **回归修复（用户截图指正：结果卡续接钮全丢）**：去重归一那轮把恢复卡产物名换成媒体
+  坐标 `output/<名>` 后，`resolveContIds` 拿它直问 `/engine/continuation/record` ——
+  引擎 `record_lookup` 按「根内相对名」拼 `out_root/<名>`，`output/<名>` 拼成
+  `out_root/output/<名>` 查不到 → `record_id: null` → 恢复卡一枚续接钮都不铺。修：
+  问 store 前先 `artifactName` 去根前缀；回执改按批发（下标对位），**不再依赖 jobId**
+  （历史行缺 job_id 也照问照铺，用户定案）。m26 加防回流断言（去前缀 + 按批发）。
+- **判据**：web `tsc --noEmit` 零错 + `test:js` 全绿（m26 改钉「id 不上屏」防回流断言 +
+  新文案进英文字典，m9d 全量闸 1877 项全覆盖）；host typecheck 零错。
+---
+## 2026-12-15 · 修：一发成片摆双卡（结果区去重键不统一）
+
+- **现象**：生成一次，结果区摆两张同样的卡——活卡标题是绝对路径、补卡是相对名。
+- **根因**：结果区按产物名去重；活快照 artifacts 是绝对路径、任务行是根内相对名，
+  两键不同 → 同一文件双卡。
+- **修**：出片 / 生图两页全部入口（活 showBatch / 恢复 / 补卡轮询）产物名归一到
+  素材坐标 `output/<相对名>`（`artifactMediaId` 幂等）；卡标题取 basename
+  （`artifactName`）；删除 / URL / 上画布同走幂等口，行为不变。
+- **判据**：tsc / test:js（m26 加归一判据块，11/11）/ build 全绿。
+---
+## 2026-12-15 · ref lane 两真 bug 修复 + 库图参考实跑（E2E 29/29）
+
+- **Bug ①**：`condition()` 的 `ref_media` 返回只看 `ref_specs` —— 注入的相干性参考（首帧 /
+  人声）进不了 prepare 的 VAE 条件行（Phase 3 seg1 参考半注入，且掩盖了 bug ②）。
+- **Bug ②**：prepare 期 VAE 已被 `offload_after_condition` 落宿主，ref/anchor 条件行编码
+  像素上卡 / 权重在宿主 = 设备错配（驻留重构的潜在回归，libref e2e 抓回）；修：编码前
+  升卡、`finally` 落回（`ref_condition_rows` / `ref_audio_rows` / `anchor_condition_rows`）。
+- **选图口径**（用户指正）：pose / 深度图是姿势参考，不当内容参考；e2e Phase 4 改选
+  gallery 真内容照片。
+- **判据**：引擎 fast lane **1037**；GPU 窗口 E2E **29/29**（libref 成功、条件行增长、
+  输出 17 帧；Phase 1-3 全过）。
+- **开放**：seg1 注入-only 参考条件行仍 0（注入-only 链路差一环）；锚点修复未 GPU 复跑。
+---
+## 2026-12-15 · 相干性件（首帧参考 / voice reference / hide-tail）+ 端到端 25/25
+
+- **做了什么**：记录带全片首帧 PNG（短边 384、scale 钳 0.5×）+ 开场人声 WAV（≤6 s 立体声
+  PCM16），沿链 `prev` 接力；ref2va 权重下注入参考 lane + FIRST_FRAME_NOTE（fl2va 权重无
+  参考 lane = 跳过并落账，不静默）；hide-tail：continuation 发多生成 17 帧（一个网格单元，
+  保音画网格对齐）再丢尾，输出与记录尾只取保留区（+ CLI `--hide-tail`）。
+- **判据**：引擎 fast lane **1037** 全绿（test_coherence 4 例）；GPU 窗口 E2E **25/25**
+  （ref2va 权重段链：seg0 记录带 ff+voice、seg1 接力 + hide_tail 账 {56,39} + 输出 17 帧）。
+- **E2E 期修两处**：e2e 进程记录根同口径（host 注 `<数据根>/cache/continuations`）；
+  save 音频尾切片轴错（ticks 在 axis 1）。
+- **产物**：`engine/src/neolab/families/minimaxh3.py`（相干性件）、`engine/src/neolab/core/schema.py`
+  （hide_tail）、`engine/src/neolab/core/cli.py`（--hide-tail）、`engine/tests/test_coherence.py`、
+  `studio/scripts/e2e_continuation_chain.py`（Phase 3）。
+- **下一步**：≥6 段人工目检；（开放）锚点/参考疑似回归复跑、错误中央表。
+---
+## 2026-12-15 · 一键链编排 + 任务中心链显 + D8 链限制
+
+- **做了什么**：出片页 deck 加「链段数 + 一键链」——`runChain(n)` 串行提交 N 段：每段
+  `continue_from` = 上一段记录 id（轮询终态做串行闸）、`chain_id` 全链共用（引擎
+  `VideoRequest.chain_id` 透传落出处与任务账本）、`out_prefix` 带段号后缀防同参互覆；
+  **D8 限制住调用方**：≤8 段、<10s 段 ≤4 段（前端拦 + toast）；任一段失败 / 无记录 =
+  停链明说。submit() 重构出 `buildInhousePayload` / `launchInhouse`（单发与链同一条路）。
+  链显：任务卡标题链标签（`tasks-view.chainTagOf`）+ 队列行链标签（`ns-queue-chain`）。
+- **判据**：引擎 fast lane **1033** 全绿（schema chain_id roundtrip 新增）；web
+  tsc / test:js（m26 一键链判据块；i18n 漏包闸抓回一处裸模板串）/ build 全绿。
+- **产物**：`studio/web/src/views/video.ts`（runChain）、`studio/web/src/lib/tasks-view.ts`
+  （chainTagOf/chainIdOf）、`studio/web/src/lib/queue-panel.ts`（链标签）、
+  `engine/src/neolab/core/schema.py`（chain_id）、`engine/tests/test_engine_api_schema.py`。
+- **下一步**：Phase 4 相干性件（首帧参考 / voice reference / hide-tail）；≥6 段人工目检。
+---
+## 2026-12-15 · 外部视频续接撤销（tail 兜底）
+
+- **定案（用户）**：成片尾重编码钉扎 = 不懂源视频的硬拼接、衔接性不足、实际意义不大；
+  真正的衔接机制应是参考视频生成（ref2va 视觉 token 条件化），待方案验证后再议 ——
+  没有好的改进方案就先不支持。
+- **撤了**：引擎 `_tail_continuation` 一族 + tail 缓存 + 坐标解析（`resolve_source_path`）
+  + 画布适配（`fit_frames_to_canvas` / `tail_adapt`）、画布探针与坐标兜底、e2e 库源
+  Phase、对应测试（test_continuation_tail / test_tail_adapt / resolve 用例）；代码在 git
+  历史里，参考视频方案定了再接。
+- **保留与语义**：续接只认链记录 —— `continue_from` 无记录 = 显式 `continuation_missing`
+  （消息明说外部视频续接暂不支持）；画布点「续接此段」无记录 = 明说不落节点。记录路 /
+  链时钟接力 / 链全片 / 结果卡与画布入口不受影响。
+- **判据**：引擎 fast lane **1032** 全绿 + web tsc / test:js（m25 改钉「无记录明说不落
+  节点」+ 探针 / 坐标兜底不回流）/ build 全绿 + GPU 窗口 E2E **19/19**（链路径复核）。
+---
 ## 2026-12-15 · 出片页 / 画布续接链接线（continuation）+ 端对端测试脚本
 
 - **背景**：引擎侧 continuation 分钟级链已落地（记录 store、前缀钉扎、tail 兜底，

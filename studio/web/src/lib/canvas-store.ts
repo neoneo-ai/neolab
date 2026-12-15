@@ -70,6 +70,8 @@ export interface CanvasNodeMeta {
   /** continuation 链源（记录 id）：「续接此段」落出来的生成节点带着它，运行时进
    *  payload 的 continue_from（引擎解析记录、校验几何/身份/链时钟）；空 = 常规作业 */
   cont?: string;
+  /** 续接源的人话标签（产出这一段的提示词）：卡面「续接自」chip 摆它，记录 id 不上屏 */
+  contLabel?: string;
   /** 图片节点放开比例缩放（源 metadata.freeResize）：默认锁比例 */
   freeResize?: boolean;
   /** 配方名与段序号（0 基，与后端 payload 同一口径） */

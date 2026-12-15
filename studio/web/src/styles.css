@@ -900,11 +900,14 @@ body.shell-native #win-controls {
   gap: 6px;
 }
 
-/* 续接自 chip：结果卡「续接此段」带入记录 id 后才亮（带清除钮）；hidden 要压过 display:flex。
-   生成节点卡面也复用这一枚（flex:none 防在参数行里被挤缩） */
+/* 续接自 chip：结果卡「续接此段」带入后才亮（带清除钮）。摆的是人话标签
+   （这一段的提示词前缀，拿不到就「上一段」）——记录 id 是内部账不上屏。
+   deck 行里不跟素材方块拉齐（align-self 压过 stretch，chip 不长成一颗大药丸）；
+   hidden 要压过 display:flex。生成节点卡面也复用这一枚（flex:none 防在参数行里被挤缩） */
 .ns-cont-chip {
   display: flex;
   align-items: center;
+  align-self: center;
   gap: 6px;
   flex: none;
   width: fit-content;
@@ -914,6 +917,40 @@ body.shell-native #win-controls {
   color: var(--ns-accent);
   font-size: 12px;
 }
+
+/* 标签截断：chip 不许把提示词摊成一长串撑破输入卡第一行 */
+.ns-cont-chip-label {
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 一键链编排（出片页 deck）：段数输入 + 链钮；队列行的链标签 */
+.ns-chain-label { flex: none; align-self: center; font-size: 12px; opacity: 0.75; }
+.ns-chain-count {
+  flex: none;
+  width: 56px;
+  padding: 2px 6px;
+  border: 1px solid var(--ns-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+.ns-chain-go {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ns-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ns-chain-go:hover { border-color: var(--ns-accent); }
+.ns-queue-chain { flex: none; font-size: 11px; color: var(--ns-accent); }
 
 .ns-cont-chip[hidden] { display: none; }
 

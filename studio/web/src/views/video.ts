@@ -1,7 +1,8 @@
 /** 生视频页：整页舞台 + 钉在页底的聊天框输入卡（版式照原桌面端出视频页）。
  *  一句话 + 首帧（可选尾帧 / 参考素材）直接出一段视频；帧数只列 17n+5 网格上的合法值。 */
 import {
-  artifactMediaId, artifactUrl, assetUrl, EngineError, engine, openJobEvents, studio, uploadReference,
+  artifactMediaId, artifactName, artifactUrl, assetUrl, EngineError, engine, openJobEvents,
+  studio, uploadReference,
   type Manifest, type StudioTaskRow,
 } from "../engine";
 import {
@@ -100,8 +101,11 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   refAudios.el.title = t("参考音频必须伴随图 / 视频（单独一发没有视觉条件行）");
 
   /* continuation 链源（能力位 capabilities.continuation 门控；host 通用透传，零改动）：
-     入口只有结果卡「续接此段」（钮把记录 id 带进来）——前端不做手贴 id / 路径那套；
-     带入后亮一枚「续接自」chip（带清除），提交时有值才进 continue_from。 */
+     入口 = 结果卡「续接此段」（钮把记录 id 带进来）与画布视频节点（媒体坐标 / 记录 id）——
+     前端不放手填格（输入框已经够复杂，用户定案 2026-12-15）。带入后亮一枚「续接自」
+     chip（带清除），提交时有值才进 continue_from。
+     chip 上摆的是人话标签（这一段的提示词前缀，拿不到就「上一段」）——记录 id 是
+     内部账（2026-12-15 用户定案：用户不认 id），只进 continue_from，不上屏。 */
   let contSource = "";
   const contChip = el("div", { class: "ns-cont-chip" });
   const contChipLabel = el("span", { class: "ns-cont-chip-label" });
@@ -113,10 +117,14 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   contChip.appendChild(contChipLabel);
   contChip.appendChild(contChipClear);
   page.deck.append(contChip);
-  function setContSource(value: string): void {
+  function setContSource(value: string, label = ""): void {
     contSource = String(value ?? "").trim();
+    const shown = String(label ?? "").trim();
     contChipLabel.textContent = contSource
-      ? tf("续接自：{0}", contSource.length > 16 ? contSource.slice(0, 16) + "…" : contSource)
+      ? tf("续接自：{0}", shown || t("上一段"))
+      : "";
+    contChip.title = contSource
+      ? t("接着这一段的记录生成下一段；清除后回到常规作业")
       : "";
     contChip.hidden = !contSource;
   }
@@ -124,10 +132,11 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
 
   /** 结果卡「续接此段」：把这一段的记录 id 自动带进续接源。现拿的 id 优先；恢复卡
    *  只有作业 id —— 补查一发全快照（引擎重启作业没了 = 明说不可得，不装带上了）。
-   *  当前家族没续接能力位先说破（引擎侧也会显式拒，界面不替它装成功）。 */
+   *  当前家族没续接能力位先说破（引擎侧也会显式拒，界面不替它装成功）。
+   *  cont.label = 这一段的提示词（chip 上人话标签的来源，可空）。 */
   /** 链全片 = 一等产物（独立结果卡，`.chain.mp4` 按文件名认）；段卡上不再做切换钮。 */
 
-  async function fillContFrom(cont: { id?: string; jobId?: string }): Promise<void> {
+  async function fillContFrom(cont: { id?: string; jobId?: string; label?: string }): Promise<void> {
     const caps = manifest.families[model.family()]?.capabilities || {};
     if (caps.continuation !== true) {
       toast(t("当前家族不支持续接链（能力位 capabilities.continuation）"));
@@ -140,8 +149,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       toast(t("记录 id 已不可得（引擎重启或记录被逐出），续不上这一段"));
       return;
     }
-    setContSource(source);
-    toast(tf("已带入记录 id：{0}", source));
+    setContSource(source, String(cont.label ?? ""));
+    toast(t("已带上这一段的续接源，接着生成下一段"));
   }
 
   /* 参数四枚（模型家族 / 尺寸 / 时长 / 参数）与参数面板是生图页与画布生成节点同一件
@@ -373,6 +382,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
 
   let jobId: string | null = null;
   let stop: (() => void) | null = null;
+  /** 这一发提交时的提示词：活卡「续接此段」的人话标签来源（记录 id 不上屏）。 */
+  let lastSubmitPrompt = "";
   /** 结果区现在的档（新在前）+ 名字 → 卡节点：滚动档收卡、删掉这段收卡都认这一张表 */
   let batches: ResultBatch[] = [];
   const nodes = new Map<string, HTMLElement>();
@@ -401,9 +412,10 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   const syncPlace = (): void => { placeBtn.disabled = !(batches[0]?.names.length); };
 
   /** 一段成片卡（出片也会交回抽出来的帧图，卡种按名字认）：动作 + 档的收口在这一处。
-   *  出处两枚只铺在成片卡上 —— 抽出来的帧图是引擎中间产物，没内嵌过 request。
-   *  cont：续接源（现拿的记录 id，或恢复卡只有作业 id 待点按补查）——只给成片卡铺「续接此段」。 */
-  const clipNode = (name: string, meta: string, cont?: { id?: string; jobId?: string }): HTMLElement => {
+    *  出处两枚只铺在成片卡上 —— 抽出来的帧图是引擎中间产物，没内嵌过 request。
+    *  cont：续接源（现拿的记录 id，或恢复卡只有作业 id 待点按补查；label = 这一段的
+    *  提示词，chip 上人话标签的来源）——只给成片卡铺「续接此段」。 */
+  const clipNode = (name: string, meta: string, cont?: { id?: string; jobId?: string; label?: string }): HTMLElement => {
     const isVideo = handoffKindOf(name) === "video";
     // 链全片卡：续接作业写侧按链序拼的 <stem>.chain.mp4 是一等产物（独立结果卡，
     // 不在段卡上切换播放——用户定案：新生成一个结果更直观）；文件没内嵌 request，
@@ -411,7 +423,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     const isChain = /\.chain\.mp4$/i.test(name);
     const node = resultCard({
       kind: isVideo ? "video" : "image",
-      name, url: artifactUrl(name), meta: isChain ? t("拼接全片") : meta,
+      name: artifactName(name), url: artifactUrl(name), meta: isChain ? t("拼接全片") : meta,
       onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: handoffKindOf(name), hero: true }]),
       // 复用参数：这一段内嵌的 request 钉回面板（素材位/锚点回填得动，回不了的 toast 说破）
       ...(isVideo ? {
@@ -451,8 +463,12 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     return node;
   };
 
-  /** 铺一发进结果区：先进档（过档交回被摘掉的最旧那一发），再补卡、收卡 */
-  const showBatch = (names: string[], meta: string, cont?: { id?: string; jobId?: string }): void => {
+  /** 铺一发进结果区：先进档（过档交回被摘掉的最旧那一发），再补卡、收卡。
+   *  产物名一律归一到素材坐标（`output/<相对名>`，幂等）：活快照的绝对路径与
+   *  任务行的相对名曾各摆一张卡（同一发成片双卡、标题还是绝对路径）——归一后
+   *  两条入口同键去重，标题另取 basename 保持干净。 */
+  const showBatch = (namesIn: string[], meta: string, cont?: { id?: string; jobId?: string; label?: string }): void => {
+    const names = namesIn.map(artifactMediaId);
     const batch: ResultBatch = { meta, names };
     if (cont?.jobId) batch.jobId = cont.jobId;
     const res = pushBatch(batches, batch);
@@ -475,18 +491,35 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
    *  记录 store（`/engine/continuation/record`）：查得到记录 id 才铺按钮；查不到
    *  （记录没写过 / 已逐出 / 引擎没起）不摆死按钮让用户去点一次（2026-12-15 定案）。
    *  不问作业快照：引擎重启快照就没了，记录却还在盘上 —— 问 store 才问得对。 */
-  async function resolveContIds(batches: ResultBatch[]): Promise<Map<string, string>> {
+  /** 历史行 → job_id → 提示词（恢复卡「续接此段」chip 上人话标签的来源；
+   *  记录 id 照旧问 store —— 提示词只是标签，问不到就回落「上一段」）。 */
+  function promptMapOf(rows: StudioTaskRow[]): Map<string, string> {
     const map = new Map<string, string>();
-    await Promise.allSettled(batches.filter((b) => b.jobId).map(async (b) => {
+    for (const r of rows) {
+      const req = (r.request ?? {}) as Record<string, unknown>;
+      const p = typeof req.prompt === "string" ? req.prompt.trim() : "";
+      if (p) map.set(String(r.job_id ?? ""), p);
+    }
+    return map;
+  }
+
+  /** 恢复 / 补卡的「续接此段」预解析：逐批发问引擎记录 store
+   *  （`/engine/continuation/record`）：查得到记录 id 才铺按钮；查不到
+   *  （记录没写过 / 已逐出 / 引擎没起）不摆死按钮让用户去点一次（2026-12-15 定案）。
+   *  不问作业快照：引擎重启快照就没了，记录却还在盘上 —— 问 store 才问得对。
+   *  两条口径（2026-12-15 用户指正）：问的是**根内相对名**（`artifactName` 去根前缀——
+   *  媒体坐标 `output/<名>` 直接塞进去引擎会拼成 `out_root/output/<名>` 查不到，按钮全丢）；
+   *  回执按批发（下标对位），**不依赖 jobId**（历史行缺 job_id 也照问照铺）。 */
+  async function resolveContIds(batches: ResultBatch[]): Promise<(string | undefined)[]> {
+    return Promise.all(batches.map(async (b) => {
       const name = b.names.find((n) => /\.mp4$/i.test(n));
-      if (!name) return;
+      if (!name) return undefined;
       try {
-        const res = await engine.continuationRecord(name);
+        const res = await engine.continuationRecord(artifactName(name));
         const id = String(res?.record_id ?? "");
-        if (id) map.set(b.jobId as string, id);
+        return id || undefined;
       } catch { /* 引擎没起 / 名字越界：这一批不铺续接钮 */ }
     }));
-    return map;
   }
 
   async function restoreResults(): Promise<void> {
@@ -497,17 +530,21 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       return;
     }
     if (liveStarted) return;
-    const restored = restoreBatches(rows, "video", RESULT_BATCH_LIMIT);
+    const restored = restoreBatches(rows, "video", RESULT_BATCH_LIMIT)
+      .map((b) => ({ ...b, names: b.names.map(artifactMediaId) }));
     if (!restored.length) return;
     batches = restored;
-    const contMap = await resolveContIds(restored);
+    const contIds = await resolveContIds(restored);
+    const prompts = promptMapOf(rows);
     // 卡永远插在最上沿：从最旧那一发铺起，最新那一发才停在结果条底下
-    for (const batch of [...restored].reverse()) {
-      const contId = batch.jobId ? contMap.get(batch.jobId) : undefined;
+    for (let i = restored.length - 1; i >= 0; i -= 1) {
+      const batch = restored[i];
+      const contId = contIds[i];
+      const label = batch.jobId ? prompts.get(batch.jobId) ?? "" : "";
       for (const name of batch.names) {
         if (nodes.has(name)) continue;
         page.addResult(clipNode(name, batch.meta,
-          contId ? { id: contId, jobId: batch.jobId } : undefined));
+          contId ? { id: contId, jobId: batch.jobId, label } : undefined));
       }
     }
     syncPlace();
@@ -529,14 +566,18 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       return;
     }
     let added = 0;
-    const fresh = restoreBatches(rows, "video", RESULT_BATCH_LIMIT);
-    const contMap = await resolveContIds(fresh);
-    for (const batch of [...fresh].reverse()) {
-      const contId = batch.jobId ? contMap.get(batch.jobId) : undefined;
+    const fresh = restoreBatches(rows, "video", RESULT_BATCH_LIMIT)
+      .map((b) => ({ ...b, names: b.names.map(artifactMediaId) }));
+    const contIds = await resolveContIds(fresh);
+    const prompts = promptMapOf(rows);
+    for (let i = fresh.length - 1; i >= 0; i -= 1) {
+      const batch = fresh[i];
+      const contId = contIds[i];
+      const label = batch.jobId ? prompts.get(batch.jobId) ?? "" : "";
       for (const name of batch.names) {
         if (nodes.has(name)) continue;
         page.addResult(clipNode(name, batch.meta,
-          contId ? { id: contId, jobId: batch.jobId } : undefined));
+          contId ? { id: contId, jobId: batch.jobId, label } : undefined));
         added += 1;
       }
     }
@@ -653,9 +694,10 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       return;
     }
     // continuation 记录 id（有才有）：结果卡铺「续接此段」钮，一键把记录 id 带进「续接自」
+    // （chip 上人话标签 = 这一发提交时的提示词；记录 id 只进 continue_from，不上屏）。
     const snapMetrics = (snap.metrics ?? null) as Record<string, unknown> | null;
     const rec = snapMetrics?.continuation_record as { id?: string } | null | undefined;
-    const cont = rec?.id ? { id: String(rec.id), jobId: id } : undefined;
+    const cont = rec?.id ? { id: String(rec.id), jobId: id, label: lastSubmitPrompt } : undefined;
     // 卡面链标记：续接段号 + 走的路（record / tail）——恢复卡没 metrics，链标记由
     // job-stream 的 batchOfRow 从历史行 request 补（只有「续接 ←源」一枚）。
     const contDec = (((snapMetrics?.decode_meta ?? {}) as Record<string, unknown>).continuation) as
@@ -728,52 +770,77 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     showBatch(names, meta);
   }
 
-  async function submit(): Promise<void> {
-    const mode = modeChip.select.value;
-    const first = firstSlot.el.hidden ? "" : (firstSlot.items[0]?.path ?? "");
-    const last = lastSlot.el.hidden ? "" : (lastSlot.items[0]?.path ?? "");
-    const imgs = refImages.el.hidden ? [] : refImages.items.map((it) => it.path);
-    const vids = refVideos.el.hidden ? [] : refVideos.items.map((it) => it.path);
-    const auds = refAudios.el.hidden ? [] : refAudios.items.map((it) => it.path);
+  function slotState() {
+    return {
+      mode: modeChip.select.value,
+      first: firstSlot.el.hidden ? "" : (firstSlot.items[0]?.path ?? ""),
+      last: lastSlot.el.hidden ? "" : (lastSlot.items[0]?.path ?? ""),
+      imgs: refImages.el.hidden ? [] : refImages.items.map((it) => it.path),
+      vids: refVideos.el.hidden ? [] : refVideos.items.map((it) => it.path),
+      auds: refAudios.el.hidden ? [] : refAudios.items.map((it) => it.path),
+    };
+  }
+
+  /** 拼 inhouse payload（模式必填素材校验在内；null = 已显式拒拦）。单发与链编排共用。 */
+  function buildInhousePayload(slots: ReturnType<typeof slotState>):
+    { payload: Record<string, unknown>; meta: string } | null {
+    const { mode, first, last, imgs, vids, auds } = slots;
     // 模式必填的素材先在前端拦住：内核按资产推模式，缺锚点会推成 t2va、纯音频参考是显式拒的
     if (mode === "fl2va" && !first && !last) {
       page.setStatus(t("首尾帧模式至少要填首帧或尾帧"));
-      return;
+      return null;
     }
     if (mode === "ref2va" && !imgs.length && !vids.length && !auds.length) {
       page.setStatus(t("全参考模式至少要有一发图 / 视频参考"));
-      return;
+      return null;
     }
     if (auds.length && !imgs.length && !vids.length) {
       page.setStatus(t("参考音频必须与图 / 视频同发（内核拒纯音频参考）"));
-      return;
+      return null;
     }
     // 蒸馏 adapter 只训了文本/首尾帧条件面：全参考是引擎显式拒的（validate_request），
     // 模式档已把 ref2va 收掉，这里再拦一道（竞态下模式档可能还停在 ref2va）
     if (model.models().adapter && mode === "ref2va") {
       page.setStatus(t("加速 adapter 不支持全参考模式：去掉 adapter 或换文生视频 / 首尾帧"));
-      return;
+      return null;
     }
+    // 参数那几键由共用胶囊出（composer.genParamChips）：帧数取时长 chip 的现值，隐藏的落点不进请求
+    const payload: Record<string, unknown> = {
+      prompt: page.prompt.value,
+      ...chips.payload(),
+      first_frame: first,
+      last_frame: last,
+      ref_images: imgs,
+      ref_videos: vids,
+      ref_audios: auds,
+    };
+    // continuation 链源：结果卡「续接此段」带进来的记录 id；没有就不进请求（= 常规作业）
+    if (contSource) payload.continue_from = contSource;
+    return { payload, meta: metaText() };
+  }
+
+  /** inhouse 提交收口：提交 + 订进度（单发与链编排同一条路），返回作业 id。 */
+  async function launchInhouse(payload: Record<string, unknown>, meta: string): Promise<string> {
+    lastSubmitPrompt = String(payload.prompt ?? "").trim();
+    const job = await engine.submitVideo(payload, "video");
+    track(String(job.id ?? ""), meta);
+    return String(job.id ?? "");
+  }
+
+  async function submit(): Promise<void> {
+    const slots = slotState();
+    const { first, last, imgs, vids, auds } = slots;
+    const built = buildInhousePayload(slots);
+    if (!built) return;   // 模式必填素材校验已在 buildInhousePayload 里显式拒拦
     const provider = chips.model.provider();
-    const meta = provider === "inhouse" ? metaText() : tf("外部 · {0} · {1}", provider, modeChip.select.value);
+    const meta = provider === "inhouse"
+      ? built.meta
+      : tf("外部 · {0} · {1}", provider, modeChip.select.value);
     if (provider === "inhouse") {
-      // 参数那几键由共用胶囊出（composer.genParamChips）：帧数取时长 chip 的现值，隐藏的落点不进请求
-      const payload: Record<string, unknown> = {
-        prompt: page.prompt.value,
-        ...chips.payload(),
-        first_frame: first,
-        last_frame: last,
-        ref_images: imgs,
-        ref_videos: vids,
-        ref_audios: auds,
-      };
-      // continuation 链源：结果卡「续接此段」带进来的记录 id；没有就不进请求（= 常规作业）
-      if (contSource) payload.continue_from = contSource;
       // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
       flushGenMemory("video", chips.values());
       try {
-        const job = await engine.submitVideo(payload, "video");
-        track(job.id, meta);
+        await launchInhouse(built.payload, built.meta);
       } catch (exc) {
         // 引擎错误码原样上屏，不翻译成「生成失败」。
         page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));

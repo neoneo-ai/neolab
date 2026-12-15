@@ -27,7 +27,7 @@ import {
   EMPTY_JOB_FILTER, filterJobs, formatElapsed, isTerminal, jobElapsedMs, jobEmptyText,
   jobFamilyLabel, jobKindLabel, jobPollMs, jobProgress, jobPromptOf, jobStatusLabel, jobStatusChips,
   jobSummaryText, memFreedText, memItemText, memLevelClass, queueEntryVisible, seedJobs,
-  vramFreeText, type JobFilter,
+  vramFreeText, chainIdOf, chainTagOf, type JobFilter,
 } from "./tasks-view";
 
 const THUMB_W = 96;
@@ -352,6 +352,14 @@ export function initQueuePanel(opts: {
     bar.hidden = !(job.status === "running" && job.steps > 0);
 
     const meta = [el("span", { class: "ns-queue-time", text: clockOf(job.created), attrs: { title: t("提交时间") } })];
+    // 链归属（一键链编排的 chain_id）：行上亮链标签，同链各段一眼认得出
+    const chainTag = chainTagOf(job);
+    if (chainTag) {
+      meta.push(el("span", {
+        class: "ns-queue-chain", text: chainTag,
+        attrs: { title: tf("链 {0}", chainIdOf(job)) },
+      }));
+    }
     if (job.status !== "queued") {
       // 耗时要有「开始」才算得出：外部腿的 comfyui 作业没有开始时刻（实例不广播执行消息），
       // 0 ms 是编出来的数 —— 没有开始就摆破折号，不拿进队时间冒充。

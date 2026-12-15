@@ -212,7 +212,19 @@ export function jobPollMs(auto: boolean): number {
 export function jobCardTitle(job: JobSnapshot, caps: Caps | null): string {
   const kind = jobKindLabel(job.kind);
   const family = jobFamilyLabel(job.family, caps);
-  return family ? `${kind} · ${family}` : kind;
+  const base = family ? `${kind} · ${family}` : kind;
+  const chain = chainTagOf(job);
+  return chain ? `${base} · ${chain}` : base;
+}
+
+/** 链标识（一键链编排的 request.chain_id）：任务中心 / 队列卡据此显示链归属。 */
+export function chainIdOf(job: JobSnapshot): string {
+  return String(((job.request ?? {}) as Record<string, unknown>).chain_id ?? "");
+}
+
+export function chainTagOf(job: JobSnapshot): string {
+  const id = chainIdOf(job);
+  return id ? tf("链·{0}", id.length > 8 ? id.slice(-8) : id) : "";
 }
 
 /* ---------------- M16 · 持久历史（`/studio/tasks` 的行 → 面板的行） ---------------- */

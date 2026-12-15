@@ -56,6 +56,13 @@ interface ChipEntry {
 
 export interface GenCtl extends NodeHooks {
   run(node: CanvasNode): void;
+  /** 链编排入口：可等待版 run（ov 覆写 payload：chain_id / out_prefix 等，不改节点 meta） */
+  runNode(node: CanvasNode, ov?: Record<string, unknown>): Promise<void>;
+  /** 这一发在跑的作业 id（终态后清空：链编排要在终态前取走） */
+  jobIdOf(node: CanvasNode): string;
+  /** 节点胶囊参数的现值拷贝（链编排复制给后续段做预填）；没建过控件回 null */
+  valuesOf(node: CanvasNode): Record<string, unknown> | null;
+  promptOf(node: CanvasNode): string;
   stop(nodeId: string): void;
   stopAll(): void;
   /** 闸门：离线 / 这一链没有可用家族时说清缺哪一项 */
@@ -173,19 +180,22 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         kept.chips.chips.size,
         ...(kept.chips.chips.duration ? [kept.chips.chips.duration] : []),
         kept.chips.chips.param,
-        ...(contId ? [contChipEl(node, contId)] : []),
+        ...(contId ? [contChipEl(node)] : []),
         ...tail,
       ]),
     ])];
   }
 
-  /** 生成节点卡面的「续接自」chip：续接源前缀 + 清除钮（清了回到常规作业）。 */
-  function contChipEl(node: CanvasNode, contId: string): HTMLElement {
+  /** 生成节点卡面的「续接自」chip：人话标签（续接源提示词前缀，拿不到就「上一段」）
+   *  + 清除钮（清了回到常规作业）。记录 id 是内部账，不上屏。 */
+  function contChipEl(node: CanvasNode): HTMLElement {
     const chip = el("span", { class: "ns-cont-chip ns-canvas-gen-cont" });
+    const label = metaStr(node, "contLabel").trim() || metaStr(node, "prompt").trim() || t("上一段");
     chip.appendChild(el("span", {
       class: "ns-cont-chip-label",
-      text: tf("续接自：{0}", contId.length > 12 ? contId.slice(0, 12) + "…" : contId),
+      text: tf("续接自：{0}", label.length > 12 ? label.slice(0, 12) + "…" : label),
     }));
+    chip.title = t("接着这一段的记录生成下一段；清除后回到常规作业");
     chip.appendChild(el("button", {
       class: "ns-cont-chip-x",
       attrs: { type: "button", title: t("清除续接"), "aria-label": t("清除续接") },
@@ -476,7 +486,7 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     st.stop = () => clearInterval(timer);
   }
 
-  async function run(node: CanvasNode): Promise<void> {
+  async function run(node: CanvasNode, ov?: Record<string, unknown>): Promise<void> {
     const kind = runKind(node);
     if (!kind) return;
     const note = gateNote(node);
@@ -549,6 +559,8 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
       // 编辑链：连过来的第一张是要被改的那一张，后面的依次进参考（与绘画页编辑面板同一口径）
       payload.refs = images;
     }
+    // 链编排覆写（chain_id / out_prefix 等由调用方给，不改节点 meta）
+    if (ov) Object.assign(payload, ov);
     if (skipped) ctx.setStatus(tf("已跳过 {0} 张停用节点", skipped));
     try {
       const job = kind === "video" ? await engine.submitVideo(payload) : await engine.submitImage(payload);
@@ -590,6 +602,13 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
       const st = runs.get(node.id);
       return st ? { status: st.status, done: st.done, total: st.total, error: st.error } : null;
     },
+    runNode: (node, ov) => run(node, ov),
+    jobIdOf: (node) => String(runs.get(node.id)?.jobId ?? ""),
+    valuesOf: (node) => {
+      const kept = chipCache.get(node.id);
+      return kept ? { ...kept.chips.values() } : null;
+    },
+    promptOf: (node) => inputs(node).prompt,
     genControls: controls,
     genModel: model,
     run: (node) => { void run(node); },

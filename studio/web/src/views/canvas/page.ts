@@ -20,8 +20,8 @@ import { openPresetPicker } from "../../lib/preset-picker";
 import {
   ADD_GROUPS, ADD_MENU, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, assetBaseName,
   createCanvasNode, createHistory, duplicateNodes, emptyCanvasState, faceFor, fitImageSize, heroOf,
-  isDisabled, limitIssue, nodePath, readCanvas, resolveAssetId, resolveDiskPath, serializeCanvas,
-  snapshotCanvas,
+  isDisabled, limitIssue, metaStr, nodePath, readCanvas, resolveAssetId, resolveDiskPath,
+  serializeCanvas, snapshotCanvas,
 } from "../../lib/canvas-store";
 import {
   addConnection, fitViewport, gridGeometry, moveNodes, placeGrid, removeNodes,
@@ -155,6 +155,23 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
 
   const barGroup = (...kids: HTMLElement[]) => el("span", { class: "ns-canvas-bar-group" }, kids);
   const barSep = () => el("span", { class: "ns-canvas-bar-sep" });
+  /* 一键链编排（D8 限制住调用方）：选中一台视频生成节点当链头，串行提交 N 段 ——
+     每段 continue_from = 上一段记录 id、chain_id 全链共用、out_prefix 带段号后缀防互覆；
+     每段落一台新生成节点，链在画布上 visibly 生长。 */
+  let chaining = false;
+  const chainCount = el("input", {
+    class: "ns-chain-count",
+    attrs: {
+      type: "number", min: "1", max: "8", step: "1", value: "3",
+      title: t("链段数（1-8；<10s 段 ≤4 段）"),
+    },
+  }) as HTMLInputElement;
+  const chainGo = el("button", {
+    class: "ns-chain-go",
+    attrs: { type: "button", title: t("一键链：串行提交 N 段，每段续接上一段记录") },
+    text: t("一键链"),
+    on: { click: () => void runChain(Number(chainCount.value) || 1) },
+  });
   const bar = el("div", { class: "ns-canvas-bar" }, [
     // 三组：画布本身 / 加节点与撤销重做 / 视图。整条不换行，窗口不够宽就在条内横向滚（参考端同口径）
     barGroup(projectBtn, projectPanel),
@@ -162,6 +179,8 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     barGroup(addBtn, addMenu, barSep(),
       mkTool(`${t("撤销")}（Ctrl+Z）`, "undo", () => undo()),
       mkTool(`${t("重做")}（Ctrl+Shift+Z）`, "redo", () => redo())),
+    barSep(),
+    barGroup(el("span", { class: "ns-chain-label", text: t("链段数") }), chainCount, chainGo),
     el("span", { class: "ns-canvas-bar-gap" }),
     // 缩放只留「适应内容」这一发：缩放本身走滚轮（interactions.ts 的锚点缩放，指针那一格不漂），
     // 条上不再铺 1:1 / 缩小 / 放大 / 比例那一排（2026-11-27 用户实测「缩放仅保留一自适应就行」）。
@@ -395,28 +414,40 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     const mediaId = provenanceIdOf(node);
     if (!mediaId) { toast(t("这一节点还没落着文件")); return; }
     try {
+      // 1) 记录 store：盘上有记录走记录路（接缝质量上限，引擎重启不影响）；查不到
+      //    （不是自己生成的 / 已逐出）= 外部视频续接暂不支持（尾帧兜底已撤——衔接性
+      //    不足，待参考视频生成方案），明说不落节点。
+      let cont = "";
+      try {
+        const res = await engine.continuationRecord(mediaId.split("/").pop() || mediaId);
+        cont = String(res?.record_id ?? "");
+      } catch { /* 引擎没起：当没记录，下面明说 */ }
+      if (!cont) {
+        toast(t("这段视频没有链上记录：外部视频续接暂不支持，只续链上记录"));
+        return;
+      }
+      // 2) 任务行：有行就预填生成节点参数（家族 / 画布 / 帧率 = 产出这一段的作业）。
       const rows = (await studio.tasks(64)).rows ?? [];
       const base = mediaId.split("/").pop() || "";
       const row = rows.find((r) => Array.isArray(r.artifacts)
         && r.artifacts.some((a) => String(a) === mediaId || String(a).split("/").pop() === base));
-      const jobId = row ? String(row.job_id ?? "") : "";
-      const id = jobId ? await continuationRecordId(jobId) : "";
-      if (!id) {
-        toast(t("这一段没有续接记录（引擎重启、老作业或非续接家族），续不上"));
-        return;
-      }
       const req = (row && row.request && typeof row.request === "object" ? row.request : {}) as Record<string, unknown>;
       const num = (key: string): number => (Number.isFinite(Number(req[key])) ? Number(req[key]) : 0);
       const fam = String(row?.family ?? "");
       const params: Record<string, unknown> = {};
       if (fam) params.family = fam;
-      if (num("width") >= 64) params.width = num("width");
-      if (num("height") >= 64) params.height = num("height");
+      let width = num("width");
+      let height = num("height");
+      if (width >= 64) params.width = width;
+      if (height >= 64) params.height = height;
       if (num("fps") >= 1) params.fps = num("fps");
-      const meta: CanvasNodeMeta = { kind: "video", cont: id, params };
+      // 续接源的人话标签（产出这一段的提示词）：卡面 chip 摆它，记录 id 不上屏
+      const contLabel = typeof req.prompt === "string" ? req.prompt.trim() : "";
+      const meta: CanvasNodeMeta = { kind: "video", cont, params };
+      if (contLabel) meta.contLabel = contLabel;
       if (fam) meta.family = fam;
-      if (num("width") >= 64) meta.width = num("width");
-      if (num("height") >= 64) meta.height = num("height");
+      if (width >= 64) meta.width = width;
+      if (height >= 64) meta.height = height;
       addNode("gen", { x: node.position.x + node.width + 48, y: node.position.y }, meta);
       toast(t("已落一台续接生成节点，按运行钮就地生成这一段"));
     } catch (exc) {
@@ -424,13 +455,84 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     }
   }
 
-  async function continuationRecordId(jobId: string): Promise<string> {
+  /** 一键链：选中的视频生成节点当链头，串行 N 段。每段走 gen ctl 同一条运行路（跟踪 /
+   *  结果写回下游全照旧）+ chain_id / out_prefix 覆写；段成功后取记录 id 写进下一段
+   *  节点的 cont；任一段失败 / 无记录 = 停链明说。D8 限制住调用方：≤8 段；<10s 段 ≤4 段。 */
+  async function runChain(n: number): Promise<void> {
+    if (chaining) { toast(t("已有一条链在跑")); return; }
+    const sel = [...selection];
+    const head = sel.length === 1 ? state.nodes.find((x) => x.id === sel[0]) : undefined;
+    if (!head || head.type !== "gen" || metaStr(head, "kind") !== "video") {
+      toast(t("选中一台视频生成节点作链头"));
+      return;
+    }
+    const values = gen.valuesOf(head);
+    if (!values) { toast(t("链头生成节点还没出过胶囊参数")); return; }
+    const frames = Number(values.frames ?? 0);
+    const fps = Number(values.fps ?? 24) || 24;
+    const seconds = frames / fps;
+    if (!(n >= 1 && n <= 8) || (seconds < 10 && n > 4)) {
+      setStatus(t("链限制：≤8 段；<10s 段 ≤4 段（D8）"));
+      return;
+    }
+    chaining = true;
+    const chainId = `c${Date.now().toString(36)}`;
+    const prompt = gen.promptOf(head);
+    let cont = metaStr(head, "cont");
     try {
-      const job = await engine.job(jobId) as unknown as { metrics?: Record<string, unknown> };
-      const rec = (job.metrics ?? {}).continuation_record as { id?: string } | null | undefined;
-      return String(rec?.id ?? "");
-    } catch {
-      return "";   // 引擎重启 / 作业不在了：当「没有记录」，调用方明说
+      let node: CanvasNode | null = head;
+      for (let i = 1; i <= n; i += 1) {
+        if (i > 1) {
+          const prev = node;
+          if (!prev) break;
+          node = addNode("gen", {
+            x: prev.position.x + prev.width + 64, y: prev.position.y,
+          }, {
+            kind: "video",
+            family: String(values.family ?? ""),
+            params: { ...values },
+            prompt,
+            cont,
+          });
+        }
+        if (!node) break;   // 节点到上限 / 建不出来：停链（状态行已说话）
+        setStatus(tf("链第 {0}/{1} 段排队…", i, n));
+        await gen.runNode(node, { chain_id: chainId, out_prefix: `${chainId}_s${i}` });
+        const jobId = gen.jobIdOf(node);
+        if (!jobId) {
+          setStatus(tf("链第 {0} 段没起来：{1}", i,
+            gen.genState(node)?.error ?? t("看节点上的提示")));
+          return;
+        }
+        const job = await waitForSettleCanvas(jobId);
+        if (!job || String(job.status ?? "") !== "succeeded") {
+          setStatus(tf("链第 {0} 段没成功：{1}", i,
+            String(job?.error ?? job?.code ?? t("链停了"))));
+          return;
+        }
+        const rec = ((job.metrics ?? {}) as Record<string, unknown>)
+          .continuation_record as { id?: string } | null;
+        cont = String(rec?.id ?? "");
+        if (i < n && !cont) { toast(tf("链第 {0} 段没有记录，链断", i)); return; }
+        setStatus(tf("链第 {0}/{1} 段完成", i, n));
+      }
+      toast(tf("链完成：{0} 段；全片 = 末段链全片卡", n));
+    } finally {
+      chaining = false;
+    }
+  }
+
+  /** 等作业到终态（链编排串行闸）：2s 轮询 engine.job，超一小时回 null。 */
+  async function waitForSettleCanvas(jobId: string): Promise<Record<string, unknown> | null> {
+    const t0 = Date.now();
+    for (;;) {
+      if (Date.now() - t0 > 3_600_000) return null;
+      try {
+        const job = await engine.job(jobId) as unknown as Record<string, unknown>;
+        const st = String(job.status ?? "");
+        if (st === "succeeded" || st === "failed" || st === "cancelled") return job;
+      } catch { /* 引擎忙 / 瞬断：继续等 */ }
+      await new Promise((r) => setTimeout(r, 2000));
     }
   }
 

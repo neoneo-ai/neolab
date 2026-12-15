@@ -64,6 +64,15 @@ def test_request_round_trip():
                       "attn", "check_determinism"}
 
 
+def test_video_request_chain_fields_round_trip():
+    r = VideoRequest(prompt="x", continue_from="e" * 64, chain_id="cxyz123")
+    d = r.to_dict()
+    assert VideoRequest.from_dict(d) == r
+    assert d["chain_id"] == "cxyz123" and d["continue_from"] == "e" * 64
+    # 空默认 = 常规作业（链字段在但不进语义）
+    assert VideoRequest.from_dict({"prompt": "x"}).chain_id == ""
+
+
 def test_unknown_field_and_empty_prompt():
     with pytest.raises(EngineError) as exc:
         GenerateRequest.from_dict({"prompt": "x", "foo": 1})
