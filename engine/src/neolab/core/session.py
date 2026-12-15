@@ -44,6 +44,14 @@ STREAM_BLOCK = "block_stream"
 # OOM，偏大→中卡无谓降档变慢。判据偏保守（宁可早流式：流式只慢不 OOM，反之家 OOM）。
 STREAM_MARGIN_MIB = 3072
 
+# 宿主 RAM 底线（plan §9 Phase 2 / D4，借 FreeVideo host_margin = max(4 GiB, 5%×总量)）：
+# 模型装载期物化进宿主 RAM（pageable 副本 + pin），系统/别家进程不能被挤出去。
+#   · advisory（紧）：可用物理 ≥ 模型字节但 < 模型字节 + 底线 → 只落账不拒（会溢页/变慢）；
+#   · 硬底（D4）：可用物理 < 模型字节 = pageable 也放不下 → `host_ram_insufficient` 显式失败，
+#     不静默 OOM（pin 超预算退 pageable 是 Phase 1 的优雅降级；连 pageable 都放不下才显式失败）。
+HOST_FLOOR_MIN_MIB = 4096
+HOST_FLOOR_PCT = 0.05
+
 # 条件缓存上限（条）：家族声明 `condition_cache_key` 钩子才启用（z_image 实测命中省 ~0.77 s/发
 # 的 TE 升回/编码/安置整段）。条目住宿主内存（MB 级），LRU 逐出最旧；换模型集 / 整卸即清空。
 COND_CACHE_CAP = 4
@@ -254,8 +262,12 @@ class EngineSession:
             mode = self._decide_stream_mode(role, path, tier, margin)
             rec = self.info.get("stream_decisions", {}).get(role, {})
             est, usable = rec.get("est_mib"), rec.get("usable_mib")
+            # 宿主 RAM 准入预览（enforce=False：只给 advisory/硬底判断，绝不抬错——plan 是预览）
+            host = self._host_ram_check(est, role, enforce=False)
             entry = {"margin_mib": margin, "mode": mode, "source": rec.get("source"),
                      "est_resident_mib": est, "usable_mib": usable}
+            if host:
+                entry["host_ram"] = host
             if mode == STREAM_BLOCK:
                 # 流式档的 partial 预算（K 的装载期输入；K 本身住家族控制器）
                 entry["partial_budget_mib"] = self._residency_budget_mib(spec, options, role)
@@ -453,6 +465,64 @@ class EngineSession:
         margin = self._role_margin_mib(spec, options, role)
         return max(0, self.probe_vram()["usable_mib"] - margin)
 
+    def _host_ram_snapshot(self):
+        """宿主内存读数（物理空闲 / commit 空闲 / 总物理，MiB）——复用 `read_pin_limits`
+        （与 pin 预算同源；nonlocal 顺带读到但此处不用）。读不到 = None（不阻断，同 pin 口径：
+        读数缺失不是拒绝的理由）。"""
+        try:
+            from neolab.core.vram_telemetry import read_pin_limits
+            lim = read_pin_limits()
+            return {"physical_free_mib": lim.physical_free_mib,
+                    "commit_free_mib": lim.commit_free_mib,
+                    "total_physical_mib": lim.total_physical_mib}
+        except Exception:                      # noqa: BLE001 - 宿主读数尽力而为，读不到不拦
+            return None
+
+    def _host_ram_check(self, est_mib, role, enforce=False):
+        """宿主 RAM 准入（plan §9 Phase 2 / D4）：模型 pageable 副本 + 系统底线 vs 可用物理。
+
+        判据（`est_mib` = 该角色常驻字节，与流式判定同源 `estimate_resident_bytes`）：
+          · 硬底：可用物理 < est_mib = pageable 也放不下 → `host_ram_insufficient` 显式失败
+            （D4「不静默 OOM」；enforce=False 的预览路径不抬，只落 advisory）。
+          · advisory（紧）：est_mib ≤ 可用物理 < est_mib + 底线 → 模型放得下但挤系统余量
+            （会溢页/变慢），落 `stream_decisions[role]` + 策略行，不拒。
+        判据输入落 `stream_decisions[role]`（host_physical_free_mib / host_floor_mib /
+        host_headroom_mib / host_tight），与流式判据同账（plan「判据与输入落 stream_decisions」）。
+        """
+        snap = self._host_ram_snapshot()
+        if snap is None or snap.get("physical_free_mib") is None or est_mib is None:
+            return None                          # 宿主/体积读不到 = 不阻断
+        phys = int(snap["physical_free_mib"])
+        total = int(snap.get("total_physical_mib") or 0)
+        floor = max(HOST_FLOOR_MIN_MIB, int(HOST_FLOOR_PCT * total)) if total else HOST_FLOOR_MIN_MIB
+        est_mib = int(est_mib)
+        headroom = phys - est_mib
+        fail = phys < est_mib
+        tight = headroom < floor
+        rec = self.info.setdefault("stream_decisions", {}).get(role)
+        if rec is not None:
+            rec.update({"host_physical_free_mib": phys, "host_floor_mib": floor,
+                        "host_headroom_mib": headroom, "host_tight": tight, "host_fail": fail})
+        if fail:
+            if self.perf is not None:
+                self.perf.strategy("host_ram", role=role, physical_free_mib=phys,
+                                   est_mib=est_mib, floor_mib=floor, headroom_mib=headroom,
+                                   fail=True)
+            if enforce:
+                raise EngineError(
+                    "host_ram_insufficient",
+                    f"宿主物理内存不足：{role} pageable 常驻需 ~{est_mib} MiB，当前仅 {phys} MiB "
+                    f"可用（总 {total or '?'} MiB / 底线 {floor} MiB）。D4 硬底：不静默 OOM——"
+                    f"先释放宿主内存（关大进程 / 等 Strata 还 RAM），或改走盘直读档（D3，缓议）。",
+                    details={"role": role, "est_mib": est_mib, "physical_free_mib": phys,
+                             "total_physical_mib": total, "floor_mib": floor})
+            return {"fail": True, "tight": tight, "physical_free_mib": phys, "est_mib": est_mib}
+        if tight and self.perf is not None:
+            # 紧但不拒：模型放得下、只挤系统余量（溢页风险）——落策略行给 Studio/向导预判
+            self.perf.strategy("host_ram", role=role, physical_free_mib=phys, est_mib=est_mib,
+                               floor_mib=floor, headroom_mib=headroom, tight=True)
+        return {"fail": False, "tight": tight, "physical_free_mib": phys, "est_mib": est_mib}
+
     def _streaming_options(self, spec, options, paths, missing):
         """装载前给本次要装的角色定流式档，返回带 `<role>_streaming` 位的新 options。
 
@@ -471,6 +541,16 @@ class EngineSession:
                 continue
             margin = self._role_margin_mib(spec, opts, role)
             mode = self._decide_stream_mode(role, paths[role], tier, margin)
+            # 宿主 RAM 准入（Phase 2 / D4）：装载期物化要模型 pageable 副本住宿主。硬底 =
+            # host_ram_insufficient 显式失败（不静默 OOM）；紧 = advisory 只落账。est 与流式
+            # 判定同源（estimate_resident_bytes）；env/no-cuda 档 est 缺席时补算一次。
+            est = (self.info.get("stream_decisions", {}).get(role) or {}).get("est_mib")
+            if est is None:
+                try:
+                    est = estimate_resident_bytes(paths[role], tier) // (2 ** 20)
+                except (OSError, ValueError, KeyError, TypeError):
+                    est = None
+            self._host_ram_check(est, role, enforce=True)
             opts[f"{role}_streaming"] = mode == STREAM_BLOCK
             if mode == STREAM_BLOCK:
                 opts[f"{role}_resident_budget_mib"] = self._residency_budget_mib(
