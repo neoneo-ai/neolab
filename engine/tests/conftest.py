@@ -73,11 +73,11 @@ def _probe():
         vals = [int(line.strip()) for line in res.stdout.splitlines() if line.strip().isdigit()]
         if res.returncode == 0 and vals:
             out.vram_free_mb = min(vals)   # 多卡取最空那张 —— 最紧的那张决定 window 开不开
-            out.vram_note = f"nvidia-smi 实测 {min(vals)}MB 空闲（{len(vals)} 卡）"
+            out.vram_note = f"nvidia-smi measured {min(vals)}MB free ({len(vals)} GPUs)"
         else:
-            out.vram_note = f"显存探测无有效输出（rc={res.returncode}）"
+            out.vram_note = f"vram probe: no valid output (rc={res.returncode})"
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        out.vram_note = f"显存探测失败：{type(exc).__name__}: {exc}"
+        out.vram_note = f"vram probe failed: {type(exc).__name__}: {exc}"
     try:
         import ctypes
 
@@ -96,12 +96,12 @@ def _probe():
         stat.dwLength = ctypes.sizeof(_MSEX)
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
             out.ram_free_mb = int(stat.ullAvailPhys // 1024 ** 2)
-            out.ram_note = (f"GlobalMemoryStatusEx 实测 {out.ram_free_mb}MB 空闲 / "
-                            f"{int(stat.ullTotalPhys // 1024 ** 2)}MB 总量")
+            out.ram_note = (f"GlobalMemoryStatusEx measured {out.ram_free_mb}MB free / "
+                            f"{int(stat.ullTotalPhys // 1024 ** 2)}MB total")
         else:
-            out.ram_note = "GlobalMemoryStatusEx 调用失败"
+            out.ram_note = "GlobalMemoryStatusEx call failed"
     except (OSError, AttributeError, ImportError) as exc:
-        out.ram_note = f"内存探测失败：{type(exc).__name__}: {exc}"
+        out.ram_note = f"ram probe failed: {type(exc).__name__}: {exc}"
     _PROBE = out
     return out
 
@@ -161,14 +161,14 @@ def _gate_lines():
     gpu_go, gated_gpu = _GATE.get("gpu", (gpu_window_open(probe), 0))
     ram_go, gated_heavy = _GATE.get("heavy", (ram_window_open(probe), 0))
     return [
-        "resource gate | 显存 %s -> GPU window %s（门槛 %sMB，摘掉 %s 发）"
+        "resource gate | vram %s -> GPU window %s (threshold %sMB, gated %s)"
         % (probe.vram_note, "GO" if gpu_go else "NO-GO",
            _env_int("NEO_GPU_MIN_FREE_MB", 12000), gated_gpu),
-        "resource gate | 内存 %s -> RAM window %s（门槛 %sMB，摘掉 %s 发）"
+        "resource gate | ram %s -> RAM window %s (threshold %sMB, gated %s)"
         % (probe.ram_note, "GO" if ram_go else "NO-GO",
            _env_int("NEO_RAM_MIN_FREE_MB", 20000), gated_heavy),
-        "resource gate | CPU 线程压顶 %s 发（OMP/MKL/OPENBLAS/NUMEXPR/VECLIB，"
-        "NEO_TEST_THREADS 可覆盖）" % _thread_cap(),
+        "resource gate | CPU threads capped at %s tests (OMP/MKL/OPENBLAS/NUMEXPR/VECLIB, "
+        "override with NEO_TEST_THREADS)" % _thread_cap(),
     ]
 
 
@@ -182,15 +182,15 @@ def pytest_collection_modifyitems(session, config, items):
         if "gpu" in marks and not gpu_go:
             gated_gpu += 1
             item.add_marker(pytest.mark.skip(
-                reason=f"GPU window NO-GO：{probe.vram_note}，门槛 "
+                reason=f"GPU window NO-GO: {probe.vram_note}, threshold "
                        f"{_env_int('NEO_GPU_MIN_FREE_MB', 12000)}MB"
-                       f"（NEO_GPU_WINDOW=1 强制开门）"))
+                       f" (NEO_GPU_WINDOW=1 to force open)"))
         if "heavy" in marks and not ram_go:
             gated_heavy += 1
             item.add_marker(pytest.mark.skip(
-                reason=f"RAM window NO-GO：{probe.ram_note}，门槛 "
+                reason=f"RAM window NO-GO: {probe.ram_note}, threshold "
                        f"{_env_int('NEO_RAM_MIN_FREE_MB', 20000)}MB"
-                       f"（NEO_RUN_HEAVY=1 强制跑）"))
+                       f" (NEO_RUN_HEAVY=1 to force run)"))
     _GATE["gpu"] = (gpu_go, gated_gpu)
     _GATE["heavy"] = (ram_go, gated_heavy)
     items.sort(key=_rank)     # 稳定排序：同级保持文件内原顺序

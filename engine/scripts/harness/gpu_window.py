@@ -113,7 +113,7 @@ def parse_args(argv):
     left, task = argv[:split], argv[split + 1:]
     for a in left:
         if not a.startswith("--"):
-            die(f"窗口参数要 --key=value（`--` 之后才是任务命令）：{a}")
+            die(f"window args must be --key=value (task command comes after `--`): {a}")
         k, _, v = a[2:].partition("=")
         if k in FLAGS:
             opts[k.replace("-", "_")] = True
@@ -126,15 +126,15 @@ def parse_args(argv):
             # 恢复只在最后一腿之后做一次 —— 恢复夹在腿中间会把 LLM 的 host 内存压进测量里）
             opts["cmds"].append(v)
         else:
-            die(f"未知窗口参数：--{k}")
+            die(f"unknown window arg: --{k}")
     if opts["mode"] not in MODES:
-        die(f"--mode 只认 {MODES}")
+        die(f"--mode accepts only {MODES}")
     if opts["perf"] and opts["mode"] == "elastic":
-        die("--perf 不能配 --mode=elastic：弹性会污染性能测量（要弹性就别打 --perf）")
+        die("--perf cannot combine with --mode=elastic: elasticity pollutes perf measurement (drop --perf if you need elasticity)")
     if opts["perf"]:
         opts["mode"] = "unload"
     if not task and not opts["dry_run"]:
-        die("`--` 之后要给任务命令（--dry-run 可以不给）")
+        die("task command required after `--` (omittable with --dry-run)")
     return opts, task
 
 
@@ -313,7 +313,7 @@ class HoldDown:
                                     "vram_free_mib": free, "unload_status": code2,
                                     "unload_body": out2.get("status") or out2.get("error"),
                                     "seconds": round(time.perf_counter() - t0, 2)})
-                print(f"[window] 按住：state={state} vram_free={free}MiB -> 再卸 "
+                print(f"[window] hold-down: state={state} vram_free={free}MiB -> re-unload "
                       f"{code2} {out2.get('status') or out2.get('error')}", flush=True)
             self._stop.wait(self.poll_s)
 
@@ -395,7 +395,7 @@ def main():
 
     code, st, _ = http_json(opts["strata"], "/metrics", key)
     if code == 401:
-        die(f"Strata 鉴权失败（key 来源 {key_src}）：给 --api-key= 或设 env STRATA_API_KEY")
+        die(f"Strata auth failed (key source {key_src}): pass --api-key= or set env STRATA_API_KEY")
     if code != 200:
         die(f"GET /metrics -> {code} {st.get('error', st)}")
     eng, live = st.get("engine", {}), st.get("live", {})
@@ -427,7 +427,7 @@ def main():
                                      {"reserve_mib": int(opts["reserve_mib"]), "device": None}, timeout=330)
             rep["reserve_call"] = {"status": code, "body": out}
             if code != 200:
-                die(f"POST /v1/vram -> {code} {out.get('error', out)}（引擎不认弹性：要全卸载就显式 --mode=unload）")
+                die(f"POST /v1/vram -> {code} {out.get('error', out)} (engine does not support elasticity: use explicit --mode=unload for full unload)")
             rep["want_cache_mib"] = out.get("expert_cache_full_mib")
             rep["vram_free_after_reserve"] = out.get("vram_free_mib")
             print(f"[window] reserve -> {out.get('vram_free_mib')}MiB free, expert cache "
@@ -441,8 +441,8 @@ def main():
                     break
                 if code == 409 or out.get("status") == "busy":
                     if time.time() > deadline:
-                        die(f"Strata 一直忙（409 busy），窗口开不了：{out}")
-                    print("[window] /unload busy，等一轮再试", flush=True)
+                        die(f"Strata persistently busy (409 busy), cannot open window: {out}")
+                    print("[window] /unload busy, retry after next poll", flush=True)
                     time.sleep(opts["poll_s"])
                     continue
                 die(f"POST /unload -> {code} {out.get('error', out)}")
@@ -459,17 +459,17 @@ def main():
         print(f"[window] window open: torch_free={free}MiB nvidia_smi={nvidia_smi_free_mib()}MiB "
               f"(min={opts['min_free_mib']}MiB)", flush=True)
         if free is not None and free < opts["min_free_mib"] and not opts["allow_dirty"]:
-            die(f"窗口不干净：free={free}MiB < {opts['min_free_mib']}MiB（要硬跑加 --allow-dirty）")
+            die(f"window not clean: free={free}MiB < {opts['min_free_mib']}MiB (add --allow-dirty to force)")
 
         # host 内存档：/unload 只把显存还给卡，物理内存是 Strata 进程自己占的（实测 50+ GB）。
         # --settle-ram-gb=N：等它把内存还出来（轮询到超时）；--min-free-ram-gb=N：等不到就不开跑。
         rep["ram_at_window"] = ram_status_gb()
         rep["top_ws_at_window"] = top_ws_procs()
         if rep["ram_at_window"]:
-            print(f"[window] RAM 开窗时 可用={rep['ram_at_window']['avail_phys_gb']}GB "
-                  f"已提交={rep['ram_at_window']['committed_gb']}GB "
-                  f"占用率={rep['ram_at_window']['load_percent']}% "
-                  f"最大进程={rep['top_ws_at_window'][:3]}", flush=True)
+            print(f"[window] RAM at open: avail={rep['ram_at_window']['avail_phys_gb']}GB "
+                  f"committed={rep['ram_at_window']['committed_gb']}GB "
+                  f"load={rep['ram_at_window']['load_percent']}% "
+                  f"top_procs={rep['top_ws_at_window'][:3]}", flush=True)
         if opts["settle_ram_gb"] > 0:
             deadline = time.time() + opts["window_timeout_s"]
             ram = ram_status_gb()
@@ -478,8 +478,8 @@ def main():
                 ram = ram_status_gb()
             rep["ram_after_settle"] = ram
             rep["top_ws_after_settle"] = top_ws_procs()
-            print(f"[window] RAM 沉降后 可用={(ram or {}).get('avail_phys_gb')}GB "
-                  f"(目标 {opts['settle_ram_gb']}GB) 最大进程={rep['top_ws_after_settle'][:3]}", flush=True)
+            print(f"[window] RAM after settle: avail={(ram or {}).get('avail_phys_gb')}GB "
+                  f"(target {opts['settle_ram_gb']}GB) top_procs={rep['top_ws_after_settle'][:3]}", flush=True)
         # 门禁判据的 ram 字典：沉降过用 ram_after_settle，没沉降（--settle-ram-gb=0）用 ram_at_window。
         # 既往 bug：条件用 .get(..., ram_at_window) 兜底、体内却直取 rep["ram_after_settle"]，
         # 只给 --min-free-ram-gb 不给 --settle-ram-gb 时 KeyError。统一取一次、条件与消息同源。
@@ -487,8 +487,8 @@ def main():
         if (opts["min_free_ram_gb"] > 0 and _ram_gate
                 and _ram_gate["avail_phys_gb"] < opts["min_free_ram_gb"]
                 and not opts["allow_dirty"]):
-            die(f"host 内存不干净：可用 {_ram_gate['avail_phys_gb']}GB < "
-                f"{opts['min_free_ram_gb']}GB（Strata 没把内存还出来；要硬跑加 --allow-dirty）")
+            die(f"host RAM not clean: avail {_ram_gate['avail_phys_gb']}GB < "
+                f"{opts['min_free_ram_gb']}GB (Strata has not returned RAM; add --allow-dirty to force)")
 
         if opts["engine_session_unload"]:
             code, out, _ = engine_session_unload(opts["engine"])
@@ -511,7 +511,7 @@ def main():
         if opts["hold_down"]:
             hold = HoldDown(opts["strata"], key, int(opts["min_free_mib"]), opts["poll_s"])
             hold.start()
-            print("[window] 按住模式开启：窗口期间 Strata 一尝试回卡就再卸", flush=True)
+            print("[window] hold-down mode on: re-unload whenever Strata tries to return to the card during the window", flush=True)
         cmds = [task] + [c for c in opts["cmds"] if c.strip()]
         rcs = []
         t0 = time.perf_counter()
@@ -525,7 +525,7 @@ def main():
             except OSError as e:
                 rcs.append(1)
                 err = f"{type(e).__name__}: {e}"
-                print(f"[window] task failed to spawn: {e}（任务列表要以 'python' 开头）", flush=True)
+                print(f"[window] task failed to spawn: {e} (task list must start with 'python')", flush=True)
             rep.setdefault("tasks", []).append({"cmd": shown, "rc": rcs[-1], "error": err,
                                                 "seconds": round(time.perf_counter() - t1, 2)})
         rep["task_rc"] = max(rcs)
@@ -533,16 +533,16 @@ def main():
         rep["task_seconds"] = round(time.perf_counter() - t0, 2)
         if hold:
             rep["hold_down"] = hold.summary()
-            print(f"[window] 按住：窗口期间再卸 {rep['hold_down']['reunloads']} 次", flush=True)
+            print(f"[window] hold-down: re-unloaded {rep['hold_down']['reunloads']} times during the window", flush=True)
         rep["window_watch"] = watch.summary()
         ww = rep["window_watch"]
         if ww.get("samples"):
-            print(f"[window] 窗口期监视 {ww['samples']} 次：host 可用最低={ww.get('avail_phys_gb_min')}GB "
-                  f"均值={ww.get('avail_phys_gb_avg')}GB｜nvidia-smi used 最高={ww.get('gpu_used_mib_max')}MiB"
-                  f"（脏线 {dirty_above}MiB）", flush=True)
+            print(f"[window] window watch {ww['samples']} samples: host avail min={ww.get('avail_phys_gb_min')}GB "
+                  f"avg={ww.get('avail_phys_gb_avg')}GB | nvidia-smi used max={ww.get('gpu_used_mib_max')}MiB"
+                  f" (dirty line {dirty_above}MiB)", flush=True)
         if ww.get("window_dirty"):
-            print(f"[window] 窗口被污染：窗口期间显存占用冲到 {ww.get('gpu_used_mib_max')}MiB > "
-                  f"{dirty_above}MiB —— 有模型搬回卡上（Strata 重载/别的进程抢占），本轮数字作废", flush=True)
+            print(f"[window] window polluted: VRAM use spiked to {ww.get('gpu_used_mib_max')}MiB > "
+                  f"{dirty_above}MiB during the window — a model returned to the card (Strata reload / other process), numbers invalid", flush=True)
         rep["window_dirty"] = bool(ww.get("window_dirty"))
         rc = rep["task_rc"]
 
@@ -588,7 +588,7 @@ def main():
             print(f"[window] restore ({mode}) ok={ok} in {rep['restore_seconds']}s "
                   f"free={rep['free_mib_after_restore']}MiB cache={cache_after}MiB gate={cache_gate}", flush=True)
             if not ok:
-                print(f"[window] 恢复失败：LLM 可能还卸着，去 {MONITOR_PAGE} 点「加载」", flush=True)
+                print(f"[window] restore failed: LLM may still be unloaded, go to {MONITOR_PAGE} and click Load", flush=True)
                 rc = rc or 3
 
     Path(rep["report"]).write_text(json.dumps(rep, ensure_ascii=False, indent=2, default=str),

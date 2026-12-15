@@ -87,7 +87,7 @@ class PerfLog:
             (self.stream or sys.stderr).write(line)
             (self.stream or sys.stderr).flush()
         except Exception as exc:
-            logger.warning("计时日志写不进去：%s", exc)
+            logger.warning("perf-log stream write failed: %s", exc)
             self.on = False        # 流坏了就不再试（一次失败后静默，不刷屏）
 
     def stage(self, name, seconds, **extra):
