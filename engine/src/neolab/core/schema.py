@@ -51,7 +51,7 @@ def lora_entries(lora):
     for item in lora:
         if not isinstance(item, dict):
             raise EngineError("lora_entry_invalid",
-                              f"lora 条目必须是 {{path, strength}} 字典，收到 {type(item).__name__}")
+                              f"lora entry must be a {{path, strength}} dict, got {type(item).__name__}")
         unknown = [k for k in item if k not in ("path", "strength")]
         if unknown:
             raise EngineError("lora_field_unknown", f"lora entry has unknown field(s): {sorted(unknown)}")
@@ -61,7 +61,7 @@ def lora_entries(lora):
         strength = float(item.get("strength", 1.0))
         if abs(strength) > LORA_STRENGTH_LIMIT:
             raise EngineError("lora_strength_invalid",
-                              f"strength={strength} 不在 [{-LORA_STRENGTH_LIMIT}, {LORA_STRENGTH_LIMIT}]")
+                              f"strength={strength} not in [{-LORA_STRENGTH_LIMIT}, {LORA_STRENGTH_LIMIT}]")
         out.append({"path": path, "strength": strength})
     return out
 
@@ -175,6 +175,13 @@ class VideoRequest:
     # 或成片 mp4 路径（引擎算媒体包哈希得 id）。空 = 常规作业。链限制（≤8 段 / <10s 段
     # ≤4 段）住调用方（D8），引擎只管单段续接；尾部几何/钉扎/校验全住家族侧。
     continue_from: str = ""
+    # 链标识（Studio 一键链编排）：同一条链的各段共用 —— 进出处与任务账本 request_json，
+    # 任务中心据此分组显示链；引擎不解释语义（只透传落账）。
+    chain_id: str = ""
+    # hide-tail（plan §10.4 Phase 4 相干性件）：多生成 17 帧（一个帧网格单元）再丢尾 ——
+    # 段末不让模型「跑飞」；只对 continuation 发有意义（链段头被钉扎，尾是自由发挥区）。
+    # 采样按 frames+17 走，输出与记录尾都只取保留区。
+    hide_tail: bool = False
 
     def to_dict(self):
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -219,7 +226,7 @@ class PreloadRequest:
             raise EngineError("request_field_unknown", f"unknown request field(s): {sorted(unknown)}")
         if not str(known.get("family", "")).strip():
             raise EngineError("request_invalid",
-                              "预装载需要 family（auto 家族要靠模型权重路径反解，见 models 位）")
+                              "preload requires family (auto families resolve it from model weight paths, see the models field)")
         return cls(**known)
 
 
@@ -238,8 +245,8 @@ def resolve_step_cache_threshold(req, spec):
     thresh = req_t if req_t > 0 else fam_t
     if thresh <= 0:
         raise EngineError("step_cache_threshold_invalid",
-                          f"step_cache={mode!r} 需要 >0 阈值：请求 step_cache_threshold 与家族 "
-                          f"step_cache_default_threshold 都给不出（阈值是家族知识，需开窗标定）")
+                          f"step_cache={mode!r} requires a >0 threshold: request step_cache_threshold and family "
+                          f"step_cache_default_threshold both give none (threshold is family knowledge, needs window calibration)")
     return thresh
 
 
@@ -247,58 +254,58 @@ def validate(req, spec):
     """请求 + 家族 spec -> 归一化的可执行参数。能力位不足 = 显式失败。"""
     if spec.media != "image":
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 是 {spec.media} 家族，不接受出图请求（视频走 /engine/video/generate）")
+                          f"{spec.id} is a {spec.media} family; image requests not accepted (video goes to /engine/video/generate)")
     if req.family != "auto" and req.family != spec.id:
         raise EngineError("family_unsupported",
-                          f"请求家族 {req.family!r} 与权重家族 {spec.id!r} 不一致")
+                          f"request family {req.family!r} does not match weight family {spec.id!r}")
     lh, lw = spec.latent.grid(req.height, req.width)
     if not 1 <= req.steps <= 150:
         raise EngineError("request_invalid", f"steps={req.steps} not in 1..150")
     if req.sampler not in spec.sampling.kernels:
         raise EngineError("sampler_unsupported",
-                          f"{spec.id} 家族已实现 kernel {list(spec.sampling.kernels)}，收到 {req.sampler!r}")
+                          f"{spec.id} implements kernels {list(spec.sampling.kernels)}, got {req.sampler!r}")
     if req.scheduler not in spec.sampling.schedulers:
         raise EngineError("scheduler_unsupported",
-                          f"{spec.id} 家族已实现 scheduler {list(spec.sampling.schedulers)}，收到 {req.scheduler!r}")
+                          f"{spec.id} implements schedulers {list(spec.sampling.schedulers)}, got {req.scheduler!r}")
     if not req.attn:                     # 空 = 家族首个可用档（显式给定的档原样验收）
         req.attn = default_attn_for(spec)
     if req.attn not in spec.attn_modes:
         raise EngineError("attn_unsupported",
-                          f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
+                          f"{spec.id} certified attn modes {list(spec.attn_modes)}, got {req.attn!r}")
     if req.quant not in spec.quant_formats:
         raise EngineError("quant_unsupported",
-                          f"{spec.id} 验收 quant {list(spec.quant_formats)}，收到 {req.quant!r}")
+                          f"{spec.id} certified quant formats {list(spec.quant_formats)}, got {req.quant!r}")
     if req.residency not in RESIDENCY_STAGES:
         raise EngineError("residency_unsupported",
-                          f"residency 合法值 {list(RESIDENCY_STAGES)}（空串 = 家族默认档），"
-                          f"收到 {req.residency!r}")
+                          f"residency valid values {list(RESIDENCY_STAGES)} (empty = family default), "
+                          f"got {req.residency!r}")
     # 解码前 DiT 的落档与条件塔同一套词表：越表显式失败（不静默当"没写"）
     if getattr(req, "dit_residency", "") not in RESIDENCY_STAGES:
         raise EngineError("residency_unsupported",
-                          f"dit_residency 合法值 {list(RESIDENCY_STAGES)}"
-                          f"（空串 = 家族默认档），收到 {req.dit_residency!r}")
+                          f"dit_residency valid values {list(RESIDENCY_STAGES)}"
+                          f" (empty = family default), got {req.dit_residency!r}")
     if req.step_cache not in spec.step_cache_modes:
         raise EngineError("step_cache_unsupported",
-                          f"{spec.id} 验收 step_cache {list(spec.step_cache_modes)}，"
-                          f"收到 {req.step_cache!r}")
+                          f"{spec.id} certified step_cache modes {list(spec.step_cache_modes)}, "
+                          f"got {req.step_cache!r}")
     if float(req.step_cache_threshold) < 0:
         raise EngineError("request_invalid",
-                          f"step_cache_threshold={req.step_cache_threshold} 不能为负（0 = 落家族默认档）")
+                          f"step_cache_threshold={req.step_cache_threshold} must not be negative (0 = family default)")
     shift = spec.sampling.shift if req.shift is None else float(req.shift)
 
     if not spec.sampling.cfg_min <= req.cfg <= spec.sampling.cfg_max:
         raise EngineError("cfg_out_of_range",
-                          f"cfg={req.cfg} 不在 [{spec.sampling.cfg_min}, {spec.sampling.cfg_max}]")
+                          f"cfg={req.cfg} not in [{spec.sampling.cfg_min}, {spec.sampling.cfg_max}]")
     if req.cfg > spec.sampling.cfg_min and not spec.capabilities.negative_cfg:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收 CFG/负 prompt 能力（cfg>1 需要 negative_cfg=True）")
+                          f"{spec.id} CFG/negative-prompt capability not certified (cfg>1 requires negative_cfg=True)")
     if req.negative and not spec.capabilities.negative_cfg:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收 negative_cfg 能力")
+                          f"{spec.id} negative_cfg capability not certified")
     if req.refs:
         if not spec.capabilities.edit_multi_ref:
             raise EngineError("capability_unsupported",
-                              f"{spec.id} 未验收多参考编辑（edit_multi_ref）")
+                              f"{spec.id} multi-reference editing not certified (edit_multi_ref)")
         for p in req.refs:
             if not str(p).strip():
                 raise EngineError("request_invalid", "reference image path is empty")
@@ -337,69 +344,69 @@ def validate_video(req, spec):
     """
     if spec.media != "video":
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 是 {spec.media} 家族，不接受视频请求（出图走 /engine/image/generate）")
+                          f"{spec.id} is a {spec.media} family; video requests not accepted (image goes to /engine/image/generate)")
     if not spec.capabilities.video:
         raise EngineError("capability_unsupported", f"{spec.id} video generation not certified (video=False)")
     if not spec.video_sampling:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 声明 video=True 但未提供 video_sampling 口径")
+                          f"{spec.id} declares video=True but provides no video_sampling spec")
     if req.family != "auto" and req.family != spec.id:
         raise EngineError("family_unsupported",
-                          f"请求家族 {req.family!r} 与权重家族 {spec.id!r} 不一致")
+                          f"request family {req.family!r} does not match weight family {spec.id!r}")
     vs = spec.video_sampling
     if not 1 <= req.steps <= 150:
         raise EngineError("request_invalid", f"steps={req.steps} not in 1..150")
     if req.sampler not in spec.sampling.kernels:
         raise EngineError("sampler_unsupported",
-                          f"{spec.id} 家族已实现 kernel {list(spec.sampling.kernels)}，收到 {req.sampler!r}")
+                          f"{spec.id} implements kernels {list(spec.sampling.kernels)}, got {req.sampler!r}")
     if req.scheduler not in spec.sampling.schedulers:
         raise EngineError("scheduler_unsupported",
-                          f"{spec.id} 家族已实现 scheduler {list(spec.sampling.schedulers)}，收到 {req.scheduler!r}")
+                          f"{spec.id} implements schedulers {list(spec.sampling.schedulers)}, got {req.scheduler!r}")
     if req.quant not in spec.quant_formats:
         raise EngineError("quant_unsupported",
-                          f"{spec.id} 验收 quant {list(spec.quant_formats)}，收到 {req.quant!r}")
+                          f"{spec.id} certified quant formats {list(spec.quant_formats)}, got {req.quant!r}")
     if not req.attn:                     # 空 = 家族首个可用档（显式给定的档原样验收）
         req.attn = default_attn_for(spec)
     if req.attn not in spec.attn_modes:
         raise EngineError("attn_unsupported",
-                          f"{spec.id} 验收 attn {list(spec.attn_modes)}，收到 {req.attn!r}")
+                          f"{spec.id} certified attn modes {list(spec.attn_modes)}, got {req.attn!r}")
     if req.step_cache not in spec.step_cache_modes:
         raise EngineError("step_cache_unsupported",
-                          f"{spec.id} 验收 step_cache {list(spec.step_cache_modes)}，"
-                          f"收到 {req.step_cache!r}")
+                          f"{spec.id} certified step_cache modes {list(spec.step_cache_modes)}, "
+                          f"got {req.step_cache!r}")
     if float(req.step_cache_threshold) < 0:
         raise EngineError("request_invalid",
-                          f"step_cache_threshold={req.step_cache_threshold} 不能为负（0 = 落家族默认档）")
+                          f"step_cache_threshold={req.step_cache_threshold} must not be negative (0 = family default)")
     if str(getattr(req, "plato_key", "") or "").strip() and not spec.capabilities.plato_keys:
         raise EngineError("plato_unsupported",
-                          f"{spec.id} 未验收 plato_key（donor TE 投影标定 key；能力位 = "
-                          f"capabilities.plato_keys，词表/机制/账目住家族侧）")
+                          f"{spec.id} plato_key not certified (donor TE projection calibration key; capability = "
+                          f"capabilities.plato_keys; vocab/mechanism/ledger live on the family side)")
     shift = float(req.shift) if req.shift is not None else float(vs.get("shift_video",
                                                                         spec.sampling.shift))
     shift_audio = float(vs.get("shift_audio", shift))
     if not spec.sampling.cfg_min <= req.cfg <= spec.sampling.cfg_max:
         raise EngineError("cfg_out_of_range",
-                          f"cfg={req.cfg} 不在 [{spec.sampling.cfg_min}, {spec.sampling.cfg_max}]"
-                          f"（{spec.id} 是 guidance 蒸馏权重，官方无 CFG/负向分支）")
+                          f"cfg={req.cfg} not in [{spec.sampling.cfg_min}, {spec.sampling.cfg_max}]"
+                          f" ({spec.id} is guidance-distilled weights, no official CFG/negative branch)")
     if req.negative and not spec.capabilities.negative_cfg:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收 negative_cfg 能力（官方无负向分支，每步一次前向）")
+                          f"{spec.id} negative_cfg capability not certified (no official negative branch, one forward per step)")
     lt, lh, lw = spec.latent.video_grid(req.frames, req.height, req.width)
     fmin, fmax = int(vs.get("frames_min", 1)), int(vs.get("frames_max", 10 ** 9))
     if not fmin <= req.frames <= fmax:
         raise EngineError("frames_invalid",
-                          f"frames={req.frames} 不在 {spec.id} 的时长窗 {fmin}..{fmax}"
-                          f"（{vs.get('duration_seconds', '')}）")
+                          f"frames={req.frames} not in {spec.id}'s duration window {fmin}..{fmax}"
+                          f" ({vs.get('duration_seconds', '')})")
     if not 1 <= int(req.fps) <= 240:
         raise EngineError("request_invalid", f"fps={req.fps} not in 1..240")
     if not 0.0 <= float(req.keyframe_noise) <= 1.0:
         raise EngineError("request_invalid",
-                          f"keyframe_noise={req.keyframe_noise} 不在 0..1（官方口径 0.999）")
+                          f"keyframe_noise={req.keyframe_noise} not in 0..1 (official value 0.999)")
     anchors = tuple(a for a, p in (("first", req.first_frame), ("last", req.last_frame))
                     if str(p).strip())
     if anchors and not spec.capabilities.keyframe_anchors:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收首尾帧锚点（keyframe_anchors），收到 {list(anchors)}")
+                          f"{spec.id} keyframe anchors not certified (keyframe_anchors), got {list(anchors)}")
     refs = {k: [str(p) for p in getattr(req, k)] for k in REF_LIMITS}
     for k, items in refs.items():
         for p in items:
@@ -409,12 +416,12 @@ def validate_video(req, spec):
             raise EngineError("refs_limit", f"{k} allows at most {REF_LIMITS[k]}, got {len(items)}")
     if any(refs.values()) and not spec.capabilities.references:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收全参考输入（references；"
-                          f"需要带条件投影槽的 DiT 权重 + TE 视觉塔）")
+                          f"{spec.id} full-reference input not certified (references; "
+                          f"requires DiT weights with conditional projection slots + TE visual tower)")
     for key in REF_LIMITS:
         if refs[key] and not getattr(spec.capabilities, key):
             raise EngineError("capability_unsupported",
-                              f"{spec.id} 未验收 {key} 参考（收到 {len(refs[key])} 个）")
+                              f"{spec.id} {key} reference not certified (got {len(refs[key])})")
     if req.tae and not spec.capabilities.tae_preview:
         raise EngineError("capability_unsupported", f"{spec.id} TAE preview decode not certified")
     if float(req.upscale) < 0:
@@ -423,17 +430,17 @@ def validate_video(req, spec):
         raise EngineError("capability_unsupported", f"{spec.id} latent upscale not certified (latent_upscale)")
     if str(getattr(req, "continue_from", "") or "").strip() and not spec.capabilities.continuation:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收 continuation 链（continue_from；能力位 = "
-                          f"capabilities.continuation——记录 store 机制家族中立，尾部几何/"
-                          f"钉扎住家族侧）")
+                          f"{spec.id} continuation chain not certified (continue_from; capability = "
+                          f"capabilities.continuation; record-store mechanism is family-neutral, tail geometry/"
+                          f"pinning live on the family side)")
     if req.lora and not spec.capabilities.lora:
         raise EngineError("capability_unsupported", f"{spec.id} LoRA injection not certified")
     if req.audio and not spec.capabilities.audio:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 不出音轨（audio=False），请求 audio=True")
+                          f"{spec.id} produces no audio track (audio=False); audio=True requested")
     if not req.audio and spec.capabilities.audio:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 是双流家族，音轨恒出（audio=False 无意义）")
+                          f"{spec.id} is a dual-stream family; audio track always produced (audio=False is meaningless)")
     video_tokens = lt * lh * lw // spec.latent.patch ** 2
     v = {"req": req, "spec": spec, "shift": shift, "shift_audio": shift_audio,
          "grid": (lt, lh, lw), "tokens": video_tokens,
