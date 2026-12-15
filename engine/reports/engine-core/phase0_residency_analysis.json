@@ -1,0 +1,592 @@
+{
+  "rows": [
+    {
+      "leg": "v73_sync_prod",
+      "size": "864x480x73f",
+      "rc": 0,
+      "wall_s": 58.623,
+      "mean_step_s": 2.065,
+      "dit_load_mode": "partial_stream(50/52)",
+      "dit_residency": "cpu",
+      "dit_K": "50/52",
+      "dit_pinned": true,
+      "te_load_mode": null,
+      "te_residency": "off",
+      "embeds_source": "cache",
+      "peak_bytes_mib": 20238.1,
+      "session": {
+        "family": "minimax_h3",
+        "models": {
+          "dit": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+          "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+          "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+          "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+          "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+        },
+        "resident_bytes": {
+          "video_vae": 2791818864,
+          "audio_vae": 605128640,
+          "dit": 20958051328
+        },
+        "file_bytes": {
+          "video_vae": 3171670912,
+          "audio_vae": 605254808,
+          "dit": 20970379616
+        },
+        "quantized": {
+          "video_vae": 0,
+          "audio_vae": 0,
+          "dit": 1
+        },
+        "peak_bytes": 21221202432,
+        "load_counts": {
+          "video_vae": 1,
+          "audio_vae": 1,
+          "dit": 1
+        },
+        "promote_counts": {
+          "video_vae": 1,
+          "audio_vae": 1
+        },
+        "residency": {
+          "video_vae": "vram",
+          "audio_vae": "vram",
+          "dit": "cpu"
+        },
+        "streamed": {
+          "dit": true
+        },
+        "stream_decisions": {
+          "dit": {
+            "mode": "block_stream",
+            "source": "auto",
+            "margin_mib": 3019,
+            "est_mib": 19998,
+            "usable_mib": 22836
+          }
+        },
+        "stages": [
+          {
+            "stage": "condition_load",
+            "allocated": 981273088,
+            "reserved": 5238685696,
+            "free": 18707644416,
+            "t": 2.028
+          },
+          {
+            "stage": "condition",
+            "allocated": 981531648,
+            "reserved": 5238685696,
+            "free": 18707644416,
+            "t": 2.048
+          },
+          {
+            "stage": "dit_load",
+            "allocated": 19428889600,
+            "reserved": 19457376256,
+            "free": 3273502720,
+            "t": 11.129
+          },
+          {
+            "stage": "streams",
+            "allocated": 19432342528,
+            "reserved": 19457376256,
+            "free": 3273502720,
+            "t": 11.134
+          },
+          {
+            "stage": "step0",
+            "allocated": 19439282688,
+            "reserved": 21512585216,
+            "free": 0,
+            "t": 13.956
+          },
+          {
+            "stage": "step5",
+            "allocated": 19439298048,
+            "reserved": 21512585216,
+            "free": 0,
+            "t": 24.079
+          },
+          {
+            "stage": "step10",
+            "allocated": 19439313408,
+            "reserved": 21512585216,
+            "free": 0,
+            "t": 34.208
+          },
+          {
+            "stage": "step15",
+            "allocated": 19439328768,
+            "reserved": 21512585216,
+            "free": 0,
+            "t": 44.36
+          },
+          {
+            "stage": "sampling",
+            "allocated": 19432342528,
+            "reserved": 21512585216,
+            "free": 1118875648,
+            "t": 52.489
+          },
+          {
+            "stage": "decode_load",
+            "allocated": 3465381376,
+            "reserved": 3479175168,
+            "free": 20261634048,
+            "t": 53.351
+          },
+          {
+            "stage": "decode",
+            "allocated": 3829456896,
+            "reserved": 4487905280,
+            "free": 19252903936,
+            "t": 56.003
+          }
+        ],
+        "budget_probe": {
+          "cuda": true,
+          "driver_free_mib": 17841,
+          "total_mib": 24427,
+          "allocated_mib": 0,
+          "reserved_mib": 4996,
+          "cache_blocks_mib": 4995,
+          "usable_mib": 22836
+        },
+        "budget_advised": true,
+        "residency_pinned": {
+          "video_vae": true,
+          "audio_vae": true,
+          "dit": true
+        },
+        "host_shadow_bytes": {
+          "video_vae": 375899792,
+          "audio_vae": 605149024
+        },
+        "cpu_resident_bytes": 3396947504,
+        "dit_load_mode": "partial_stream(50/52)",
+        "dit_resident_blocks": 50,
+        "dit_total_blocks": 52,
+        "pool_trims": 1,
+        "settle_seconds": 0.174
+      },
+      "stage_te": null,
+      "stage_dit": null,
+      "stage_sampling": 8.129,
+      "t_window_s": 57.017,
+      "t_samples": 111,
+      "t_driver_free_min": 708,
+      "t_driver_free_max": 22839,
+      "t_alloc_peak": 20238,
+      "t_reserved_peak": 20516,
+      "t_alloc_retries": 0,
+      "t_alloc_ooms": 0,
+      "t_wddm_status": "observing",
+      "t_wddm_local_peak": 21206,
+      "t_wddm_local_budget": 21914,
+      "t_wddm_local_over": 0,
+      "t_wddm_nonlocal_peak": 1280,
+      "t_wddm_nonlocal_budget": 75918,
+      "t_wddm_nonlocal_over": 0,
+      "t_host_commit_min": 50652,
+      "t_host_phys_min": 51808,
+      "t_ws_peak": 25136,
+      "t_pf_delta": 19797719,
+      "t_errors": []
+    },
+    {
+      "leg": "v73_forced_prefetch",
+      "size": "864x480x73f",
+      "rc": 0,
+      "wall_s": 62.086,
+      "mean_step_s": 2.203,
+      "dit_load_mode": "partial_stream(21/52)",
+      "dit_residency": "cpu",
+      "dit_K": "21/52",
+      "dit_pinned": true,
+      "te_load_mode": null,
+      "te_residency": "off",
+      "embeds_source": "cache",
+      "peak_bytes_mib": 11656.3,
+      "session": {
+        "family": "minimax_h3",
+        "models": {
+          "dit": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+          "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+          "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+          "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+          "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+        },
+        "resident_bytes": {
+          "video_vae": 2791818864,
+          "audio_vae": 605128640,
+          "dit": 20958051328
+        },
+        "file_bytes": {
+          "video_vae": 3171670912,
+          "audio_vae": 605254808,
+          "dit": 20970379616
+        },
+        "quantized": {
+          "video_vae": 0,
+          "audio_vae": 0,
+          "dit": 1
+        },
+        "peak_bytes": 12222557696,
+        "load_counts": {
+          "video_vae": 1,
+          "audio_vae": 1,
+          "dit": 1
+        },
+        "promote_counts": {
+          "video_vae": 1,
+          "audio_vae": 1
+        },
+        "residency": {
+          "video_vae": "vram",
+          "audio_vae": "vram",
+          "dit": "cpu"
+        },
+        "streamed": {
+          "dit": true
+        },
+        "stream_decisions": {
+          "dit": {
+            "mode": "block_stream",
+            "source": "env",
+            "margin_mib": 3019,
+            "est_mib": null,
+            "usable_mib": null
+          }
+        },
+        "stages": [
+          {
+            "stage": "condition_load",
+            "allocated": 981273088,
+            "reserved": 5238685696,
+            "free": 18707644416,
+            "t": 1.489
+          },
+          {
+            "stage": "condition",
+            "allocated": 981531648,
+            "reserved": 5238685696,
+            "free": 18707644416,
+            "t": 1.501
+          },
+          {
+            "stage": "dit_load",
+            "allocated": 8195457024,
+            "reserved": 8237613056,
+            "free": 15696134144,
+            "t": 12.809
+          },
+          {
+            "stage": "streams",
+            "allocated": 8198909952,
+            "reserved": 8237613056,
+            "free": 15696134144,
+            "t": 12.813
+          },
+          {
+            "stage": "step0",
+            "allocated": 9798683136,
+            "reserved": 12643729408,
+            "free": 0,
+            "t": 16.307
+          },
+          {
+            "stage": "step5",
+            "allocated": 9798698496,
+            "reserved": 12706643968,
+            "free": 0,
+            "t": 26.941
+          },
+          {
+            "stage": "step10",
+            "allocated": 9798713856,
+            "reserved": 12706643968,
+            "free": 0,
+            "t": 37.632
+          },
+          {
+            "stage": "step15",
+            "allocated": 9798729216,
+            "reserved": 12706643968,
+            "free": 0,
+            "t": 48.408
+          },
+          {
+            "stage": "sampling",
+            "allocated": 9791742976,
+            "reserved": 12706643968,
+            "free": 11021582336,
+            "t": 56.955
+          },
+          {
+            "stage": "decode_load",
+            "allocated": 5058214400,
+            "reserved": 12715032576,
+            "free": 11013193728,
+            "t": 57.406
+          },
+          {
+            "stage": "decode",
+            "allocated": 5422289920,
+            "reserved": 12717129728,
+            "free": 11011096576,
+            "t": 60.116
+          }
+        ],
+        "budget_probe": {
+          "cuda": true,
+          "driver_free_mib": 17841,
+          "total_mib": 24427,
+          "allocated_mib": 0,
+          "reserved_mib": 4996,
+          "cache_blocks_mib": 4995,
+          "usable_mib": 22836
+        },
+        "budget_advised": true,
+        "residency_pinned": {
+          "video_vae": true,
+          "audio_vae": true,
+          "dit": true
+        },
+        "host_shadow_bytes": {
+          "video_vae": 375899792,
+          "audio_vae": 605149024
+        },
+        "cpu_resident_bytes": 3396947504,
+        "dit_load_mode": "partial_stream(21/52)",
+        "dit_resident_blocks": 21,
+        "dit_total_blocks": 52,
+        "settle_seconds": 0.223
+      },
+      "stage_te": null,
+      "stage_dit": null,
+      "stage_sampling": 8.547,
+      "t_window_s": 61.129,
+      "t_samples": 120,
+      "t_driver_free_min": 10447,
+      "t_driver_free_max": 22839,
+      "t_alloc_peak": 11656,
+      "t_reserved_peak": 12128,
+      "t_alloc_retries": 0,
+      "t_alloc_ooms": 0,
+      "t_wddm_status": "observing",
+      "t_wddm_local_peak": 12820,
+      "t_wddm_local_budget": 23267,
+      "t_wddm_local_over": 0,
+      "t_wddm_nonlocal_peak": 19840,
+      "t_wddm_nonlocal_budget": 75918,
+      "t_wddm_nonlocal_over": 0,
+      "t_host_commit_min": 50181,
+      "t_host_phys_min": 44252,
+      "t_ws_peak": 32485,
+      "t_pf_delta": 17021611,
+      "t_errors": []
+    },
+    {
+      "leg": "v39_small_sync",
+      "size": "512x288x39f",
+      "rc": 0,
+      "wall_s": 46.251,
+      "mean_step_s": 0.255,
+      "dit_load_mode": "resident",
+      "dit_residency": "cpu",
+      "dit_K": "52/52",
+      "dit_pinned": true,
+      "te_load_mode": null,
+      "te_residency": "off",
+      "embeds_source": "encode",
+      "peak_bytes_mib": 20324.8,
+      "session": {
+        "family": "minimax_h3",
+        "models": {
+          "dit": "F:\\models\\diffusion_models\\MiniMaxH3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "te": "F:\\models\\text_encoders\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+          "video_vae": "F:\\models\\vae\\minimax_h3_video_vae_int8_convrot.safetensors",
+          "audio_vae": "F:\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+          "tae": "F:\\models\\vae_approx\\taeh3.safetensors",
+          "upscaler": "F:\\models\\latent_upscale_models\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+        },
+        "resident_bytes": {
+          "te": 27126810080,
+          "video_vae": 2791818864,
+          "audio_vae": 605128640,
+          "dit": 20958051328
+        },
+        "file_bytes": {
+          "te": 27141342152,
+          "video_vae": 3171670912,
+          "audio_vae": 605254808,
+          "dit": 20970379616
+        },
+        "quantized": {
+          "te": 1,
+          "video_vae": 0,
+          "audio_vae": 0,
+          "dit": 1
+        },
+        "peak_bytes": 21312076288,
+        "load_counts": {
+          "te": 1,
+          "video_vae": 1,
+          "audio_vae": 1,
+          "dit": 1
+        },
+        "promote_counts": {
+          "video_vae": 1,
+          "audio_vae": 1
+        },
+        "residency": {
+          "video_vae": "vram",
+          "audio_vae": "vram",
+          "dit": "cpu"
+        },
+        "streamed": {
+          "dit": false
+        },
+        "stream_decisions": {
+          "dit": {
+            "mode": "resident",
+            "source": "auto",
+            "margin_mib": 1411,
+            "est_mib": 19998,
+            "usable_mib": 22642
+          }
+        },
+        "stages": [
+          {
+            "stage": "condition_load",
+            "allocated": 981273088,
+            "reserved": 5238685696,
+            "free": 18707644416,
+            "t": 14.253
+          },
+          {
+            "stage": "condition",
+            "allocated": 981469696,
+            "reserved": 5240782848,
+            "free": 18502123520,
+            "t": 17.212
+          },
+          {
+            "stage": "dit_load",
+            "allocated": 20970494464,
+            "reserved": 20990394368,
+            "free": 1643163648,
+            "t": 37.08
+          },
+          {
+            "stage": "streams",
+            "allocated": 20971174912,
+            "reserved": 20990394368,
+            "free": 1643163648,
+            "t": 37.091
+          },
+          {
+            "stage": "step0",
+            "allocated": 20972555776,
+            "reserved": 21409824768,
+            "free": 0,
+            "t": 38.165
+          },
+          {
+            "stage": "step5",
+            "allocated": 20972571136,
+            "reserved": 21409824768,
+            "free": 0,
+            "t": 39.23
+          },
+          {
+            "stage": "step10",
+            "allocated": 20972586496,
+            "reserved": 21409824768,
+            "free": 0,
+            "t": 40.292
+          },
+          {
+            "stage": "step15",
+            "allocated": 20972601856,
+            "reserved": 21409824768,
+            "free": 0,
+            "t": 41.357
+          },
+          {
+            "stage": "sampling",
+            "allocated": 20971174912,
+            "reserved": 21409824768,
+            "free": 1211277312,
+            "t": 42.213
+          },
+          {
+            "stage": "decode_load",
+            "allocated": 3462546944,
+            "reserved": 3479175168,
+            "free": 20261634048,
+            "t": 43.424
+          },
+          {
+            "stage": "decode",
+            "allocated": 3531972608,
+            "reserved": 3735027712,
+            "free": 20005781504,
+            "t": 44.529
+          }
+        ],
+        "budget_probe": {
+          "cuda": true,
+          "driver_free_mib": 17645,
+          "total_mib": 24427,
+          "allocated_mib": 0,
+          "reserved_mib": 4998,
+          "cache_blocks_mib": 4997,
+          "usable_mib": 22642
+        },
+        "budget_advised": true,
+        "residency_pinned": {
+          "video_vae": true,
+          "audio_vae": true,
+          "dit": true
+        },
+        "host_shadow_bytes": {
+          "video_vae": 375899792,
+          "audio_vae": 605149024
+        },
+        "cpu_resident_bytes": 3396947504,
+        "dit_load_mode": "resident",
+        "dit_resident_blocks": 52,
+        "dit_total_blocks": 52,
+        "pool_trims": 1,
+        "settle_seconds": 0.172
+      },
+      "stage_te": null,
+      "stage_dit": null,
+      "stage_sampling": 0.856,
+      "t_window_s": 45.167,
+      "t_samples": 89,
+      "t_driver_free_min": 860,
+      "t_driver_free_max": 22839,
+      "t_alloc_peak": 20324,
+      "t_reserved_peak": 20418,
+      "t_alloc_retries": 0,
+      "t_alloc_ooms": 0,
+      "t_wddm_status": "observing",
+      "t_wddm_local_peak": 21044,
+      "t_wddm_local_budget": 21892,
+      "t_wddm_local_over": 0,
+      "t_wddm_nonlocal_peak": 1280,
+      "t_wddm_nonlocal_budget": 75918,
+      "t_wddm_nonlocal_over": 0,
+      "t_host_commit_min": 22572,
+      "t_host_phys_min": 25635,
+      "t_ws_peak": 51264,
+      "t_pf_delta": 19608161,
+      "t_errors": []
+    }
+  ]
+}

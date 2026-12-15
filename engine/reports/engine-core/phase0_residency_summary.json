@@ -1,0 +1,76 @@
+{
+  "campaign": "phase0-residency",
+  "prompt": "A red paper boat drifting down a rain-soaked city street at night, neon reflections, cinematic slow motion (phase0 campaign)",
+  "legs": [
+    {
+      "name": "v73_sync_prod",
+      "size": "864x480",
+      "frames": 73,
+      "extra_env": {},
+      "out_root": "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\v73_sync_prod",
+      "rc": 0,
+      "seconds": 62.5,
+      "ok": true,
+      "code": null,
+      "message": null,
+      "mean_step_seconds": 2.065,
+      "wall_seconds": 58.623,
+      "telemetry_present": true,
+      "artifacts": [
+        "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\v73_sync_prod\\engine_minimax_h3_864x480x73_0.mp4"
+      ],
+      "artifact_sha256": {
+        "engine_minimax_h3_864x480x73_0.mp4": "79644db757e1723bd6346a1dc11ca873879a94fd58ba2a02e46bf17a110022da"
+      }
+    },
+    {
+      "name": "v73_forced_prefetch",
+      "size": "864x480",
+      "frames": 73,
+      "extra_env": {
+        "NEO_DIT_STREAM": "1",
+        "NEO_DIT_RESIDENT_BUDGET_MIB": "8000",
+        "NEO_STREAM_PREFETCH": "1"
+      },
+      "out_root": "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\v73_forced_prefetch",
+      "rc": 0,
+      "seconds": 66.2,
+      "ok": true,
+      "code": null,
+      "message": null,
+      "mean_step_seconds": 2.203,
+      "wall_seconds": 62.086,
+      "telemetry_present": true,
+      "artifacts": [
+        "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\v73_forced_prefetch\\engine_minimax_h3_864x480x73_0.mp4"
+      ],
+      "artifact_sha256": {
+        "engine_minimax_h3_864x480x73_0.mp4": "79644db757e1723bd6346a1dc11ca873879a94fd58ba2a02e46bf17a110022da"
+      }
+    },
+    {
+      "name": "v39_small_sync",
+      "size": "512x288",
+      "frames": 39,
+      "extra_env": {},
+      "out_root": "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\v39_small_sync",
+      "rc": 0,
+      "seconds": 52.2,
+      "ok": true,
+      "code": null,
+      "message": null,
+      "mean_step_seconds": 0.255,
+      "wall_seconds": 46.251,
+      "telemetry_present": true,
+      "artifacts": [
+        "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\v39_small_sync\\engine_minimax_h3_512x288x39_0.mp4"
+      ],
+      "artifact_sha256": {
+        "engine_minimax_h3_512x288x39_0.mp4": "0577245e0d8da78a4a7f687c39445719e563ccb958ec70683b537c1e58230cb4"
+      }
+    }
+  ],
+  "started": "2026-12-15 11:30:48",
+  "failed_legs": 0,
+  "finished": "2026-12-15 11:33:49"
+}

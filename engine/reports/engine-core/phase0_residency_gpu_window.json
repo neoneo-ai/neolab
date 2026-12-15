@@ -1,0 +1,320 @@
+{
+  "generated": "2026-12-15 11:30:37",
+  "task": [
+    "..\\.venv\\Scripts\\python.exe",
+    "scripts\\spike\\phase0_campaign.py"
+  ],
+  "mode_asked": "unload",
+  "perf": false,
+  "strata": "http://127.0.0.1:8080",
+  "key_source": "env",
+  "reserve_mib": 20000,
+  "min_free_mib": 20000.0,
+  "keep_down": false,
+  "dry_run": false,
+  "report": "C:\\Users\\tony\\AppData\\Local\\Temp\\kilo\\phase0_campaign\\gpu_window.json",
+  "strata_state_before": "idle",
+  "strata_vram_free_mib_before": 953,
+  "strata_expert_cache_mib_before": 11502,
+  "strata_vram_elastic": 0,
+  "mode_used": "unload",
+  "free_mib_before": 21780,
+  "nvidia_smi_free_mib_before": 464,
+  "unload_call": {
+    "status": 200,
+    "body": {
+      "status": "unloaded"
+    }
+  },
+  "free_mib_window": 22839,
+  "nvidia_smi_free_mib_window": 21997,
+  "ram_at_window": {
+    "avail_phys_gb": 74.91,
+    "total_phys_gb": 93.61,
+    "avail_pagefile_gb": 126.96,
+    "committed_gb": 29.15,
+    "load_percent": 19
+  },
+  "top_ws_at_window": [
+    {
+      "name": "Memory Compression",
+      "pid": 4968,
+      "ws_gb": 1.55
+    },
+    {
+      "name": "python",
+      "pid": 15252,
+      "ws_gb": 0.78
+    },
+    {
+      "name": "Code",
+      "pid": 32524,
+      "ws_gb": 0.76
+    },
+    {
+      "name": "kilo",
+      "pid": 7884,
+      "ws_gb": 0.72
+    },
+    {
+      "name": "Code",
+      "pid": 30852,
+      "ws_gb": 0.71
+    },
+    {
+      "name": "msedge",
+      "pid": 25732,
+      "ws_gb": 0.62
+    }
+  ],
+  "ram_after_settle": {
+    "avail_phys_gb": 74.91,
+    "total_phys_gb": 93.61,
+    "avail_pagefile_gb": 126.96,
+    "committed_gb": 29.15,
+    "load_percent": 19
+  },
+  "top_ws_after_settle": [
+    {
+      "name": "Memory Compression",
+      "pid": 4968,
+      "ws_gb": 1.55
+    },
+    {
+      "name": "python",
+      "pid": 15252,
+      "ws_gb": 0.78
+    },
+    {
+      "name": "Code",
+      "pid": 32524,
+      "ws_gb": 0.76
+    },
+    {
+      "name": "kilo",
+      "pid": 7884,
+      "ws_gb": 0.72
+    },
+    {
+      "name": "Code",
+      "pid": 30852,
+      "ws_gb": 0.71
+    },
+    {
+      "name": "msedge",
+      "pid": 25732,
+      "ws_gb": 0.62
+    }
+  ],
+  "dirty_above_mib": 24400,
+  "tasks": [
+    {
+      "cmd": "..\\.venv\\Scripts\\python.exe scripts\\spike\\phase0_campaign.py",
+      "rc": 0,
+      "error": null,
+      "seconds": 180.97
+    }
+  ],
+  "task_rc": 0,
+  "task_error": null,
+  "task_seconds": 180.97,
+  "hold_down": {
+    "reunloads": 30,
+    "events": [
+      {
+        "t": "11:32:42",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.06
+      },
+      {
+        "t": "11:32:48",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.04
+      },
+      {
+        "t": "11:32:54",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.05
+      },
+      {
+        "t": "11:33:00",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.05
+      },
+      {
+        "t": "11:33:06",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.04
+      },
+      {
+        "t": "11:33:12",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.04
+      },
+      {
+        "t": "11:33:18",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.06
+      },
+      {
+        "t": "11:33:24",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.04
+      },
+      {
+        "t": "11:33:31",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.06
+      },
+      {
+        "t": "11:33:37",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.04
+      },
+      {
+        "t": "11:33:43",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.05
+      },
+      {
+        "t": "11:33:49",
+        "state": "unloaded",
+        "vram_free_mib": 953,
+        "unload_status": 200,
+        "unload_body": "not loaded",
+        "seconds": 2.06
+      }
+    ]
+  },
+  "window_watch": {
+    "samples": 60,
+    "gpu_samples": 60,
+    "avail_phys_gb_min": 25.44,
+    "avail_phys_gb_avg": 49.74,
+    "avail_phys_gb_last": 65.78,
+    "gpu_used_mib_max": 23235,
+    "gpu_used_mib_avg": 12819.5,
+    "gpu_used_mib_last": 2162,
+    "dirty_above_mib": 24400,
+    "window_dirty": false
+  },
+  "window_dirty": false,
+  "free_mib_after_task": 22839,
+  "ram_after_task": {
+    "avail_phys_gb": 75.02,
+    "total_phys_gb": 93.61,
+    "avail_pagefile_gb": 126.8,
+    "committed_gb": 29.32,
+    "load_percent": 19
+  },
+  "top_ws_after_task": [
+    {
+      "name": "Memory Compression",
+      "pid": 4968,
+      "ws_gb": 1.55
+    },
+    {
+      "name": "python",
+      "pid": 15252,
+      "ws_gb": 0.78
+    },
+    {
+      "name": "Code",
+      "pid": 32524,
+      "ws_gb": 0.76
+    },
+    {
+      "name": "kilo",
+      "pid": 7884,
+      "ws_gb": 0.72
+    },
+    {
+      "name": "Code",
+      "pid": 30852,
+      "ws_gb": 0.69
+    },
+    {
+      "name": "msedge",
+      "pid": 25732,
+      "ws_gb": 0.6
+    }
+  ],
+  "restore": {
+    "mode": "unload",
+    "skipped": "no proactive load: Strata auto-loads on session"
+  },
+  "restore_seconds": 0.0,
+  "free_mib_after_restore": 22839,
+  "ram_after_restore": {
+    "avail_phys_gb": 75.03,
+    "total_phys_gb": 93.61,
+    "avail_pagefile_gb": 126.81,
+    "committed_gb": 29.3,
+    "load_percent": 19
+  },
+  "top_ws_after_restore": [
+    {
+      "name": "Memory Compression",
+      "pid": 4968,
+      "ws_gb": 1.55
+    },
+    {
+      "name": "python",
+      "pid": 15252,
+      "ws_gb": 0.78
+    },
+    {
+      "name": "Code",
+      "pid": 32524,
+      "ws_gb": 0.76
+    },
+    {
+      "name": "kilo",
+      "pid": 7884,
+      "ws_gb": 0.72
+    },
+    {
+      "name": "Code",
+      "pid": 30852,
+      "ws_gb": 0.69
+    },
+    {
+      "name": "msedge",
+      "pid": 25732,
+      "ws_gb": 0.6
+    }
+  ]
+}
