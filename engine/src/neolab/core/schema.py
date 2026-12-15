@@ -54,10 +54,10 @@ def lora_entries(lora):
                               f"lora 条目必须是 {{path, strength}} 字典，收到 {type(item).__name__}")
         unknown = [k for k in item if k not in ("path", "strength")]
         if unknown:
-            raise EngineError("lora_field_unknown", f"lora 条目未知字段：{sorted(unknown)}")
+            raise EngineError("lora_field_unknown", f"lora entry has unknown field(s): {sorted(unknown)}")
         path = str(item.get("path", "")).strip()
         if not path:
-            raise EngineError("lora_not_found", "lora 条目缺 path")
+            raise EngineError("lora_not_found", "lora entry is missing path")
         strength = float(item.get("strength", 1.0))
         if abs(strength) > LORA_STRENGTH_LIMIT:
             raise EngineError("lora_strength_invalid",
@@ -71,9 +71,9 @@ def _from_dict(cls, d):
     known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
     unknown = [k for k in d if k not in cls.__dataclass_fields__]
     if unknown:
-        raise EngineError("request_field_unknown", f"未知请求字段：{sorted(unknown)}")
+        raise EngineError("request_field_unknown", f"unknown request field(s): {sorted(unknown)}")
     if not str(known.get("prompt", "")).strip():
-        raise EngineError("request_invalid", "prompt 不能为空")
+        raise EngineError("request_invalid", "prompt must not be empty")
     return cls(**known)
 
 
@@ -212,7 +212,7 @@ class PreloadRequest:
         known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
         unknown = [k for k in d if k not in cls.__dataclass_fields__]
         if unknown:
-            raise EngineError("request_field_unknown", f"未知请求字段：{sorted(unknown)}")
+            raise EngineError("request_field_unknown", f"unknown request field(s): {sorted(unknown)}")
         if not str(known.get("family", "")).strip():
             raise EngineError("request_invalid",
                               "预装载需要 family（auto 家族要靠模型权重路径反解，见 models 位）")
@@ -249,7 +249,7 @@ def validate(req, spec):
                           f"请求家族 {req.family!r} 与权重家族 {spec.id!r} 不一致")
     lh, lw = spec.latent.grid(req.height, req.width)
     if not 1 <= req.steps <= 150:
-        raise EngineError("request_invalid", f"steps={req.steps} 不在 1..150")
+        raise EngineError("request_invalid", f"steps={req.steps} not in 1..150")
     if req.sampler not in spec.sampling.kernels:
         raise EngineError("sampler_unsupported",
                           f"{spec.id} 家族已实现 kernel {list(spec.sampling.kernels)}，收到 {req.sampler!r}")
@@ -297,10 +297,10 @@ def validate(req, spec):
                               f"{spec.id} 未验收多参考编辑（edit_multi_ref）")
         for p in req.refs:
             if not str(p).strip():
-                raise EngineError("request_invalid", "参考图路径为空")
+                raise EngineError("request_invalid", "reference image path is empty")
     if req.lora and not spec.capabilities.lora:
         raise EngineError("capability_unsupported",
-                          f"{spec.id} 未验收 LoRA 注入能力")
+                          f"{spec.id} LoRA injection not certified")
     loras = lora_entries(req.lora)
     for node in UNSUPPORTED_NODES:
         pass  # 翻译表在 Neo-Studio 侧查；这里只作为 manifest 的清单出口
@@ -335,7 +335,7 @@ def validate_video(req, spec):
         raise EngineError("capability_unsupported",
                           f"{spec.id} 是 {spec.media} 家族，不接受视频请求（出图走 /engine/image/generate）")
     if not spec.capabilities.video:
-        raise EngineError("capability_unsupported", f"{spec.id} 未验收视频生成（video=False）")
+        raise EngineError("capability_unsupported", f"{spec.id} video generation not certified (video=False)")
     if not spec.video_sampling:
         raise EngineError("capability_unsupported",
                           f"{spec.id} 声明 video=True 但未提供 video_sampling 口径")
@@ -344,7 +344,7 @@ def validate_video(req, spec):
                           f"请求家族 {req.family!r} 与权重家族 {spec.id!r} 不一致")
     vs = spec.video_sampling
     if not 1 <= req.steps <= 150:
-        raise EngineError("request_invalid", f"steps={req.steps} 不在 1..150")
+        raise EngineError("request_invalid", f"steps={req.steps} not in 1..150")
     if req.sampler not in spec.sampling.kernels:
         raise EngineError("sampler_unsupported",
                           f"{spec.id} 家族已实现 kernel {list(spec.sampling.kernels)}，收到 {req.sampler!r}")
@@ -387,7 +387,7 @@ def validate_video(req, spec):
                           f"frames={req.frames} 不在 {spec.id} 的时长窗 {fmin}..{fmax}"
                           f"（{vs.get('duration_seconds', '')}）")
     if not 1 <= int(req.fps) <= 240:
-        raise EngineError("request_invalid", f"fps={req.fps} 不在 1..240")
+        raise EngineError("request_invalid", f"fps={req.fps} not in 1..240")
     if not 0.0 <= float(req.keyframe_noise) <= 1.0:
         raise EngineError("request_invalid",
                           f"keyframe_noise={req.keyframe_noise} 不在 0..1（官方口径 0.999）")
@@ -400,9 +400,9 @@ def validate_video(req, spec):
     for k, items in refs.items():
         for p in items:
             if not p.strip():
-                raise EngineError("request_invalid", f"{k} 路径为空")
+                raise EngineError("request_invalid", f"{k} path is empty")
         if len(items) > REF_LIMITS[k]:
-            raise EngineError("refs_limit", f"{k} 最多 {REF_LIMITS[k]} 个，收到 {len(items)}")
+            raise EngineError("refs_limit", f"{k} allows at most {REF_LIMITS[k]}, got {len(items)}")
     if any(refs.values()) and not spec.capabilities.references:
         raise EngineError("capability_unsupported",
                           f"{spec.id} 未验收全参考输入（references；"
@@ -412,13 +412,13 @@ def validate_video(req, spec):
             raise EngineError("capability_unsupported",
                               f"{spec.id} 未验收 {key} 参考（收到 {len(refs[key])} 个）")
     if req.tae and not spec.capabilities.tae_preview:
-        raise EngineError("capability_unsupported", f"{spec.id} 未验收 TAE 预览解码")
+        raise EngineError("capability_unsupported", f"{spec.id} TAE preview decode not certified")
     if float(req.upscale) < 0:
-        raise EngineError("request_invalid", f"upscale={req.upscale} 不能为负（0 = 不升）")
+        raise EngineError("request_invalid", f"upscale={req.upscale} must not be negative (0 = no upscale)")
     if float(req.upscale) > 0 and not spec.capabilities.latent_upscale:
-        raise EngineError("capability_unsupported", f"{spec.id} 未验收 latent 上采样（latent_upscale）")
+        raise EngineError("capability_unsupported", f"{spec.id} latent upscale not certified (latent_upscale)")
     if req.lora and not spec.capabilities.lora:
-        raise EngineError("capability_unsupported", f"{spec.id} 未验收 LoRA 注入能力")
+        raise EngineError("capability_unsupported", f"{spec.id} LoRA injection not certified")
     if req.audio and not spec.capabilities.audio:
         raise EngineError("capability_unsupported",
                           f"{spec.id} 不出音轨（audio=False），请求 audio=True")
