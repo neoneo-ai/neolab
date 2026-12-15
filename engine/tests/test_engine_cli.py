@@ -328,7 +328,7 @@ def test_family_default_quant_client_mode_says_it_reads_local_disk(monkeypatch):
         cli.family_default_quant(req, True)
     assert got.value.exit_code == EXIT_REJECTED
     assert got.value.code == "model_not_found"
-    assert "本地模型根" in got.value.message
+    assert "local model root" in got.value.message   # 客户端模式吃本地模型根，消息说破（cli.py 包装已英文化）
 
 
 def test_family_of_request_is_the_same_resolution_as_enqueue(monkeypatch):

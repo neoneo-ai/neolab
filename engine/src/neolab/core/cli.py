@@ -91,7 +91,7 @@ def normalize_base_url(value):
     parsed = urlparse(v)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise CliError("base_url_invalid",
-                       f"--base-url 需要 http(s)://host:port，收到 {value!r}")
+                       f"--base-url requires http(s)://host:port, got {value!r}")
     return v.rstrip("/")
 
 
@@ -109,7 +109,7 @@ def size_pair(value):
     parts = str(value).strip().lower().split("x")
     if len(parts) != 2 or not all(p.strip().isdigit() for p in parts):
         raise CliError("cli_flag_invalid",
-                       f"--size 需要 宽x高（例 1024x576），收到 {value!r}")
+                       f"--size requires widthxheight (e.g. 1024x576), got {value!r}")
     return int(parts[0]), int(parts[1])
 
 
@@ -120,8 +120,8 @@ def role_pairs(items, flag):
         key, sep, value = str(item).partition("=")
         if not sep or not key.strip() or not value.strip():
             raise CliError("cli_flag_invalid",
-                           f"{flag} 需要 角色=模型名 形式（例 {flag} dit=xxx.safetensors），"
-                           f"收到 {item!r}")
+                           f"{flag} requires role=model form (e.g. {flag} dit=xxx.safetensors), "
+                           f"got {item!r}")
         out[key.strip()] = value.strip()
     return out
 
@@ -180,8 +180,8 @@ class HttpEngine:
             return int(exc.code), exc.read().decode("utf-8", "replace")
         except (URLError, TimeoutError, OSError) as exc:
             raise TransportError("engine_unreachable",
-                                 f"{method} {url} 连不上（{type(exc).__name__}: {exc}）；"
-                                 f"确认引擎服务已起（neolab serve）与 --base-url 端口",
+                                 f"{method} {url} unreachable ({type(exc).__name__}: {exc}); "
+                                 f"confirm the engine service is up (neolab serve) and the --base-url port",
                                  {"url": url, "timeout_seconds": self.timeout}) from exc
 
     def _call(self, method, path, body=None):
@@ -193,7 +193,7 @@ class HttpEngine:
             data = json.loads(raw)
         except ValueError as exc:
             raise TransportError("engine_response_invalid",
-                                 f"{method} {path} -> {status} 响应不是 JSON：{str(raw)[:200]!r}",
+                                 f"{method} {path} -> {status} response is not JSON: {str(raw)[:200]!r}",
                                  {"url": self.base_url + path, "http_status": int(status)}) from exc
         if 200 <= int(status) < 300:
             return data
@@ -201,7 +201,7 @@ class HttpEngine:
         if isinstance(err, dict) and err.get("code"):
             raise EngineError(str(err["code"]), str(err.get("message", "")), err.get("details"))
         raise TransportError("engine_response_invalid",
-                             f"{method} {path} -> {status} 响应体没有契约的 error 结构："
+                             f"{method} {path} -> {status} response body has no contract error structure: "
                              f"{str(data)[:200]!r}",
                              {"url": self.base_url + path, "http_status": int(status)})
 
@@ -237,8 +237,8 @@ class HttpEngine:
 
     def dry_run(self, payload, kind="image"):
         raise CliError("dry_run_local_only",
-                       f"--dry-run 是本地解析动作（引擎服务没有预览路由）：去掉 --base-url "
-                       f"在本机解析，或直接提交 {kind} 作业")
+                       f"--dry-run is a local parse action (engine service has no preview route): drop --base-url "
+                       f"to parse locally, or submit the {kind} job directly")
 
 
 
@@ -280,7 +280,7 @@ def load_request_body(args, stdin=None):
     if from_artifact:
         if getattr(args, "request", None) or getattr(args, "request_json", None):
             raise CliError("cli_flag_invalid",
-                           "--from 与 --request/--request-json 互斥：两个打底请求来源，意图不明")
+                           "--from is mutually exclusive with --request/--request-json: two base request sources, intent unclear")
         from neolab.core import provenance
         path = Path(from_artifact)
         if not path.is_file():
@@ -289,7 +289,7 @@ def load_request_body(args, stdin=None):
         env = provenance.read_request(path)
         if env is None:
             raise CliError("request_invalid",
-                           f"--from 产物没有可读出的出处（未内嵌或载体读不回）：{from_artifact}",
+                           f"--from artifact has no readable provenance (not embedded or carrier unreadable): {from_artifact}",
                            EXIT_REJECTED, {"artifact": str(path)})
         return dict(env["request"])
     raw = None
@@ -336,7 +336,7 @@ def build_payload(args, stdin=None):
         payload["models"] = models
     if getattr(args, "lora", None):
         payload["lora"] = lora_entries(args.lora)
-    for dest in ("check_determinism", "tae"):
+    for dest in ("check_determinism", "tae", "hide_tail"):
         if getattr(args, dest, False):
             payload[dest] = True
     if getattr(args, "no_audio", False):
@@ -375,13 +375,14 @@ def family_default_quant(req, is_client):
     except EngineError as exc:
         if is_client:
             raise CliError(exc.code,
-                           f"{exc.message}（客户端模式的家族定位吃本地模型根：本机没有这发权重"
-                           f"就显式给 --quant）", EXIT_REJECTED, exc.details) from exc
+                           f"{exc.message} (client-mode family resolution uses the local model root: "
+                           f"if this run's weights are not on this machine, pass --quant explicitly)",
+                           EXIT_REJECTED, exc.details) from exc
         raise
     stage = default_quant_for(spec)
     if not stage:
         raise CliError("quant_default_unresolved",
-                       f"家族 {spec.id} 未声明 quant_formats，落不出出厂档，请显式给 --quant")
+                       f"family {spec.id} declares no quant_formats; cannot resolve factory default, pass --quant explicitly")
     return stage
 
 
@@ -462,8 +463,11 @@ def _add_generation_flags(sp, video=False):
                          "（元数据记模型根相对路径，跨机器可移植））")
         sp.add_argument("--continue-from", dest="continue_from",
                         help="continuation 链源：记录 id（64-hex）或成片 mp4 路径"
-                             "（引擎算媒体包哈希得 id；路径源无记录 = 从成片尾重编码兜底，"
-                             "需家族验收 continuation 能力位）")
+                             "（引擎算媒体包哈希得 id；无记录 = 显式拒——外部视频续接"
+                             "暂不支持；需家族验收 continuation 能力位）")
+        sp.add_argument("--hide-tail", dest="hide_tail", action="store_true",
+                        help="hide-tail（continuation 发）：多生成 17 帧再丢尾，"
+                             "段末不让模型跑飞；输出与记录尾只取保留区")
     if video is None or not video:
         sp.add_argument("--ref", action="append", default=None,
                         help="参考图路径（可重复，顺序即条件顺序）")
@@ -713,8 +717,8 @@ def _poll_loop(api, job_id, args, err, t0):
         if deadline is not None and time.time() >= deadline:
             api.cancel(job_id)
             raise CliError("cli_timeout",
-                           f"等作业 {job_id} 超过 --timeout={args.timeout}s，已发取消"
-                           f"（终态以作业快照为准，用 job 子命令复查）",
+                           f"waited for job {job_id} past --timeout={args.timeout}s, cancel sent "
+                           f"(final state per job snapshot; recheck with the job subcommand)",
                            EXIT_TIMEOUT,
                            {"job_id": job_id, "last_status": status,
                             "last_stage": snap.get("stage")})
@@ -736,7 +740,7 @@ def poll_job(api, snap, args, err, t0):
         except Exception:
             pass
         raise CliError("interrupted",
-                       f"Ctrl-C：已对作业 {job_id} 发取消（本地模式进程退出即收掉显存）",
+                       f"Ctrl-C: cancel sent for job {job_id} (local mode frees VRAM on process exit)",
                        EXIT_INTERRUPTED, {"job_id": job_id}) from None
 
 
@@ -745,15 +749,15 @@ def require_client(args, command):
     """作业表与常驻会话住在**常驻服务进程**里：一次性进程看不见，显式要 `--base-url`。"""
     if not getattr(args, "base_url", None):
         raise CliError("client_mode_required",
-                       f"{command} 需要 --base-url：作业表与常驻会话活在引擎服务进程里，"
-                       f"一次性进程里没有跨进程作业可查（先 neolab serve）")
+                       f"{command} requires --base-url: job table and resident session live in the engine service process; "
+                       f"a one-shot process has no cross-process jobs to query (start neolab serve first)")
 
 
 def run_generation(api, args, kind, ctx, err, stdin, t0):
     if getattr(args, "sim_vram_mib", None) is not None and ctx.get("transport") == "http":
         raise CliError("sim_vram_local_only",
-                       "--sim-vram-mib 是本地进程验证旋钮（不进请求契约）：去掉 --base-url "
-                       "在本机模拟，或在服务端进程设 env NEO_VRAM_SIM_MIB")
+                       "--sim-vram-mib is a local-process verification knob (not part of the request contract): "
+                       "drop --base-url to simulate locally, or set env NEO_VRAM_SIM_MIB in the server process")
     payload = build_payload(args, stdin=stdin)
     is_client = ctx.get("transport") == "http"
     req = request_from_payload(payload, kind)
@@ -764,8 +768,8 @@ def run_generation(api, args, kind, ctx, err, stdin, t0):
                 "resolved": api.dry_run(payload, kind), "request": payload}, EXIT_OK
     if getattr(args, "detach", False) and not is_client:
         raise CliError("detach_requires_base_url",
-                       "--detach 需要 --base-url：本地模式下进程一退出连队列线程一起收，"
-                       "作业活不到「下一发来查它」")
+                       "--detach requires --base-url: in local mode the queue thread dies with the process, "
+                       "the job won't survive to the next query")
     snap = api.submit(payload) if kind == "image" else api.submit_video(payload)
     if getattr(args, "detach", False):
         return {"ok": True, "command": kind, "detached": True, "job": snap,
@@ -795,8 +799,8 @@ def run_plan(api, args, ctx, stdin):
     """
     if ctx.get("transport") == "http":
         raise CliError("plan_local_only",
-                       "plan 是本地决策预览（引擎服务没有预览路由）：去掉 --base-url "
-                       "在本机预览，或用 health / manifest 查常驻服务")
+                       "plan is a local decision preview (engine service has no preview route): drop --base-url "
+                       "to preview locally, or use health / manifest to query the resident service")
     payload = build_payload(args, stdin=stdin)
     req = request_from_payload(payload, args.kind)
     if getattr(args, "quant", None) is None:
@@ -819,8 +823,8 @@ def run_preload(api, args, ctx, err, t0):
     is_client = ctx.get("transport") == "http"
     if getattr(args, "detach", False) and not is_client:
         raise CliError("detach_requires_base_url",
-                       "--detach 需要 --base-url：本地模式下进程一退出连队列线程一起收，"
-                       "预装载白做")
+                       "--detach requires --base-url: in local mode the queue thread dies with the process, "
+                       "preloading is wasted")
     snap = api.submit_preload(payload)
     if getattr(args, "detach", False):
         return {"ok": True, "command": "preload", "detached": True, "job": snap,
@@ -847,7 +851,7 @@ def run_gaps(rows):
     gaps = model_catalog.gaps(rows)
     if not gaps["success"]:
         raise CliError(gaps["code"] or "catalog_unavailable",
-                       f"模型清单不可用：{gaps['path']} {gaps['warnings']}",
+                       f"model catalog unavailable: {gaps['path']} {gaps['warnings']}",
                        EXIT_REJECTED, {"path": gaps["path"], "warnings": gaps["warnings"]})
     return {"ok": True, "command": "models", "gaps": gaps}, EXIT_OK
 
@@ -856,7 +860,7 @@ def run_models(api, args):
     if getattr(args, "gaps", False):
         if getattr(args, "base_url", None):
             raise CliError("gaps_local_only",
-                           "--gaps 需要本地模式：行内绝对路径要按本地模型根对相对目录")
+                           "--gaps requires local mode: inline absolute paths must be resolved against the local model root")
         return run_gaps(list(api.models()))
     rows = list(api.models())
     if getattr(args, "role", None):
@@ -881,7 +885,7 @@ def run_manifest(api, args):
         families = dict(data.get("families") or {})
         if family not in families:
             raise CliError("family_unsupported",
-                           f"能力矩阵里没有家族 {family!r}；已注册：{sorted(families)}")
+                           f"family {family!r} not in capability matrix; registered: {sorted(families)}")
         data = {"families": {family: families[family]}}
     return {"ok": True, "command": "manifest", "manifest": data}, EXIT_OK
 
@@ -968,7 +972,7 @@ def run_provenance(args):
     env = provenance.read_request(path)
     if env is None:
         raise CliError("request_invalid",
-                       f"产物没有可读出的出处（未内嵌或载体读不回）：{args.artifact}",
+                       f"artifact has no readable provenance (not embedded or carrier unreadable): {args.artifact}",
                        EXIT_REJECTED, {"artifact": str(path)})
     saved = None
     if getattr(args, "save", None):
@@ -1045,7 +1049,7 @@ def main(argv=None, api_factory=None, stdout=None, stderr=None, stdin=None):
     except KeyboardInterrupt:
         code = EXIT_INTERRUPTED
         envelope = error_envelope(ctx, "interrupted",
-                                  "Ctrl-C 中断（客户端模式的作业仍在服务端跑，需要时 cancel 补发取消）")
+                                  "Ctrl-C interrupted (client-mode jobs still run on the server; send cancel if needed)")
     except SystemExit:
         raise                             # serve 转接里的 argparse 退出照原样抛
     except Exception as exc:
