@@ -16,6 +16,10 @@
   6. **出处复用**（`--from` / `provenance` 子命令）：读产物内嵌的 request（provenance）
      复跑或导出 —— 同样不建 EngineAPI、不占显存；`--from` 是请求打底腿，与
      `--request`/`--request-json` 互斥（两个打底来源 = 意图不明，显式拒不猜）。
+  7. **容量决策预览**（`plan` / `--sim-vram-mib`）：`plan` = dry_run 的解析账 + 逐条档位
+     决策（与装载期同一套决策函数，只预测不拦请求，本地 only）；`--sim-vram-mib` 是
+     `NEO_VRAM_SIM_MIB` 模拟旋钮的 CLI 显式参数（优先级 = 显式参数 > env > 未设），
+     不进请求契约、仅本地进程级（serve 场景继续用 env）。
 
 退出码（agent 判成败不解析文案）：
   0 成功（含 `--detach` 入队成功） / 1 未预期异常 / 2 入队前被拒（家族、能力、码制、路径、
@@ -47,7 +51,8 @@ TERMINAL_STATUSES = ("succeeded", "failed", "cancelled")
 # 证据（`m6_engine_smoke.py` 那类脚本吃它们），不是 agent 判成败要读的东西 —— 真发一发里
 # 它们占指标体积的九成。留下的都是判据与产物：png / image 通道统计 / peak_bytes / 各段秒数。
 BRIEF_DROP = ("trajectory", "sigmas", "spans", "stage_seconds", "step_seconds",
-              "session", "load_counts", "promote_counts", "residency", "latent_shape")
+              "session", "load_counts", "promote_counts", "residency", "latent_shape",
+              "vram_telemetry")
 
 
 class CliError(Exception):
@@ -55,8 +60,9 @@ class CliError(Exception):
 
     `code` 词表与引擎/HTTP 侧同源（`EngineError.code` 原样透传）；CLI 自己只新增
     `cli_timeout` / `interrupted` / `client_mode_required` / `detach_requires_base_url` /
-    `dry_run_local_only` / `base_url_invalid` / `cli_flag_invalid` / `request_invalid` /
-    `engine_unreachable` / `engine_response_invalid` 这些「调用侧才有的事」。
+    `dry_run_local_only` / `plan_local_only` / `sim_vram_local_only` / `base_url_invalid` /
+    `cli_flag_invalid` / `request_invalid` / `engine_unreachable` / `engine_response_invalid`
+    这些「调用侧才有的事」。
     """
 
     def __init__(self, code, message, exit_code=EXIT_REJECTED, details=None):
@@ -391,7 +397,22 @@ def _add_request_input(sp):
                          "与 --request/--request-json 互斥")
 
 
+def _add_sim_flag(sp):
+    """`--sim-vram-mib`：模拟显存容量的 CLI 显式参数（验证旋钮，不进请求契约）。
+
+    优先级 = 显式参数 > env `NEO_VRAM_SIM_MIB` > 未设；只模拟决策不模拟物理（钳制
+    决策端读数，分配仍落真卡）。非法值 = `residency_unsupported` 显式失败。
+    仅本地进程级：客户端模式（`--base-url`）显式拒 —— serve 场景继续用 env。
+    """
+    sp.add_argument("--sim-vram-mib", dest="sim_vram_mib", default=None, metavar="N",
+                    help="模拟总显存（MiB，验证旋钮，不进请求契约）：优先级 = 显式参数 > "
+                         "env NEO_VRAM_SIM_MIB > 未设；门禁/降档/池交还按小卡决策口径算"
+                         "（只模拟决策不模拟物理）；仅本地进程级")
+
+
 def _add_generation_flags(sp, video=False):
+    """请求面 flag。`video=None` = 图/片并集面（`plan` 用：两种契约字段都在，
+    跨 kind 混用由 schema 显式拒 —— 如给 video 请求带 `--residency`）。"""
     _add_request_input(sp)
     sp.add_argument("--prompt")
     sp.add_argument("--negative")
@@ -418,7 +439,7 @@ def _add_generation_flags(sp, video=False):
                     help="步间缓存阈值（0 = 落家族默认档；阈值越高跳步越激进、越省但越糙）")
     sp.add_argument("--check-determinism", dest="check_determinism", action="store_true",
                     help="首步双前向自检（出厂关）")
-    if video:
+    if video is None or video:
         sp.add_argument("--frames", type=int, help="解码帧数（时长窗看家族声明）")
         sp.add_argument("--fps", type=int)
         sp.add_argument("--tae", action="store_true",
@@ -439,7 +460,7 @@ def _add_generation_flags(sp, video=False):
                     help="Plato Keys donor TE 投影标定 key（绝对路径 / 模型根相对 / 裸名落模型根 "
                          "plato_keys/ 子目录；需家族验收 plato_keys 能力位，donor 塔由 key 元数据解析"
                          "（元数据记模型根相对路径，跨机器可移植））")
-    else:
+    if video is None or not video:
         sp.add_argument("--ref", action="append", default=None,
                         help="参考图路径（可重复，顺序即条件顺序）")
         sp.add_argument("--ref-method", dest="ref_method")
@@ -491,6 +512,8 @@ def build_parser():
         description="Neo 引擎命令行入口：stdout 恒为一份 JSON，成败看退出码"
                     "（0 成功 / 2 被拒 / 3 作业失败 / 4 超时 / 5 连不上 / 130 Ctrl-C）",
         epilog="例：neolab image --prompt \"...\" --size 1024x1024 --steps 8 --brief\n"
+               "    neolab plan image --prompt \"...\" --sim-vram-mib 12288   "
+               "# 容量决策预览（小卡会走哪档 + 逐条理由）\n"
                "    neolab serve --port 8765  之后  neolab image "
                "--base-url http://127.0.0.1:8765 ...")
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
@@ -498,14 +521,29 @@ def build_parser():
     img = sub.add_parser("image", help="一次性出图（提交作业 + 轮询到终态）")
     _add_generation_flags(img)
     _add_run_flags(img)
+    _add_sim_flag(img)
     _add_client_flags(img)
     _add_output_flags(img)
 
     vid = sub.add_parser("video", help="一次性出片（同一串行队列，多流出片管线）")
     _add_generation_flags(vid, video=True)
     _add_run_flags(vid)
+    _add_sim_flag(vid)
     _add_client_flags(vid)
     _add_output_flags(vid)
+
+    plan_cmd = sub.add_parser(
+        "plan",
+        help="容量决策预览：dry_run 解析 + 模拟显存档位决策（流式档/partial 预算/驻留档），"
+             "不装载不入队（决策端读真实卡，只预测不拦请求）")
+    plan_cmd.add_argument("kind", nargs="?", choices=("image", "video"), default="image",
+                          help="请求契约 kind（缺省 image）")
+    _add_generation_flags(plan_cmd, video=None)
+    _add_sim_flag(plan_cmd)
+    plan_cmd.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
+                          help="本地设备；auto = 有 CUDA 用 CUDA")
+    _add_client_flags(plan_cmd)      # 声明了才轮得到 `plan_local_only` 显式拒（同 --dry-run 口径）
+    _add_output_flags(plan_cmd)
 
     models = sub.add_parser("models", help="模型库清单（扫盘 + 家族签名判定）")
     models.add_argument("--role", help="按角色目录过滤（DiT / 条件塔 / VAE ...）")
@@ -601,13 +639,18 @@ def resolve_device(name):
 
 
 def default_api_factory(args, ctx):
-    """按 `--base-url` 选传输：给了 = 常驻服务的客户端；没给 = 进程内 `EngineAPI`。"""
+    """按 `--base-url` 选传输：给了 = 常驻服务的客户端；没给 = 进程内 `EngineAPI`。
+
+    `--sim-vram-mib` 只走本地腿（验证旋钮不进请求契约）：显式参数经 EngineAPI 进会话，
+    优先级 = 显式参数 > env `NEO_VRAM_SIM_MIB` > 未设。
+    """
     if getattr(args, "base_url", None):
         return HttpEngine(args.base_url, headers=header_pairs(getattr(args, "header", None)),
                           timeout=getattr(args, "http_timeout", 30.0))
     from neolab.core.api import DEFAULT_OUT_ROOT, EngineAPI
     return EngineAPI(device=ctx.get("device") or "cuda",
-                     out_root=getattr(args, "out", None) or DEFAULT_OUT_ROOT)
+                     out_root=getattr(args, "out", None) or DEFAULT_OUT_ROOT,
+                     sim_vram_mib=getattr(args, "sim_vram_mib", None))
 
 
 def metrics_for(snap, brief):
@@ -703,6 +746,10 @@ def require_client(args, command):
 
 
 def run_generation(api, args, kind, ctx, err, stdin, t0):
+    if getattr(args, "sim_vram_mib", None) is not None and ctx.get("transport") == "http":
+        raise CliError("sim_vram_local_only",
+                       "--sim-vram-mib 是本地进程验证旋钮（不进请求契约）：去掉 --base-url "
+                       "在本机模拟，或在服务端进程设 env NEO_VRAM_SIM_MIB")
     payload = build_payload(args, stdin=stdin)
     is_client = ctx.get("transport") == "http"
     req = request_from_payload(payload, kind)
@@ -734,6 +781,24 @@ def run_generation(api, args, kind, ctx, err, stdin, t0):
             "metrics": metrics_for(snap, getattr(args, "brief", False)),
             "artifacts": list(snap.get("artifacts") or []),
             "wall_seconds": round(time.time() - t0, 3)}, EXIT_OK
+
+
+def run_plan(api, args, ctx, stdin):
+    """`plan` = 本地容量决策预览：解析账（与 dry_run 逐字同源）+ 逐条档位决策与理由。
+
+    仅本地（引擎服务没有预览路由，验证旋钮不进请求契约）：决策端读真实卡
+    （模拟旋钮钳制），不装载不生成不占作业队列。
+    """
+    if ctx.get("transport") == "http":
+        raise CliError("plan_local_only",
+                       "plan 是本地决策预览（引擎服务没有预览路由）：去掉 --base-url "
+                       "在本机预览，或用 health / manifest 查常驻服务")
+    payload = build_payload(args, stdin=stdin)
+    req = request_from_payload(payload, args.kind)
+    if getattr(args, "quant", None) is None:
+        payload["quant"] = family_default_quant(req, False)
+    body = api.plan(payload, args.kind)
+    return {"ok": True, "command": "plan", "kind": args.kind, **body}, EXIT_OK
 
 
 def run_preload(api, args, ctx, err, t0):
@@ -921,6 +986,8 @@ def dispatch(api, args, command, ctx, err, stdin, t0):
         return run_provenance(args)
     if command in ("image", "video"):
         return run_generation(api, args, command, ctx, err, stdin, t0)
+    if command == "plan":
+        return run_plan(api, args, ctx, stdin)
     if command == "preload":
         return run_preload(api, args, ctx, err, t0)
     if command == "models":

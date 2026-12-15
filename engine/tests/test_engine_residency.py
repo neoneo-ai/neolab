@@ -20,6 +20,7 @@ from neolab.core.session import (
     RESIDENCY_CPU,
     RESIDENCY_OFF,
     RESIDENCY_VRAM,
+    STREAM_MARGIN_MIB,
     EngineSession,
 )
 
@@ -500,3 +501,96 @@ def test_partial_residency_moves_only_the_resident_subset():
     session.release_role("dit")
     assert "dit_partial" not in session.assets
     assert calls[-1] == ("remove",)
+
+
+# ------------------------------------------------- 模拟旋钮参数化（显式参数 > env > 未设）
+def _stub_card(monkeypatch, free_mib=22839, total_mib=24427):
+    """一张桩卡（决策端读数全走桩）：used = total − free，模拟钳制按 used 守恒算。"""
+    session = EngineSession(device="cuda")
+    monkeypatch.setattr(session, "cuda", lambda: True)
+    monkeypatch.setattr(torch.cuda, "mem_get_info",
+                        lambda dev=None: (free_mib * 2**20, total_mib * 2**20))
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda dev=None: 0)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda dev=None: 0)
+    return session
+
+
+def test_sim_vram_param_wins_over_env(monkeypatch):
+    """`--sim-vram-mib` 显式参数：优先级 = 显式参数 > env > 未设；未设 = env 行为逐位不变。"""
+    from neolab.families.base import EngineError
+
+    monkeypatch.setenv("NEO_VRAM_SIM_MIB", "8192")
+    plain = _stub_card(monkeypatch)
+    # 未给显式参数 = env 口径（used 守恒：free = 8192 − (24427 − 22839) = 6604）
+    assert plain.probe_vram()["total_mib"] == 8192
+    assert plain.free_vram_mib() == 6604
+    assert plain.sim_vram_state() == {"cap_mib": 8192, "source": "env"}
+
+    # 显式参数赢过 env：cap 16384 → free = 16384 − 1588 = 14796
+    capped = EngineSession(device="cuda", sim_vram_mib="16384")
+    monkeypatch.setattr(capped, "cuda", lambda: True)
+    assert capped.probe_vram()["total_mib"] == 16384
+    assert capped.free_vram_mib() == 14796
+    assert capped.sim_vram_state() == {"cap_mib": 16384, "source": "param"}
+    assert plain.probe_vram()["total_mib"] == 8192          # env 腿不受另一会话影响
+
+    # 未设参数也未设 env = 不钳制（既往行为）
+    monkeypatch.delenv("NEO_VRAM_SIM_MIB")
+    bare = _stub_card(monkeypatch)
+    assert bare.probe_vram()["total_mib"] == 24427
+    assert bare.sim_vram_state() == {"cap_mib": None, "source": "unset"}
+
+
+def test_sim_vram_param_invalid_fails_at_construction(monkeypatch):
+    """非法显式参数 = 构造期即 `residency_unsupported` 显式失败（与 env 同口径、不静默）。"""
+    from neolab.families.base import EngineError
+
+    monkeypatch.setenv("NEO_VRAM_SIM_MIB", "8192")          # env 合法也救不了非法参数
+    with pytest.raises(EngineError) as exc:
+        EngineSession(device="cuda", sim_vram_mib="abc")
+    assert exc.value.code == "residency_unsupported"
+    with pytest.raises(EngineError):
+        EngineSession(device="cuda", sim_vram_mib="12.5")
+    # int 直通（调用侧已归一的形状）
+    assert EngineSession(device="cuda", sim_vram_mib=16384).sim_vram_mib == 16384
+
+
+def test_plan_decisions_reports_modes_budget_and_residency(monkeypatch, tmp_path):
+    """`plan_decisions`（`neolab plan` 的执法面）：与装载期同一套决策函数、逐条带理由。
+
+    紧卡（可用 100 MiB）：流式档判 block_stream + partial 预算 = 可用 − 余量（可为 0）；
+    预算提醒给预估 vs 可用；驻留档预测按家族声明 + 请求位，余量/需求账随行。
+    """
+    from safetensors.torch import save_file
+
+    p = tmp_path / "m.safetensors"
+    save_file({"w": torch.zeros(1000)}, str(p))
+    for knob in ("NEO_VRAM_SIM_MIB", "NEO_DIT_STREAM", "NEO_DIT_RESIDENT_BUDGET_MIB"):
+        monkeypatch.delenv(knob, raising=False)
+    spec = types.SimpleNamespace(
+        id="planfam", budget_peak_mib=18000, budget_by_quant={},
+        stream_roles=("dit",), stream_margin_mib=None,
+        te_unload_after_condition=True, release_role_after_condition="dit",
+        te_residency="vram", offload_after_condition=(),
+        unload_dit_before_decode=False, release_role_before_decode="", dit_residency="off")
+    monkeypatch.setattr(torch.cuda, "mem_get_info",
+                        lambda dev=None: (100 * 2**20, 24427 * 2**20))
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda dev=None: 0)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda dev=None: 0)
+    session = EngineSession(device="cuda")
+    monkeypatch.setattr(session, "cuda", lambda: True)
+
+    out = session.plan_decisions(spec, {"dit": p}, {"quant": "int8"})
+    assert out["sim"] == {"cap_mib": None, "source": "unset"}
+    assert out["probe"]["usable_mib"] == 100
+    assert out["budget"]["predicted_peak_mib"] == 18000
+    assert out["budget"]["over_mib"] == 18000 - 100          # 预估 > 可用：提醒素材
+    dit = out["roles"]["dit"]
+    assert dit["mode"] == "block_stream"                     # est(~0) + 3072 > 100
+    assert dit["margin_mib"] == STREAM_MARGIN_MIB
+    assert dit["partial_budget_mib"] == 0                    # max(0, 100 − 3072)
+    assert "est" in dit["reason"] and "block_stream" in dit["reason"]
+    te = out["residency"]["dit"]
+    assert te["want"] == "vram" and te["predicted"] == "vram"
+    assert te["room_mib"] == 0 and te["need_mib"] >= 0       # 余量/需求账随行（复升回参考）
+    assert out["margins"]["stream_default_mib"] == STREAM_MARGIN_MIB

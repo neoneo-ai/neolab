@@ -43,6 +43,7 @@
 | 子命令 | 动作 | 本地（不给 `--base-url`） | 客户端（给 `--base-url`） |
 | --- | --- | --- | --- |
 | `image` / `video` | 入队 + 轮询到终态 | ✅ | ✅（`--detach` = 只入队即返回） |
+| `plan [image\|video]` | 容量决策预览：dry_run 的解析账 + 逐条档位决策（与装载期同一套决策函数，只预测不拦请求；不装载不入队） | ✅（决策端读真实卡） | ❌ `plan_local_only` |
 | `models` / `manifest` / `health` | 查询 | ✅ | ✅ |
 | `models --gaps` | 清单缺口扫描（按家族汇总缺几项/缺多少 GB） | ✅ | ❌ `gaps_local_only` |
 | `jobs` / `job` / `cancel` / `unload` | 常驻服务的作业与会话 | ❌ `client_mode_required` | ✅ |
@@ -112,6 +113,14 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
   `--detach`（需 `--base-url`）`--dry-run`（本地解析 + 校验，不入队不占显存）`--brief` `--pretty`
   `--traceback`；本地另有 `--device auto|cuda|cpu`（auto = 看 `torch.cuda.is_available()`）
   `--out <产物根>`；客户端另有 `--base-url` `--header K=V`（可重复）`--http-timeout`。
+- `--sim-vram-mib N`（仅 `image` / `video` / `plan`，仅本地）：模拟显存容量验证旋钮
+  `NEO_VRAM_SIM_MIB` 的 CLI 显式参数 —— 优先级 = **显式参数 > env > 未设**；不进请求契约
+  （客户端模式显式拒 `sim_vram_local_only`；serve 场景继续用 env）。语义与口径见
+  「会话复用」节（used 守恒钳制、只模拟决策不模拟物理、非法值 `residency_unsupported` 显式失败）。
+- `plan` 子命令：请求面与 `image` / `video` 同（图/片 flag 并集，kind 走位置参缺省 `image`，
+  跨 kind 混用由 schema 显式拒）；输出 = `resolved`（与 `--dry-run` 逐字同源）+ `decisions`
+  （模拟旋钮钳制下的逐条档位决策与理由：预算提醒 / 流式档 / partial 预算 / 驻留档预测）。
+  决策端读真实卡（与 `health` 同级别），不装载不生成不入队。
 - `--quant` 不给 = 问家族侧要出厂档（`registry.family_of_request` 定位家族 +
   `families.base.default_quant_for` 读出厂件码制事实，与解析期执法同源）。
   家族定位失败**不静默换档**：显式拒并要 `--quant`（客户端模式的定位吃**本地**模型根，消息里说破）。
@@ -685,6 +694,21 @@ DiT 若每发 +1 就是"每发重读磁盘"的实证），
 - 写失败只落一条 warning，作业照常成功（账本是账，不是产物）；`timing.py` 只 import 标准库，
   不拖 GPU 库进启动链。
 
+### 逐窗口显存遥测（`NEO_VRAM_TELEMETRY=1`，默认关，`core/vram_telemetry.py`）
+
+一发作业 = 一个遥测窗口（`api` 的执行体整段包裹：执行 → settle），0.5 s 后台线程**只采数、
+零政策**（不拦、不降档、不碰分配）。报告进 `metrics.vram_telemetry`（`--brief` 剔除）+ 追加
+一行 `<out_root>/telemetry.jsonl` 账本（`NEO_TELEMETRY_LOG` 可覆盖落点；写失败只 warn）。
+
+- 账目：驱动空闲 min/max 与总量、分配器采样峰值与 `peak_*`/重试/OOM 计数、WDDM local/nonlocal
+  预算与用量（峰值 / 预算变化数 / 超预算采样数；仅 Windows，读不到 = `status="unavailable"`
+  其余账照常）、宿主 commit/物理可用 min、进程工作集峰值与缺页差。
+- 读数口径 = **原始** `torch.cuda.mem_get_info` 物理真值（不走 `NEO_VRAM_SIM_MIB` 钳制 ——
+  模拟旋钮是决策端的，遥测记真实物理）；任何一路读失败进 `errors`（封顶 8 条、去重），
+  窗口照常收口 —— 遥测永不砸作业。
+- 用途：`STREAM_MARGIN_MIB` / partial K 预算初值的实测标定、Tier C 基线与 doctor 的前提数据
+  （借 FreeVideo `sampling_memory.py` 的模式，Apache-2.0，按本仓风格自实现）。
+
 ### 实时计时日志（stderr，`core/perflog.py`）
 
 `spans` / `timings.jsonl` 是**事后**账本；定位"这一发慢在哪一段"不该先跑完再开 JSON。
@@ -836,10 +860,12 @@ partial residency（2026-12-11，MiniMax-H3 int8 起）：流式档不再二选�
  h3_video_bench_20261212-150458.json，864x480x73/20 步 int8）：强制 K=52 全驻留反而比门禁
  自动的 partial 47/52 慢（mean_step 2.69-2.76 vs 2.08-2.26 s，采样期 free_mib=0、WDDM 溢页），
  三档产物 sha 逐位同——margin 模型的保守头寸是性能最优而非仅安全，勿放宽。
- `NEO_VRAM_SIM_MIB`（整数 MiB）= 模拟总显存（小卡对照验证，不进请求契约）：门禁 / advisory /
- 驻留降级 / 池交还的决策端读数按 used 守恒钳制（free = cap − 真实 used，下限 0），24G 卡由此
- 走 16G/12G 小卡的降档决策路径；**只模拟决策不模拟物理**（分配仍落真卡，不产生小卡真机的
- OOM / 溢页）。非法值显式拒。同轮实测 cudaMallocAsync 后端（`PYTORCH_CUDA_ALLOC_CONF=
+  `NEO_VRAM_SIM_MIB`（整数 MiB）= 模拟总显存（小卡对照验证，不进请求契约）：门禁 / advisory /
+  驻留降级 / 池交还的决策端读数按 used 守恒钳制（free = cap − 真实 used，下限 0），24G 卡由此
+  走 16G/12G 小卡的降档决策路径；**只模拟决策不模拟物理**（分配仍落真卡，不产生小卡真机的
+  OOM / 溢页）。非法值显式拒。CLI 显式参数 `--sim-vram-mib`（`image` / `video` / `plan`，
+  本地进程级）与该 env 同义且优先（显式参数 > env > 未设；构造期即校验）——「12G 卡会走
+  哪档 + 逐条决策理由」的打印面就是 `neolab plan`。同轮实测 cudaMallocAsync 后端（`PYTORCH_CUDA_ALLOC_CONF=
  backend:cudaMallocAsync`）不缩池（reserved 22176 vs 原生 22000）、free 仍 0、步时更慢且不稳
  （reports/perf/h3_video_bench_20261212-164817.json）——分配器后端不是驻留溢页的瓶颈。
 margin 初值 `STREAM_MARGIN_MIB=3072`（待流式验收实测标定；krea2 试点：图像足迹下驻卡 DiT 瞬态

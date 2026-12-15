@@ -25,7 +25,9 @@
 - 不设 = 现状逐位一致 —— 引擎独立跑与既有冒烟脚本不依赖任何环境变量。
 - 诊断类环境变量不进上表（不是根路径、不必重启生效）：`NEO_TIMING_LOG`（计时账本落点，
   见 docs/engine_api.md「逐段计时账」）、`NEO_PERF_LOG=0`（关实时 stderr 计时日志，默认开，
-  每次作业构造时读）。
+  每次作业构造时读）、`NEO_VRAM_TELEMETRY=1`（逐窗口显存遥测窗口，默认关；报告进
+  `metrics.vram_telemetry` + `telemetry.jsonl` 账本，见 docs/engine_api.md「逐窗口显存遥测」）、
+  `NEO_TELEMETRY_LOG`（遥测账本落点）。
 - 签名缓存跟着数据根走之后，Studio 侧「重扫家族」清的候选第一项就是这一发
   （`model_families._cache_candidates()`：只清自己 CWD 那份 = 重扫了但什么都没变）。
 

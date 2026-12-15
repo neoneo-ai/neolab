@@ -12,6 +12,7 @@ import torch
 
 import neolab.families  # noqa: F401  import 即注册家族插件
 from neolab.core import registry
+from neolab.core import vram_telemetry
 from neolab.families.base import FAMILIES, EngineError, default_attn_for, default_quant_for
 from neolab.core.image import generate
 from neolab.core.jobs import Job, JobStore
@@ -59,8 +60,10 @@ def _preload_roles(spec, paths):
 
 class EngineAPI:
     def __init__(self, device="cuda", dtype=torch.bfloat16, out_root=DEFAULT_OUT_ROOT,
-                 session=None, store=None):
-        self.session = session or EngineSession(device, dtype)
+                 session=None, store=None, sim_vram_mib=None):
+        # `sim_vram_mib`：模拟显存容量显式参数（验证旋钮，不进请求契约）——
+        # 优先级 = 显式参数 > env NEO_VRAM_SIM_MIB > 未设；非法值构造期即显式失败。
+        self.session = session or EngineSession(device, dtype, sim_vram_mib=sim_vram_mib)
         self.out_root = Path(out_root)
         self.store = store or JobStore(self._run_job)
 
@@ -92,25 +95,25 @@ class EngineAPI:
         validate_video(req, spec)
         return self.store.submit(req, kind="video").snapshot()
 
-    def dry_run(self, payload, kind="image"):
-        """入队前的全套解析 + 校验，**不入队、不占显存**：返回「这一发会怎么跑」的解析账。
-
-        与 `submit`/`submit_video` 共用同一条解析链（`from_dict` → `resolve_*` → `validate*`），
-        差别只在不进队列 —— 冒烟脚本与 CLI 的 `--dry-run` 靠它先判「家族/能力/码制/参数过不过」，
-        判过再去烧显存。`models` 给解析后的绝对路径（角色键由家族声明给，核心不写角色名）。
-        """
+    def _resolve(self, payload, kind):
+        """dry_run / plan 共用的解析链（`from_dict` → `resolve_*` → `validate*`）：
+        两条面共用同一份执法，拒绝码与逐字消息一致。"""
         if kind == "video":
             req = VideoRequest.from_dict(payload)
             spec, paths = registry.resolve_video_request(req)
-            v = validate_video(req, spec)
+            return req, spec, paths, validate_video(req, spec)
+        req = GenerateRequest.from_dict(payload)
+        spec, paths = registry.resolve_request(req)
+        return req, spec, paths, validate(req, spec)
+
+    def _resolved_view(self, req, spec, paths, v, kind):
+        """解析账视图（dry_run 与 plan 的 `resolved` 逐字同一份）。"""
+        if kind == "video":
             detail = {"anchors": list(v["anchors"]), "keyframe_noise": v["keyframe_noise"],
                       "refs": v["refs"], "fps": v["fps"], "shift_audio": v["shift_audio"],
                       "decoded_frames": v["decoded_frames"], "lora": list(req.lora),
                       "tae": req.tae, "upscale": float(req.upscale), "audio": bool(req.audio)}
         else:
-            req = GenerateRequest.from_dict(payload)
-            spec, paths = registry.resolve_request(req)
-            v = validate(req, spec)
             detail = {"lora": v["lora"], "refs": list(req.refs), "attn": req.attn,
                       "residency": req.residency, "dit_residency": req.dit_residency}
         return {"family": spec.id, "kind": kind, "media": spec.media,
@@ -120,6 +123,33 @@ class EngineAPI:
                            "cfg": req.cfg, "sampler": req.sampler, "seed": req.seed,
                            "scheduler": req.scheduler, "quant": req.quant, "shift": v["shift"]},
                 "detail": detail, "request": req.to_dict()}
+
+    def dry_run(self, payload, kind="image"):
+        """入队前的全套解析 + 校验，**不入队、不占显存**：返回「这一发会怎么跑」的解析账。
+
+        与 `submit`/`submit_video` 共用同一条解析链（`from_dict` → `resolve_*` → `validate*`），
+        差别只在不进队列 —— 冒烟脚本与 CLI 的 `--dry-run` 靠它先判「家族/能力/码制/参数过不过」，
+        判过再去烧显存。`models` 给解析后的绝对路径（角色键由家族声明给，核心不写角色名）。
+        """
+        req, spec, paths, v = self._resolve(payload, kind)
+        return self._resolved_view(req, spec, paths, v, kind)
+
+    def plan(self, payload, kind="image"):
+        """容量决策预览（`neolab plan`）：dry_run 的解析账 + `session.plan_decisions` 的逐条决策。
+
+        不入队、不装载：决策函数与装载期同源（流式档 / partial 预算 / 预算提醒 / 驻留档），
+        读数经模拟旋钮钳制（显式参数 > env `NEO_VRAM_SIM_MIB` > 未设）。决策端读真实卡
+        （`probe_vram`），不生成任何东西。
+        """
+        req, spec, paths, v = self._resolve(payload, kind)
+        options = {"quant": req.quant, "width": req.width, "height": req.height}
+        if kind == "video":
+            options["frames"] = req.frames
+        # 驻留档的请求位覆盖（plan 预测 want 档要吃；家族声明兜底在会话侧）
+        options["residency"] = getattr(req, "residency", "")
+        options["dit_residency"] = getattr(req, "dit_residency", "")
+        return {"resolved": self._resolved_view(req, spec, paths, v, kind),
+                "decisions": self.session.plan_decisions(spec, paths, options)}
 
     def job(self, job_id):
         return self.store.get(job_id).snapshot()
@@ -245,8 +275,40 @@ class EngineAPI:
                       quant=req.get("quant") or None, attn=req.get("attn") or None)
         return perf
 
+    def _run_tracked(self, job, body):
+        """遥测窗口（`NEO_VRAM_TELEMETRY=1`，默认关）：一发作业 = 一个窗口（执行 → settle）。
+
+        报告进 metrics（`vram_telemetry`）+ 追加一行 `<out_root>/telemetry.jsonl` 账本；
+        失败也收口落账（status=failed，取消单独记 cancelled —— 账本词表与 JobStore 的
+        权威账对齐，标定数据恰恰在失败时最需要、也最要干净）。关着时 `body()`
+        直穿，零行为变化（与 `spill_watch` 的 env 门禁同口径）。遥测只读数不碰政策。
+        """
+        sampler = vram_telemetry.telemetry_hook(device=getattr(self.session, "device", None))
+        if sampler is None:
+            return body()
+        sampler.start()
+        result = None
+        status = "failed"
+        try:
+            result = body()
+            status = "succeeded"
+            return result
+        except BaseException as exc:
+            if getattr(exc, "code", None) == "job_cancelled":
+                status = "cancelled"
+            raise
+        finally:
+            report = sampler.close()
+            if isinstance(result, dict):
+                result.setdefault("metrics", {})["vram_telemetry"] = report
+            vram_telemetry.append_window(self.out_root, job, report, status=status)
+
     def _run_job(self, job):
-        """串行队列的执行体：按 `job.kind` 分派出图 / 出片管线 / 预装载（家族中立）。"""
+        """串行队列的执行体入口：遥测窗口包全程，分派见 `_dispatch_job`。"""
+        return self._run_tracked(job, lambda: self._dispatch_job(job))
+
+    def _dispatch_job(self, job):
+        """按 `job.kind` 分派出图 / 出片管线 / 预装载（家族中立）。"""
         if job.kind == "video":
             return self._run_video_job(job)
         if job.kind == "preload":

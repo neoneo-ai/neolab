@@ -49,9 +49,29 @@ STREAM_MARGIN_MIB = 3072
 COND_CACHE_CAP = 4
 
 
+def _sim_cap_int(value, source):
+    """模拟显存容量值归一：int 直通、str 按整数 MiB 解析；非法值显式失败（与 env 同口径）。
+
+    `source` 只进错误消息（`NEO_VRAM_SIM_MIB` / `--sim-vram-mib`）：两个来源共用同一套
+    校验与失败口径，不造第二套词表。
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise EngineError("residency_unsupported", f"{source}={value!r} 不是整数 MiB")
+    if isinstance(value, int):
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        raise EngineError("residency_unsupported", f"{source}={value!r} 不是整数 MiB") from None
+
+
 class EngineSession:
-    def __init__(self, device="cuda", dtype=torch.bfloat16, cache=True):
+    def __init__(self, device="cuda", dtype=torch.bfloat16, cache=True, sim_vram_mib=None):
         self.device, self.dtype, self.cache = device, dtype, cache
+        # 显式模拟显存容量（CLI `--sim-vram-mib` 参数化）：优先级 = 显式参数 > env > 未设。
+        # 构造期即归一（非法值与 env 同口径显式失败）；None = 跟随 env（既往行为逐位不变）。
+        self.sim_vram_mib = None if sim_vram_mib is None else _sim_cap_int(sim_vram_mib,
+                                                                            "--sim-vram-mib")
         self.assets = None
         self.key = None
         self.info = {}
@@ -65,7 +85,8 @@ class EngineSession:
     def cuda(self):
         return self.device.startswith("cuda") and torch.cuda.is_available()
 
-    # 验证用模拟旋钮（不进请求契约）：`NEO_VRAM_SIM_MIB` = 模拟总显存（MiB）。
+    # 验证用模拟旋钮（不进请求契约）：`NEO_VRAM_SIM_MIB` = 模拟总显存（MiB），
+    # CLI 显式参数 `--sim-vram-mib` 同义且优先（优先级 = 显式参数 > env > 未设）。
     # 门禁 / advisory / 驻留降级 / 池交还的决策端全读下面三个钳制过的读数，24G 卡
     # 由此走 16G/12G 小卡的**决策路径**（降档判据、partial K、池交还阈值都按小卡算）。
     # 口径 = used 守恒：钳制后 free = cap − (真实 total − 真实 free)，下限 0——同一份
@@ -73,14 +94,23 @@ class EngineSession:
     # 真卡上（不产生小卡真机的 OOM / WDDM 溢页），用于"门禁会选哪档、那档多快"的对照。
     # 未设 / cap >= 真实 total = 不钳制。非法值显式失败，不静默忽略。
     def _sim_vram_cap_mib(self):
+        if self.sim_vram_mib is not None:
+            return self.sim_vram_mib            # 显式参数赢（构造期已归一）
         env = os.environ.get("NEO_VRAM_SIM_MIB")
         if env is None:
             return None
-        try:
-            return int(env)
-        except ValueError:
-            raise EngineError("residency_unsupported",
-                              f"NEO_VRAM_SIM_MIB={env!r} 不是整数 MiB")
+        return _sim_cap_int(env, "NEO_VRAM_SIM_MIB")
+
+    def sim_vram_state(self):
+        """模拟旋钮的有效状态（`neolab plan` / 诊断输出用）：`cap_mib` = 生效容量
+        （None = 不钳制），`source` = param（显式参数）/ env（环境变量）/ unset（都没设）。
+        env 非法值与探测端同口径显式失败（不静默当未设）。"""
+        if self.sim_vram_mib is not None:
+            return {"cap_mib": self.sim_vram_mib, "source": "param"}
+        env = os.environ.get("NEO_VRAM_SIM_MIB")
+        if env is None:
+            return {"cap_mib": None, "source": "unset"}
+        return {"cap_mib": _sim_cap_int(env, "NEO_VRAM_SIM_MIB"), "source": "env"}
 
     def _clamp_vram_mib(self, total_mib, free_mib):
         cap = self._sim_vram_cap_mib()
@@ -199,6 +229,90 @@ class EngineSession:
                 self.info["budget_advisory"] = result
         return result
 
+    def plan_decisions(self, spec, paths, options=None):
+        """容量决策预览（`neolab plan` 的执法面）：跑装载期**同一套**决策函数，逐条给理由。
+
+        与 `budget_advisory` 同口径：**只预测、不拦请求、不改政策**；不装载、不生成。
+        决策函数与装载期同源（`budget_advisory` / `_decide_stream_mode` /
+        `_residency_budget_mib` / `keep_role` 的余量判据），读数经模拟旋钮钳制
+        （`sim_vram_state` 的 cap：显式参数 > env > 未设）。partial 的 K（常驻块数）
+        由家族控制器在装载期定，这里只给核心侧的预算输入（`partial_budget_mib`）。
+        """
+        opts = dict(options or {})
+        tier = str(opts.get("quant") or "int8")
+        probe = self.probe_vram()
+        out = {"sim": self.sim_vram_state(), "probe": probe,
+               "margins": {"stream_default_mib": STREAM_MARGIN_MIB,
+                           "residency_mib": RESIDENCY_MARGIN_MIB},
+               "budget": self.budget_advisory(spec, opts)}
+        out["roles"] = {}
+        for role in getattr(spec, "stream_roles", ()):
+            path = paths.get(role)
+            if not path:
+                continue
+            margin = self._role_margin_mib(spec, opts, role)
+            mode = self._decide_stream_mode(role, path, tier, margin)
+            rec = self.info.get("stream_decisions", {}).get(role, {})
+            est, usable = rec.get("est_mib"), rec.get("usable_mib")
+            entry = {"margin_mib": margin, "mode": mode, "source": rec.get("source"),
+                     "est_resident_mib": est, "usable_mib": usable}
+            if mode == STREAM_BLOCK:
+                # 流式档的 partial 预算（K 的装载期输入；K 本身住家族控制器）
+                entry["partial_budget_mib"] = self._residency_budget_mib(spec, options, role)
+            if rec.get("source") == "auto":
+                verdict = "<=" if mode == STREAM_RESIDENT else ">"
+                entry["reason"] = (f"est {est} + margin {margin} {verdict} usable {usable}"
+                                   f" -> {mode}")
+            else:
+                entry["reason"] = f"判据来源 {rec.get('source')}（非自动判定）-> {mode}"
+            out["roles"][role] = entry
+        out["residency"] = self._plan_residency(spec, paths, opts, probe)
+        return out
+
+    def _plan_residency(self, spec, paths, opts, probe):
+        """keep_role 档预测：安置调用点与 `StageRunner` 同口径（角色名全住家族声明，R1）。
+
+        want 档 = 请求位覆盖 > 家族声明（与 pipeline 的落档取值同序）；预测按冷启动
+        安置判 —— `_keep_role_impl` 的余量门控只对"要搬张量"（CPU 升回）生效，首发
+        驻卡是零分配档。`room_mib` / `need_mib` 是复用时升回档的参考账
+        （room = 可用 − `RESIDENCY_MARGIN_MIB`，need = header 估算常驻）。
+        """
+        tier = str(opts.get("quant") or "int8")
+        usable = probe.get("usable_mib") or 0
+        room = max(0, usable - RESIDENCY_MARGIN_MIB) if self.cuda() else None
+        plans = []
+        if getattr(spec, "te_unload_after_condition", False):
+            plans.append((getattr(spec, "release_role_after_condition", ""),
+                          str(opts.get("residency")
+                              or getattr(spec, "te_residency", "off") or "off")))
+        for role in getattr(spec, "offload_after_condition", ()):
+            plans.append((role, RESIDENCY_CPU))
+        if getattr(spec, "unload_dit_before_decode", False):
+            plans.append((getattr(spec, "release_role_before_decode", ""),
+                          str(opts.get("dit_residency")
+                              or getattr(spec, "dit_residency", "off") or "off")))
+        out = {}
+        for role, want in plans:
+            if not role:
+                continue
+            need = None
+            path = paths.get(role)
+            if path:
+                try:
+                    need = estimate_resident_bytes(path, tier) // 2**20
+                except (OSError, ValueError, KeyError, TypeError):
+                    need = None        # 估不出（缺件/坏 header）：预测照给，need 留 None
+            if want == RESIDENCY_VRAM:
+                predicted, reason = RESIDENCY_VRAM, (
+                    "首发驻卡零分配档；复用时余量不足自动降 cpu（room/need 为升回档参考账）")
+            elif want == RESIDENCY_CPU:
+                predicted, reason = RESIDENCY_CPU, "cpu 常驻（权重落不了 CPU 才整发回滚 off）"
+            else:
+                predicted, reason = RESIDENCY_OFF, "off = 当场卸（家族出厂政策）"
+            out[role] = {"want": want, "predicted": predicted, "reason": reason,
+                         "room_mib": room, "need_mib": need}
+        return out
+
     def fragmentation_guard(self, note="", threshold=0.25):
         """阶段边界碎片守卫（ComfyUI `free_memory` → `soft_empty_cache` 同口径）。
 
@@ -263,6 +377,18 @@ class EngineSession:
             return ""
         return "\n".join(text.splitlines()[-lines:])
 
+    def _role_margin_mib(self, spec, options, role):
+        """单角色的流式余量：家族钩子 `stream_margin_mib(role, options)` 声明值替换核心默认
+        （`STREAM_MARGIN_MIB`）；钩子缺席/None = 核心默认。装载决策与 `plan_decisions` 预览
+        共用这一份（判据单一真源，预览不与装载期漂移）。"""
+        margin = STREAM_MARGIN_MIB
+        hook = getattr(spec, "stream_margin_mib", None)
+        if callable(hook):
+            declared = hook(role, options or {})
+            if declared is not None:
+                margin = int(declared)
+        return margin
+
     def _decide_stream_mode(self, role, path, tier, margin=STREAM_MARGIN_MIB):
         """单角色流式档判定（自动降档，家族中立）：常驻体积 + 余量 > 可用显存 → block_stream。
 
@@ -324,12 +450,7 @@ class EngineSession:
                 raise EngineError(
                     "residency_unsupported",
                     f"NEO_{role.upper()}_RESIDENT_BUDGET_MIB={env!r} 不是整数 MiB")
-        margin = STREAM_MARGIN_MIB
-        hook = getattr(spec, "stream_margin_mib", None)
-        if callable(hook):
-            declared = hook(role, options or {})
-            if declared is not None:
-                margin = int(declared)
+        margin = self._role_margin_mib(spec, options, role)
         return max(0, self.probe_vram()["usable_mib"] - margin)
 
     def _streaming_options(self, spec, options, paths, missing):
@@ -345,15 +466,10 @@ class EngineSession:
         opts = dict(options or {})
         tier = str(opts.get("quant", "int8"))
         streamed = self.info.setdefault("streamed", {})
-        margin_hook = getattr(spec, "stream_margin_mib", None)
         for role in getattr(spec, "stream_roles", ()):
             if role not in missing or role not in paths:
                 continue
-            margin = STREAM_MARGIN_MIB
-            if callable(margin_hook):
-                declared = margin_hook(role, opts)
-                if declared is not None:
-                    margin = int(declared)
+            margin = self._role_margin_mib(spec, opts, role)
             mode = self._decide_stream_mode(role, paths[role], tier, margin)
             opts[f"{role}_streaming"] = mode == STREAM_BLOCK
             if mode == STREAM_BLOCK:

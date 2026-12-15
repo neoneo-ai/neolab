@@ -39,11 +39,12 @@ def spill_watch_enabled():
     return os.environ.get(_SPILL_WATCH_ENV, "").strip().lower() in _TRUE
 
 
-def _process_memory_counters():
+def process_memory_counters():
     """尽力而为的进程内存账（Windows）：(working_set_bytes, page_fault_count)。
 
     非 Windows / API 失败 / 权限不足一律 (None, None)——看门狗退化为"驱动空闲 + 步时"
-    两信号判据，绝不因读不到而崩。
+    两信号判据，绝不因读不到而崩。`vram_telemetry` 的窗口账也吃这份读数（WS 峰值与
+    缺页差是溢页标定的宿主侧证据），故公开（R4：跨模块不 import 下划线私有名）。
     """
     if sys.platform != "win32":
         return None, None
@@ -70,6 +71,11 @@ def _process_memory_counters():
         kernel32 = ctypes.windll.kernel32
         kernel32.GetCurrentProcess.restype = wintypes.HANDLE
         psapi = ctypes.windll.psapi
+        # argtypes 必须显式给：不给时 64 位进程句柄按默认 int 转换直接 OverflowError，
+        # 被下面的尽力而为 except 吞成 (None, None) —— WS/缺页两路证据静默全丢（本机实测）。
+        psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE,
+                                               ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
+                                               wintypes.DWORD]
         psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
         ok = psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(),
                                         ctypes.byref(pmc), pmc.cb)
@@ -94,7 +100,7 @@ def read_vram_state(device=None):
             state["free_mib"] = int(free_b // (1024 * 1024))
     except Exception:  # noqa: BLE001 S110 - 尽力而为读数：显存账取不到留 None，不挡采样主路（看门狗退化为 WS/缺页 + 步时判据）
         pass
-    ws, pf = _process_memory_counters()
+    ws, pf = process_memory_counters()
     state["ws"] = None if ws is None else int(ws // (1024 * 1024))
     state["pf"] = pf
     return state

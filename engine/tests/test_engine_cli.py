@@ -27,6 +27,7 @@ class StubApi:
         self.kind = kind
         self.payloads = []
         self.dry_runs = []
+        self.plans = []
         self.cancels = []
         self.polls = 0
         self.out_root = "reports/stub-out"
@@ -66,6 +67,13 @@ class StubApi:
         return {"family": "stub", "kind": kind, "media": "image",
                 "models": {}, "grid": [2, 2], "tokens": 4,
                 "params": {"quant": payload.get("quant")}, "detail": {}, "request": payload}
+
+    def plan(self, payload, kind="image"):
+        self.plans.append((kind, payload))
+        return {"resolved": {"family": "stub", "kind": kind,
+                             "params": {"quant": payload.get("quant")}},
+                "decisions": {"sim": {"cap_mib": None, "source": "unset"},
+                              "roles": {}, "residency": {}}}
 
     def job(self, job_id):
         index = min(self.polls, len(self.statuses) - 1)
@@ -443,6 +451,59 @@ def test_dry_run_local_resolves_without_touching_the_queue():
     assert code == EXIT_OK
     assert env["command"] == "dry_run" and env["resolved"]["family"] == "stub"
     assert api.payloads == [] and api.polls == 0      # 不入队、不轮询
+
+
+# ---------------- 容量决策预览（plan）与模拟旋钮参数化（--sim-vram-mib） ----------------
+def test_plan_subcommand_surface():
+    """plan 的参数面：kind 位置参（缺省 image）+ 图/片并集 flag + `--sim-vram-mib`。"""
+    parser = cli.build_parser()
+    args = parser.parse_args(["plan", "--prompt", "p"])
+    assert args.kind == "image" and args.sim_vram_mib is None
+    args = parser.parse_args(["plan", "video", "--prompt", "p", "--frames", "9",
+                              "--residency", "cpu", "--sim-vram-mib", "12288"])
+    assert args.kind == "video" and args.frames == 9
+    assert args.residency == "cpu"                    # 并集面：两种契约字段都在
+    assert args.sim_vram_mib == "12288"
+    with pytest.raises(SystemExit):                   # kind 词表外显式拒（argparse 2）
+        parser.parse_args(["plan", "audio"])
+
+
+def test_plan_run_passes_payload_and_kind_through():
+    api = StubApi()
+    code, env, _ = run(["plan", "image", "--prompt", "p", "--quant", "int8",
+                        "--sim-vram-mib", "12288"], api=api)
+    assert code == EXIT_OK
+    assert env["command"] == "plan" and env["kind"] == "image"
+    assert env["resolved"]["family"] == "stub" and env["decisions"]["sim"]["source"] == "unset"
+    kind, payload = api.plans[0]
+    assert kind == "image" and payload["quant"] == "int8" and payload["prompt"] == "p"
+    assert api.payloads == []                         # plan 不入队
+
+    code, env, _ = run(["plan", "video", "--prompt", "p", "--frames", "9",
+                        "--quant", "int8"], api=api)
+    assert code == EXIT_OK and env["kind"] == "video"
+    assert api.plans[-1][0] == "video" and api.plans[-1][1]["frames"] == 9
+
+
+def test_plan_and_sim_are_local_only():
+    """验证旋钮不进请求契约：plan 无服务端路由、--sim-vram-mib 不发往常驻服务 —— 都显式拒。"""
+    code, env, _ = client({}, ["plan", "--prompt", "p"] + BASE)
+    assert (code, env["code"]) == (EXIT_REJECTED, "plan_local_only")
+    code, env, _ = client({}, ["image", "--prompt", "p", "--sim-vram-mib", "100"] + BASE)
+    assert (code, env["code"]) == (EXIT_REJECTED, "sim_vram_local_only")
+
+
+def test_sim_vram_flag_wires_into_the_default_api():
+    """`--sim-vram-mib` 的装配腿：默认工厂把显式参数送进会话（显式参数 > env > 未设）。"""
+    args = cli.build_parser().parse_args(["image", "--prompt", "p", "--sim-vram-mib", "16384"])
+    api = cli.default_api_factory(args, {"device": "cpu"})
+    assert api.session.sim_vram_mib == 16384
+    assert api.session.sim_vram_state()["source"] == "param"
+    # 非法显式参数：构造期即 residency_unsupported（与 env 同口径，不静默）
+    bad = cli.build_parser().parse_args(["image", "--prompt", "p", "--sim-vram-mib", "nope"])
+    with pytest.raises(EngineError) as got:
+        cli.default_api_factory(bad, {"device": "cpu"})
+    assert got.value.code == "residency_unsupported"
 
 
 def test_progress_lines_go_to_stderr_and_stdout_stays_one_json():
