@@ -483,7 +483,9 @@ class EngineSession:
 
     def _sync_partial_info(self, roles):
         """partial residency 落账：`<role>_resident_blocks` + `<role>_load_mode`
-        （全开 = resident，否则 partial_stream(K/N)）。控制器缺席 = 本族不走 partial。"""
+        （全开 = resident，否则 partial_stream(K/N)）。控制器缺席 = 本族不走 partial。
+        控制器若接了 pin 预算（`pin_accounting()`，plan §9 Phase 1），同缝落
+        `<role>_pin_accounting`（pinned_bytes/degraded_blocks/bound_limit）+ 策略行。"""
         for role in roles or ():
             ctl = (self.assets or {}).get(f"{role}_partial")
             if ctl is None:
@@ -494,6 +496,17 @@ class EngineSession:
             self.info[f"{role}_total_blocks"] = total
             self.info[f"{role}_load_mode"] = (
                 "resident" if total and k >= total else f"partial_stream({k}/{total})")
+            accounting = getattr(ctl, "pin_accounting", None)
+            if callable(accounting):
+                acct = accounting()
+                if acct:
+                    self.info[f"{role}_pin_accounting"] = acct
+                    if self.perf is not None:
+                        # 降级要能被读到：哪条限额在 bind、退了几块 pageable（D4 显式落账）
+                        self.perf.strategy("pin_budget", role=role,
+                                           pinned_bytes=acct.get("pinned_bytes"),
+                                           degraded_blocks=acct.get("degraded_blocks"),
+                                           bound_limit=acct.get("bound_limit"))
 
     def get_assets(self, spec, paths, options=None, roles=None, progress=None):
         """按角色分阶段装载：条件用 TE，编码完卸 TE，再装 DiT（24G 卡的显存账）。"""

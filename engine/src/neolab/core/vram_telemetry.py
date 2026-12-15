@@ -50,28 +50,38 @@ def telemetry_enabled():
 
 
 # ---------------- 宿主内存（Windows GlobalMemoryStatusEx；非 Windows = 空账） ----------------
+class _MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+
+def _global_status():
+    """GlobalMemoryStatusEx 一次读数（仅 Windows）。返回 stat 对象或 None（非 Windows / API 失败）。
+    `host_memory_mib`（遥测）与 `read_pin_limits`（pin 预算）共用这一次读口。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        stat = _MEMORYSTATUSEX()
+        stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            return None
+        return stat
+    except Exception:  # noqa: BLE001 - 尽力而为读数：任何一环失败都不挡调用方主路
+        return None
+
+
 def host_memory_mib():
     """系统 commit / 物理可用（MiB）。非 Windows / API 失败 = {}（尽力而为，不崩）。"""
-    if sys.platform != "win32":
+    stat = _global_status()
+    if stat is None:
         return {}
-    try:
-        class MEMORYSTATUSEX(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong),
-                        ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong),
-                        ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-
-        stat = MEMORYSTATUSEX()
-        stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-            return {}
-        return {"commit_available_mib": int(stat.ullAvailPageFile // 2**20),
-                "physical_available_mib": int(stat.ullAvailPhys // 2**20)}
-    except Exception:  # noqa: BLE001 - 尽力而为读数：任何一环失败都不挡遥测主路
-        return {}
+    return {"commit_available_mib": int(stat.ullAvailPageFile // 2**20),
+            "physical_available_mib": int(stat.ullAvailPhys // 2**20)}
 
 
 # ---------------- WDDM 预算（DXGI，仅 Windows；本 CUDA 进程所在适配口） ----------------
@@ -179,6 +189,48 @@ class WddmMemory:
         if self.adapter:
             pointer, self.adapter = self.adapter, ctypes.c_void_p()
             _com_method(pointer, 2, ctypes.c_uint32)(pointer)
+
+
+# ---------------- pin 预算三限额读数（quant/pin_budget 的注入读数端） ----------------
+def read_pin_limits():
+    """给 `quant.pin_budget.PinBudget` 的三限额原始读数（MiB）：物理空闲 / commit 空闲 /
+    WDDM non-local 空闲（预算 − 用量）。某路读不到 = None（预算端跳过该路、不猜）。
+
+    复用 `_global_status`（GlobalMemoryStatusEx）+ `WddmMemory`（DXGI）。WDDM non-local
+    空闲 = budget − usage：页锁定的宿主内存被驱动记进这一段（Phase 0 实测本机预算 ≈ 74 GiB
+    ≈ RAM×0.77，**高于** FreeVideo 的 RAM/2 假设——故取真实 DXGI 预算，RAM/2 只当兜底）。
+    非 Windows → 三路全 None；无 CUDA / DXGI 读不到 → nonlocal None（物理/commit 照读）。
+    `WddmMemory` 构造需驱动已初始化（装载期 rebalance 时 CUDA 已起）；逐发起点调一次，
+    COM 构造成本可忽略。永不抛（读数缺失只是少一条限额，不砸装载）。
+    """
+    from neolab.quant.pin_budget import PinLimits
+
+    phys = commit = total_phys = None
+    stat = _global_status()
+    if stat is not None:
+        phys = int(stat.ullAvailPhys // 2**20)
+        commit = int(stat.ullAvailPageFile // 2**20)
+        total_phys = int(stat.ullTotalPhys // 2**20)
+
+    nonlocal_free = None
+    if sys.platform == "win32" and torch.cuda.is_available():
+        wddm = None
+        try:
+            wddm = WddmMemory()
+            seg = (wddm.sample() or {}).get("nonlocal") or {}
+            budget, usage = seg.get("budget_mib"), seg.get("usage_mib")
+            if isinstance(budget, int) and isinstance(usage, int):
+                nonlocal_free = budget - usage
+        except Exception:  # noqa: BLE001 - DXGI 读不到 = nonlocal 缺席，物理/commit 照用
+            pass
+        finally:
+            if wddm is not None:
+                try:
+                    wddm.close()
+                except Exception:  # noqa: BLE001 - 关读口失败不改已读的数
+                    pass
+    return PinLimits(physical_free_mib=phys, commit_free_mib=commit,
+                     nonlocal_free_mib=nonlocal_free, total_physical_mib=total_phys)
 
 
 # ---------------- 默认读数（物理真值，无模拟钳制） ----------------

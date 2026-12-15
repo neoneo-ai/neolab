@@ -37,7 +37,8 @@ def _qt_in(group):
             if isinstance(m.__dict__.get("weight"), QuantizedTensor)]
 
 
-def attach_streamed_groups(groups, device="cuda", buffer_device="cpu", prefetch=False):
+def attach_streamed_groups(groups, device="cuda", buffer_device="cpu", prefetch=False,
+                           pin_budget=None):
     """给 `groups` 里每个模块挂 forward pre/post hook：算前上 `device`、算完回 `buffer_device`。
 
     返回 hook handle 列表（卸载 / 会话拆除时 `.remove()`）。bf16 组只搬 Parameter / buffer；
@@ -50,12 +51,16 @@ def attach_streamed_groups(groups, device="cuda", buffer_device="cpu", prefetch=
     `prefetch`（或 `NEO_STREAM_PREFETCH=1`）切双流预取变体：组 i 的 pre 里为组 i+1 发
     异步上卡（copy stream + event + pinned staging），组 i 的计算与组 i+1 的 DMA 重叠。
     见模块 docstring 的预取档段（峰值多一组、默认关、验收判据逐位同）。
+
+    `pin_budget`（`quant.pin_budget.PinBudget`，plan §9 Phase 1）：预取档 pinned staging 的
+    预算记账——超预算的缓冲不锁（退 pageable，显式落账）。None = 无限额（既往行为）；
+    同步档不建 staging，本参数对它无作用。读数端由 families 层注入（R3）。
     """
     target = torch.device(device)
     groups = list(groups)
     per_group = {id(g): _qt_in(g) for g in groups}
     if _prefetch_wanted(prefetch, target, buffer_device):
-        return _attach_prefetched(groups, per_group, target, buffer_device)
+        return _attach_prefetched(groups, per_group, target, buffer_device, pin_budget)
 
     def pre(mod, inputs):
         mod.to(target)
@@ -99,19 +104,25 @@ def _prefetch_wanted(prefetch, target, buffer_device):
             and torch.device(buffer_device).type == "cpu")
 
 
-def _pinned_like(t):
+def _pinned_like(t, pin_budget=None):
     """同形同 dtype 的空 CPU 缓冲，能页锁定就锁定（配额不足退 pageable——预取收益降级，
-    正确性不变；与 mount._to_cpu_pinned / parts/h3 `_pin_host_qt` 同一退让口径）。"""
+    正确性不变；与 mount._to_cpu_pinned / parts/h3 `_pin_host_qt` 同一退让口径）。
+    `pin_budget`（plan §9 Phase 1）：接入且超预算 = 不锁（返回 pageable 缓冲，D4 只慢不错）。"""
     buf = torch.empty(t.shape, dtype=t.dtype, device="cpu")
+    if pin_budget is not None and not pin_budget.admit(buf.nbytes):
+        return buf
     try:
         return buf.pin_memory()
     except (RuntimeError, NotImplementedError):
         return buf
 
 
-def _pin_qt_host(qt):
+def _pin_qt_host(qt, pin_budget=None):
     """宿主 QT 权重页锁定（qdata 是字节大头；scale 小件不锁——parts/h3 `_pin_host_qt`
-    同构，`_qdata`/`_copy_with` 是钉版依赖的既有借道）。锁不成退原 QT。"""
+    同构，`_qdata`/`_copy_with` 是钉版依赖的既有借道）。锁不成退原 QT。
+    `pin_budget`：接入且超预算 = 不锁（返回原 QT，D4）。"""
+    if pin_budget is not None and not pin_budget.admit(qt._qdata.nbytes):
+        return qt
     try:
         pinned = qt._copy_with(qdata=qt._qdata.pin_memory(), clone_params=False)
     except (RuntimeError, NotImplementedError):
@@ -129,9 +140,10 @@ def _qt_to_device(qt, target, non_blocking):
                          params=qt._params.to_device(target), clone_params=False)
 
 
-def _attach_prefetched(groups, per_group, target, buffer_device):
+def _attach_prefetched(groups, per_group, target, buffer_device, pin_budget=None):
     """双流预取变体（见模块 docstring）。组序 = 前向调用序的假设下收益完整；乱序 /
-    重复调用退化为同步搬运（event 未命中即同步上卡），正确性不变。"""
+    重复调用退化为同步搬运（event 未命中即同步上卡），正确性不变。
+    `pin_budget`：staging 页锁定的预算记账（plan §9 Phase 1）；None = 无限额（既往行为）。"""
     copy_stream = torch.cuda.Stream(device=target)
     events = {id(g): torch.cuda.Event() for g in groups[1:]}   # 每组一个，跨发重记录（不逐发分配）
     pending = {}          # id(group) -> Event：拷贝已挂 copy stream、计算流还没等
@@ -166,7 +178,7 @@ def _attach_prefetched(groups, per_group, target, buffer_device):
                     continue              # 已在卡上（半途异常滞留 / 防御）：不动
                 buf = st[table].get(name)
                 if buf is None:
-                    buf = _pinned_like(cur)
+                    buf = _pinned_like(cur, pin_budget)
                     st[table][name] = buf
                     if buf.data_ptr() != cur.data_ptr():
                         buf.copy_(cur)
@@ -179,7 +191,7 @@ def _attach_prefetched(groups, per_group, target, buffer_device):
             while len(st["qt"]) <= idx:
                 st["qt"].append(None)
             if st["qt"][idx] is None:
-                st["qt"][idx] = _pin_qt_host(qt)
+                st["qt"][idx] = _pin_qt_host(qt, pin_budget)
 
     def issue_prefetch(mod):
         key = id(mod)
@@ -204,7 +216,7 @@ def _attach_prefetched(groups, per_group, target, buffer_device):
                 cur = t.data
                 buf = st[table].get(name)
                 if buf is None or buf.shape != cur.shape or buf.dtype != cur.dtype:
-                    buf = _pinned_like(cur)
+                    buf = _pinned_like(cur, pin_budget)
                     st[table][name] = buf
                 # 常规路径 cur 在卡上（pre 搬走过），D2H 必付；同存储的跳过只是防御
                 # （跨设备 data_ptr 可能撞值，先比 device 再比指针）
@@ -239,7 +251,8 @@ def _attach_prefetched(groups, per_group, target, buffer_device):
     return handles
 
 
-def place_streaming(model, device, stream_attrs, buffer_device="cpu", prefetch=False):
+def place_streaming(model, device, stream_attrs, buffer_device="cpu", prefetch=False,
+                    pin_budget=None):
     """DiT 流式装载的一站式安置（家族以 `device="cpu"` 装载后调这里）。
 
     两步（与 H3 `minimaxh3.py` 的 root 常驻 + 逐块流式同构）：
@@ -255,7 +268,8 @@ def place_streaming(model, device, stream_attrs, buffer_device="cpu", prefetch=F
     `attach_streamed_groups` 拼组 + 手动安置常驻件（embed_tokens）。
 
     `prefetch` 透传 `attach_streamed_groups` 的预取档（家族不传 = 环境开关
-    `NEO_STREAM_PREFETCH` 说了算）。
+    `NEO_STREAM_PREFETCH` 说了算）。`pin_budget` 同法透传（预取档 staging 的预算记账，
+    plan §9 Phase 1；None = 无限额）。
 
     返回 hook handle 列表（会话拆除时 `remove_streaming`）。
     """
@@ -279,4 +293,4 @@ def place_streaming(model, device, stream_attrs, buffer_device="cpu", prefetch=F
         else:
             groups.append(child)
     return attach_streamed_groups(groups, device=device, buffer_device=buffer_device,
-                                  prefetch=prefetch)
+                                  prefetch=prefetch, pin_budget=pin_budget)

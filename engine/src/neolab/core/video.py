@@ -267,6 +267,8 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         # `dit_load_mode` 在全常驻/整流两档之外多出 `partial_stream(K/N)`。
         "dit_resident_blocks": session.info.get("dit_resident_blocks"),
         "dit_total_blocks": session.info.get("dit_total_blocks"),
+        # pin 预算记账（plan §9 Phase 1）：pinned_bytes/degraded_blocks/bound_limit
+        "dit_pin_accounting": session.info.get("dit_pin_accounting"),
         # Plato Keys 落账（metrics 证据）：本发条件走的是哪把 donor 投影 key（None = 目标塔）
         "plato_key": str(getattr(req, "plato_key", "") or "") or None,
         # 装载档落账（与出图侧同一条口径）：核心自动降档的显式证据；None = 本发没走

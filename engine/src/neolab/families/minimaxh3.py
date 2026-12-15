@@ -34,6 +34,7 @@ from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentS
                                   register, validate_plugins)
 from neolab.core import timing
 from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
+from neolab.core.vram_telemetry import read_pin_limits
 from neolab.parts.q21.dit import resident_bytes
 from neolab.parts.h3.dit import (attach_block_streaming, attach_qt_streaming, load_transformer,
                             move_qt_weights)
@@ -41,6 +42,7 @@ from neolab.parts.h3.attn import (apply_fused_attn, apply_int8_attn, apply_sol_a
                                   fused_available, int8_attention_available, sage_backend_available,
                                   sage_package_available, sol_available, sol_sink)
 from neolab.quant.mount import int4_supported, nvfp4_supported
+from neolab.quant.pin_budget import PinBudget
 from neolab.families.minimaxh3_adapter import (PI_FLOW_STEPS, adapter_stats_empty,
                                                 apply_adapters, check_adapter_request,
                                                 clear_stale_dwd_refiner, release_adapters,
@@ -613,7 +615,11 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             block_total = len(model.transformer_blocks) + 2
             resident_blocks = 0
             if quantized:
-                ctl = attach_qt_streaming(model, device=device, buffer_device="cpu")
+                # pin 预算记账（plan §9 Phase 1）：三限额读数端 = core.vram_telemetry
+                # .read_pin_limits（families 层注入，R3：parts 不得 import core）。超预算的
+                # 被流块不 pin（退 pageable，显式落账，D4）。生产档 pin 峰远未触及限额。
+                ctl = attach_qt_streaming(model, device=device, buffer_device="cpu",
+                                          pin_budget=PinBudget(limits_reader=read_pin_limits))
                 assets["dit_partial"] = ctl
                 if resident:
                     resident_blocks = ctl.set_all_resident()

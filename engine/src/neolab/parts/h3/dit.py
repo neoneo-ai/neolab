@@ -356,7 +356,8 @@ class H3QtStreaming:
     重叠的元凶。大卡接近满驻留时流式块太少，自动退回同步档，防止双缓冲顶爆头寸。
     """
 
-    def __init__(self, model, device="cuda", buffer_device="cpu", prefetch=False):
+    def __init__(self, model, device="cuda", buffer_device="cpu", prefetch=False,
+                 pin_budget=None):
         from comfy_kitchen.tensor.base import QuantizedTensor
 
         self.model = model
@@ -368,6 +369,9 @@ class H3QtStreaming:
         self._pinned = True
         self._pin_host = torch.device(device).type != "cpu"
         self._pin_tried = set()
+        # pin 预算记账（plan §9 Phase 1）：None = 无限额（既往行为）；接入后超预算的块
+        # 不 pin（退 pageable，显式落账，D4 只慢不错）。读数端由 families 层注入（R3）。
+        self._pin_budget = pin_budget
         for block in self.blocks:
             entries = []
             for m in block.modules():
@@ -435,6 +439,14 @@ class H3QtStreaming:
         if not self._pin_host or bid in self._pin_tried:
             return
         self._pin_tried.add(bid)
+        budget = self._pin_budget
+        if budget is not None and not budget.admit(self._bytes.get(bid, 0)):
+            # 超预算（plan §9 Phase 1 / D4）：不 pin，留 pageable，降级显式落账（admit 内
+            # degraded_blocks+1、bound_limit 点名）。`_pinned` 落 False——宿主副本非全 pin，
+            # 升回的 non_blocking 语义随之走同步（只慢不错）。pin-once：降级块本控制器寿命内
+            # 不重试（_pin_tried 已记），与既有 pin 语义一致。
+            self._pinned = False
+            return
         updated = []
         for m, qt in self._per_block[bid]:
             if m.__dict__.get("weight") is not qt:
@@ -534,6 +546,17 @@ class H3QtStreaming:
         """预取档此刻是否真正生效（流式块 >= 阈值才开；大卡自动退回同步档）。"""
         return bool(self._prefetch_active)
 
+    def pin_accounting(self):
+        """pin 预算记账（plan §9 Phase 1；session `_sync_partial_info` 经此通用缝落账）。
+
+        None = 没接预算（家族没注入 / 无 pin 需求）——落账缺席不是错误。否则返回
+        `PinBudget.report()`：pinned_bytes / degraded_blocks / bound_limit / 三限额读数。
+        公开方法（R4：core 侧按名取，不碰下划线私有）。
+        """
+        if self._pin_budget is None:
+            return None
+        return self._pin_budget.report()
+
     def set_all_resident(self):
         for block in self.blocks:
             if block not in self.resident or not self._on_device:
@@ -574,6 +597,8 @@ class H3QtStreaming:
         # 下一发 rebalance 会按新形状重算。
         streamed = len(self.blocks) - len(target)
         self._prefetch_active = bool(self._prefetch and streamed >= _PREFETCH_MIN_STREAMED)
+        if self._pin_budget is not None:
+            self._pin_budget.refresh()   # 每发起点重读三限额（限额随别家进程浮动，取最新）
         for block in self.blocks:
             if block not in target:
                 self._pin_block(block)
@@ -604,13 +629,18 @@ class H3QtStreaming:
         self.handles = []
 
 
-def attach_qt_streaming(model, device="cuda", buffer_device="cpu", prefetch=False):
+def attach_qt_streaming(model, device="cuda", buffer_device="cpu", prefetch=False,
+                        pin_budget=None):
     """int8 模式 partial-residency 控制器（见 `H3QtStreaming`）。
 
     返回控制器；调用方负责设定初始常驻档（`set_all_resident` / `rebalance`）。
     `prefetch=True`（或 `NEO_STREAM_PREFETCH=1`）开双流预取档：被流块搬运与计算重叠。
+    `pin_budget`（`quant.pin_budget.PinBudget`）= pin 预算记账（plan §9 Phase 1）：超预算
+    的块不 pin（退 pageable，显式落账，D4）。None = 无限额（既往行为）。读数端由 families
+    层注入（R3：parts 不得 import core）。
     """
-    return H3QtStreaming(model, device=device, buffer_device=buffer_device, prefetch=prefetch)
+    return H3QtStreaming(model, device=device, buffer_device=buffer_device, prefetch=prefetch,
+                         pin_budget=pin_budget)
 
 
 def attach_block_streaming(model, buffer_device="cpu"):
