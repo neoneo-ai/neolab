@@ -379,6 +379,13 @@ class WindowWatch:
 
 
 def main():
+    # Windows 管道默认 gbk、UTF-8 终端/Kilo 按 UTF-8 解码 → 中文日志（[window] 进度/按住/沉降）乱码；
+    # 重配 std 流为 UTF-8（控制台宽字符路径不受影响）。env PYTHONIOENCODING=utf-8 是全局兜底，此为入口级双保险。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     opts, task = parse_args(sys.argv[1:])
     key, key_src = find_api_key(opts["api_key"], opts["strata"])
     rep = {"generated": time.strftime("%Y-%m-%d %H:%M:%S"), "task": task, "mode_asked": opts["mode"],

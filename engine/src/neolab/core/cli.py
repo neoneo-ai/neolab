@@ -1004,6 +1004,14 @@ def main(argv=None, api_factory=None, stdout=None, stderr=None, stdin=None):
     测试接缝就是这四个注入位：`api_factory(args, ctx)` 换掉传输（无需 GPU/无需网络），
     `stdout/stderr/stdin` 换掉流。默认路径与手工调用 `EngineAPI` 逐位同源。
     """
+    # Windows 管道 std 流默认 locale 编码（cp936/gbk），UTF-8 终端/Kilo 按 UTF-8 解码 → 中文日志乱码。
+    # 重配为 UTF-8（控制台走 WriteConsoleW 宽字符路径，不受影响；只改管道捕获）。全局兜底 = env
+    # PYTHONIOENCODING=utf-8；此为入口级双保险。幂等、best-effort（流不可重配也不阻断）。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     out = stdout if stdout is not None else sys.stdout
     err = stderr if stderr is not None else sys.stderr
     parser = build_parser()

@@ -140,6 +140,13 @@ def create_app(api):
 
 
 def main(argv=None):
+    # Windows 管道默认 gbk、UTF-8 终端/Kilo 按 UTF-8 解码 → 中文日志乱码；重配 std 流为 UTF-8
+    # （控制台宽字符路径不受影响）。经 `neolab serve`（cli.main）进来时已重配过，此处幂等兜底独立入口。
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     import argparse
     p = argparse.ArgumentParser(prog="neolab-server")
     p.add_argument("--host", default="127.0.0.1")
