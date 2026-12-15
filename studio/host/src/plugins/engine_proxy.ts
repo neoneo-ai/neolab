@@ -109,6 +109,9 @@ export const engineProxyPlugin = {
         taskCenter.recordSnapshot((body ?? {}) as Parameters<typeof taskCenter.recordSnapshot>[0])
       })
     })
+    // 续接记录查询（Web 恢复卡预解析「续接此段」）：成片名原样透传，没记录引擎回 null
+    svc.http.get('/engine/continuation/record',
+      (req, reply) => void forward(req, reply, 'continuation/record'))
 
     // ---------------- SSE 作业事件流（stream.py 同口径；环本体在 engine_forward） ----------------
 

@@ -708,14 +708,15 @@ export function resultCard(o: {
   meta?: string;
   /** 「摆到画布」：给了这一位才铺那枚钮（结果板在出图 / 出片页，画布页自己没有结果板） */
   onPlace?: () => void;
-  /** 「打开所在目录」：给了才铺（参考端 `.ns-gen-open-dir`，动作本体在 lib/result-actions.ts） */
-  onOpenDir?: () => void;
   /** 「复用参数」：给了才铺 —— 读产物内嵌的 request 回生成面板（动作本体在 lib/result-actions.ts） */
   onReuse?: () => void;
   /** 「查看 request」：给了才铺 —— 弹内嵌 request 的完整 JSON（产物就是契约） */
   onViewRequest?: () => void;
   /** 「分享打包」：给了才铺 —— 产物 + 参考素材 + 清单一个 zip（动作本体在 lib/result-actions.ts） */
   onShare?: () => void;
+  /** 「续接此段」：给了才铺 —— 把这一段的 continuation 记录 id 自动带进出片页「续接自」，
+   *  链式生成下一段（动作本体在 views/video.ts 的 fillContFrom） */
+  onContinue?: () => void;
   /** 「删掉这张」：给了才铺 —— 删的是产物根里那张文件，卡随文件一起收 */
   onDelete?: () => void;
   /** 「点开大图」：给了才让画面可点（出图页吃通用灯箱那一套：滚轮缩放 + 平移 + F 全屏）。
@@ -751,56 +752,61 @@ export function resultCard(o: {
     el("div", { class: "ns-gen-clip-meta" }, [
       el("span", { class: "ns-gen-clip-name", text: o.name }),
       o.meta ? el("span", { class: "ns-gen-clip-tags", text: o.meta }) : null,
-      el("a", { class: "ns-gen-open", attrs: { href: o.url, target: "_blank", rel: "noreferrer" }, text: t("打开") }),
-      // 打开所在目录：成片落点固定是产物根，这一枚不问是哪张卡
-      o.onOpenDir
-        ? el("button", {
-          class: "ns-gen-open-dir",
-          attrs: { type: "button", title: t("打开所在目录") },
-          on: { click: () => o.onOpenDir?.() },
-        }, [icon("folder", 12)])
-        : null,
-      // 复用参数：出处那两枚之一 —— 这一发怎么出的，钉回面板接着改
-      o.onReuse
-        ? el("button", {
-          class: "ns-gen-reuse",
-          attrs: { type: "button", title: t("复用参数（读产物内嵌的 request）") },
-          on: { click: () => o.onReuse?.() },
-        }, [icon("sliders", 12)])
-        : null,
-      // 查看 request：出处那两枚之二 —— 内嵌的完整请求摊开看
-      o.onViewRequest
-        ? el("button", {
-          class: "ns-gen-req",
-          attrs: { type: "button", title: t("查看内嵌 request") },
-          on: { click: () => o.onViewRequest?.() },
-        }, [icon("eye", 12)])
-        : null,
-      // 分享打包：产物 + 参考素材 + 清单一个 zip —— 对面机器解包后「复用参数」连素材一起回来
-      o.onShare
-        ? el("button", {
-          class: "ns-gen-share",
-          attrs: { type: "button", title: t("分享打包（产物 + 参考素材 + 清单）") },
-          on: { click: () => o.onShare?.() },
-        }, [icon("send", 12)])
-        : null,
-      // 删掉这张成片：文件真出根（后端连画布引用一起摘），删成了调用方收卡
-      o.onDelete
-        ? el("button", {
-          class: "ns-gen-del",
-          attrs: { type: "button", title: t("删掉这张成片") },
-          on: { click: () => o.onDelete?.() },
-        }, [icon("trash", 12)])
-        : null,
-      // 摆到画布：这一张落进画布（一次几十张的那一发在页脚的批量钮上）
-      o.onPlace
-        ? el("button", {
-          class: "ns-gen-place",
-          attrs: { type: "button", title: t("把这一张摆进画布") },
-          text: t("摆到画布"),
-          on: { click: () => o.onPlace?.() },
-        })
-        : null,
+      // 动作组：margin-left:auto 把整组推到右端（早先「打开」直链带这枚 auto，撤了它由组接管）。
+      el("div", { class: "ns-gen-clip-actions" }, [
+        // 复用参数：出处那两枚之一 —— 这一发怎么出的，钉回面板接着改
+        o.onReuse
+          ? el("button", {
+            class: "ns-gen-reuse",
+            attrs: { type: "button", title: t("复用参数（读产物内嵌的 request）") },
+            on: { click: () => o.onReuse?.() },
+          }, [icon("sliders", 12)])
+          : null,
+        // 查看 request：出处那两枚之二 —— 内嵌的完整请求摊开看
+        o.onViewRequest
+          ? el("button", {
+            class: "ns-gen-req",
+            attrs: { type: "button", title: t("查看内嵌 request") },
+            on: { click: () => o.onViewRequest?.() },
+          }, [icon("eye", 12)])
+          : null,
+        // 分享打包：产物 + 参考素材 + 清单一个 zip —— 对面机器解包后「复用参数」连素材一起回来
+        o.onShare
+          ? el("button", {
+            class: "ns-gen-share",
+            attrs: { type: "button", title: t("分享打包（产物 + 参考素材 + 清单）") },
+            on: { click: () => o.onShare?.() },
+          }, [icon("send", 12)])
+          : null,
+        // 续接此段：记录 id 自动带进「续接自」，接着生成下一段（链式出片；只铺成片卡）
+        o.onContinue
+          ? el("button", {
+            class: "ns-gen-cont",
+            attrs: { type: "button", title: t("续接此段：把记录 id 带进「续接自」，接着生成下一段") },
+            text: t("续接此段"),
+            on: { click: () => o.onContinue?.() },
+          })
+          : null,
+        // 摆到画布：这一张落进画布（一次几十张的那一发在页脚的批量钮上）
+        o.onPlace
+          ? el("button", {
+            class: "ns-gen-place",
+            attrs: { type: "button", title: t("把这一张摆进画布") },
+            text: t("摆到画布"),
+            on: { click: () => o.onPlace?.() },
+          })
+          : null,
+        // 危险动作隔到最右：细线与主操作分开（删除不跟主操作挤一串）
+        o.onDelete ? el("span", { class: "ns-gen-clip-sep" }) : null,
+        // 删掉这张成片：文件真出根（后端连画布引用一起摘），删成了调用方收卡
+        o.onDelete
+          ? el("button", {
+            class: "ns-gen-del",
+            attrs: { type: "button", title: t("删掉这张成片") },
+            on: { click: () => o.onDelete?.() },
+          }, [icon("trash", 12)])
+          : null,
+      ]),
     ]),
   ]);
 }

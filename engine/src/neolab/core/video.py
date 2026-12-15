@@ -8,6 +8,7 @@
       语义判据（换 prompt 画面变 / 锚点生效 / 逐位可复现）由 `scripts/m7_video_smoke.py` 判定，
       核心只把 `first_step_bitwise`、轨迹与逐流统计记录下来。
 """
+import logging
 import time
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from neolab.core.sampler import sample_streams, time_shift_sigma
 from neolab.core.schema import validate_video
 from neolab.core.spill_watch import spill_hook
 from neolab.families.base import EngineError
+
+logger = logging.getLogger(__name__)
 
 
 def video_stats(frames, waveform):
@@ -229,6 +232,24 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
                     "meta": res["meta"]}, latents_pt)
         if perf is not None:
             perf.stage("post.save_latents", time.perf_counter() - t_save)
+    # continuation 记录写侧（plan §10.4 Phase 1）：家族可选钩子，mp4 写成功后把尾部潜变量
+    # 存进内容寻址记录 store（id = 媒体包哈希）。记录是缓存副产物：失败只 warning 并落
+    # metrics，不砸作业（与出处注入同口径；缺记录时下一段 continuation 走 tail 兜底）；
+    # 钩子缺席（家族不支持链）= 零行为变化。
+    continuation_record, continuation_error = None, None
+    save_hook = getattr(spec, "save_continuation", None)
+    if save_hook is not None and mp4 is not None:
+        t_rec = time.perf_counter()
+        try:
+            continuation_record = save_hook(runner.assets, req, res, mp4, session.info)
+        except Exception as exc:
+            continuation_error = f"{type(exc).__name__}: {exc}"
+            logger.warning("continuation 记录未存（%s）：%s", mp4.name, exc)
+        if continuation_record and continuation_record.get("chain_error"):
+            logger.warning("chain-full 拼接失败（%s）：%s", mp4.name,
+                           continuation_record["chain_error"])
+        if perf is not None:
+            perf.stage("post.continuation_record", time.perf_counter() - t_rec)
     # 训练变体 = 家族自报的契约键 assets["variant"]（家族认自己的权重名）。
     # 核心不嗅探文件名：训练变体名是家族知识，核心里出现变体名就是家族知识漏进核心。
     variant = str((runner.assets or {}).get("variant") or "unknown")
@@ -281,6 +302,9 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "mp4": str(mp4) if mp4 else None, "mp4_bytes": mp4.stat().st_size if mp4 else 0,
         "mp4_seconds": mp4_seconds,
         "latents_pt": str(latents_pt) if latents_pt else None,
+        # continuation 记录落账（plan §10.4 Phase 1）：存成的记录 id/路径，或失败原因
+        "continuation_record": continuation_record,
+        "continuation_record_error": continuation_error,
         "session": session.info,
     }
     return {"frames": frames, "waveform": waveform, "streams": res["x"], "metrics": metrics,

@@ -42,7 +42,9 @@ from neolab.parts.h3.attn import (apply_fused_attn, apply_int8_attn, apply_sol_a
                                   fused_available, int8_attention_available, sage_backend_available,
                                   sage_package_available, sol_available, sol_sink)
 from neolab.quant.mount import int4_supported, nvfp4_supported
+from neolab.quant.immutability import content_fingerprint
 from neolab.quant.pin_budget import PinBudget
+from neolab.parts.h3.continuation import CONTINUATION_ATTR, attach_continuation_hook
 from neolab.families.minimaxh3_adapter import (PI_FLOW_STEPS, adapter_stats_empty,
                                                 apply_adapters, check_adapter_request,
                                                 clear_stale_dwd_refiner, release_adapters,
@@ -61,7 +63,8 @@ from neolab.parts.h3.visual import (VISION_MEAN, VISION_STD, attach_te_streaming
                                     load_donor_full, load_te_full, patchify_image, reference_pixels,
                                     vision_cfg_from_path)
 from neolab.parts.h3.plato import SCHEMA_RIDGE, apply_plato_key, load_plato_key, resolve_meta_path
-from neolab.media.refs import decode_audio, decode_video_frames, normalize_video_frames, sample_video_blocks
+from neolab.media.refs import (decode_audio, decode_video_frames, media_package_id,
+                               normalize_video_frames, sample_video_blocks)
 from neolab.parts.h3.upscaler import latent_stats, load_upscaler
 from neolab.parts.h3.vae import load_audio_vae, load_video_vae, vae_kind as h3_vae_kind
 from neolab.parts.h3.vae import vae_signature as h3_vae_signature
@@ -80,6 +83,16 @@ from neolab.parts.h3.lora import apply_lora, lora_signature, release_lora
 PATCH = (1, 2, 2)
 VIDEO_TAG, AUDIO_TAG, TEXT_TAG = 0, 2, 1
 AUDIO_CHANNELS = 32
+
+# continuation 链 overlap 窗口（plan §10.1，与 FreeVideo / Neo Studio Director 同源同值）：
+# 22 像素帧 = 一个帧网格单元（17+5）= 7 潜帧；音频 overlap = 尾 round(22*40/fps) ticks。
+# 链段须长于 overlap 才有纯新帧（D8 链限制住调用方，引擎只挡帧网格）。
+CONTINUATION_OVERLAP_FRAMES = 22
+CONTINUATION_OVERLAP_LATENT_FRAMES = 7
+# tail 兜底编码的跨 run 缓存上限（LRU，按 mtime；plan §10.4 Phase 3 item 2）
+TAIL_CACHE_KEEP = 8
+# 音频 VAE 潜变量速率（40 ticks/s = 32 kHz / 800 样本；`audio_latent_num_frames` 同源）
+AUDIO_TICKS_PER_SECOND = 40
 
 # ================= 热子核落档（MiniMaxH3：SDPA 后端选择）=================
 # 参照 z_image 口径：本机 RTX 5090D 实测 cuDNN 最快（0.17-0.23 ms/层 vs 直连 0.30 ms/层）。
@@ -347,6 +360,26 @@ def variant_of(path):
 # import 接线；PI_FLOW_STEPS 供 SamplingSpec 步数档透出（manifest 同源）。
 
 
+def _check_continuation_route(req, v):
+    """continuation 路线校验（plan §10.3 D7 / §10.4 Phase 2 item 1）：装载前显式拒。
+
+    · pi_flow 少步蒸馏格 v1 未接通（D7：实测验收后再开）；
+    · 段必须在 overlap 窗口外留有新内容（lt > 7 ⇔ frames >= 39，否则段输出 = 空帧）。
+    记录存在性/几何/身份校验在 `prepare_streams`（要读 store 与装载期指纹，晚于本钩子）。
+    """
+    if not str(getattr(req, "continue_from", "") or "").strip():
+        return
+    if str(req.scheduler) == "pi_flow":
+        raise EngineError("continuation_unsupported",
+                          "continuation 链 v1 未接通 pi_flow 少步蒸馏格（D7：显式拒，"
+                          "实测验收后再开）；请用 scheduler=simple")
+    if int(v["grid"][0]) <= CONTINUATION_OVERLAP_LATENT_FRAMES:
+        raise EngineError("frames_invalid",
+                          f"continuation 段 frames={req.frames} 在 overlap 窗口外没有新内容"
+                          f"（潜帧 {int(v['grid'][0])} <= {CONTINUATION_OVERLAP_LATENT_FRAMES}，"
+                          f"段输出将是空帧；最小 39）")
+
+
 def validate_request(req, v):
     """配对校验（装载前调用——拒绝不白装几十 GB 权重）。
 
@@ -362,6 +395,7 @@ def validate_request(req, v):
     dit_default = next((r.default for r in MINIMAXH3.roles if r.role == "dit"), "")
     validate_plugins(MINIMAXH3, req, v, models, dit_default=dit_default,
                      variant_of=variant_of)
+    _check_continuation_route(req, v)
     # attn 档环境执法（sage/sol 可选依赖；词表外的档核心 schema 已拒，这里拒"词表内但环境不可用"）
     _check_attn_available(str(getattr(req, "attn", "")) or default_attn_for(MINIMAXH3))
 
@@ -552,17 +586,28 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
         with timing.span(options, "family.load.video_vae"):
             vae = load_video_vae(str(paths["video_vae"]), device=device)
             assets["video_vae"] = vae
+            # tail 兜底缓存键的编码器身份（te_path 同模式：运行时状态，不是硬编码路径）
+            assets["video_vae_path"] = str(paths["video_vae"])
             stats["video_vae"] = {"resident_bytes": resident_bytes(vae),
                                   "file_bytes": Path(paths["video_vae"]).stat().st_size, "quantized": 0}
     if "audio_vae" in roles:
         with timing.span(options, "family.load.audio_vae"):
             avae = load_audio_vae(str(paths["audio_vae"]), device=device)
             assets["audio_vae"] = avae
+            assets["audio_vae_path"] = str(paths["audio_vae"])
             stats["audio_vae"] = {"resident_bytes": resident_bytes(avae),
                                   "file_bytes": Path(paths["audio_vae"]).stat().st_size, "quantized": 0}
     if "dit" in roles:
         with timing.span(options, "family.load.dit"):
             quant = str(options.get("quant", "int8"))
+            # continuation 记录校验的身份指纹（plan §10.4 Phase 2）：与 §9 Phase 2 的
+            # as-loaded 骨架同源（quant.immutability content_fingerprint = header +
+            # 4×64 KiB 采样 sha256，读 256 KiB 便宜）。读不出 = 留空（身份校验会显式拒
+            # continuation——宁可不能续，不可猜着续）。
+            try:
+                assets["dit_fingerprint"] = content_fingerprint(str(paths["dit"]))
+            except (OSError, ValueError):
+                assets["dit_fingerprint"] = None
             # 装载档 = 家族 quant_formats：int8/int4/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
             # 码制事实由 `registry.check_role_quant` 按 header 执法，装载器不嗅探文件名。
             quantized = quant != "bf16"
@@ -1204,6 +1249,275 @@ def ref_audio_rows(assets, media, device, dtype):
     return torch.cat(rows, dim=0) if rows else None
 
 
+def _is_record_id(raw):
+    """continue_from 是记录 id（64-hex 内容寻址）还是成片 mp4 路径。"""
+    return len(raw) == 64 and all(c in "0123456789abcdef" for c in raw)
+
+
+def _tail_source_identities(assets):
+    """编码器文件身份（name:size:mtime —— plato key 同档口径）：tail 缓存键必须带产
+    latents 的 VAE——换了编码器文件，缓存里的尾 latents 就不是本次能用的东西。"""
+    out = []
+    for role in ("video_vae", "audio_vae"):
+        p = assets.get(f"{role}_path")
+        try:
+            st = Path(str(p)).stat()
+            out.append(f"{role}={Path(str(p)).name}:{st.st_size}:{int(st.st_mtime)}")
+        except (OSError, TypeError, ValueError):
+            out.append(f"{role}=?")
+    return "|".join(out)
+
+
+def _tail_cache_path(source_id, lh, lw, assets, device):
+    """tail 编码的跨 run 缓存路径：源 id + 画布 + 编码器身份 + 设备（plan §10.4 Phase 3）。"""
+    import hashlib
+
+    from neolab.core import continuation
+    key = "|".join((source_id, f"{lh}x{lw}", _tail_source_identities(assets), str(device)))
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    return continuation.continuation_root() / "tail_cache" / (digest + ".pt")
+
+
+def _tail_prune(root, keep=TAIL_CACHE_KEEP):
+    """tail 缓存 LRU 逐出（keep 调用期解析；按 mtime，与记录 store 同纪律）。"""
+    if not root.is_dir():
+        return
+    entries = sorted(root.glob("*.pt"), key=lambda p: p.stat().st_mtime)
+    for path in entries[:max(0, len(entries) - int(keep))]:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def _encode_tail_video(assets, tail_frames, req, device):
+    """成片尾 22 帧 -> 视频 VAE 编码 -> 模型空间 latents (1,24,7,lh,lw)。
+
+    与官方锚点/参考编码同路（ImageNet 归一 -> encode -> fp16 量化 -> 归一化）；差别：
+    `latent_dist.mode()`（确定，不采样噪声——兜底路要可复现）且不加 keyframe 噪声
+    （尾 = 干净上下文，t=1.0 钉扎）。已知质量差距（接受并落账）：x264 有损 + 单段
+    重编码的边缘效应——接缝上限低于记录钉扎，这是兜底路的本质代价。
+    """
+    vae = assets.get("video_vae")
+    if vae is None:
+        raise EngineError("model_required", "tail 兜底需要 video_vae（请求 models.video_vae）")
+    mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1)
+    std = torch.tensor(vae.config.latents_std).view(1, -1, 1, 1, 1)
+    px = torch.from_numpy(tail_frames).permute(3, 0, 1, 2)[None].float() / 255.0
+    px = (px - torch.tensor(PIXEL_MEAN).view(1, 3, 1, 1, 1)) / torch.tensor(PIXEL_STD).view(1, 3, 1, 1, 1)
+    px = px.to(device=device, dtype=torch.float32)
+    # prepare 期的 VAE 已被 offload_after_condition 落到宿主——编码前显式升卡、编码后
+    # 落回（驻留账不变；解码阶段 get_assets 会再升回）。Tier C 实测踩中（2026-12-15）。
+    from neolab.quant.mount import module_to_cpu, module_to_device
+    module_to_device(vae, device)
+    try:
+        with torch.no_grad():
+            lat = vae.encode(px).latent_dist.mode()
+    finally:
+        module_to_cpu(vae)
+    # 官方锚点顺序：先 fp16 舍入、再回宿主、再归一化（mean/std 在 CPU 上）
+    lat = lat.to(torch.float16).float().cpu()
+    lat = ((lat - mean) / std).contiguous()
+    if list(lat.shape) != [1, VIDEO_CHANNELS, CONTINUATION_OVERLAP_LATENT_FRAMES,
+                           int(req.height) // 16, int(req.width) // 16]:
+        raise EngineError("continuation_invalid",
+                          f"tail 视频编码形状异常：{tuple(lat.shape)}"
+                          f"（期望 [1,{VIDEO_CHANNELS},{CONTINUATION_OVERLAP_LATENT_FRAMES},"
+                          f"{int(req.height) // 16},{int(req.width) // 16}]）")
+    return lat
+
+
+def _encode_tail_audio(assets, mp4_path, req, device, ticks):
+    """成片尾音频 -> 音频 VAE 编码 -> (2,32,ticks)（记录同布局）。
+
+    取尾 `ticks·samples_per_tick` 样本；源音频不足 = 前端补零（显式落账，兜底路接受）；
+    `posterior.mode()` 确定（不采样）。shape 与期望 ticks 不符 = 显式拒。
+    """
+    avae = assets.get("audio_vae")
+    if avae is None:
+        raise EngineError("model_required", "tail 兜底需要 audio_vae（请求 models.audio_vae）")
+    sample_rate = int(getattr(avae.config, "sampling_rate", AUDIO_SAMPLE_RATE_DEFAULT))
+    per_tick = int(round(sample_rate / AUDIO_TICKS_PER_SECOND))
+    waveform = decode_audio(mp4_path, sample_rate=sample_rate)
+    want = ticks * per_tick
+    if waveform is None or waveform.shape[1] == 0:
+        waveform = torch.zeros(2, want)
+    if waveform.shape[1] < want:
+        waveform = torch.nn.functional.pad(waveform, (want - int(waveform.shape[1]), 0))
+    waveform = waveform[:, -want:]
+    mean = torch.tensor(avae.config.latents_mean).view(1, -1, 1)
+    std = torch.tensor(avae.config.latents_std).view(1, -1, 1)
+    # VAE 驻留同视频侧：升卡编码、落回（Tier C 实测踩中，2026-12-15）
+    from neolab.quant.mount import module_to_cpu, module_to_device
+    module_to_device(avae, device)
+    try:
+        with torch.no_grad():
+            posterior = avae.encode(waveform.to(device)[:, None], return_dict=False)[0]
+        lat = posterior.mode().float().cpu()                # (2, 32, T)
+    finally:
+        module_to_cpu(avae)
+    lat = (lat - mean) / std
+    if int(lat.shape[2]) != int(ticks):
+        raise EngineError("continuation_invalid",
+                          f"tail 音频编码 ticks {int(lat.shape[2])} != {int(ticks)}")
+    return lat.to(torch.float16).float().contiguous()
+
+
+def _tail_continuation(assets, req, cond, device, mp4_path, source_id):
+    """tail 兜底（plan §10.4 Phase 3）：无记录时从成片尾部重编码上下文。
+
+    MP4 尾 22 帧 -> 视频 VAE 编码（mode()，确定）-> 模型空间 latents；尾音频 ->
+    音频 VAE 编码 -> (2,32,ticks)。跨 run 缓存（源 id + 画布 + 编码器身份 + 设备，
+    keep 8，LRU；缓存损坏 = 重编码自愈，不当失败）。**显式决策**：metrics/记录带
+    source="tail"——接缝质量上限低于记录钉扎（x264 有损 + 重编码边缘效应），但链可
+    无状态续接。链时钟：无记录 = 链位置未知，从 segment 1 起重启（诚实落账，不猜）。
+    """
+    from neolab.core import continuation
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import patchify_video_latents
+
+    lt, lh, lw = (int(g) for g in cond["grid"])
+    if lt <= CONTINUATION_OVERLAP_LATENT_FRAMES:
+        raise EngineError("frames_invalid",
+                          f"tail 兜底要求 overlap 窗口外至少一个新潜块：grid lt={lt}")
+    frames, src_fps = decode_video_frames(mp4_path)
+    if int(frames.shape[0]) < CONTINUATION_OVERLAP_FRAMES:
+        raise EngineError("continuation_missing",
+                          f"成片尾部不足 overlap 窗口：{int(frames.shape[0])} 帧 < "
+                          f"{CONTINUATION_OVERLAP_FRAMES}")
+    if abs(float(src_fps) - float(req.fps)) > 1e-6:
+        raise EngineError("geometry_mismatch",
+                          f"tail 兜底要求同帧率：成片 {src_fps}fps，请求 {req.fps}fps")
+    if (int(frames.shape[2]), int(frames.shape[1])) != (int(req.width), int(req.height)):
+        raise EngineError("geometry_mismatch",
+                          f"tail 兜底要求同画布：成片 {int(frames.shape[2])}x{int(frames.shape[1])}，"
+                          f"请求 {int(req.width)}x{int(req.height)}（v1 单画布）")
+    ticks = int(round(CONTINUATION_OVERLAP_FRAMES * AUDIO_TICKS_PER_SECOND / float(req.fps)))
+    cache = _tail_cache_path(source_id, lh, lw, assets, device)
+    video_hi = audio = None
+    if cache.is_file():
+        try:
+            blob = torch.load(cache, map_location="cpu", weights_only=True)
+            video_hi, audio = blob["video_hi"], blob["audio"]
+            if (list(video_hi.shape) != [1, VIDEO_CHANNELS, CONTINUATION_OVERLAP_LATENT_FRAMES, lh, lw]
+                    or list(audio.shape) != [2, AUDIO_CHANNELS, ticks]):
+                video_hi = audio = None
+        except Exception:
+            video_hi = audio = None
+    if video_hi is None:
+        video_hi = _encode_tail_video(assets, frames[-CONTINUATION_OVERLAP_FRAMES:], req, device)
+        audio = _encode_tail_audio(assets, mp4_path, req, device, ticks)
+        tmp = cache.with_suffix(f".tmp{os.getpid()}.pt")
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"video_hi": video_hi, "audio": audio}, tmp)
+        os.replace(tmp, cache)
+        _tail_prune(cache.parent)
+    n_v, n_a = int(cond["n_cond_v"]), int(cond["n_cond_a"])
+    num_audio = int(cond["num_audio"])
+    rows_per_frame = (lh // PATCH[1]) * (lw // PATCH[2])
+    overlap_rows = CONTINUATION_OVERLAP_LATENT_FRAMES * rows_per_frame
+    layout = cond["layout"]
+    ai = layout["audio_indices"]
+    return {"record_id": source_id, "source": "tail",
+            "video_rows": patchify_video_latents(video_hi.float().to(device), PATCH),
+            "audio_rows": audio.float().permute(0, 2, 1).to(device),
+            "overlap_rows": overlap_rows, "trim_audio_ticks": ticks,
+            "trim_frames": CONTINUATION_OVERLAP_FRAMES,
+            "n_cond_v": n_v, "n_cond_a": n_a,
+            "video_packed": layout["video_indices"][n_v:n_v + overlap_rows],
+            "audio_packed": torch.cat([ai[n_a:n_a + ticks],
+                                        ai[n_a + num_audio:n_a + num_audio + ticks]]),
+            "chain": {"segment": 1, "frame_origin": 0, "audio_origin": 0},
+            "dit_fingerprint": assets.get("dit_fingerprint")}
+
+
+def _resolve_continuation(assets, req, cond, device):
+    """load + 校验 continuation 记录，算链时钟接力（plan §10.4 Phase 2 item 2）。
+
+    源解析（D4）：64-hex = 记录 id 原样；否则 = 成片 mp4 路径（算媒体包哈希得 id）。
+    **id 源无记录 = 显式拒**（没有成片可兜底）；**路径源无记录 = tail 兜底**（Phase 3：
+    从成片尾重编码，metrics/记录带 source="tail"，显式决策不静默降级）。
+
+    记录路校验（任一不符 = 显式失败）：
+      · 记录存在且读得过（`continuation_missing`，store fail-closed）；
+      · 几何：同画布（lh,lw）/ 同 fps / 同 overlap 窗口常量 / ticks 放得进本段
+        （v1 单画布，D2；`geometry_mismatch`）；
+      · 身份：DiT 内容指纹 + quant 档 + 家族 id + 引擎版本——与 §9 Phase 2 不可变件
+        同一骨架（`checkpoint_changed`：产 prefix 的权重已不是现在装的这副）；
+      · 链：segment+1；frame_origin = 记录 origin + 记录段长 − overlap（接力公式），
+        audio_origin = round(frame_origin×40/fps)（与核心 store 的时钟自洽校验同式）。
+    返回 ctx：存尾前缀行表（patchify / channel-major，在卡）+ overlap 几何 + packed
+    位置（hook 钉时钟用）+ 链（写侧记录携带）+ source（"record"/"tail"）。
+    """
+    from neolab.core import continuation
+    from neolab.core.manifest import ENGINE_VERSION
+    from diffusers.modular_pipelines.minimax_h3.before_denoise import patchify_video_latents
+
+    raw = str(req.continue_from).strip()
+    if _is_record_id(raw):
+        record_id = raw
+        record = continuation.load_record(record_id)
+        if record is None:
+            raise EngineError("continuation_missing",
+                              f"continuation 记录不存在或校验未过（fail-closed）：{record_id}"
+                              f"（id 源没有成片可兜底；请改传成片 mp4 路径以启用 tail 兜底）")
+    else:
+        path = Path(raw)
+        if not path.is_file():
+            raise EngineError("continuation_missing", f"continuation 源不存在：{path}")
+        record_id = media_package_id(path)
+        record = continuation.load_record(record_id)
+        if record is None:
+            return _tail_continuation(assets, req, cond, device, path, record_id)
+    geom, chain = record["metadata"]["geometry"], record["metadata"]["chain"]
+    ident = record["metadata"]["identity"]
+    lt, lh, lw = (int(g) for g in cond["grid"])
+    ticks = int(geom.get("audio_overlap_ticks", -1))
+    if ([int(g) for g in (geom.get("grid") or [])[1:]] != [lh, lw]
+            or int(geom.get("fps", -1)) != int(req.fps)
+            or int(geom.get("overlap_latent_frames", -1)) != CONTINUATION_OVERLAP_LATENT_FRAMES
+            or int(geom.get("audio_ticks_per_second", -1)) != AUDIO_TICKS_PER_SECOND
+            or not 0 < ticks <= int(cond["num_audio"])):
+        raise EngineError("geometry_mismatch",
+                          f"continuation 记录几何与请求不符：记录 grid={geom.get('grid')} "
+                          f"@{geom.get('fps')}fps ticks={geom.get('audio_overlap_ticks')}，"
+                          f"请求 grid={list(cond['grid'])} @{req.fps}fps "
+                          f"num_audio={cond['num_audio']}（v1 单画布，overlap 窗口常量须一致）")
+    fingerprint = assets.get("dit_fingerprint")
+    rec_dit = ident.get("dit") or {}
+    if (not fingerprint or rec_dit.get("fingerprint") != fingerprint
+            or ident.get("quant") != str(req.quant or "")
+            or ident.get("family") != MINIMAXH3.id
+            or ident.get("engine") != ENGINE_VERSION):
+        raise EngineError("checkpoint_changed",
+                          "continuation 记录身份与当前会话不符（DiT 内容指纹 / quant 档 / "
+                          "家族 / 引擎版本任一）——产前缀的权重已不是现在装载的这副，显式拒")
+    segment = int(chain["segment"]) + 1
+    frame_origin = (int(chain["frame_origin"]) + int(geom["frames"])
+                    - CONTINUATION_OVERLAP_FRAMES)
+    audio_origin = int(round(frame_origin * AUDIO_TICKS_PER_SECOND / float(req.fps)))
+    n_v, n_a = int(cond["n_cond_v"]), int(cond["n_cond_a"])
+    num_audio = int(cond["num_audio"])
+    rows_per_frame = (lh // PATCH[1]) * (lw // PATCH[2])
+    overlap_rows = CONTINUATION_OVERLAP_LATENT_FRAMES * rows_per_frame
+    video_rows = patchify_video_latents(
+        record["tensors"]["video_hi"].float().to(device), PATCH)
+    audio_rows = (record["tensors"]["audio"].float()
+                  .permute(0, 2, 1).to(device))            # (2, ticks, 32)
+    layout = cond["layout"]
+    ai = layout["audio_indices"]
+    return {"record_id": record_id, "source": "record",
+            "video_rows": video_rows, "audio_rows": audio_rows,
+            "overlap_rows": overlap_rows, "trim_audio_ticks": ticks,
+            "trim_frames": CONTINUATION_OVERLAP_FRAMES,
+            "n_cond_v": n_v, "n_cond_a": n_a,
+            "video_packed": layout["video_indices"][n_v:n_v + overlap_rows],
+            "audio_packed": torch.cat([ai[n_a:n_a + ticks],
+                                        ai[n_a + num_audio:n_a + num_audio + ticks]]),
+            "chain": {"segment": segment, "frame_origin": frame_origin,
+                      "audio_origin": audio_origin},
+            "dit_fingerprint": fingerprint}
+
+
 def prepare_streams(assets, req, cond, device, dtype):
     """双流起点：视频行 [n_video_rows, 24*1*2*2] + 音频行 [n_audio_rows, 32]，条件行前置。
 
@@ -1219,6 +1533,28 @@ def prepare_streams(assets, req, cond, device, dtype):
 
     lt, lh, lw = cond["grid"]
     gen = torch.Generator(device="cpu").manual_seed(req.seed)
+    # continuation（plan §10.4 Phase 2）：load+校验记录、装前缀钉扎 hook（失活时 hook
+    # 纯放行——非 continuation 路逐位不变）；非 continuation 发失活上一发残留状态
+    # （会话复用零残留）。fail-fast：放在锚点/参考编码之前，拒得早。
+    cont = None
+    model = assets.get("dit")
+    if str(getattr(req, "continue_from", "") or "").strip():
+        cont = _resolve_continuation(assets, req, cond, device)
+        if model is None:
+            raise EngineError("model_required", "continuation 前缀钉扎需要 DiT（hook 挂载点）")
+        state = attach_continuation_hook(model)
+        state["payload"] = {"n_cond_v": cont["n_cond_v"], "n_cond_a": cont["n_cond_a"],
+                            "overlap_rows": cont["overlap_rows"],
+                            "audio_ticks": cont["trim_audio_ticks"],
+                            "num_audio": int(cond["num_audio"]),
+                            "video_rows": cont["video_rows"], "audio_rows": cont["audio_rows"],
+                            "video_packed": cont["video_packed"],
+                            "audio_packed": cont["audio_packed"]}
+        state["active"] = True
+    elif model is not None:
+        state = model.__dict__.get(CONTINUATION_ATTR)
+        if state is not None:
+            state["active"] = False
     ref_audio = None
     if cond.get("ref_media"):
         with timing.span(assets, "family.prepare.ref_condition_rows"):
@@ -1245,6 +1581,18 @@ def prepare_streams(assets, req, cond, device, dtype):
             "anchors": list(cond["anchors"]), "refs": list(cond.get("refs") or ()),
             "keyframe_noise": cond["keyframe_noise"],
             "video_rows": int(video.shape[0]), "audio_rows": int(audio.shape[0])}
+    if cont is not None:
+        # 解码侧凭它做 finish 写回（overlap 行 xs 值随 Euler 漂移，hook 只改模型入参）
+        # 与 trim（段输出 = 纯新帧，D5）；写侧记录凭 chain 接力落账。行表很小（~MB 级），
+        # 随 meta 走既有约定（save_latents 序列化它无碍）。
+        meta["continuation"] = {"record_id": cont["record_id"],
+                                "source": cont["source"],
+                                "trim_frames": cont["trim_frames"],
+                                "trim_audio_ticks": cont["trim_audio_ticks"],
+                                "chain": cont["chain"],
+                                "overlap_rows": cont["overlap_rows"],
+                                "video_rows": cont["video_rows"],
+                                "audio_rows": cont["audio_rows"]}
     # 家族内部约定（R1 安全）：meta dict 挂进 cond 同一对象引用——`predict_streams`
     # 把 DWD 末步 features 挂 `cond["_dwd_meta"]["_dwd_features"]`，`decode_video`
     # 从同一对象（res["meta"]）pop（核心不感知）；顺带清上一发的 refiner 暂存
@@ -1369,6 +1717,17 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
     n_cond_v = int(meta.get("n_cond_v", 0))
     n_cond_a = int(meta.get("n_cond_a", 0))
     num_audio = int(meta.get("num_audio") or audio_latent_num_frames(int(req.frames), float(req.fps)))
+    cont = meta.get("continuation")
+    if cont is not None:
+        # finish 写回（D5）：overlap 行的流值随 Euler 漂移（hook 只改模型入参、不碰流），
+        # 解码前把存尾前缀写回——进 VAE/DWD 的是干净上下文。音频 channel-major
+        # [2, T, 32]：两声道的 overlap ticks 不连续，逐声道写回。
+        n_ov = int(cont["overlap_rows"])
+        ticks = int(cont["trim_audio_ticks"])
+        ar = cont["audio_rows"]                          # (2, ticks, 32)
+        xs[0][n_cond_v:n_cond_v + n_ov] = cont["video_rows"]
+        xs[1][n_cond_a:n_cond_a + ticks] = ar[0]
+        xs[1][n_cond_a + num_audio:n_cond_a + num_audio + ticks] = ar[1]
     video_rows = xs[0][n_cond_v:]                        # [lt*lh/2*lw/2, 24]
     audio_rows = xs[1][n_cond_a:]                        # [num_audio*2, 32]
     out_meta = {"latent_frames": int(lt),
@@ -1445,8 +1804,136 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
                                * a_std + a_mean, return_dict=False)[0].float().permute(1, 0, 2)[0]
     sample_rate = int(getattr(avae.config, "sampling_rate", AUDIO_SAMPLE_RATE_DEFAULT))
     out_meta["vae_sampling_rate"] = sample_rate
-    return {"frames": frames[0], "waveform": waveform, "fps": int(req.fps),
+    out_frames, out_waveform = frames[0], waveform
+    if cont is not None:
+        # 段输出 = 纯新帧（D5）：裁掉 overlap 窗口（22 像素帧 / ticks 对应样本）；
+        # 全片拼接是调用方 / Studio 呈现层的职责。
+        tf = int(cont["trim_frames"])
+        ta = int(round(ticks * sample_rate / AUDIO_TICKS_PER_SECOND))
+        out_frames = out_frames[:, tf:]
+        out_waveform = out_waveform[:, ta:]
+        out_meta["continuation"] = {"record_id": cont.get("record_id"),
+                                    "source": cont.get("source"),
+                                    "chain": cont.get("chain"),
+                                    "trim_frames": tf, "trim_audio_samples": ta}
+    return {"frames": out_frames, "waveform": out_waveform, "fps": int(req.fps),
             "sample_rate": sample_rate, "meta": out_meta}
+
+
+def _continuation_prev(req, mp4_path):
+    """链上一段指针（Phase 4 全片回溯用）：{record_id, mp4}；断链 / 无源 = None。
+
+    continue_from 路径形：mp4 路径原样；记录 id 形：上一段 mp4 路径 = 当前成片目录 /
+    上一段记录的 source_id（各段同写一个产物根）。两者都拿不到 = None（全片拼接跳过
+    本发：回溯断了宁可不拼，不错拼）。
+    """
+    from neolab.core import continuation
+    from neolab.media.refs import media_package_id
+    raw = str(getattr(req, "continue_from", "") or "").strip()
+    if not raw:
+        return None
+    if len(raw) == 64 and all(c in "0123456789abcdef" for c in raw):
+        record = continuation.load_record(raw)
+        if record is None:
+            return None
+        cand = Path(mp4_path).parent / str((record.get("metadata") or {}).get("source_id") or "")
+        if not cand.is_file() or str(cand) == str(mp4_path):
+            return None
+        return {"record_id": raw, "mp4": str(cand)}
+    path = Path(raw)
+    if not path.is_file() or str(path.resolve()) == str(Path(mp4_path).resolve()):
+        return None
+    return {"record_id": media_package_id(path), "mp4": str(path)}
+
+
+def save_continuation(assets, req, res, mp4_path, session_info):
+    """写侧钩子（plan §10.4 Phase 1 item 2）：视频作业成功后存尾部 continuation 记录。
+
+    尾 = 视频目标行最后 7 潜帧（unpatchify 回 (1,24,7,lh,lw)；模型空间 = 归一化潜变量，
+    与流行同口径，Phase 2 钉扎直接可用）+ overlap 音频 ticks（channel-major 行表 ->
+    (2,32,ticks)，FreeVideo 同布局）。条件行（锚点/参考前缀）不进记录。内容寻址 id =
+    成片媒体包哈希（改名/移动/remux 保 id，重编码失效）。身份骨架与 §9 Phase 2 不可变件
+    同源：DiT as-loaded 身份块（`session.info["model_identities"]`）+ quant 档 + 家族 id +
+    引擎版本。失败由核心兜住（warning + metrics 落账），不砸作业。
+    """
+    from neolab.core import continuation
+    from neolab.core.manifest import ENGINE_VERSION
+    from neolab.media.refs import media_package_id
+
+    meta = res.get("meta") or {}
+    grid = meta.get("grid")
+    if not grid:
+        raise EngineError("continuation_invalid", "continuation 记录缺潜变量网格（meta.grid）")
+    lt, lh, lw = (int(g) for g in grid)
+    n_cond_v = int(meta.get("n_cond_v", 0))
+    n_cond_a = int(meta.get("n_cond_a", 0))
+    num_audio = int(meta["num_audio"])
+    rows_per_frame = (lh // PATCH[1]) * (lw // PATCH[2])
+    tail_rows = CONTINUATION_OVERLAP_LATENT_FRAMES * rows_per_frame
+    video_target = res["x"][0][n_cond_v:]
+    if int(video_target.shape[0]) < tail_rows:
+        raise EngineError(
+            "continuation_invalid",
+            f"视频目标行 {int(video_target.shape[0])} 不足 overlap 窗口 {tail_rows}")
+    rows = (video_target[-tail_rows:].detach().float().cpu()
+            .reshape(1, CONTINUATION_OVERLAP_LATENT_FRAMES, lh // PATCH[1], lw // PATCH[2],
+                     VIDEO_CHANNELS, PATCH[0], PATCH[1], PATCH[2]))
+    video_hi = rows.permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(
+        1, VIDEO_CHANNELS, CONTINUATION_OVERLAP_LATENT_FRAMES * PATCH[0], lh, lw)
+    audio_target = (res["x"][1][n_cond_a:].detach().float().cpu()
+                    .reshape(2, num_audio, AUDIO_CHANNELS))
+    ticks = min(int(round(CONTINUATION_OVERLAP_FRAMES * AUDIO_TICKS_PER_SECOND
+                          / float(req.fps))), num_audio)
+    audio = audio_target[:, -ticks:, :].permute(0, 2, 1).contiguous()
+    identity = {
+        "dit": (session_info or {}).get("model_identities", {}).get("dit"),
+        "quant": str(req.quant or ""),
+        "family": MINIMAXH3.id,
+        "engine": ENGINE_VERSION,
+    }
+    record_id = media_package_id(mp4_path)
+    # 链上一段指针（Phase 4 全片回溯用）：{record_id, mp4}；回溯断了全片跳过本发。
+    prev = _continuation_prev(req, mp4_path)
+    # 链接力（plan §10.4 Phase 2）：continuation 发的记录携带接力后的链时钟
+    # （prepare_streams 算好的 segment/frame_origin/audio_origin）；独立作业 = 新链段 1。
+    # source 落账（Phase 3）：本发的上下文来自记录还是 tail 兜底——记录是缓存副产物，
+    # 但"这条链的上一段是不是兜底来的"必须可查，不当静默事。
+    cont_meta = (res.get("meta") or {}).get("continuation") or {}
+    chain = dict(cont_meta.get("chain") or {"segment": 1, "frame_origin": 0,
+                                             "audio_origin": 0})
+    source = str(cont_meta.get("source") or "none")
+    path = continuation.save_record(record_id, {"video_hi": video_hi, "audio": audio}, {
+        "geometry": {"frames": int(req.frames), "fps": int(req.fps),
+                     "height": int(req.height), "width": int(req.width),
+                     "grid": [lt, lh, lw], "latent_channels": VIDEO_CHANNELS,
+                     "audio_channels": AUDIO_CHANNELS,
+                     "overlap_frames": CONTINUATION_OVERLAP_FRAMES,
+                     "overlap_latent_frames": CONTINUATION_OVERLAP_LATENT_FRAMES,
+                     "audio_ticks_per_second": int(AUDIO_TICKS_PER_SECOND),
+                     "audio_overlap_ticks": ticks},
+        "chain": chain,
+        "identity": identity,
+        "tensor_shapes": {"video_hi": list(video_hi.shape), "audio": list(audio.shape)},
+        "source_id": Path(mp4_path).name,
+        "source": source,
+        "prev": prev,
+    })
+    # 链全片（Phase 4 便利产物）：按链序单趟重编码拼成 <stem>.chain.mp4。失败只落账
+    # （返回值 chain_error，核心兜住记 warning），不砸作业 —— 段产物才是正主。
+    chain_full, chain_error = None, None
+    if prev:
+        try:
+            from neolab.core import concat as concat_mod
+            order = continuation.chain_mp4s(str(getattr(req, "continue_from", "") or ""), mp4_path)
+            if len(order) > 1:
+                out_mp4 = Path(mp4_path).with_suffix(".chain.mp4")
+                concat_mod.concat_mp4s(order, out_mp4)
+                chain_full = {"mp4": str(out_mp4), "name": out_mp4.name, "segments": len(order)}
+        except Exception as exc:  # noqa: BLE001 - 便利产物：失败落账不砸作业
+            chain_error = f"{type(exc).__name__}: {exc}"
+    return {"id": record_id, "path": str(path),
+            "video_hi": list(video_hi.shape), "audio": list(audio.shape),
+            "chain_full": chain_full, "chain_error": chain_error}
 
 
 
@@ -1570,13 +2057,15 @@ MINIMAXH3 = register(FamilySpec(
                     # 里得到 0 个 chunk，所以下沿是 n=1（22 帧）。
                     "frames_min": 22, "frames_max": 362, "frames_rule": "17n+5",
                     "keyframe_noise": 0.999, "anchor_encode_seed": ANCHOR_ENCODE_SEED,
-                    "audio_channels": AUDIO_CHANNELS, "audio_rows_per_frame": 2,
-                    "audio_latents_per_second": 40, "sample_rate": AUDIO_SAMPLE_RATE_DEFAULT,
+                     "audio_channels": AUDIO_CHANNELS, "audio_rows_per_frame": 2,
+                     "audio_latents_per_second": AUDIO_TICKS_PER_SECOND,
+                     "sample_rate": AUDIO_SAMPLE_RATE_DEFAULT,
                     "duration_seconds": "0.92s..15.08s @24fps"},
     capabilities=Capabilities(t2i=False, video=True, audio=True, t2va=True,
                               keyframe_anchors=True, references=True, ref_images=True, ref_videos=True, ref_audios=True,
                               negative_cfg=False,
                               lora=True, tae_preview=True, latent_upscale=True,
+                              continuation=True,
                               distill_adapter=True,
                               vdn=True,
                               plato_keys=True,
@@ -1639,6 +2128,7 @@ MINIMAXH3 = register(FamilySpec(
     prepare_streams=prepare_streams,
     predict_streams=predict_streams,
     decode_video=decode_video,
+    save_continuation=save_continuation,
     apply_loras=apply_loras,
     release_loras=release_loras,
     # 请求面插件表（阶段机按声明迭代：check 经 validate_plugins 装载前 → 声明序 apply

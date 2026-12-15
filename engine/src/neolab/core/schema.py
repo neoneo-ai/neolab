@@ -171,6 +171,10 @@ class VideoRequest:
     # 解析规则住家族（绝对路径 > 模型根相对 > 模型根 plato_keys/ 子目录找裸名）；donor 塔
     # 由 key metadata 记录的文件解析。空 = 生产目标塔（32B TE）。
     plato_key: str = ""
+    # continuation 链（能力位：家族 capabilities.continuation）：源 = 记录 id（64-hex）
+    # 或成片 mp4 路径（引擎算媒体包哈希得 id）。空 = 常规作业。链限制（≤8 段 / <10s 段
+    # ≤4 段）住调用方（D8），引擎只管单段续接；尾部几何/钉扎/校验全住家族侧。
+    continue_from: str = ""
 
     def to_dict(self):
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -417,6 +421,11 @@ def validate_video(req, spec):
         raise EngineError("request_invalid", f"upscale={req.upscale} must not be negative (0 = no upscale)")
     if float(req.upscale) > 0 and not spec.capabilities.latent_upscale:
         raise EngineError("capability_unsupported", f"{spec.id} latent upscale not certified (latent_upscale)")
+    if str(getattr(req, "continue_from", "") or "").strip() and not spec.capabilities.continuation:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} 未验收 continuation 链（continue_from；能力位 = "
+                          f"capabilities.continuation——记录 store 机制家族中立，尾部几何/"
+                          f"钉扎住家族侧）")
     if req.lora and not spec.capabilities.lora:
         raise EngineError("capability_unsupported", f"{spec.id} LoRA injection not certified")
     if req.audio and not spec.capabilities.audio:

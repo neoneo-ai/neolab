@@ -67,6 +67,9 @@ export interface CanvasNodeMeta {
    *  空 = 跟家族出厂与全局默认。画布节点改了任何一格参数就写这一份，随画布落盘、复制节点跟着走。
    *  后端 `_clean_node` 把 metadata 整份透传，这一位不需要后端配合。 */
   params?: Record<string, unknown>;
+  /** continuation 链源（记录 id）：「续接此段」落出来的生成节点带着它，运行时进
+   *  payload 的 continue_from（引擎解析记录、校验几何/身份/链时钟）；空 = 常规作业 */
+  cont?: string;
   /** 图片节点放开比例缩放（源 metadata.freeResize）：默认锁比例 */
   freeResize?: boolean;
   /** 配方名与段序号（0 基，与后端 payload 同一口径） */

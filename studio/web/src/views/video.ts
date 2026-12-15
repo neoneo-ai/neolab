@@ -9,6 +9,7 @@ import {
   type GenParamChips, type GenParamHost, type SlotItem,
 } from "../composer";
 import { clear, el, toast } from "../ui";
+import { icon } from "../lib/icons";
 import { openPresetPicker, randomPromptText } from "../lib/preset-picker";
 import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
 import { takeVideoReverseHandoff } from "../lib/reverse-view";
@@ -19,7 +20,7 @@ import { takeGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { planMaterialRestore, type MaterialItem } from "../lib/reuse-materials";
 import { seedSummary } from "../lib/gen-params";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
+import { deleteOutputFile, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
 import {
   RESULT_BATCH_LIMIT, dropFromBatches, flattenBatches, mediaNamesOf, pushBatch,
   restoreBatches, runOutcome, stageStatus, type ResultBatch,
@@ -97,6 +98,51 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   page.deck.append(firstSlot.el, lastSlot.el, refImages.el, refVideos.el, refAudios.el);
   // 参考音频单独一发没有视觉锚：契约要求它伴随图 / 视频（引擎按布局显式拒），方块 title 先说清
   refAudios.el.title = t("参考音频必须伴随图 / 视频（单独一发没有视觉条件行）");
+
+  /* continuation 链源（能力位 capabilities.continuation 门控；host 通用透传，零改动）：
+     入口只有结果卡「续接此段」（钮把记录 id 带进来）——前端不做手贴 id / 路径那套；
+     带入后亮一枚「续接自」chip（带清除），提交时有值才进 continue_from。 */
+  let contSource = "";
+  const contChip = el("div", { class: "ns-cont-chip" });
+  const contChipLabel = el("span", { class: "ns-cont-chip-label" });
+  const contChipClear = el("button", {
+    class: "ns-cont-chip-x",
+    attrs: { type: "button", title: t("清除续接") },
+    on: { click: () => setContSource("") },
+  }, [icon("cross", 10)]);
+  contChip.appendChild(contChipLabel);
+  contChip.appendChild(contChipClear);
+  page.deck.append(contChip);
+  function setContSource(value: string): void {
+    contSource = String(value ?? "").trim();
+    contChipLabel.textContent = contSource
+      ? tf("续接自：{0}", contSource.length > 16 ? contSource.slice(0, 16) + "…" : contSource)
+      : "";
+    contChip.hidden = !contSource;
+  }
+  setContSource("");
+
+  /** 结果卡「续接此段」：把这一段的记录 id 自动带进续接源。现拿的 id 优先；恢复卡
+   *  只有作业 id —— 补查一发全快照（引擎重启作业没了 = 明说不可得，不装带上了）。
+   *  当前家族没续接能力位先说破（引擎侧也会显式拒，界面不替它装成功）。 */
+  /** 链全片 = 一等产物（独立结果卡，`.chain.mp4` 按文件名认）；段卡上不再做切换钮。 */
+
+  async function fillContFrom(cont: { id?: string; jobId?: string }): Promise<void> {
+    const caps = manifest.families[model.family()]?.capabilities || {};
+    if (caps.continuation !== true) {
+      toast(t("当前家族不支持续接链（能力位 capabilities.continuation）"));
+      return;
+    }
+    // id 铺卡时已预解析（活卡 = 完成快照；恢复卡 = 问记录 store）。点按仍没有 =
+    // 记录中途被逐出之类 —— 说破；不再回查作业快照（快照在内存里，引擎重启就没了）。
+    const source = String(cont.id ?? "");
+    if (!source) {
+      toast(t("记录 id 已不可得（引擎重启或记录被逐出），续不上这一段"));
+      return;
+    }
+    setContSource(source);
+    toast(tf("已带入记录 id：{0}", source));
+  }
 
   /* 参数四枚（模型家族 / 尺寸 / 时长 / 参数）与参数面板是生图页与画布生成节点同一件
      （composer.genParamChips）：CFG 区间、采样核 / 调度器档、DiT 档、锚点噪声 / TAE / 放大 / 音轨
@@ -355,20 +401,27 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   const syncPlace = (): void => { placeBtn.disabled = !(batches[0]?.names.length); };
 
   /** 一段成片卡（出片也会交回抽出来的帧图，卡种按名字认）：动作 + 档的收口在这一处。
-   *  出处两枚只铺在成片卡上 —— 抽出来的帧图是引擎中间产物，没内嵌过 request。 */
-  const clipNode = (name: string, meta: string): HTMLElement => {
+   *  出处两枚只铺在成片卡上 —— 抽出来的帧图是引擎中间产物，没内嵌过 request。
+   *  cont：续接源（现拿的记录 id，或恢复卡只有作业 id 待点按补查）——只给成片卡铺「续接此段」。 */
+  const clipNode = (name: string, meta: string, cont?: { id?: string; jobId?: string }): HTMLElement => {
     const isVideo = handoffKindOf(name) === "video";
+    // 链全片卡：续接作业写侧按链序拼的 <stem>.chain.mp4 是一等产物（独立结果卡，
+    // 不在段卡上切换播放——用户定案：新生成一个结果更直观）；文件没内嵌 request，
+    // 出处两枚不铺。
+    const isChain = /\.chain\.mp4$/i.test(name);
     const node = resultCard({
       kind: isVideo ? "video" : "image",
-      name, url: artifactUrl(name), meta,
+      name, url: artifactUrl(name), meta: isChain ? t("拼接全片") : meta,
       onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: handoffKindOf(name), hero: true }]),
-      onOpenDir: () => void openOutputDir(),
       // 复用参数：这一段内嵌的 request 钉回面板（素材位/锚点回填得动，回不了的 toast 说破）
       ...(isVideo ? {
-        onReuse: () => void reuseParams(artifactMediaId(name), { chips, promptField: page.prompt, fams, kind: "video", applyMaterials })
-          .catch((exc) => toast(errText(exc))),
-        onViewRequest: () => void showRequestJson(artifactMediaId(name)),
+        ...(isChain ? {} : {
+          onReuse: () => void reuseParams(artifactMediaId(name), { chips, promptField: page.prompt, fams, kind: "video", applyMaterials })
+            .catch((exc) => toast(errText(exc))),
+          onViewRequest: () => void showRequestJson(artifactMediaId(name)),
+        }),
         onShare: () => void sharePackage(artifactMediaId(name)),
+        ...(cont?.id || cont?.jobId ? { onContinue: () => void fillContFrom(cont) } : {}),
       } : {}),
       // 删掉这一段：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
       onDelete: () => void deleteOutputFile(name).then((ok) => {
@@ -379,13 +432,30 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         syncPlace();
       }),
     });
+    // 成片卡面真实时长（0.1s 精度）：恢复卡的历史行没有 metrics、续接段又短（纯新帧），
+    // 播放器 0:00/0:01 分不出高下 —— 元数据一到就从视频元素上读一次钉在卡面上。
+    if (isVideo) {
+      const player = node.querySelector("video.ns-gen-player") as HTMLVideoElement | null;
+      player?.addEventListener("loadedmetadata", () => {
+        const dur = Number(player.duration);
+        if (!Number.isFinite(dur) || dur <= 0) return;
+        const metaRow = node.querySelector(".ns-gen-clip-meta");
+        if (!metaRow || metaRow.querySelector(".ns-gen-clip-dur")) return;
+        metaRow.insertBefore(
+          el("span", { class: "ns-gen-clip-dur", text: tf("{0}s", dur.toFixed(1)) }),
+          metaRow.querySelector(".ns-gen-clip-actions"),
+        );
+      }, { once: true });
+    }
     nodes.set(name, node);
     return node;
   };
 
   /** 铺一发进结果区：先进档（过档交回被摘掉的最旧那一发），再补卡、收卡 */
-  const showBatch = (names: string[], meta: string): void => {
-    const res = pushBatch(batches, { meta, names });
+  const showBatch = (names: string[], meta: string, cont?: { id?: string; jobId?: string }): void => {
+    const batch: ResultBatch = { meta, names };
+    if (cont?.jobId) batch.jobId = cont.jobId;
+    const res = pushBatch(batches, batch);
     batches = res.batches;
     for (const name of res.dropped) {
       nodes.get(name)?.remove();
@@ -393,7 +463,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     }
     for (const name of names) {
       if (nodes.has(name)) continue;
-      page.addResult(clipNode(name, meta));
+      page.addResult(clipNode(name, meta, cont));
     }
     syncPlace();
   };
@@ -401,6 +471,24 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   /* 打开这一页先把上次的成片铺进结果区（`/studio/tasks` 的落点行，最近 RESULT_BATCH_LIMIT 发）：
      出片是分钟级到十几分钟的事，回来看见空舞台 + 一句「选一张图，写一句话」等于没说。
      读不到就安静空着——服务不在 / 历史为空都不编话。 */
+  /** 恢复 / 补卡的「续接此段」预解析：历史行只有 job_id 与产物名 —— 拿产物名去问引擎
+   *  记录 store（`/engine/continuation/record`）：查得到记录 id 才铺按钮；查不到
+   *  （记录没写过 / 已逐出 / 引擎没起）不摆死按钮让用户去点一次（2026-12-15 定案）。
+   *  不问作业快照：引擎重启快照就没了，记录却还在盘上 —— 问 store 才问得对。 */
+  async function resolveContIds(batches: ResultBatch[]): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    await Promise.allSettled(batches.filter((b) => b.jobId).map(async (b) => {
+      const name = b.names.find((n) => /\.mp4$/i.test(n));
+      if (!name) return;
+      try {
+        const res = await engine.continuationRecord(name);
+        const id = String(res?.record_id ?? "");
+        if (id) map.set(b.jobId as string, id);
+      } catch { /* 引擎没起 / 名字越界：这一批不铺续接钮 */ }
+    }));
+    return map;
+  }
+
   async function restoreResults(): Promise<void> {
     let rows: StudioTaskRow[] = [];
     try {
@@ -412,11 +500,14 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     const restored = restoreBatches(rows, "video", RESULT_BATCH_LIMIT);
     if (!restored.length) return;
     batches = restored;
+    const contMap = await resolveContIds(restored);
     // 卡永远插在最上沿：从最旧那一发铺起，最新那一发才停在结果条底下
     for (const batch of [...restored].reverse()) {
+      const contId = batch.jobId ? contMap.get(batch.jobId) : undefined;
       for (const name of batch.names) {
         if (nodes.has(name)) continue;
-        page.addResult(clipNode(name, batch.meta));
+        page.addResult(clipNode(name, batch.meta,
+          contId ? { id: contId, jobId: batch.jobId } : undefined));
       }
     }
     syncPlace();
@@ -438,10 +529,14 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       return;
     }
     let added = 0;
-    for (const batch of [...restoreBatches(rows, "video", RESULT_BATCH_LIMIT)].reverse()) {
+    const fresh = restoreBatches(rows, "video", RESULT_BATCH_LIMIT);
+    const contMap = await resolveContIds(fresh);
+    for (const batch of [...fresh].reverse()) {
+      const contId = batch.jobId ? contMap.get(batch.jobId) : undefined;
       for (const name of batch.names) {
         if (nodes.has(name)) continue;
-        page.addResult(clipNode(name, batch.meta));
+        page.addResult(clipNode(name, batch.meta,
+          contId ? { id: contId, jobId: batch.jobId } : undefined));
         added += 1;
       }
     }
@@ -557,8 +652,21 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         : t("进度流断了：这一发没交回产物"));
       return;
     }
+    // continuation 记录 id（有才有）：结果卡铺「续接此段」钮，一键把记录 id 带进「续接自」
+    const snapMetrics = (snap.metrics ?? null) as Record<string, unknown> | null;
+    const rec = snapMetrics?.continuation_record as { id?: string } | null | undefined;
+    const cont = rec?.id ? { id: String(rec.id), jobId: id } : undefined;
+    // 卡面链标记：续接段号 + 走的路（record / tail）——恢复卡没 metrics，链标记由
+    // job-stream 的 batchOfRow 从历史行 request 补（只有「续接 ←源」一枚）。
+    const contDec = (((snapMetrics?.decode_meta ?? {}) as Record<string, unknown>).continuation) as
+      { source?: string; chain?: { segment?: number } } | undefined;
+    let cardMeta = meta;
+    if (contDec) {
+      cardMeta += " · " + tf("续接段 {0}", contDec.chain?.segment ?? 0)
+        + " · " + (contDec.source === "tail" ? t("尾路") : t("记录路"));
+    }
     page.setStatus(tf("已完成 · {0} 段", names.length));
-    showBatch(names, meta);
+    showBatch(names, cardMeta, cont);
   }
 
   /** 外部 provider 作业轨（P2 双家）：外部作业没有 SSE（/engine/jobs/{id}/events 是引擎口），
@@ -659,6 +767,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         ref_videos: vids,
         ref_audios: auds,
       };
+      // continuation 链源：结果卡「续接此段」带进来的记录 id；没有就不进请求（= 常规作业）
+      if (contSource) payload.continue_from = contSource;
       // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
       flushGenMemory("video", chips.values());
       try {

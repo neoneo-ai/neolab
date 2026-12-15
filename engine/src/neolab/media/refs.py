@@ -161,3 +161,37 @@ def sample_video_blocks(frames, fps=FPS, sample_fps=2.0, temporal_patch=2):
         for index in range(0, len(timestamps), temporal_patch)
     ]
     return [frames[index] for index in indices], block_timestamps
+
+
+def media_package_id(path):
+    """媒体包内容寻址 id（continuation 记录键，plan §10.3 D4）：
+    sha256(逐流参数 + 逐包 (流号, pts, dts, size, 关键帧标志))。
+
+    改名/移动/remux 保 id（包原样拷贝、参数不变）；重编码/裁剪失效（包结构变）。
+    元数据口径（同 FreeVideo「媒体包 JSON」）：不读 payload 字节、demux 零解码，
+    代价与文件大小无关。文件不存在 = ValueError（调用方显式失败，不猜）。
+    """
+    import hashlib
+    import json
+
+    import av
+
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"media_not_found: 媒体文件不存在：{p}")
+    digest = hashlib.sha256()
+    with av.open(str(p)) as container:
+        for stream in container.streams:
+            params = {"index": stream.index, "type": stream.type,
+                      "codec": str(getattr(stream.codec_context, "name", "") or "")}
+            for attr in ("width", "height", "sample_rate", "channels"):
+                value = getattr(stream, attr, None)
+                if value:
+                    params[attr] = int(value)
+            digest.update(json.dumps(params, sort_keys=True).encode("utf-8"))
+        for packet in container.demux():
+            digest.update("|".join(str(v) for v in (
+                packet.stream.index, packet.pts, packet.dts, packet.size,
+                int(bool(packet.is_keyframe)))).encode("utf-8"))
+            digest.update(b"\n")
+    return digest.hexdigest()

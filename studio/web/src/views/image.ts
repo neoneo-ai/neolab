@@ -24,7 +24,7 @@ import { seedSummary } from "../lib/gen-params";
 import type { HandoffItem } from "../lib/canvas-handoff";
 import type { PageContext } from "../lib/registry";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
+import { deleteOutputFile, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
 import { t, tf } from "../lib/i18n";
 
 function codeOf(exc: unknown): string {
@@ -205,7 +205,7 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     });
   };
 
-  /** 一张成图卡：动作几枚（摆这张 / 目录 / 复用参数 / 查看 request / 删掉）+ 滚动档的收口都挂在这一处 */
+  /** 一张成图卡：动作几枚（摆这张 / 复用参数 / 查看 request / 删掉）+ 滚动档的收口都挂在这一处 */
   const clipNode = (name: string, meta: string): HTMLElement => {
     const node = resultCard({
       kind: "image", name, url: artifactUrl(name), meta,
@@ -213,7 +213,6 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
       onOpenDetail: () => openDetail(name),
       // 摆这一张：单张交接排最前，落进画布就是这一发的主图
       onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: "image", hero: true }]),
-      onOpenDir: () => void openOutputDir(),
       // 复用参数：这一发内嵌的 request 钉回面板（素材位钉不回的，toast 里说破）
       onReuse: () => void reuseParams(artifactMediaId(name), { chips, promptField: page.prompt, fams, kind: "image" })
         .catch((exc) => toast(errText(exc))),

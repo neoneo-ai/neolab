@@ -106,7 +106,8 @@ def test_app_routes_are_the_contract():
     routes = sorted({(r.method, r.resource.get_info().get("path")
                       or r.resource.get_info().get("formatter"))
                      for r in app.router.routes() if r.method != "HEAD"})
-    want = [("GET", "/engine/health"), ("GET", "/engine/jobs"), ("GET", "/engine/jobs/{job_id}"),
+    want = [("GET", "/engine/continuation/record"), ("GET", "/engine/health"),
+            ("GET", "/engine/jobs"), ("GET", "/engine/jobs/{job_id}"),
             ("GET", "/engine/manifest"), ("GET", "/engine/models"),
             ("POST", "/engine/image/generate"), ("POST", "/engine/jobs/{job_id}/cancel"),
             ("POST", "/engine/session/load"), ("POST", "/engine/session/unload"),

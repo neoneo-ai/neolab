@@ -105,7 +105,7 @@ ok("不吃 onOpenDetail 时画面原样：出片页播放器不接、不挂可�
   const fn = resultCardFn();
   assert.ok(/class: o\.onOpenDetail \? "[^"]*" : "ns-gen-artifact"/.test(fn),
     "不给 onOpenDetail 时图片落回原样 class 这一条没了");
-  const at = videoSrc.indexOf("const clipNode = (name: string, meta: string)");
+  const at = videoSrc.indexOf("const clipNode = (name: string, meta: string, cont?: { id?: string");
   assert.ok(at >= 0, "出片页读不到结果卡那一段");
   const block = videoSrc.slice(at, videoSrc.indexOf("/** 铺一发进结果区", at));
   assert.ok(/const isVideo = handoffKindOf\(name\) === "video"/.test(block)
@@ -135,17 +135,16 @@ ok("出图页接上灯箱：吃结果区现在这一叠（新在前），从点�
   assert.ok(/Lightbox\.open\(/.test(fn), "没走通用灯箱（lib/lightbox）");
 });
 
-ok("结果卡把这一发接在画面上，三枚动作与「打开」直链原样", () => {
+ok("结果卡把这一发接在画面上，动作原样（「打开」/「目录」2026-12-15 撤下：按钮摆不下）", () => {
   const at = imageSrc.indexOf("const clipNode = (name: string, meta: string)");
   assert.ok(at >= 0, "出图页读不到结果卡那一段");
   const block = imageSrc.slice(at, imageSrc.indexOf("/** 铺一发进结果区", at));
   assert.ok(/onOpenDetail: \(\) => openDetail\(name\)/.test(block), "结果卡没接点开大图");
   assert.ok(/onPlace: \(\) => sendToCanvas/.test(block), "摆这张没了");
-  assert.ok(/onOpenDir: \(\) => void openOutputDir\(\)/.test(block), "打开所在目录没了");
   assert.ok(/onDelete: \(\) => void deleteOutputFile\(name\)/.test(block), "删掉这张没了");
+  assert.ok(!block.includes("onOpenDir"), "「打开所在目录」撤下了，不该回流");
   const card = resultCardFn();
-  assert.ok(/class: "ns-gen-open", attrs: \{ href: o\.url, target: "_blank"/.test(card),
-    "卡上的「打开」直链被动过（那一发要的是浏览器里的文件）");
+  assert.ok(!/class: "ns-gen-open"/.test(card), "「打开」直链撤下了，不该回流");
 });
 
 /* ---------- 闸清单与新句 ---------- */

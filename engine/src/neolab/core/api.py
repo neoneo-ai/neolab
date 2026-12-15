@@ -154,6 +154,15 @@ class EngineAPI:
     def job(self, job_id):
         return self.store.get(job_id).snapshot()
 
+    def continuation_record_for(self, name):
+        """成片名 → 续接记录 id（None = 没记录 / 已逐出）。
+
+        Web 恢复卡预解析「续接此段」凭这一发：不依赖引擎内存里的作业快照
+        （引擎重启后快照没了、记录还在盘上），也不摆死按钮（没记录 = None）。
+        """
+        from neolab.core import continuation
+        return {"record_id": continuation.record_lookup(self.out_root, name)}
+
     def jobs(self):
         return self.store.list_jobs()
 
@@ -365,7 +374,13 @@ class EngineAPI:
             self._log_timing(job, out["metrics"])
             perf.done(time.time() - float(job.started or job.created),
                       family=spec.id, frames=req.frames, steps=req.steps)
-            return {"artifacts": [out["metrics"]["mp4"]], "metrics": out["metrics"]}
+            # 链全片（续接发写侧拼的 <stem>.chain.mp4）也是一等产物：独立结果卡，
+            # 不在段卡上切换播放（用户定案：新生成一个结果更直观）
+            artifacts = [out["metrics"]["mp4"]]
+            chain_full = (out["metrics"].get("continuation_record") or {}).get("chain_full") or {}
+            if chain_full.get("mp4"):
+                artifacts.append(chain_full["mp4"])
+            return {"artifacts": artifacts, "metrics": out["metrics"]}
         except Exception as exc:
             perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
             raise

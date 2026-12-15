@@ -361,6 +361,10 @@ export const engine = {
   models: () => call<{ models: Record<string, unknown>[] }>("/engine/models"),
   jobs: () => call<{ jobs: JobSnapshot[] }>("/engine/jobs"),
   job: (id: string) => call<JobSnapshot>(`/engine/jobs/${encodeURIComponent(id)}`),
+  /** 成片名 → 续接记录 id（null = 没记录 / 已逐出：不摆「续接此段」死按钮）；
+   *  不依赖引擎内存里的作业快照——记录在盘上不在内存里，引擎重启照查。 */
+  continuationRecord: (name: string) =>
+    call<{ record_id: string | null }>(`/engine/continuation/record?name=${encodeURIComponent(name)}`),
   /** `page` 只进查询串，不进请求体：引擎对未知字段是直接拒（schema.py:63 request_field_unknown），
    *  而「到该页」的落点要跟着这一发活到重启之后（task_center.py 落库）。 */
   submitImage: (payload: Record<string, unknown>, page = "") =>

@@ -3,6 +3,35 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-15 · 出片页 / 画布续接链接线（continuation）+ 端对端测试脚本
+
+- **背景**：引擎侧 continuation 分钟级链已落地（记录 store、前缀钉扎、tail 兜底，
+  Tier C 6 段真链验收 PASS），Studio 侧还没有任何入口，链只能走 CLI。
+- **做了什么**：
+  - 出片页结果卡「续接此段」钮：作业快照 metrics 里取 `continuation_record.id`（恢复卡 /
+    别处完成补卡只有 job_id → 点按补查全快照）；带入后亮「续接自：<id 前 16>… ✕」chip
+    （清除回常规作业），提交时有值才进 `continue_from`。首版手贴 id 输入格同轮撤掉
+    （前端不手贴 id）。
+  - 结果卡动作重组：出处三枚（图标）→ [续接此段][摆到画布] → 分隔线 → [删掉] 最右；
+    「打开」直链与「目录」钮撤下（按钮摆不下），动作组 `.ns-gen-clip-actions` 接管右端
+    布局 + `flex-wrap` 防裁。
+  - 画布视频节点（`video` / `video_in` 有文件）工具栏「续接此段」：解析记录 id（节点坐标 →
+    `/studio/tasks` 历史行 → `engine.job` 快照）后落一台预填视频生成节点（家族 / 宽 / 高 /
+    帧率取自历史行 request = 产出这一段的画布；`metadata.cont` 运行时进 payload
+    `continue_from`）；生成节点卡面亮同款续接 chip；**就地生成，不跳页**（首版 `?cont=`
+    跳页入口已撤，防回流闸钉住）。
+  - e2e 脚本 `scripts/e2e_continuation_chain.py`：走页面同一条 HTTP 契约
+    （POST `/engine/video/generate?page=video`，队列受理 202；收口 GET `/engine/jobs/<id>`），
+    两段链 + 页面收口契约反查。
+- **判据结果**：web `tsc --noEmit` 零错 + `test:js` 全绿（m16 / m20 / m25 / m26 契约闸同步
+  新契约 + 防回流断言）；GPU 窗口 e2e **PASS 13/13**（seg0 记录落账 / 39 帧；seg1
+  source=record、链 {segment 2, origin 17, audio 28}、17 纯新帧；收口契约反查取得 id）；
+  引擎 fast lane 1034 全绿 + Tier C 6 段链 15/15（`engine/reports/engine-core/continuation-chain-tier-c.md`）。
+- **产物文件**：`studio/scripts/e2e_continuation_chain.py`、`engine/reports/continuation_chain_smoke.json`、
+  `engine/reports/engine-core/continuation-chain-tier-c.md`。
+- **下一步**：Phase 4 相干性件（首帧参考 / 人声参考 / hide-tail）；自动链编排（N 段一键链 +
+  拼接 + 任务中心链显）；锚点 / 参考条件编码疑似回归（VAE 离卡设备错配，见 tier-c 报告）待复跑核实。
+---
 ## 2026-12-14 · 监控页日志面板 + 外部 provider 错误的引擎标识全链路
 
 - **背景**：外部 provider（tela / ComfyUI）作业出错时，任务卡与监控页只有通用码

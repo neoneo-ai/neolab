@@ -78,6 +78,8 @@ export interface ResultBatch {
   /** 卡上的细注：本次生成是页面现算的参数，恢复的是历史行里的参数 */
   meta: string;
   names: string[];
+  /** 引擎作业 id（历史行带）：恢复的成片卡「续接此段」凭它补查记录 id */
+  jobId?: string;
 }
 
 /** 历史行 → 一发（`studio.tasks` 的行 newest-first，进行中的排最前）：
@@ -96,7 +98,11 @@ function batchOfRow(row: StudioTaskRow): ResultBatch | null {
   if (w > 0 && h > 0) parts.push(`${w}×${h}`);
   const seed = Number(req.seed) || 0;
   if (seed > 0) parts.push(tf("种子 {0}", seed));
-  return { meta: parts.join(" · "), names };
+  // 续接标记：历史行的 request 带着 continue_from 的就是续接段产物 —— 卡面认得出
+  // 「哪一段是接着谁续的」（段号要 metrics，历史行没有，源 id 前缀够用）。
+  const contFrom = String(req.continue_from ?? "");
+  if (contFrom) parts.push(tf("续接 ←{0}", contFrom.length >= 8 ? contFrom.slice(0, 8) : contFrom));
+  return { meta: parts.join(" · "), names, jobId: String(row.job_id ?? "") || undefined };
 }
 
 /** 打开页面时从历史恢复最近几发：`page` 是落点（image / video），行序新在前。 */
@@ -121,7 +127,7 @@ export function pushBatch(
   const names = batch.names.filter((n) => String(n || ""));
   const kept = (Array.isArray(batches) ? batches : []).filter((b) => b && b.names.length);
   if (!names.length) return { batches: kept, dropped: [] };
-  const next = [{ meta: batch.meta, names }, ...kept.filter((b) => b.names.join("|") !== names.join("|"))];
+  const next = [{ ...batch, names }, ...kept.filter((b) => b.names.join("|") !== names.join("|"))];
   const dropped = next.length > cap ? (next[next.length - 1]?.names ?? []) : [];
   return { batches: next.slice(0, cap), dropped };
 }
@@ -129,7 +135,7 @@ export function pushBatch(
 /** 删掉一张：那一发空了就整发从档里收掉（剩一堆空壳会让「最近 N 发」说谎）。 */
 export function dropFromBatches(batches: ResultBatch[], name: string): ResultBatch[] {
   return (Array.isArray(batches) ? batches : [])
-    .map((b) => ({ meta: b.meta, names: b.names.filter((n) => n !== name) }))
+    .map((b) => ({ ...b, names: b.names.filter((n) => n !== name) }))
     .filter((b) => b.names.length > 0);
 }
 

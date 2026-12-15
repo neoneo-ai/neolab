@@ -15,7 +15,7 @@ import { icon, setIconLabel } from "../lib/icons";
 import { angleLabel, createAngleOrb } from "../lib/angle-orb";
 import { createMaskCanvas, type MaskHandle } from "../lib/mask-canvas";
 import { queueTrack } from "../lib/queue-panel";
-import { deleteOutputFile, openOutputDir } from "../lib/result-actions";
+import { deleteOutputFile } from "../lib/result-actions";
 import { mediaArtifacts } from "../lib/media-kind";
 import { poseTargetMp, takePoseHandoff } from "../lib/pose-handoff";
 import {
@@ -535,7 +535,6 @@ export async function renderEdit(host: HTMLElement, ctx: PageContext): Promise<v
           shown.add(name);
           const node = resultCard({
             kind: "image", name, url: artifactUrl(name), meta,
-            onOpenDir: () => void openOutputDir(),
             // 删掉这张：产物根里真删（后端连画布引用一起摘），卡随文件一起收
             onDelete: () => void deleteOutputFile(name).then((ok) => {
               if (!ok) return;

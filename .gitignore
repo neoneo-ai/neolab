@@ -13,5 +13,7 @@ engine/reports/engine/*.mp4
 engine/reports/engine/*.pt
 # 性能/测试结果产物不入库（h3 attn A/B 等逐发落点）
 engine/reports/perf/
+# continuation 记录 store 默认落点（运行时缓存，NEO_CONTINUATION_ROOT 可换走）
+engine/reports/continuations/
 # spike 一次性驱动/探针不入库（本机保留；docs/reports 里的引用是口径出处，非运行依赖）
 engine/scripts/spike/

@@ -874,7 +874,9 @@ body.shell-native #win-controls {
 .ns-gen-clip-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  /* 动作组装不下时整体换行（靠右），不许被卡片右缘裁掉半枚钮 */
+  flex-wrap: wrap;
   padding: 6px 10px;
   font-size: 12px;
   color: var(--ns-dim);
@@ -888,16 +890,63 @@ body.shell-native #win-controls {
   white-space: nowrap;
 }
 
-.ns-gen-open {
+/* 动作组：整组推到右端（早先「打开」直链带 margin-left:auto，撤了它由这一组接管布局）；
+   组内收一档间距，给删除与细线留余量 */
+.ns-gen-clip-actions {
   margin-left: auto;
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 续接自 chip：结果卡「续接此段」带入记录 id 后才亮（带清除钮）；hidden 要压过 display:flex。
+   生成节点卡面也复用这一枚（flex:none 防在参数行里被挤缩） */
+.ns-cont-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: fit-content;
+  padding: 2px 10px;
+  border: 1px solid var(--ns-line);
+  border-radius: 999px;
   color: var(--ns-accent);
   font-size: 12px;
 }
 
-/* 摆到画布：结果卡上的那一枚（一次几十张的批量在页脚那颗 chip 上）。
-   打开那枚带 margin-left:auto 把两条动作推到右端，这一枚跟在它后面，不再各推一次 */
-.ns-gen-place {
+.ns-cont-chip[hidden] { display: none; }
+
+.ns-cont-chip-x {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ns-muted);
+  cursor: pointer;
+}
+
+.ns-cont-chip-x:hover { color: var(--ns-err); }
+
+/* 删除隔到最右：它与主操作之间那根细线（危险动作不跟主操作挤一串） */
+.ns-gen-clip-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--ns-line);
+}
+
+/* 成片卡面真实时长标签（0.1s 精度，loadedmetadata 读出来钉上）：续接段短，
+   播放器 0:00/0:01 分不出高下，这枚补上 */
+.ns-gen-clip-dur {
+  flex: none;
+  color: var(--ns-accent);
+}
+
+/* 摆到画布 / 续接此段：结果卡上的胶囊动作钮（一次几十张的批量在页脚那颗 chip 上） */
+.ns-gen-place,
+.ns-gen-cont {
   flex: none;
   padding: 2px 10px;
   border: 1px solid var(--ns-line);
@@ -908,12 +957,11 @@ body.shell-native #win-controls {
   cursor: pointer;
 }
 
-.ns-gen-place:hover { border-color: var(--ns-accent); }
+.ns-gen-place:hover,
+.ns-gen-cont:hover { border-color: var(--ns-accent); }
 
-/* 目录 / 删掉 / 复用参数 / 查看 request / 分享打包：结果卡右侧那几枚图标小钮（`.ns-gen-open` 带
-   margin-left:auto 把动作推到右端，这几枚跟着排，不再各推一次）。删除是危险动作：
-   常态压成暗字，hover 才吃红 */
-.ns-gen-open-dir,
+/* 删掉 / 复用参数 / 查看 request / 分享打包：动作组里那几枚图标小钮（`.ns-gen-clip-actions`
+   带 margin-left:auto 把整组推到右端）。删除是危险动作：常态压成暗字，hover 才吃红 */
 .ns-gen-del,
 .ns-gen-reuse,
 .ns-gen-req,
@@ -929,7 +977,6 @@ body.shell-native #win-controls {
   cursor: pointer;
 }
 
-.ns-gen-open-dir:hover,
 .ns-gen-reuse:hover,
 .ns-gen-req:hover,
 .ns-gen-share:hover { color: var(--ns-accent); border-color: var(--ns-line); }

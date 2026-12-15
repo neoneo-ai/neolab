@@ -15,7 +15,7 @@ import { el, menu, modal, textInput, toast } from "../../ui";
 import { icon } from "../../lib/icons";
 import { t, tf } from "../../lib/i18n";
 import { EngineError, engine, studio } from "../../engine";
-import { onPageLeave, pickFromLibrary } from "../../composer";
+import { errText, onPageLeave, pickFromLibrary } from "../../composer";
 import { openPresetPicker } from "../../lib/preset-picker";
 import {
   ADD_GROUPS, ADD_MENU, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, assetBaseName,
@@ -368,6 +368,9 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
       if (!id) return;
       writeGate(() => void reuseRequestOnCanvas(node, id));
     },
+    onContinue: (node) => {
+      void continueFromNode(node);
+    },
     onMediaSize: (node, w, h) => {
       // 素材按原图比例落那一格（fitImageSize 永不超出这一类的默认框）：读不出比例就保持默认那一档
       const spec = faceFor(node.type);
@@ -382,6 +385,55 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
   };
 
   /* ---------- 节点与连线的增删（手势层与工具条共用） ---------- */
+  /** 画布视频节点「续接此段」：把这一段的 continuation 记录 id 解析出来，落一台接着它的
+   *  视频生成节点（就地生成，不跳页）。解析链：节点媒体坐标 → /studio/tasks 历史行（产物名
+   *  对上）→ engine.job 全快照的 continuation_record.id；解析不到明说（引擎重启 / 老作业 /
+   *  非续接家族），不装带上了。家族 / 尺寸 / 帧率取自历史行的 request —— 就是产出这一段的
+   *  那副画布（continuation 校验要求同画布同帧率）。不自动跑：跑不跑烧 GPU 由用户按节点上
+   *  的运行钮（与「复用参数」落预填节点同口径）。 */
+  async function continueFromNode(node: CanvasNode): Promise<void> {
+    const mediaId = provenanceIdOf(node);
+    if (!mediaId) { toast(t("这一节点还没落着文件")); return; }
+    try {
+      const rows = (await studio.tasks(64)).rows ?? [];
+      const base = mediaId.split("/").pop() || "";
+      const row = rows.find((r) => Array.isArray(r.artifacts)
+        && r.artifacts.some((a) => String(a) === mediaId || String(a).split("/").pop() === base));
+      const jobId = row ? String(row.job_id ?? "") : "";
+      const id = jobId ? await continuationRecordId(jobId) : "";
+      if (!id) {
+        toast(t("这一段没有续接记录（引擎重启、老作业或非续接家族），续不上"));
+        return;
+      }
+      const req = (row && row.request && typeof row.request === "object" ? row.request : {}) as Record<string, unknown>;
+      const num = (key: string): number => (Number.isFinite(Number(req[key])) ? Number(req[key]) : 0);
+      const fam = String(row?.family ?? "");
+      const params: Record<string, unknown> = {};
+      if (fam) params.family = fam;
+      if (num("width") >= 64) params.width = num("width");
+      if (num("height") >= 64) params.height = num("height");
+      if (num("fps") >= 1) params.fps = num("fps");
+      const meta: CanvasNodeMeta = { kind: "video", cont: id, params };
+      if (fam) meta.family = fam;
+      if (num("width") >= 64) meta.width = num("width");
+      if (num("height") >= 64) meta.height = num("height");
+      addNode("gen", { x: node.position.x + node.width + 48, y: node.position.y }, meta);
+      toast(t("已落一台续接生成节点，按运行钮就地生成这一段"));
+    } catch (exc) {
+      toast(errText(exc));
+    }
+  }
+
+  async function continuationRecordId(jobId: string): Promise<string> {
+    try {
+      const job = await engine.job(jobId) as unknown as { metrics?: Record<string, unknown> };
+      const rec = (job.metrics ?? {}).continuation_record as { id?: string } | null | undefined;
+      return String(rec?.id ?? "");
+    } catch {
+      return "";   // 引擎重启 / 作业不在了：当「没有记录」，调用方明说
+    }
+  }
+
   function addNode(type: string, at: Vec, meta: CanvasNodeMeta = {}): CanvasNode | null {
     if (state.nodes.length >= MAX_NODES) {
       const note = tf("节点数量到上限 {0}，先删掉一些再加", MAX_NODES);

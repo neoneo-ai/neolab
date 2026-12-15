@@ -40,6 +40,8 @@ export interface NodeHooks {
   /** 出处两枚（产物节点才有）：看内嵌的 request / 落一台按它预填的生成节点（页面自己接） */
   onViewRequest(node: CanvasNode): void;
   onReuseRequest(node: CanvasNode): void;
+  /** 续接（视频类节点才有）：解析这一段的 continuation 记录 id 带进出片页（页面自己接） */
+  onContinue(node: CanvasNode): void;
   /** 运行态与控件卡（gen.ts 交下来）：没有运行态的那几类不会用到 */
   genState(node: CanvasNode): GenRunState | null;
   genControls(node: CanvasNode): HTMLElement[];
@@ -237,6 +239,8 @@ export function paintGenStatus(
 /** 出处两枚只铺在产物节点上：图片 / 视频落点 / 视频输入 —— request 内嵌在产物自己的
  *  元数据里（sidecar 已退役），读不读得回由宿主路由显式说，不在这一层猜。 */
 const PROVENANCE_BAR = new Set(["image", "video", "video_in"]);
+// 续接只认视频类节点（图片续不了；音频输入不在链上）
+const CONTINUE_BAR = new Set(["video", "video_in"]);
 
 /** 附加操作栏：停用 / 复制 / 删除每类节点都有一枚，图片节点多一枚主图钮（整片只留一枚），
  *  没填上图的多一枚「选图」。这一排默认不出现，该节点被选中时才浮在节点上沿外头。
@@ -281,6 +285,11 @@ function nodeBar(node: CanvasNode, desc: ReturnType<typeof faceFor>, hooks: Node
       () => hooks.onViewRequest(node), t("查看产物内嵌的 request")));
     kids.push(nodeAct("reuse-request", t("复用参数"), "sliders",
       () => hooks.onReuseRequest(node), t("落一台按这份 request 预填的生成节点")));
+  }
+  // 续接：有文件落着的视频类节点才铺 —— 落一台接着这一段的视频生成节点，画布上就地生成
+  if (CONTINUE_BAR.has(node.type) && (heroOf(node) || nodePath(node))) {
+    kids.push(nodeAct("continue", t("续接此段"), "plug",
+      () => hooks.onContinue(node), t("落一台接着这一段的视频生成节点，在画布上就地生成")));
   }
   kids.push(nodeAct("copy", t("复制"), "copy", () => hooks.onCopy(node), t("复制节点")));
   kids.push(nodeAct("delete", t("删除"), "trash", () => hooks.onDelete(node), t("删除节点")));

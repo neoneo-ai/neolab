@@ -105,6 +105,16 @@ def create_app(api):
     async def jobs(request):
         return _json({"jobs": request.app["api"].jobs()})
 
+    @routes.get("/engine/continuation/record")
+    async def continuation_record_route(request):
+        """成片名 → 续接记录 id（Web 恢复卡预解析「续接此段」）：没记录 = null，
+        名字越界 = 400 显式 code；引擎重启不影响（记录在盘上不在内存里）。"""
+        name = request.query.get("name", "")
+        try:
+            return _json(request.app["api"].continuation_record_for(name))
+        except EngineError as e:
+            return _err(e)
+
     @routes.get("/engine/jobs/{job_id}")
     async def job_route(request):
         try:

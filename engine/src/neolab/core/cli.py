@@ -258,7 +258,7 @@ _VALUE_FLAGS = {
     "first_frame": "first_frame", "last_frame": "last_frame",
     "keyframe_noise": "keyframe_noise",
     "step_cache": "step_cache", "step_cache_threshold": "step_cache_threshold",
-    "plato_key": "plato_key",
+    "plato_key": "plato_key", "continue_from": "continue_from",
 }
 _MULTI_FLAGS = {
     "ref": "refs", "ref_image": "ref_images", "ref_video": "ref_videos",
@@ -460,6 +460,10 @@ def _add_generation_flags(sp, video=False):
                     help="Plato Keys donor TE 投影标定 key（绝对路径 / 模型根相对 / 裸名落模型根 "
                          "plato_keys/ 子目录；需家族验收 plato_keys 能力位，donor 塔由 key 元数据解析"
                          "（元数据记模型根相对路径，跨机器可移植））")
+        sp.add_argument("--continue-from", dest="continue_from",
+                        help="continuation 链源：记录 id（64-hex）或成片 mp4 路径"
+                             "（引擎算媒体包哈希得 id；路径源无记录 = 从成片尾重编码兜底，"
+                             "需家族验收 continuation 能力位）")
     if video is None or not video:
         sp.add_argument("--ref", action="append", default=None,
                         help="参考图路径（可重复，顺序即条件顺序）")

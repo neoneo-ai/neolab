@@ -2,7 +2,8 @@
  * M25 出处复用判据（源码契约 + 纯函数真跑）：画布产物节点两枚钮（查看 request / 复用参数
  * = 落预填生成节点 + 上游素材节点）、素材库灯箱两枚（查看同一扇窗 / 复用 = 坐标进交接槽
  * 跳生成页）、交接槽本体行为、素材位归一（planMaterialRestore）与回填接线
- * （出视频页五格整份换上 + 模式档跟着走；画布落素材节点、锚点不强落）。
+ * （出视频页五格整份换上 + 模式档跟着走；画布落素材节点、锚点不强落）；
+ * 另钉画布视频节点「续接此段」一枚（解析链 = 历史行 → 作业快照 → 落续接生成节点，就地生成不跳页）。
  *
  * 钉的是 views/canvas/*、views/assets.ts、views/video.ts 与 lib/result-actions 的接线
  * （DOM 与请求不进 Node，与 m10 同口径只做源码扫描；纯函数在 .tmp-m7 里真跑）；
@@ -29,6 +30,32 @@ const resultSrc = srcOf("../../src/lib/result-actions.ts");
 const assetsSrc = srcOf("../../src/views/assets.ts");
 const imageSrc = srcOf("../../src/views/image.ts");
 const videoSrc = srcOf("../../src/views/video.ts");
+
+ok("画布视频节点「续接此段」：只铺有文件的视频类节点；解析链 = 历史行 → 作业快照 → 落续接生成节点（就地生成，不跳页）", () => {
+  assert.match(nodesSrc, /new Set\(\["video", "video_in"\]\)/, "续接只认视频类节点");
+  assert.match(nodesSrc, /CONTINUE_BAR\.has\(node\.type\) && \(heroOf\(node\) \|\| nodePath\(node\)\)/,
+    "闸门 = 类型在册 + 有文件落着（与出处两枚同一口径）");
+  assert.match(nodesSrc, /nodeAct\("continue", t\("续接此段"\), "plug"/);
+  assert.match(nodesSrc, /hooks\.onContinue\(node\)/);
+  assert.match(pageSrc, /onContinue: \(node\) => \{/);
+  assert.match(pageSrc, /studio\.tasks\(/, "解析链没查历史行（产物名对 job）");
+  assert.match(pageSrc, /continuation_record/, "作业快照没取续接记录 id");
+  assert.match(pageSrc, /addNode\("gen"/, "解析到了没落生成节点（要就地生成）");
+  assert.match(pageSrc, /cont: id/, "生成节点没带续接源");
+  assert.match(pageSrc, /这一段没有续接记录/, "解析不到没明说，不装带上了");
+  assert.ok(!pageSrc.includes("/video?cont="), "续接还在跳去出片页（用户要就地生成），不该回流");
+  assert.match(genSrc, /payload\.continue_from = cont/, "生成节点 payload 没带续接源");
+  assert.match(genSrc, /ns-cont-chip/, "生成节点卡面没亮续接源 chip");
+  assert.ok(!videoSrc.includes("query?.cont"), "出片页的 ?cont= 入口撤下了（就地生成），不该回流");
+  for (const key of [
+    "落一台接着这一段的视频生成节点，在画布上就地生成",
+    "已落一台续接生成节点，按运行钮就地生成这一段",
+    "这一节点还没落着文件",
+    "这一段没有续接记录（引擎重启、老作业或非续接家族），续不上",
+  ]) {
+    assert.ok(EN[key] && EN[key].length, `缺英文：${key}`);
+  }
+});
 
 ok("节点栏：出处两枚只铺在有文件的产物节点（图片 / 视频落点 / 视频输入）", () => {
   assert.match(nodesSrc, /PROVENANCE_BAR\.has\(node\.type\) && \(heroOf\(node\) \|\| nodePath\(node\)\)/,

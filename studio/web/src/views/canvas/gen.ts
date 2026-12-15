@@ -12,7 +12,7 @@
  *  3) 切画布与卸页先停流：结果不写旧画布（ctx.detachRuns 走 stopAll）。
  */
 import { el, toast } from "../../ui";
-import { setIconLabel } from "../../lib/icons";
+import { icon, setIconLabel } from "../../lib/icons";
 import { t, tf } from "../../lib/i18n";
 import { EngineError, engine, openJobEvents } from "../../engine";
 import type { Manifest } from "../../engine";
@@ -165,15 +165,41 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         on: { click: () => stop(node.id) },
       }));
     }
+    // 续接源 chip（「续接此段」落出来的生成节点才有）：说清接着哪一段 + 清除钮
+    const contId = metaStr(node, "cont");
     return [el("div", { class: "ns-canvas-gen-ctl" }, [
       el("div", { class: "ns-canvas-gen-skill" }, [kept.chips.chips.model]),
       el("div", { class: "ns-canvas-gen-params" }, [
         kept.chips.chips.size,
         ...(kept.chips.chips.duration ? [kept.chips.chips.duration] : []),
         kept.chips.chips.param,
+        ...(contId ? [contChipEl(node, contId)] : []),
         ...tail,
       ]),
     ])];
+  }
+
+  /** 生成节点卡面的「续接自」chip：续接源前缀 + 清除钮（清了回到常规作业）。 */
+  function contChipEl(node: CanvasNode, contId: string): HTMLElement {
+    const chip = el("span", { class: "ns-cont-chip ns-canvas-gen-cont" });
+    chip.appendChild(el("span", {
+      class: "ns-cont-chip-label",
+      text: tf("续接自：{0}", contId.length > 12 ? contId.slice(0, 12) + "…" : contId),
+    }));
+    chip.appendChild(el("button", {
+      class: "ns-cont-chip-x",
+      attrs: { type: "button", title: t("清除续接"), "aria-label": t("清除续接") },
+      on: {
+        click: () => {
+          const live = ctx.state.nodes.find((n) => n.id === node.id);
+          if (!live) return;
+          live.metadata.cont = "";
+          ctx.markDirty();
+          ctx.renderNodes();
+        },
+      },
+    }, [icon("cross", 10)]));
+    return chip;
   }
 
   /** 这一发存着的参数整份写回节点（随画布落盘、复制节点跟着走）：家族与尺寸另外镜像在 metadata
@@ -515,6 +541,10 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
       payload.ref_images = images;
       payload.ref_videos = videos;
       payload.ref_audios = audios;
+      // 续接源（「续接此段」落出来的生成节点才有）：潜变量钉扎不是参考输入 ——
+      // 引擎解析记录并校验几何/身份/链时钟；没值 = 常规作业。
+      const cont = metaStr(node, "cont");
+      if (cont) payload.continue_from = cont;
     } else {
       // 编辑链：连过来的第一张是要被改的那一张，后面的依次进参考（与绘画页编辑面板同一口径）
       payload.refs = images;
@@ -578,6 +608,7 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     onToggleDisabled: () => undefined,
     onViewRequest: () => undefined,
     onReuseRequest: () => undefined,
+    onContinue: () => undefined,
     onMediaSize: () => undefined,
     // 坐标归一由页面拿着根表做，这一层只转交（GenCtl 认 NodeHooks 的完整形状）
     resolveAsset: (raw: string) => ctx.resolveAsset(raw),

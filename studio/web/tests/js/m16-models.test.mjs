@@ -582,21 +582,23 @@ ok("sidecar `.json` 不是成片：计数、结果板、上画布都只吃媒体
   assert.deepEqual(mediaArtifacts(["a", "b.txt"]), [], "认不出类型的一律不收");
 });
 
-ok("结果卡：打开目录 + 删掉，给了才铺（三页共用一条动作本体）", () => {
+ok("结果卡：删掉给了才铺（三页共用一条动作本体；「打开」/「目录」2026-12-15 撤下——按钮摆不下）", () => {
   const cardSrc = srcOf("../../src/composer.ts");
-  assert.ok(cardSrc.includes("onOpenDir"), "结果卡没有「打开所在目录」这一位");
   assert.ok(cardSrc.includes("onDelete"), "结果卡没有「删掉这张」这一位");
-  assert.ok(cardSrc.includes("ns-gen-open-dir") && cardSrc.includes("ns-gen-del"), "类名照参考端，不改名");
+  assert.ok(cardSrc.includes("ns-gen-del") && cardSrc.includes("ns-gen-clip-actions"),
+    "类名照参考端，不改名；动作组接管右端布局");
+  assert.ok(!cardSrc.includes("onOpenDir"), "「打开所在目录」已从结果卡撤下，不该回流");
+  assert.ok(cardSrc.includes("ns-gen-clip-sep"), "删除没跟主操作隔一根细线");
+  assert.ok(cardSrc.indexOf('class: "ns-gen-place"') < cardSrc.indexOf('class: "ns-gen-del"'),
+    "删除应隔在最右（不夹在主操作中间）");
   const act = srcOf("../../src/lib/result-actions.ts");
   assert.ok(act.includes("studio.mediaDelete(artifactMediaId(name))"),
     "删除走素材库那一条真删（root/rel 坐标，连画布引用一起摘）");
-  assert.ok(act.includes('openDir("output")'), "「打开」开的是产物根那一级的目录");
   for (const rel of ["../../src/views/image.ts", "../../src/views/video.ts", "../../src/views/edit.ts"]) {
     const page = srcOf(rel);
     // 出图 / 出片页吃 lib/job-stream 的 mediaNamesOf（内层就是 mediaArtifacts）；编辑页直接吃那条
     assert.ok(page.includes("mediaArtifacts(") || page.includes("mediaNamesOf("),
       `${rel} 的结果板还在吃整份 artifacts（sidecar 会摆成一张碎卡）`);
-    assert.ok(page.includes("onOpenDir"), `${rel} 没接「打开所在目录」`);
     assert.ok(page.includes("deleteOutputFile"), `${rel} 没接「删掉这张」`);
   }
   for (const rel of ["../../src/views/image.ts", "../../src/views/video.ts"]) {
@@ -605,12 +607,18 @@ ok("结果卡：打开目录 + 删掉，给了才铺（三页共用一条动作�
   }
 });
 
-ok("CSS：结果卡两枚小钮有落点，删除常态压暗、hover 才吃红", () => {
+ok("CSS：结果卡小钮有落点，动作组带 auto 推右端，删除常态压暗、hover 才吃红", () => {
   const cardCss = srcOf("../../src/styles.css");
-  // 基础规则是分组选择器（钮会加：reuse / req / share 跟着排），判「两枚都在同一组里」而不是钉死组里只有两枚
+  // 基础规则是分组选择器（钮会加：reuse / req / share 跟着排），判「同组有基础规则」而不是钉死组里有哪几枚
   const groups = [...cardCss.matchAll(/((?:\.ns-gen-[\w-]+,\s*)*\.ns-gen-[\w-]+\s*\{[^}]*\})/g)].map((m) => m[1]);
-  assert.ok(groups.some((g) => g.includes(".ns-gen-open-dir") && g.includes(".ns-gen-del")),
-    "两枚小钮没有基础规则");
+  assert.ok(groups.some((g) => g.includes(".ns-gen-del") && g.includes(".ns-gen-reuse")),
+    "图标小钮没有基础规则");
+  assert.ok(/\.ns-gen-clip-actions \{[^}]*margin-left: auto/.test(cardCss),
+    "动作组没接管右端布局（「打开」撤下后 auto 在它身上）");
+  assert.ok(!cardCss.includes(".ns-gen-open "), "「打开」直链的样式撤干净了");
+  assert.ok(/\.ns-gen-clip-meta \{[^}]*flex-wrap: wrap/.test(cardCss),
+    "meta 行没开换行：按钮装不下会被卡片右缘裁掉半枚");
+  assert.ok(/\.ns-gen-clip-sep \{/.test(cardCss), "删除分隔线没有落点");
   assert.ok(cardCss.includes(".ns-gen-del:hover"), "删除没有 hover 档（危险动作要看得出来）");
 });
 

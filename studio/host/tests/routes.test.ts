@@ -131,6 +131,7 @@ describe('host 路由（阶段 0 已迁面）', () => {
       ['GET', '/engine/manifest'],
       ['GET', '/engine/models'],
       ['GET', '/engine/jobs'],
+      ['GET', '/engine/continuation/record'],
       ['POST', '/engine/image/generate'],
       ['POST', '/engine/video/generate'],
       ['GET', '/engine/files/x.png'],

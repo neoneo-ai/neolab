@@ -29,6 +29,11 @@ Node/TS 插件式宿主 `host/` + Tauri 2 壳 + Vite/TS 前端；Python 服务�
 - 不静默降级：能力位不足、家族认不出、参数越界、出图 nan/inf/平坦 = 显式失败。
 - 文档/脚本不写机器本地绝对路径（`C:\Users\<用户名>\...` 这类）；用环境变量
   （`%USERPROFILE%` / `%LOCALAPPDATA%` / `%TEMP%`）或项目相对描述；归档证据（`reports/`、PROGRESS.md）除外。
+- 日志禁用中文：控制台 / 管道输出（脚本与 harness 的 print、stderr 进度、host 诊断日志）
+  一律英文 ASCII —— Windows 控制台代码页（cp936）在管道 / 捕获时把中文变乱码；中文只进
+  UI 文案（i18n 字典）与落盘数据文件（JSON / JSONL / reports，UTF-8）。引擎侧消息必须进
+  日志时转义（`backslashreplace`），原文回数据文件查。存量脚本（spike / smoke 一族）
+  随手清：碰到谁改谁，不另开专项；新写脚本 / harness 一律照本条。
 
 ## 测试口径（细节与实测数字见根 RUNTIME.md）
 

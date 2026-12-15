@@ -151,6 +151,10 @@ class Capabilities:
     ref_videos: bool = False        # 视频参考（≤3）：24fps/17n+5 -> VAE 条件行 + 时间戳视觉块
     ref_audios: bool = False        # 音频参考（≤3）：audio VAE mode -> 音频条件行
     latent_upscale: bool = False    # latent 空间上采样后再解码
+    # continuation 分钟级链（plan §10）：家族能存/取尾部潜变量记录（前缀钉扎跨段续接）。
+    # False 时带 continue_from 的请求由核心显式拒（capability_unsupported）；记录 store
+    # 机制住 core/continuation.py（家族中立），尾部几何/时钟/钉扎全住家族侧。
+    continuation: bool = False
     # 蒸馏 adapter（pi-H3 一类：rank LoRA + 整权重覆盖 + 配对校验）。与 `lora` 分开立位：
     # adapter 带基座架构绑定（pruned 档）与调度/步数配对（家族 `validate_request` 执法），
     # 不是"任意权重可挂"的通用注入。角色名住家族声明（`FamilySpec.plugins` 表 + roles 表），
@@ -262,6 +266,14 @@ class FamilySpec:
     prepare_streams: Callable | None = None
     predict_streams: Callable | None = None
     decode_video: Callable | None = None
+    # ---- 视频家族可选钩子：continuation 记录写侧（plan §10.4 Phase 1）----
+    #   save_continuation(assets, req, res, mp4_path, session_info) -> dict | None
+    # 核心在 mp4 写成功后可选调用（钩子缺席 = 零行为变化）：家族从最终 streams 提取尾部
+    # 潜变量 + overlap 音频，组 geometry/clock/identity 存进内容寻址记录 store
+    # （core/continuation.py）。记录是缓存副产物：失败只 warning 并落
+    # metrics.continuation_record_error，不砸作业（与出处注入同口径；缺记录时下一段
+    # continuation 走 tail 兜底，显式落账）。
+    save_continuation: Callable | None = None
     video_condition_roles: tuple = ("te",)
     video_sampling_roles: tuple = ("dit",)
     video_decode_roles: tuple = ("video_vae", "audio_vae")

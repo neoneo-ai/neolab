@@ -35,6 +35,13 @@ PRIVATE_WHITELIST = {
     ("tests/test_plato_wiring.py", "_te_fingerprint"),
     ("tests/test_plato_wiring.py", "_embeds_cache_path"),
     ("tests/test_plato_wiring.py", "_apply_plato"),
+    # continuation 记录解析 / 路线校验 / tail 兜底专测（plan §10.4 Phase 2/3）：记录校验、
+    # 链时钟接力、tail 缓存键与 LRU 就是被测对象本身（与 plato 接线专测同一理由）
+    ("tests/test_continuation_pinning.py", "_resolve_continuation"),
+    ("tests/test_continuation_pinning.py", "_check_continuation_route"),
+    ("tests/test_continuation_tail.py", "_resolve_continuation"),
+    ("tests/test_continuation_tail.py", "_tail_prune"),
+    ("tests/test_continuation_tail.py", "_tail_source_identities"),
     ("tests/test_model_minimaxh3_units.py", "_inject_quant"),
     # 足迹感知驻留余量模型专测：margin 常量与推导函数就是被测对象本身
     ("tests/test_model_minimaxh3_units.py", "_DIT_NEVER_RESIDENT_MIB"),
