@@ -299,9 +299,30 @@ class EngineAPI:
             raise
         finally:
             report = sampler.close()
+            self._augment_telemetry_residency(report)
             if isinstance(result, dict):
                 result.setdefault("metrics", {})["vram_telemetry"] = report
             vram_telemetry.append_window(self.out_root, job, report, status=status)
+
+    def _augment_telemetry_residency(self, report):
+        """驻留计数器写进 L7 窗口（plan §9 Phase 2 item 3）：档命中（stream_decisions）+
+        pin 记账（pinned_bytes/degraded_blocks/bound_limit），与 session.info 同源（Phase 1 落账）。
+        与显存/宿主峰同窗 co-locate——Strata 共卡诊断不必再对两份文件。遥测只读数不碰政策；
+        角色中立（扫 `*_pin_accounting` 键，不写死角色/家族名，R1）。增补失败不砸作业（同
+        读数失败纪律：尽力而为）。
+        """
+        try:
+            info = getattr(self.session, "info", None) or {}
+            decisions = info.get("stream_decisions")
+            if decisions:
+                report["stream_decisions"] = decisions
+            suffix = "_pin_accounting"
+            pin = {k[:-len(suffix)]: v for k, v in info.items()
+                   if k.endswith(suffix) and v}
+            if pin:
+                report["pin_accounting"] = pin
+        except Exception:                      # noqa: BLE001 - 增补尽力而为，失败不阻断作业/账本
+            pass
 
     def _run_job(self, job):
         """串行队列的执行体入口：遥测窗口包全程，分派见 `_dispatch_job`。"""

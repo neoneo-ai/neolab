@@ -288,3 +288,46 @@ def test_run_tracked_is_transparent_when_disabled(monkeypatch, tmp_path):
     out = api._run_job(job)
     assert "vram_telemetry" not in out["metrics"]
     assert not (tmp_path / "out" / "telemetry.jsonl").exists()
+
+
+def test_augment_telemetry_residency_adds_counters(tmp_path):
+    """item 3：档命中 + pin 记账写进 L7 窗口（角色中立扫 `*_pin_accounting`，不写死 dit/te）。"""
+    from neolab.core.api import EngineAPI
+    api = EngineAPI(device="cpu", out_root=tmp_path / "out")
+    api.session.info = {
+        "stream_decisions": {"dit": {"mode": "block_stream", "source": "auto"}},
+        "dit_pin_accounting": {"pinned_bytes": 100, "degraded_blocks": 0, "bound_limit": None},
+        "te_pin_accounting": {"pinned_bytes": 5, "degraded_blocks": 1, "bound_limit": "commit"},
+    }
+    report = {"samples": 1}
+    api._augment_telemetry_residency(report)
+    assert report["stream_decisions"]["dit"]["mode"] == "block_stream"
+    assert report["pin_accounting"] == {
+        "dit": {"pinned_bytes": 100, "degraded_blocks": 0, "bound_limit": None},
+        "te": {"pinned_bytes": 5, "degraded_blocks": 1, "bound_limit": "commit"}}
+
+
+def test_augment_telemetry_residency_empty_is_quiet(tmp_path):
+    """session.info 空 = 窗口不添驻留键（零行为变化）。"""
+    from neolab.core.api import EngineAPI
+    api = EngineAPI(device="cpu", out_root=tmp_path / "out")
+    api.session.info = {}
+    report = {"samples": 1}
+    api._augment_telemetry_residency(report)
+    assert "stream_decisions" not in report and "pin_accounting" not in report
+    assert report == {"samples": 1}
+
+
+def test_augment_telemetry_residency_never_raises(tmp_path):
+    """增补失败（session.info 读取炸）不砸作业/账本——尽力而为纪律。"""
+    from neolab.core.api import EngineAPI
+    api = EngineAPI(device="cpu", out_root=tmp_path / "out")
+
+    class _Boom:
+        @property
+        def info(self):
+            raise RuntimeError("info gone")
+    api.session = _Boom()
+    report = {"samples": 1}
+    api._augment_telemetry_residency(report)      # 不抛
+    assert report == {"samples": 1}

@@ -561,6 +561,38 @@ class EngineSession:
             streamed[role] = mode == STREAM_BLOCK
         return opts
 
+    def _capture_identities(self, paths, roles):
+        """运行期不可变校验（plan §9 Phase 2 item 2）：装载期捕获文件身份 + 内容指纹
+        （as-loaded 基线，补「models.json 有下载期 sha256 但无运行期校验」的空白）；同进程
+        重载校验未漂移，漂移 = `checkpoint_changed` 显式失败（不静默混读新旧权重）。
+
+        非 safetensors（gguf/pt/bin）= 指纹 None，只验强身份（dev/ino/size/mtime）。
+        身份落 `session.info["model_identities"][role]`（as-loaded 记录，metrics 可读）。
+        """
+        from neolab.quant.immutability import CheckpointChanged, capture_or_verify
+        identities = {}
+        for role in roles or ():
+            path = paths.get(role)
+            if not path:
+                continue
+            try:
+                identity, fingerprint = capture_or_verify(path)
+            except CheckpointChanged as exc:
+                raise EngineError(
+                    "checkpoint_changed",
+                    f"模型文件已被改动：{exc}",
+                    details={"role": role, "path": str(path),
+                             "changed_fields": exc.changed_fields,
+                             "content_mismatch": exc.content_mismatch}) from exc
+            except OSError:
+                # 路径读不出（缺失/无权限）= 身份校验尽力而为，让装载路径自己报文件错
+                # （不在此阻断；D4 的显式失败指「文件被改动」，不是「文件不在」）。
+                continue
+            identities[role] = {"identity": list(identity), "fingerprint": fingerprint}
+        if identities:
+            self.info.setdefault("model_identities", {}).update(identities)
+        return identities
+
     def _sync_partial_info(self, roles):
         """partial residency 落账：`<role>_resident_blocks` + `<role>_load_mode`
         （全开 = resident，否则 partial_stream(K/N)）。控制器缺席 = 本族不走 partial。
@@ -626,6 +658,9 @@ class EngineSession:
         # 装载前按显存给 dit/te 定流式档（自动降档；NEO_<ROLE>_STREAM 可强制，验证口径）。
         # 落档写 info（<role>_load_mode），选项写进 opts 传给 load_assets；cache_key 用原 options
         # （流式位不进缓存键：档由装载时显存定，不是请求输入）。
+        # 运行期不可变校验（Phase 2 item 2）：装载前捕获文件身份 + 内容指纹；同进程重载
+        # 漂移 = checkpoint_changed 显式失败（不静默混读新旧权重）。
+        self._capture_identities(paths, missing)
         opts = self._streaming_options(spec, options, paths, missing)
         self.budget_advisory(spec, opts)
         if self.cuda():
