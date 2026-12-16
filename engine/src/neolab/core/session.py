@@ -88,18 +88,35 @@ YIELD_LEDGER_CAP = 20
 _YIELD_LOG_PREFIX = "[neolab]"
 
 
+def _safe_read(reader):
+    """读数一次：抛异常 / 回 None / 回非数 = None（读不到不猜，与让卡三纪律同口径）。"""
+    try:
+        value = reader()
+    except Exception:                          # noqa: BLE001 - 读数尽力而为，不拦让卡
+        return None
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def yield_trigger(*, readable: bool, idle_seconds: float, idle_limit_s: float,
                   baseline_free_mib, current_free_mib, other_growth_mib: int,
-                  host_available_mib, host_floor_mib: int):
+                  ram_available_mib, ram_floor_mib: int):
     """闲置让卡判据（FreeVideo §4.3 同序，纯函数无 IO —— Tier A 可测）。
+
+    两轴命名一律 **vram / ram**（2026-12-16）：显存轴叫 vram、内存轴叫 ram，
+    不再混用 host / 「内存」/「显存」多套词 —— 混词是实测里最容易看错的地方。
 
     顺序 = 严重度，命中即让（返回原因词表）：
       gpu_unreadable   —— 读不到就放（**无读数不持有**，三纪律之一）；
       idle             —— 持有超时（`idle_limit_s <= 0` = 不看闲置，只按压力让，
                          FreeVideo keeps_idle 式）；
-      other_program_gpu—— 别家拿走的卡上增长 ≥ 阈值（baseline 在持有开始时刻取，
+      other_program_gpu—— 别家拿走的**显存**增长 ≥ 阈值（baseline 在持有开始时刻取，
                          三纪律之二；闲置引擎不分配，所以卡上的下降是别家的）；
-      host_memory_low  —— 宿主物理可用跌破底线（借 host_margin 口径）。
+      ram_low          —— **内存**可用跌破底线（借 host_margin 口径）。
     全不命中 = 继续持有（None）。读数缺失（None）= 该条不判，不猜不误让。
     """
     if not readable:
@@ -109,8 +126,8 @@ def yield_trigger(*, readable: bool, idle_seconds: float, idle_limit_s: float,
     if (baseline_free_mib is not None and current_free_mib is not None
             and baseline_free_mib - current_free_mib >= other_growth_mib):
         return "other_program_gpu"
-    if host_available_mib is not None and host_available_mib < host_floor_mib:
-        return "host_memory_low"
+    if ram_available_mib is not None and ram_available_mib < ram_floor_mib:
+        return "ram_low"
     return None
 
 
@@ -129,9 +146,12 @@ class EngineSession:
         # 当前作业的 stderr 计时账（api 侧注入；None = 策略/资源行不落）。
         # 串行队列一发一账：作业开始覆盖、作业间不残留。鸭子类型，不 import perflog。
         self.perf = None
-        # 让卡账（serve 弹性）：每条 {at, reason, demoted, freed_mib, recovered,
-        # free_mib_after, seconds}。**跨 unload 存活**（unload 清 info，让卡账不清——
-        # 「为什么放了卡」是事后要能对账的），保留最近 YIELD_LEDGER_CAP 条。
+        # 让卡账（serve 弹性）：每条 {at, reason, demoted, seconds} + 两轴读数
+        #   显存 vram_freed_mib / vram_free_mib_after / vram_recovered
+        #   内存 ram_freed_mib / ram_free_mib_after / ram_recovered
+        # 轴名一律 vram / ram（不混用 host 与「内存/显存」多套词）。
+        # **跨 unload 存活**（unload 清 info，让卡账不清——「为什么放了卡」是事后要能对账的），
+        # 保留最近 YIELD_LEDGER_CAP 条。
         self.yield_ledger: list = []
 
 
@@ -1016,24 +1036,31 @@ class EngineSession:
             torch.cuda.empty_cache()
 
     def yield_release(self, reason: str, *, sleep=time.sleep, monotonic=time.monotonic,
-                      free_reader=None) -> dict:
+                      vram_reader=None, ram_reader=None) -> dict:
         """一次闲置让卡（FreeVideo §4.4 同形：阶梯释放 + 让完必实测）。
 
         阶梯（plan §4.7）：先把驻留角色逐个落 `off`（逐角色记真搬走的字节），再
         `unload()` 全放 + 清池。**让完必实测**（三纪律之三，await_released_gpu 口径）：
-        轮询空闲读数直到停止上涨 3 s（平台）或 20 s 封顶 —— `recovered` 如实记
-        （别家扣着 = False，按最新读数落账，永不虚构）。账进 `yield_ledger`
-        （跨 unload 存活、上限 20 条）+ 一行英文 ASCII stderr。
+        轮询空闲读数直到停止上涨 3 s（平台）或 20 s 封顶 —— 如实记（别家扣着 = False，
+        按最新读数落账，永不虚构）。账进 `yield_ledger`（跨 unload 存活、上限 20 条）
+        + 一行英文 ASCII stderr。
 
-        `sleep` / `monotonic` / `free_reader` 可注入（Tier A 无 GPU 判据；缺省走真钟真卡）。
-        返回账目条目（api 侧落 stderr / 测试断言用）。
+        **两轴同测，命名一律 `vram_*` / `ram_*`（2026-12-16）**：实测表明同机争用卡在
+        **内存**上而不是显存 —— 显存空着 21 GiB 而 LLM 仍掉到 3.97 tok/s，让卡后回到
+        61.56。所以两轴都记，且轴名就叫 `vram` / `ram`（不混用 host/内存/显存三套词）：
+          · 显存轴 `vram_freed_mib` / `vram_free_mib_after` / `vram_recovered`
+          · 内存轴 `ram_freed_mib` / `ram_free_mib_after` / `ram_recovered`
+        **两轴都平台才算两轴都还回来了**（任一轴封顶 = 该轴如实记 False）；
+        只还了一轴不假装两轴都好。
+
+        `sleep` / `monotonic` / `vram_reader` / `ram_reader` 可注入（Tier A 无 GPU 判据；
+        缺省走真钟真卡真内存读数）。返回账目条目（api 侧落 stderr / 测试断言用）。
         """
-        reader = free_reader if free_reader is not None else self.free_vram_mib
+        vram_read = vram_reader if vram_reader is not None else self.free_vram_mib
+        ram_read = ram_reader if ram_reader is not None else self._ram_free_mib
         t0 = monotonic()
-        try:
-            before_free = int(self.free_vram_mib())
-        except Exception:                      # noqa: BLE001 - 读数尽力而为，读不到不拦让卡
-            before_free = None
+        vram_before = _safe_read(lambda: self.free_vram_mib())
+        ram_before = _safe_read(ram_read)
         # 阶梯第一步：驻留角色逐个落 off（角色名只从账本来 —— 核心不写角色字面量，R1）。
         demoted: dict = {}
         for role in list((self.info.get("residency") or {}).keys()):
@@ -1045,36 +1072,54 @@ class EngineSession:
                 demoted[role] = {"mode": "error", "error": str(exc)[:120]}
         # 阶梯第二步：全放 + 清池。
         self.unload()
-        # 让完必实测：平台 = 读数停止上涨 3 s；封顶 = 20 s。
-        last = None
-        last_rise = t0
-        recovered = False
+        # 让完必实测：两轴各走平台（3 s 停止上涨）/ 封顶（20 s）；两轴都平台才收口。
+        vram_last = None
+        vram_rise = t0
+        vram_recovered = False
+        ram_last = None
+        ram_rise = t0
+        ram_recovered = False
         while monotonic() - t0 < YIELD_CAP_S:
             sleep(0.5)
-            try:
-                cur = reader()
-                cur = int(cur) if cur is not None else None
-            except Exception:                  # noqa: BLE001 - 读不到不猜，按已读到的落账
-                cur = None
-            if cur is None:
-                break
-            if last is None or cur > last:
-                last = cur
-                last_rise = monotonic()
-            elif monotonic() - last_rise >= YIELD_PLATEAU_S:
-                recovered = True
-                break
-        freed_mib = None
-        if before_free is not None and last is not None:
-            freed_mib = max(0, last - before_free)
+            vram_cur = _safe_read(vram_read)
+            ram_cur = _safe_read(ram_read)
+            if ram_cur is not None:
+                if ram_last is None or ram_cur > ram_last:
+                    ram_last = ram_cur
+                    ram_rise = monotonic()
+                elif monotonic() - ram_rise >= YIELD_PLATEAU_S:
+                    ram_recovered = True
+            if vram_cur is None:
+                break                          # 读不到不猜，按已读到的落账
+            if vram_last is None or vram_cur > vram_last:
+                vram_last = vram_cur
+                vram_rise = monotonic()
+            elif monotonic() - vram_rise >= YIELD_PLATEAU_S:
+                vram_recovered = True
+            if vram_recovered and ram_recovered:
+                break                          # 两轴都平台才收口（任一轴还卡着就继续测到封顶）
+        vram_freed_mib = None
+        if vram_before is not None and vram_last is not None:
+            vram_freed_mib = max(0, vram_last - vram_before)
+        ram_freed_mib = None
+        if ram_before is not None and ram_last is not None:
+            ram_freed_mib = max(0, ram_last - ram_before)
         entry = {"at": time.time(), "reason": reason,
-                 "demoted": demoted or None, "freed_mib": freed_mib,
-                 "recovered": recovered, "free_mib_after": last,
+                 "demoted": demoted or None,
+                 "vram_freed_mib": vram_freed_mib, "vram_free_mib_after": vram_last,
+                 "vram_recovered": vram_recovered,
+                 "ram_freed_mib": ram_freed_mib, "ram_free_mib_after": ram_last,
+                 "ram_recovered": ram_recovered,
                  "seconds": round(monotonic() - t0, 1)}
         self.yield_ledger.append(entry)
         del self.yield_ledger[:-YIELD_LEDGER_CAP]
-        line = (f"{_YIELD_LOG_PREFIX} yield reason={reason} freed_mib={entry['freed_mib']} "
-                f"recovered={str(recovered).lower()} free_mib_after={entry['free_mib_after']} "
+        line = (f"{_YIELD_LOG_PREFIX} yield reason={reason} "
+                f"vram_freed_mib={entry['vram_freed_mib']} "
+                f"vram_recovered={str(entry['vram_recovered']).lower()} "
+                f"vram_free_mib_after={entry['vram_free_mib_after']} "
+                f"ram_freed_mib={entry['ram_freed_mib']} "
+                f"ram_recovered={str(entry['ram_recovered']).lower()} "
+                f"ram_free_mib_after={entry['ram_free_mib_after']} "
                 f"seconds={entry['seconds']}\n")
         try:
             sys.stderr.write(line)
@@ -1082,6 +1127,19 @@ class EngineSession:
         except Exception:                      # noqa: BLE001 - 账在 ledger 里，stderr 尽力而为
             pass
         return entry
+
+    def _ram_free_mib(self):
+        """内存轴读数：可用物理 MiB。读不到 = None（不猜）。"""
+        try:
+            snap = self._host_ram_snapshot()
+        except Exception:                      # noqa: BLE001 - 读数尽力而为
+            return None
+        if not snap or snap.get("physical_free_mib") is None:
+            return None
+        try:
+            return int(snap["physical_free_mib"])
+        except (TypeError, ValueError):
+            return None
 
     def yield_state(self) -> dict:
         """让卡账摘要（health 透出用）：条数 + 最近一条原文。"""

@@ -941,37 +941,50 @@ LoRA 只在采样期注入（`apply_loras` / `release_loras` 成对，由阶段�
 | 参数 | 缺省 | 含义 |
 | --- | --- | --- |
 | `--yield on\|off` | `on` | 让卡总开关：`on` = 闲置/别家要卡时让出去；`off` = 权重常驻、从不让卡 |
-| `--yield-idle-s N` | `300` | 闲置满这么多秒就让卡；`0` = 不看闲置，只按压力让 |
-| `--yield-other-mib N` | `512` | 别家在卡上占走的量到阈值就让卡（baseline 在持有开始时刻取） |
+| `--yield-idle-s N` | `60` | 闲置满这么多秒就让卡；`0` = 不看闲置，只按压力让 |
+| `--yield-other-mib N` | `512` | 别家在**显存**上占走的量到阈值就让卡（baseline 在持有开始时刻取） |
 | `--yield-poll-s N` | `1.0` | 观察轮询间隔秒（下限 `0.01`） |
 
 非数字或越界 = **服务起不来**（`yield_knob_invalid`，退出码 2，stderr 一行），不静默按缺省跑。
 非 cuda 设备不起观察（卡上没有可让的东西）。
 
-判据顺序 = 严重度：`gpu_unreadable` > `idle` > `other_program_gpu` > `host_memory_low`。
+判据顺序 = 严重度：`gpu_unreadable` > `idle` > `other_program_gpu` > `ram_low`。
 三条纪律（FreeVideo §4 / plan §4.7 同形）：
 
 - **无读数不持有**：读不到卡 = 立即让，不带看不见的口径硬撑；
 - **baseline 在持有开始时刻取**（队列排空、会话有驻留的那一刻）—— 卡上的下降 = 别家拿走的；
 - **让完必实测**：`EngineSession.yield_release` 走梯度（`keep_role(role, off)` → `unload`），
-  再按**平台（3 s 停止上涨）/ 封顶（20 s）**口径落账，读不到 = `recovered: false`，永不虚构。
+  再按**平台（3 s 停止上涨）/ 封顶（20 s）**口径落账，读不到 = 该轴 `false`，永不虚构。
+
+**两轴同测，轴名一律 `vram` / `ram`**（2026-12-16）：实测表明同机争用卡在**内存**上而不是
+显存（显存空着 21 GiB 而 LLM 仍掉到 3.97 tok/s，让卡后回到 61.56），所以让卡账两轴都记，
+且轴名就叫 `vram` / `ram` —— 不再混用 host / 「内存」/「显存」多套词：
+
+| 轴 | 字段 |
+| --- | --- |
+| 显存 | `vram_freed_mib` / `vram_free_mib_after` / `vram_recovered` |
+| 内存 | `ram_freed_mib` / `ram_free_mib_after` / `ram_recovered` |
+
+**两轴都平台才算两轴都还回来了**（任一轴封顶 = 该轴如实记 `false`）；只还一轴不假装两轴都好。
 
 作业在飞（`queued` / `running`）= 不让卡也不评估，下一发排空再取 baseline。
 每次让卡落进 `session.yield_ledger`（上限 20 条，含失败原因），经 `health` 的
 `session.yield` 透出；当前生效口径在 `health.yield_watch`。
 
 ```
-neolab serve --port 8765                                  # 缺省：闲置 300 s 就让卡
+neolab serve --port 8765                                  # 缺省：闲置 60 s 就让卡
 neolab serve --yield off                                  # 只持有，不让（独占机器时）
-neolab serve --yield-idle-s 60 --yield-other-mib 1024     # 紧一点：与 LLM 引擎同机常驻
+neolab serve --yield-idle-s 30 --yield-other-mib 1024     # 紧一点：与 LLM 引擎同机常驻
 ```
 
-`health` 例（让卡口径 + 让卡账）：
+`health` 例（让卡口径 + 让卡账，两轴都在）：
 
 ```json
-{"yield_watch": {"idle_limit_s": 300.0, "other_growth_mib": 512.0, "poll_s": 1.0},
- "session": {"yield": {"count": 1, "last": {"reason": "other_program_gpu",
-                                            "recovered": true, "free_mib_after": 11800}}}}
+{"yield_watch": {"idle_limit_s": 60.0, "other_growth_mib": 512.0, "poll_s": 1.0},
+ "session": {"yield": {"count": 1, "last": {"reason": "ram_low",
+   "vram_freed_mib": 8, "vram_free_mib_after": 22641, "vram_recovered": true,
+   "ram_freed_mib": 27171, "ram_free_mib_after": 28853, "ram_recovered": true,
+   "seconds": 6.3}}}}
 ```
 
 ## 预装载与就绪探测（`POST /engine/session/load`）

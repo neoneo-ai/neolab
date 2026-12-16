@@ -5,16 +5,30 @@
   · baseline 在持有开始时刻取 —— 判据吃 baseline/当前差，缺读数不猜；
   · 让完必实测 —— 平台（3 s 停止上涨）= recovered True；封顶（20 s）或读不到 =
     recovered False，按最新读数落账，永不虚构。
-判据顺序 = 严重度（FreeVideo §4.3）：gpu_unreadable > idle > other_program_gpu > host_memory_low。
+判据顺序 = 严重度（FreeVideo §4.3）：gpu_unreadable > idle > other_program_gpu > ram_low。
 """
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from neolab.core.api import EngineAPI, yield_knob_float
+from neolab.core.api import (EngineAPI, DEFAULT_YIELD_IDLE_S, DEFAULT_YIELD_OTHER_MIB,
+                             DEFAULT_YIELD_POLL_S, yield_knob_float)
 from neolab.core.session import EngineSession, YIELD_LEDGER_CAP, yield_trigger
 from neolab.families.base import EngineError
+
+
+def test_idle_default_is_interactive_scale():
+    """闲置缺省是**实测收下来的**，不是随手给的数（2026-12-16）。
+
+    实测：引擎闲置持有时同机 LLM 掉到 3.97 tok/s（TTFT 14.4 s），让卡后回到
+    61.56 tok/s（TTFT 0.33 s），空会话基线 94.69 tok/s —— 争的是**宿主内存**。
+    300 s 等于「让卡之前先饿三分钟」，故收成 60 s；要更积极/保守由 `--yield-idle-s` 定。
+    钉住这个数：改它要连证据一起改（别悄悄漂回 300）。
+    """
+    assert DEFAULT_YIELD_IDLE_S == 60.0
+    assert DEFAULT_YIELD_POLL_S == 1.0
+    assert DEFAULT_YIELD_OTHER_MIB > 0
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +43,7 @@ def _clean_yield_env(monkeypatch):
 
 CALM = dict(readable=True, idle_seconds=1.0, idle_limit_s=300.0,
             baseline_free_mib=10_000, current_free_mib=10_000,
-            other_growth_mib=512, host_available_mib=50_000, host_floor_mib=4_096)
+            other_growth_mib=512, ram_available_mib=50_000, ram_floor_mib=4_096)
 
 
 def test_trigger_calm_holds():
@@ -59,18 +73,18 @@ def test_trigger_other_growth_fires_at_threshold():
     assert yield_trigger(**{**CALM, "current_free_mib": None}) is None
 
 
-def test_trigger_host_memory_low_fires_below_floor():
-    assert yield_trigger(**{**CALM, "host_available_mib": 4_095}) == "host_memory_low"
-    assert yield_trigger(**{**CALM, "host_available_mib": None}) is None  # 读不到不判
+def test_trigger_ram_low_fires_below_floor():
+    assert yield_trigger(**{**CALM, "ram_available_mib": 4_095}) == "ram_low"
+    assert yield_trigger(**{**CALM, "ram_available_mib": None}) is None  # 读不到不判
 
 
 def test_trigger_order_is_severity():
-    # 同时命中多条：unreadable > idle > other_program_gpu > host_memory_low
+    # 同时命中多条：unreadable > idle > other_program_gpu > ram_low
     assert yield_trigger(**{**CALM, "readable": False, "idle_seconds": 999}) == "gpu_unreadable"
     assert yield_trigger(**{**CALM, "idle_seconds": 999, "current_free_mib": 1_000,
-                          "host_available_mib": 0}) == "idle"
+                          "ram_available_mib": 0}) == "idle"
     assert yield_trigger(**{**CALM, "idle_limit_s": 0, "current_free_mib": 1_000,
-                          "host_available_mib": 0}) == "other_program_gpu"
+                          "ram_available_mib": 0}) == "other_program_gpu"
 
 
 # ---------------- EngineSession.yield_release（阶梯 + 让完必实测） ----------------
@@ -93,12 +107,12 @@ def test_yield_release_ladder_and_measurement():
     s.keep_role = fake_keep
     monotonic, sleep = _fake_clock()
     entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic,
-                            free_reader=lambda: 12_345)  # 让完平台在 12_345
+                            vram_reader=lambda: 12_345)  # 让完平台在 12_345
     assert calls == [("te", "off")]                      # 阶梯第一步：驻留角色先落 off
     assert entry["reason"] == "idle"
-    assert entry["recovered"] is True                    # 读数停止上涨 3 s = 平台
-    assert entry["free_mib_after"] == 12_345
-    assert entry["freed_mib"] == 12_345 - 1_000
+    assert entry["vram_recovered"] is True                    # 读数停止上涨 3 s = 平台
+    assert entry["vram_free_mib_after"] == 12_345
+    assert entry["vram_freed_mib"] == 12_345 - 1_000
     assert entry["demoted"]["te"]["mode"] == "off"
     assert s.info == {}                                  # 阶梯第二步：全放（unload）
     assert s.yield_ledger[-1] is entry
@@ -113,9 +127,9 @@ def test_yield_release_cap_without_plateau_is_not_recovered():
     def rising_reader():
         counter["n"] += 1
         return 1_000 + counter["n"] * 100                # 一直涨（别家扣着 / 还在放）
-    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic, free_reader=rising_reader)
-    assert entry["recovered"] is False                   # 20 s 封顶 = 按最新读数落账，不虚构
-    assert entry["free_mib_after"] == 1_000 + counter["n"] * 100
+    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic, vram_reader=rising_reader)
+    assert entry["vram_recovered"] is False                   # 20 s 封顶 = 按最新读数落账，不虚构
+    assert entry["vram_free_mib_after"] == 1_000 + counter["n"] * 100
 
 
 def test_yield_release_unreadable_after_release_is_not_recovered():
@@ -126,9 +140,9 @@ def test_yield_release_unreadable_after_release_is_not_recovered():
     def bad_reader():
         raise RuntimeError("driver gone")
     entry = s.yield_release("gpu_unreadable", sleep=sleep, monotonic=monotonic,
-                            free_reader=bad_reader)
-    assert entry["recovered"] is False
-    assert entry["free_mib_after"] is None
+                            vram_reader=bad_reader)
+    assert entry["vram_recovered"] is False
+    assert entry["vram_free_mib_after"] is None
 
 
 def test_yield_release_ledger_capped():
@@ -136,16 +150,108 @@ def test_yield_release_ledger_capped():
     s.free_vram_mib = lambda: 1_000
     s.yield_ledger.extend({"at": i, "reason": "old"} for i in range(YIELD_LEDGER_CAP + 5))
     monotonic, sleep = _fake_clock()
-    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic, free_reader=lambda: 5_000)
+    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic, vram_reader=lambda: 5_000)
     assert len(s.yield_ledger) == YIELD_LEDGER_CAP
     assert s.yield_ledger[-1] is entry                   # 保留最近 N 条（FreeVideo 同数）
+
+
+# ---------------- 两轴同测（显存 + 宿主内存） ----------------
+# 实测（2026-12-16）：同机争用卡在**宿主内存**上 —— 显存空着 21 GiB 而 LLM 仍 3.97 tok/s，
+# 让卡后回到 61.56。所以让卡账两轴都记，且**只还一轴不假装两轴都好**。
+
+def test_yield_release_records_both_axes_when_both_recover():
+    s = EngineSession(device="cpu")
+    s.free_vram_mib = lambda: 1_000                      # 让卡前显存读数
+    s.info = {"residency": {"te": "vram"}}
+    monotonic, sleep = _fake_clock()
+    ram_calls = {"n": 0}
+
+    def ram_reader():
+        ram_calls["n"] += 1
+        # 第一次 = 让卡前读数（19_300），之后 = 让完读数（20_000）平台
+        return 19_300 if ram_calls["n"] == 1 else 20_000
+
+    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic,
+                            vram_reader=lambda: 5_000,   # 显存平台在 5_000
+                            ram_reader=ram_reader)
+    assert entry["vram_recovered"] is True
+    assert entry["ram_recovered"] is True
+    assert entry["vram_free_mib_after"] == 5_000
+    assert entry["vram_freed_mib"] == 4_000                   # 显存轴：后 − 前
+    assert entry["ram_free_mib_after"] == 20_000
+    assert entry["ram_freed_mib"] == 700                # 内存轴：后 − 前（同一读者口径）
+    assert entry["seconds"] < 20.0                      # 两轴都平台 → 提前收口，不空等到封顶
+
+
+def test_yield_release_one_axis_stuck_is_recorded_per_axis():
+    """显存还回来了、内存还在涨 —— 两轴各记各的，不互相冒充。"""
+    s = EngineSession(device="cpu")
+    s.free_vram_mib = lambda: 1_000
+    monotonic, sleep = _fake_clock()
+    counter = {"n": 0}
+
+    def rising_ram():
+        counter["n"] += 1
+        return 20_000 + counter["n"] * 100               # 内存一直涨（别家还在放）
+
+    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic,
+                            vram_reader=lambda: 5_000, ram_reader=rising_ram)
+    assert entry["vram_recovered"] is True                    # 显存平台 = 真
+    assert entry["ram_recovered"] is False              # 内存没平台 = 如实 False
+    assert entry["vram_free_mib_after"] == 5_000
+    assert entry["ram_free_mib_after"] == 20_000 + counter["n"] * 100
+    assert entry["seconds"] >= 20.0                      # 两轴都平台才收口 → 跑到封顶
+
+
+def test_yield_release_ram_unreadable_does_not_block_vram_axis():
+    """内存读数炸了不拦显存轴（两轴独立，读不到各自如实记）。"""
+    s = EngineSession(device="cpu")
+    s.free_vram_mib = lambda: 1_000
+    monotonic, sleep = _fake_clock()
+
+    def bad_ram():
+        raise RuntimeError("no ram readings")
+
+    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic,
+                            vram_reader=lambda: 5_000, ram_reader=bad_ram)
+    assert entry["vram_recovered"] is True
+    assert entry["ram_recovered"] is False
+    assert entry["ram_free_mib_after"] is None
+    assert entry["ram_freed_mib"] is None
+
+
+def test_yield_release_ram_default_reader_is_used_when_not_injected():
+    """不注入 host_reader = 走真宿主读数（缺省口径），账里必有内存轴字段。"""
+    s = EngineSession(device="cpu")
+    s.free_vram_mib = lambda: 1_000
+    s._host_ram_snapshot = lambda: {"physical_free_mib": 30_000, "total_physical_mib": 96_000}
+    monotonic, sleep = _fake_clock()
+    entry = s.yield_release("idle", sleep=sleep, monotonic=monotonic, vram_reader=lambda: 5_000)
+    assert "ram_recovered" in entry and "ram_free_mib_after" in entry
+    assert entry["ram_free_mib_after"] == 30_000
+
+
+def test_trigger_matrix_covers_both_capacity_axes():
+    """显存轴与内存轴的组合矩阵：任一轴紧都让，两轴都缺读数时按严重度序落一条。"""
+    base = dict(readable=True, idle_seconds=1.0, idle_limit_s=0,      # 关闲置：只按压力让
+                baseline_free_mib=10_000, current_free_mib=10_000,
+                other_growth_mib=512, ram_available_mib=20_000, ram_floor_mib=4_792)
+    assert yield_trigger(**base) is None                                # 两轴都松
+    assert yield_trigger(**{**base, "current_free_mib": 9_000}) == "other_program_gpu"   # 只显存紧
+    assert yield_trigger(**{**base, "ram_available_mib": 4_000}) == "ram_low"   # 只内存紧
+    both = {**base, "current_free_mib": 9_000, "ram_available_mib": 4_000}
+    assert yield_trigger(**both) == "other_program_gpu"                 # 两轴都紧：显存轴先判（严重度序）
+    assert yield_trigger(**{**base, "current_free_mib": None,
+                           "ram_available_mib": 4_000}) == "ram_low"            # 显存缺读数不挡内存轴
+    assert yield_trigger(**{**base, "current_free_mib": 9_000,
+                           "ram_available_mib": None}) == "other_program_gpu"            # 内存缺读数不挡显存轴
 
 
 def test_yield_state_survives_unload_and_feeds_status():
     s = EngineSession(device="cpu")
     s.free_vram_mib = lambda: 1_000
     monotonic, sleep = _fake_clock()
-    s.yield_release("idle", sleep=sleep, monotonic=monotonic, free_reader=lambda: 9_000)
+    s.yield_release("idle", sleep=sleep, monotonic=monotonic, vram_reader=lambda: 9_000)
     s.unload()                                           # unload 清 info —— 让卡账不清
     assert s.yield_state()["count"] == 1
     assert s.yield_state()["last"]["reason"] == "idle"
@@ -231,14 +337,14 @@ def test_watch_unreadable_card_yields_immediately(monkeypatch):
         api.stop_yield_watch()
 
 
-def test_watch_host_memory_low_yields(monkeypatch):
+def test_watch_ram_low_yields(monkeypatch):
     api, _, session, released = _make_api(
         session_info={"resident_bytes": {"te": 1}},
         host={"physical_free_mib": 2_000, "total_physical_mib": 96_000})
     api.start_yield_watch(idle_limit_s=3_600, poll_s=0.01)
     try:
         assert _wait(lambda: released)
-        assert released == ["host_memory_low"]             # 底线 max(4096, 5%×96G)=4800 > 2000
+        assert released == ["ram_low"]             # 底线 max(4096, 5%×96G)=4800 > 2000
     finally:
         api.stop_yield_watch()
 

@@ -111,5 +111,21 @@
 
 ## 未覆盖
 
-- `other_program_gpu` 与 `host_memory_low` 两条判据只到 Tier A（假读数），未做真机双进程对照。
+- `other_program_gpu` 与 `ram_low`（原 `host_memory_low`）两条判据只到 Tier A（假读数），未做真机双进程对照。
+
+## 命名收口（2026-12-16）：轴名一律 `vram` / `ram`
+
+让卡账与判据的轴名此前混用三套词（`freed_mib` / `host_freed_mib` / 「宿主内存」），
+实测里最容易看错 —— 同机争用卡在**内存**上，而旧账只记显存轴，会把一次
+「显存只还 8 MiB、内存还了 26.5 GiB」的让卡看成空操作。收口为：
+
+| 轴 | 字段 | 判据 |
+| --- | --- | --- |
+| 显存 | `vram_freed_mib` / `vram_free_mib_after` / `vram_recovered` | `other_program_gpu` |
+| 内存 | `ram_freed_mib` / `ram_free_mib_after` / `ram_recovered` | `ram_low`（原 `host_memory_low`） |
+
+`yield_trigger` 参数同步改名（`ram_available_mib` / `ram_floor_mib`），
+`yield_release` 注入点改名（`vram_reader` / `ram_reader`）。
+本文档上文引用的旧字段名（`freed_mib` / `free_mib_after` / `recovered`）是**当时的实测原样**，
+不改写历史证据；此后新增证据一律用新名。
 - 与 LLM 引擎同机的**入向**协调（Studio 宿主 `llm_window` 的 `beforeRestore` 钩子）尚未接线。

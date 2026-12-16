@@ -656,7 +656,7 @@ def build_parser():
                        help="card yielding while idle or when another program needs the card: "
                             "on = yield (default); off = keep the weights resident and never give the card back")
     serve.add_argument("--yield-idle-s", dest="yield_idle_s", type=float, default=None, metavar="N",
-                       help="yield after this many idle seconds (default 300; 0 = yield only under pressure)")
+                       help="yield after this many idle seconds (default 60; 0 = yield only under pressure)")
     serve.add_argument("--yield-other-mib", dest="yield_other_mib", type=float, default=None,
                        metavar="N", help="yield once another program has taken this many MiB on the card (default 512)")
     serve.add_argument("--yield-poll-s", dest="yield_poll_s", type=float, default=None, metavar="N",

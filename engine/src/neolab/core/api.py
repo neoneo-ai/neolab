@@ -36,7 +36,13 @@ DEFAULT_OUT_ROOT = os.environ.get("NEO_OUT_ROOT") or "reports/engine"
 # 旋钮只走参数，不开 env（参数面是 CLI 契约，一处能读全；env 会漏进脚本与桌面端两处）。
 # 缺省值即判据常数：要改由调用侧显式给（`neolab serve --yield-*` 经 server.main 透传）。
 # 非法值显式失败（与 `sim_vram_mib` 同纪律，不静默换缺省）。
-DEFAULT_YIELD_IDLE_S = 300.0
+#
+# 闲置缺省 60 s（2026-12-16 实测后从 300 s 收下来）：同机常驻的 LLM 引擎与本机引擎
+# **争的是宿主内存，不是显存** —— 实测引擎闲置持有时 LLM 掉到 3.97 tok/s（TTFT 14.4 s），
+# 让卡后回到 61.56 tok/s（TTFT 0.33 s），空会话基线 94.69 tok/s。300 s 对交互式使用
+# 等于「让卡之前先饿三分钟」；60 s 把饿的窗口压到可接受，代价是下一发冷装载
+# （实测 9-20 s）。要更积极或更保守都由 `--yield-idle-s` 显式定。
+DEFAULT_YIELD_IDLE_S = 60.0
 DEFAULT_YIELD_OTHER_MIB = YIELD_OTHER_GROWTH_MIB
 DEFAULT_YIELD_POLL_S = 1.0
 
@@ -292,21 +298,22 @@ class EngineAPI:
             snap = None
             try:
                 snap = self.session._host_ram_snapshot()
-            except Exception:              # noqa: BLE001 - 宿主读数尽力而为
+            except Exception:              # noqa: BLE001 - 读数尽力而为
                 snap = None
-            host_available = None
-            host_floor = HOST_FLOOR_MIN_MIB
+            # 内存轴命名一律 ram（与让卡账的 vram_* / ram_* 同口径，不混 host 词）。
+            ram_available = None
+            ram_floor = HOST_FLOOR_MIN_MIB
             if snap is not None and snap.get("physical_free_mib") is not None:
-                host_available = int(snap["physical_free_mib"])
+                ram_available = int(snap["physical_free_mib"])
                 total = int(snap.get("total_physical_mib") or 0)
-                host_floor = (max(HOST_FLOOR_MIN_MIB, int(HOST_FLOOR_PCT * total))
-                              if total else HOST_FLOOR_MIN_MIB)
+                ram_floor = (max(HOST_FLOOR_MIN_MIB, int(HOST_FLOOR_PCT * total))
+                             if total else HOST_FLOOR_MIN_MIB)
             reason = yield_trigger(readable=readable, idle_seconds=clock() - hold_since,
                                    idle_limit_s=idle_limit_s, baseline_free_mib=baseline,
                                    current_free_mib=current,
                                    other_growth_mib=int(other_growth_mib),
-                                   host_available_mib=host_available,
-                                   host_floor_mib=host_floor)
+                                   ram_available_mib=ram_available,
+                                   ram_floor_mib=ram_floor)
             if reason is not None:
                 self._yield_now(reason)
                 holding = False

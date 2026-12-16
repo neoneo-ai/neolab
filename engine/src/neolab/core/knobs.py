@@ -110,7 +110,7 @@ CATALOG = (
          meaning="card yielding while idle or when another program needs the card "
                  "(on = yield; off = keep the weights resident)",
          where="core/server.py", scope="serve"),
-    Knob(param="--yield-idle-s", default="300",
+    Knob(param="--yield-idle-s", default="60",
          meaning="yield after this many idle seconds (0 = yield only under pressure)",
          where="core/server.py", scope="serve"),
     Knob(param="--yield-other-mib", default="512",
