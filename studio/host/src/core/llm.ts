@@ -117,6 +117,13 @@ export const PROVIDERS: ProviderSpec[] = [
     show_api_key: false, requires_api_key: false, model_mode: 'dropdown',
   },
   {
+    id: 'strata', label: 'Strata（本机）', base_url: 'http://127.0.0.1:8080/v1',
+    model: '',
+    note: '本机 Strata/Basalt：要密钥（填与 Strata 一致的 Bearer key，实测 /v1 无 key 回 401）；'
+      + '模型名自动取，没加载的模型首次请求由 Strata 自己装载',
+    show_api_key: true, requires_api_key: true, model_mode: 'dropdown',
+  },
+  {
     id: 'custom', label: '自定义（OpenAI 兼容）', base_url: '', model: '',
     note: '任何 OpenAI 兼容端点都走这一档：vLLM / SGLang / 自建网关 / 局域网里别人的 LM Studio',
     show_api_key: true, requires_api_key: false, model_mode: 'hybrid',
@@ -296,9 +303,12 @@ export function providerSpec(providerId: unknown): ProviderSpec | Record<string,
 /**
  * 这一档要不要密钥：云厂商要；本机 / 局域网端点不要。
  * LM Studio 与 Ollama 本来就不鉴权，拿密钥挡闸门等于把本地用户永远挡在模型列表外面。
+ * 例外是声明式的（实测 2026-12-15）：Strata 本机但鉴权 —— /v1 无 key 回 401 ——
+ * 档里显式 `requires_api_key: true` 压过「本机不要密钥」的启发式。
  */
 export function requiresApiKey(cfg: LlmConfig): boolean {
   const spec = providerSpec(cfg.provider) as Partial<ProviderSpec>
+  if (spec.requires_api_key === true) return true
   if (spec.requires_api_key === false) return false
   return !isLocalEndpoint(String(cfg.base_url ?? ''))
 }

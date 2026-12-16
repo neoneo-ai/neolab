@@ -32,7 +32,8 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 3D 姿势 | 姿势包 iframe + 存档读写 / 画布截图 / 控制图组 + 送编辑页 | 完成 |
 | 模型库 | 家族 = 引擎签名一条腿（手动规则层整层删除）；签名缓存重扫（默认只清认不出的）；`family` 只做展示分组，能力闸门走 `engine_family`；口径见 [docs/models-library.md](docs/models-library.md) | 完成 |
 | 任务中心 | 队列面板 + 显存/内存读数（`nvidia-smi`；Node 侧 NVML 腿恒 null）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |
-| LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框 | 完成 |
+| LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框；strata 档本机但鉴权（`requires_api_key: true` 压过「本机不要密钥」启发式，实测无 key 回 401） | 完成 |
+| LLM 显存窗口 | 引擎作业前腾本机 LLM 显存（Strata / LM Studio / Ollama 三家适配器）、作业终态后必恢复；生成三条腿全吃窗口（inhouse / tela / comfyui：提交前开、终态收账，机器级 sharedManager 一本账，外部词表 completed→succeeded 在进账处映射）；opt-in = 设置 `llm_window`（off/auto/elastic/unload，热生效）；能力探测承重（弹性 = opt-in 启动参数 `--vram-elastic`，400 → unsupported → 显式回落卸载落码）；在飞计数归零才恢复；elastic 恢复门 cache ≥60% 同 harness 口径；判据见 `engine/reports/llm_providers/` | 进行中（host 缝 + 三条腿接线 + 设置格完成、432 测试全绿；设置页档位与真机开窗口待落） |
 | 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业（含提供方列）/ 日志（诊断日志环：引擎 stderr 与外部 provider 错误，自带引擎标识）；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
 | 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |

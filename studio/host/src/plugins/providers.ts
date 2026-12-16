@@ -12,6 +12,10 @@
  * - 产物落 <数据根>/output（inhouse 同款产物根，删除/打开目录沿用现成产物文件服务）；
  * - 任务卡 `provider` 列显式标注；无 metrics/出处 = 降级明账（request._degraded），不假数；
  * - inhouse 分支不新开进程：转发现有 /engine/* 代理（engine_proxy 同一份 forwardEngine）。
+ * - LLM 显存窗口（opt-in：设置 `llm_window`，热生效）：三条腿（inhouse / tela / comfyui）
+ *   都是同机同卡重作业（与同卡闸同一假设）—— 提交前开窗口、终态收账；管理器与
+ *   engine_proxy 共用机器级一枚（llm_window.sharedManager），在飞计数全局一本账。
+ *   外部作业的终态词表在进账处映射（completed → succeeded）—— 管理器只认引擎词表。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -22,6 +26,8 @@ import { rawText, sendErr, sendJson } from '../kernel/http.ts'
 import * as taskCenter from '../core/task_center.ts'
 import * as paths from '../core/paths.ts'
 import { logLine } from '../core/diag_log.ts'
+import * as llmWindow from '../core/llm_window.ts'
+import { gateBlocked } from '../core/engine_forward.ts'
 import {
   PROVIDERS, PROVIDER_INHOUSE, PROVIDER_TELA, PROVIDER_COMFYUI,
   ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf,
@@ -58,10 +64,10 @@ export function resetProviderAdapters(): void {
 }
 
 /**
- * 终态对账收口（轮询口与宿主巡检共用）：落库（失败带错误码 + 引擎标识文案）+ 放闸 + 摘登记。
- * 返回上屏文案；非终态只落库不收口（闸还占着）。
+ * 终态对账收口（轮询口、宿主巡检与判据直打共用）：落库（失败带错误码 + 引擎标识文案）
+ * + 放闸 + 摘登记 + LLM 窗口进账。返回上屏文案；非终态只落库不收口（闸还占着）。
  */
-function settleExternal(
+export function settleExternal(
   jobId: string,
   provider: string,
   snap: Awaited<ReturnType<ProviderAdapter['poll']>>,
@@ -88,6 +94,9 @@ function settleExternal(
   if (snap.status === 'completed' || snap.status === 'failed') {
     gate.release(provider as 'tela' | 'comfyui')
     externalJobs.delete(jobId)
+    // LLM 窗口进账：completed 是适配器的引擎侧词，映到 succeeded 再进账
+    // （管理器只认引擎词表 succeeded / failed / cancelled；谁先看到终态谁触发恢复）。
+    void llmWindow.sharedManager.noteSnapshots({ id: jobId, status }).catch(() => undefined)
   }
   return errorText
 }
@@ -97,6 +106,15 @@ export const providersPlugin = {
   inject: ['studio'],
   apply(ctx: Context): void {
     const svc = studioOf(ctx)
+
+    // LLM 显存窗口档位（设置 llm_window，热生效）：每请求读设置；off = 不协调。
+    const windowMode = (): string => {
+      try {
+        return String(svc.config.current().llm_window ?? 'off')
+      } catch {
+        return 'off'
+      }
+    }
 
     // ---------------- 注册表状态面 ----------------
 
@@ -161,8 +179,20 @@ export const providersPlugin = {
       }
 
       if (id === PROVIDER_INHOUSE) {
+        // LLM 窗口：inhouse 腿同机同卡 —— 提交前开窗口（闸门拦着不抢窗）；显式失败折
+        // 409 信封上屏；回执收账：有作业 id 绑窗，没有（错误形状）手动 release 不悬空。
+        let opened = false
+        try {
+          opened = await llmWindow.openWindowForSubmit(llmWindow.sharedManager, windowMode(),
+            gateBlocked(svc.engineHandle) === null)
+        } catch (exc) {
+          const err = exc instanceof llmWindow.LlmWindowError ? exc : null
+          sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409)
+          return
+        }
         // 转发现有引擎代理（语义逐条对齐：闸门三态、落库、错误形状透传都在 inhouse 腿）。
         const out = await forwardInhouseVideo(svc, rawText(req), 'application/json')
+        llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, out.body)
         reply.status(out.status).header('content-type', out.contentType).send(out.raw)
         return
       }
@@ -196,7 +226,8 @@ export const providersPlugin = {
       params.refVideos = (Array.isArray(body.ref_videos) ? body.ref_videos : []).map((v) => String(v ?? ''))
       params.refAudios = (Array.isArray(body.ref_audios) ? body.ref_audios : []).map((v) => String(v ?? ''))
 
-      // 外部家：闸 + 适配器。
+      // 外部家：闸 + LLM 窗口 + 适配器。外部重作业同机同卡（与同卡闸同一假设）——
+      // 闸拿到手之后、提交之前开窗口；开窗显式失败：闸放回去，409 信封上屏（不静默跳过协调）。
       try {
         gate.acquire(id as 'tela' | 'comfyui')
       } catch (exc) {
@@ -207,12 +238,25 @@ export const providersPlugin = {
         }
         throw exc
       }
+      let opened = false
+      if (windowMode() !== 'off') {
+        try {
+          await llmWindow.sharedManager.open({ mode: windowMode() })
+          opened = true
+        } catch (exc) {
+          gate.release(id as 'tela' | 'comfyui')
+          const err = exc instanceof llmWindow.LlmWindowError ? exc : null
+          sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409, { provider: id })
+          return
+        }
+      }
       const adapter = adapterFor(svc, id)
       let snap: Awaited<ReturnType<ProviderAdapter['submit']>> | null = null
       try {
         snap = await adapter!.submit(params)
       } catch (exc) {
         gate.release(id as 'tela' | 'comfyui')
+        if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
         if (exc instanceof ProviderError) {
           // 引擎标识跟着错误走：信封带 provider 字段，文案缺家名就补 `[provider]` 前缀。
           const text = providerTaggedText(exc.provider, exc.detail?.message ?? exc.message)
@@ -225,6 +269,8 @@ export const providersPlugin = {
         sendErr(reply, 'provider_job_failed', text, 503, { provider: id })
         return
       }
+      // 窗口绑到作业（id 是 submit 之后才有的）；终态由 settleExternal / 取消口收账。
+      llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, snap)
       externalJobs.set(String(snap.id), { provider: id, created: Date.now(), prompt: params.prompt })
       taskCenter.recordSnapshot({
         id: snap.id, kind: 'video', family: 'minimax_h3', provider: id,
@@ -268,6 +314,8 @@ export const providersPlugin = {
           if (exc.code === 'provider_job_not_found') {
             gate.release(reg.provider as 'tela' | 'comfyui')
             externalJobs.delete(jobId)
+            // 作业没了 = 收口：窗口同步进账（按失败收，卡上不会再有它）。
+            void llmWindow.sharedManager.noteSnapshots({ id: jobId, status: 'failed' }).catch(() => undefined)
           }
           const text = providerTaggedText(exc.provider, exc.detail?.message ?? exc.message)
           logLine('error', exc.provider, `轮询 ${jobId} 失败：${text}`)
@@ -298,6 +346,8 @@ export const providersPlugin = {
       logLine('info', reg.provider, `作业已取消：${jobId}`)
       gate.release(reg.provider as 'tela' | 'comfyui')
       externalJobs.delete(jobId)
+      // LLM 窗口进账：取消即终态（闸同步放掉，窗口与闸同进退）。
+      void llmWindow.sharedManager.noteSnapshots({ id: jobId, status: 'cancelled' }).catch(() => undefined)
       sendJson(reply, { id: jobId, provider: reg.provider, status: 'cancelled' })
     })
 
@@ -328,6 +378,7 @@ export const providersPlugin = {
               pollFails.delete(jobId)
               gate.release(reg.provider as 'tela' | 'comfyui')
               externalJobs.delete(jobId)
+              void llmWindow.sharedManager.noteSnapshots({ id: jobId, status: 'failed' }).catch(() => undefined)
               return
             }
             const hit = pollFails.get(jobId) ?? { fails: 0, last: '' }
@@ -349,6 +400,7 @@ export const providersPlugin = {
               })
               gate.release(reg.provider as 'tela' | 'comfyui')
               externalJobs.delete(jobId)
+              void llmWindow.sharedManager.noteSnapshots({ id: jobId, status: 'failed' }).catch(() => undefined)
             }
           })
       }

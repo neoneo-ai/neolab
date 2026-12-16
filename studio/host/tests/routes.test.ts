@@ -2,10 +2,11 @@
  * 路由判据（fastify.inject，不占端口）：阶段 0 已迁面的状态码 / 错误码 / 响应形状。
  * 环境隔离：数据目录与锚点都钉进临时目录，用例之间互不串味。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import * as paths from '../src/core/paths.ts'
+import * as llmWindow from '../src/core/llm_window.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
@@ -579,7 +580,7 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect('api_key' in body).toBe(false) // 密钥只进不出
     expect(body.api_key_masked).toBe('')
     expect(body.api_key_set).toBe(false)
-    expect(body.providers).toHaveLength(8)
+    expect(body.providers).toHaveLength(9) // 含 strata 档（本机但鉴权，实测无 key 回 401）
     expect(body.limits).toMatchObject({ prompt_chars: 8000, timeout_max: 600 })
   })
 
@@ -790,6 +791,27 @@ describe('host 路由（阶段 0 已迁面）', () => {
     const notMultipart = await inject('POST', '/engine/uploads', {})
     expect(notMultipart.statusCode).toBe(400)
     expect(notMultipart.json().error.code).toBe('upload_body_invalid')
+  })
+
+  it('POST /engine/image/generate：llm_window=auto 时提交前开窗、死引擎回执收账（不悬空）', async () => {
+    // 假就绪句柄 + 死 base：开窗口走共享管理器（spies 拦真探测），转发失败没作业 id → release 收账。
+    paths.saveConfig({ llm_window: 'auto' })
+    const { EngineHandle } = await import('../src/core/engine_link.ts')
+    const handle = new EngineHandle()
+    handle.state = 'ready'
+    handle.base = 'http://127.0.0.1:1'
+    host!.studio.engineHandle = handle
+    const openSpy = vi.spyOn(llmWindow.sharedManager, 'open').mockResolvedValue({} as llmWindow.WindowRecord)
+    const releaseSpy = vi.spyOn(llmWindow.sharedManager, 'release').mockResolvedValue(null)
+    try {
+      const res = await inject('POST', '/engine/image/generate', {})
+      expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
+      expect(releaseSpy).toHaveBeenCalled()
+      expect(res.statusCode).toBe(503)
+      expect(res.json().error.code).toBe('engine_unavailable')
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 
   it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {

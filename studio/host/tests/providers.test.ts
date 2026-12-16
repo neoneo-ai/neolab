@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createServer, type Server } from 'node:http'
@@ -15,8 +15,9 @@ import {
 } from '../src/core/providers/index.ts'
 import * as taskCenter from '../src/core/task_center.ts'
 import * as paths from '../src/core/paths.ts'
+import * as llmWindow from '../src/core/llm_window.ts'
 import { createStudioHost } from '../src/app.ts'
-import { adapterFor, resetProviderAdapters } from '../src/plugins/providers.ts'
+import { adapterFor, resetProviderAdapters, settleExternal } from '../src/plugins/providers.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
 describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务卡）', () => {
@@ -542,6 +543,72 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       // 引擎标识跟着错误走：信封带 provider 字段，文案认得出是哪家。
       expect(body.error.provider).toBe('comfyui')
       expect(body.error.message.toLowerCase()).toContain('comfyui')
+    } finally {
+      await host.close()
+    }
+  })
+
+  // ---------------- LLM 显存窗口接线（llm_window 非 off：提交前开窗、失败收账） ----------------
+
+  it('路由：llm_window=auto 时外部提交失败 → 先开窗、失败手动收账（闸随失败释放）', async () => {
+    // ComfyUI 死端口：submit 被拒 503 —— 窗口在提交前开（spies 拦真探测），失败收账不悬空。
+    paths.saveConfig({ comfyui_base_url: 'http://127.0.0.1:9', llm_window: 'auto' })
+    const openSpy = vi.spyOn(llmWindow.sharedManager, 'open').mockResolvedValue({} as llmWindow.WindowRecord)
+    const releaseSpy = vi.spyOn(llmWindow.sharedManager, 'release').mockResolvedValue(null)
+    const host = await createStudioHost({})
+    try {
+      const inject = host.studio.http.app.inject.bind(host.studio.http.app)
+      const res = await inject({
+        method: 'POST', url: '/studio/providers/video/generate',
+        payload: { provider: 'comfyui', prompt: 'p' },
+      })
+      expect(res.statusCode).toBe(503)
+      expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
+      expect(releaseSpy).toHaveBeenCalled()
+    } finally {
+      await host.close()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('路由：llm_window=auto 时 inhouse 腿引擎死端口 → 开窗口后收账（503 透传不悬空）', async () => {
+    paths.saveConfig({ llm_window: 'auto' })
+    const host = await createStudioHost({})
+    const { EngineHandle } = await import('../src/core/engine_link.ts')
+    const handle = new EngineHandle()
+    handle.state = 'ready'
+    handle.base = 'http://127.0.0.1:1'
+    host.studio.engineHandle = handle
+    const openSpy = vi.spyOn(llmWindow.sharedManager, 'open').mockResolvedValue({} as llmWindow.WindowRecord)
+    const releaseSpy = vi.spyOn(llmWindow.sharedManager, 'release').mockResolvedValue(null)
+    try {
+      const inject = host.studio.http.app.inject.bind(host.studio.http.app)
+      const res = await inject({
+        method: 'POST', url: '/studio/providers/video/generate',
+        payload: { provider: 'inhouse', prompt: 'p' },
+      })
+      expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
+      // forwardEngine 死 base → 503 engine_unavailable（没作业 id）→ 失败手动收账。
+      expect(releaseSpy).toHaveBeenCalled()
+      expect(res.statusCode).toBe(503)
+    } finally {
+      await host.close()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('settleExternal：completed 映到 succeeded 再进 LLM 窗口账（管理器只认引擎词表）', async () => {
+    const host = await createStudioHost({})
+    try {
+      await llmWindow.sharedManager.open({ mode: 'off' })
+      llmWindow.sharedManager.track('job-x')
+      expect(llmWindow.sharedManager.state.inFlight).toBe(1)
+      const errorText = settleExternal('job-x', 'tela',
+        { id: 'job-x', status: 'completed', stage: '', step: 0, steps: 0, artifacts: [] }, 'p')
+      expect(errorText).toBe('')
+      await vi.waitFor(() => expect(llmWindow.sharedManager.state.inFlight).toBe(0))
+      expect(llmWindow.sharedManager.state.open).toBe(false)
+      expect(llmWindow.sharedManager.lastRestore?.ok).toBe(true)
     } finally {
       await host.close()
     }

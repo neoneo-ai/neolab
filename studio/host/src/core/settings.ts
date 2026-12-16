@@ -7,11 +7,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as paths from './paths.ts'
+import { MODES as LLM_WINDOW_MODES_LIST } from './llm_window.ts'
 
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
   'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes',
-  'comfyui_base_url', 'tela_mode', 'tela_exe', 'tela_serve_port'] as const
+  'comfyui_base_url', 'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
+// LLM 显存窗口的档（llm_window.ts 的 MODES 同源）：off = 不协调；auto = 全卸载（缺省语义）；
+// elastic = 显式要弹性（不支持/不够时显式回落卸载，落码）；unload = 强制全卸载。
+export const LLM_WINDOW_MODES = new Set<string>(LLM_WINDOW_MODES_LIST)
 // auto 只是「选了哪一档」，不是生效值：深浅由读的一方落（前端 matchMedia、桌面壳读系统注册表）。
 export const THEMES = new Set(['dark', 'light', 'auto'])
 export const LANGUAGES = new Set(['zh-CN', 'en'])
@@ -104,6 +108,9 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     tela_mode: String(cfg.tela_mode ?? '').trim() === 'serve' ? 'serve' : 'cli',
     tela_exe: String(cfg.tela_exe ?? '').trim(),
     tela_serve_port: String(cfg.tela_serve_port ?? '').trim(),
+    // LLM 显存窗口（热生效：生成路由每请求读，不进重启族）。缺省 off = 不协调；
+    // 存了认不出的值落回 off（读侧不炸，写侧显式拒见 update）。
+    llm_window: LLM_WINDOW_MODES.has(String(cfg.llm_window ?? '')) ? String(cfg.llm_window) : 'off',
     editable: [...EDITABLE],
     restart_keys: [...RESTART_KEYS],
     restart_required: restartRequired(cfg, boot),
@@ -221,8 +228,15 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
         if (port === null || port < 1 || port > 65535) {
           throw new SettingError('settings_tela_serve_port_invalid', `tela serve 端口不是 1..65535 的整数：${text}`)
         }
+        clean[key] = port
       }
-      clean[key] = text
+    } else if (key === 'llm_window') {
+      // 只认四档字符串：off / auto / elastic / unload（llm_window.ts 的 MODES 同源）。
+      if (!LLM_WINDOW_MODES.has(String(value))) {
+        throw new SettingError('settings_llm_window_invalid',
+          `LLM 窗口档位不认识：${String(value)}（只认 ${[...LLM_WINDOW_MODES].join(' / ')}）`)
+      }
+      clean[key] = String(value)
     } else {
       // 白名单内但未做校验：显式拒绝，不静默接受
       throw new SettingError('settings_field_unhandled', `设置项未实现校验：${key}`)

@@ -117,7 +117,7 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     expect('api_key' in pub).toBe(false)
     expect(pub.api_key_masked).toBe('sk-…abcd')
     expect(pub.api_key_set).toBe(true)
-    expect((pub.providers as unknown[]).length).toBe(8)
+    expect((pub.providers as unknown[]).length).toBe(9)
     expect(pub.limits).toMatchObject({ temperature_max: 2, max_tokens_max: 8192, timeout_max: 600, prompt_chars: 8000 })
   })
 
@@ -126,6 +126,17 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     expect(llm.isReady(cfgOf({ base_url: 'https://api.deepseek.com/v1', api_key: '' }))).toBe(false)
     expect(llm.isReady(cfgOf({ base_url: 'https://api.deepseek.com/v1', api_key: 'sk-12345678901234' }))).toBe(true)
     expect(llm.isReady(cfgOf({ provider: 'lmstudio', base_url: 'http://127.0.0.1:1234/v1', api_key: '' }))).toBe(true)
+  })
+
+  it('requiresApiKey：档里显式 true 压过「本机不要密钥」（Strata 实测无 key 回 401）', () => {
+    expect(llm.requiresApiKey(cfgOf({ provider: 'strata', base_url: 'http://127.0.0.1:8080/v1', api_key: '' }))).toBe(true)
+    expect(llm.isReady(cfgOf({ provider: 'strata', base_url: 'http://127.0.0.1:8080/v1', api_key: '' }))).toBe(false)
+    expect(llm.isReady(cfgOf({ provider: 'strata', base_url: 'http://127.0.0.1:8080/v1', api_key: 'sk-strata-x' }))).toBe(true)
+    expect(llm.requiresApiKey(cfgOf({ provider: 'lmstudio', base_url: 'http://127.0.0.1:1234/v1', api_key: '' }))).toBe(false)
+    expect(llm.requiresApiKey(cfgOf({ provider: 'lmstudio', base_url: 'http://127.0.0.1:1234/v1', api_key: '' }))).toBe(false)
+    // 认不出的档 + 本机地址：启发式照旧（不要密钥），不被新分支吃掉
+    expect(llm.requiresApiKey(cfgOf({ provider: 'bogus', base_url: 'http://127.0.0.1:1/v1', api_key: '' }))).toBe(false)
+    expect(llm.requiresApiKey(cfgOf({ provider: 'bogus', base_url: 'https://x.example/v1', api_key: '' }))).toBe(true)
   })
 
   it('isLocalEndpoint：本机 / 私网 / .local 都算；公网不算', () => {

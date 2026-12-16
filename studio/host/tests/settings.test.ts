@@ -99,6 +99,25 @@ describe('settings（参照实现 settings.py 的判据镜像）', () => {
     expect(current().frameless).toBe(false)
   })
 
+  it('update：llm_window 只认四档；坏值显式拒，文件里手改的坏值读侧落回 off', () => {
+    expect(current().llm_window).toBe('off')
+    update({ llm_window: 'elastic' })
+    expect(current().llm_window).toBe('elastic')
+    update({ llm_window: 'auto' })
+    expect(current().llm_window).toBe('auto')
+    try {
+      update({ llm_window: 'bogus' })
+      expect.unreachable('bogus 应被拒')
+    } catch (exc) {
+      expect((exc as SettingError).code).toBe('settings_llm_window_invalid')
+    }
+    // 手改文件塞进认不出的值：读侧不炸，落回 off（写侧显式拒是上面那条）
+    const cfg = JSON.parse(fs.readFileSync(paths.configPath(), 'utf8')) as Record<string, unknown>
+    cfg.llm_window = 'turbo'
+    fs.writeFileSync(paths.configPath(), JSON.stringify(cfg), 'utf8')
+    expect(current().llm_window).toBe('off')
+  })
+
   it('update：data_dir 必须绝对路径且建得出来写得动；空串 = 清掉覆盖', () => {
     expect(() => update({ data_dir: 'relative/dir' })).toThrow(/目录必须是绝对路径/)
     const good = path.join(tmp, 'elsewhere')

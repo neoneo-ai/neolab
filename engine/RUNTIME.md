@@ -82,6 +82,10 @@
 - 门禁吃**实测余量**（显存 = `torch.cuda.mem_get_info`、RAM = `GlobalMemoryStatusEx`，一进程一测；
   `nvidia-smi` 在 Windows 虚高、只作报告附注绝不当判据——见 `scripts/harness/gpu_window.py`），
   收尾必打明账：余量实测、window GO/NO-GO、摘掉几发、CPU 线程压顶值。
+  LLM 侧已泛化：`gpu_window.py --provider=strata|lmstudio|ollama|auto|none`（默认 `auto`）经
+  `scripts/harness/llm_providers.py` 适配器契约协调任一本地 LLM；能力逐 provider 探测
+  （当前 Strata Qwen4 引擎 `reserve=unsupported` → 弹性显式回落全卸载，落码不静默），
+  契约与实测见 `docs/engine_api.md`「GPU 显存窗口」与 `reports/llm_providers/`。
 - `heavy` marker = 真件权重装载/大前向级别（`pytest.ini` 有说明）：这类件在内存 NO-GO 时 skip，
   就是为了让"Studio 在跑、LLM 在跑"的机器还能跑测试。
 - 人为确认过余量够才强制开门：`NEO_GPU_WINDOW=1`、`NEO_RUN_HEAVY=1`；线程压顶 `NEO_TEST_THREADS`。

@@ -16,8 +16,9 @@ reports/
   engine-core/              engine/ 核心运行时（api/server/cli/registry/session/vram/启动预算）
   media/                    media/ + metrics/ 叶子工具
   perf/                     [保留] 跨家族性能对标
-  tela/                     外部 Provider tela 评估（evaluation.md + raw/）
+  tela/                    外部 Provider tela 评估（evaluation.md + raw/）
   comfyui-provider/         外部 Provider ComfyUI 评估（evaluation.md + raw/）
+  llm_providers/            LLM provider 协调（Strata/LM Studio/Ollama 适配器 + 启动期 VRAM 上限测量 + 弹性实测 2026-12-16）
   spike/                    [保留] 一次性探针归档
   engine/                   [运行时落点，勿动] NEO_OUT_ROOT 默认产物根
   embeds/                   [运行时落点，勿动] minimaxh3 的 prompt 嵌入缓存
@@ -47,6 +48,7 @@ reports/
 | 叶子工具 | `src/neolab/{media,metrics}/` + `errors.py` | `media/review.md` |
 | 性能对标 | `scripts/perf/` + `tools/reference/` | `perf/`（保留原名） |
 | 外部 Provider 对标 | `scripts/perf/provider_ab.py` + `scripts/harness/gpu_window.py` | `tela/evaluation.md` · `comfyui-provider/evaluation.md`（原始账在各自 `raw/`） |
+| LLM provider 协调 | `scripts/harness/llm_providers.py` + `scripts/harness/gpu_window.py` | `llm_providers/evaluation.md` |
 | 一次性探针 | `scripts/spike/` | `spike/`（保留原名） |
 
 ---

@@ -9,6 +9,10 @@
  * - `/engine/jobs/{id}/events` 是 SSE 轮询流（stream.py 同口径）：快照增量推事件、
  *   终态落库 + `final`、超时 `timeout`、收流即停。
  * - `/engine/files/{name}` 吃闸门（产物服务），`/engine/inputs/{name}` 不吃（files 插件）。
+ * - LLM 显存窗口（opt-in，设置 `llm_window`，热生效）：生成/提交前开窗口
+ *   （core/llm_window.ts 的适配器契约：探测→能力→缩/卸，显式回落落码），作业终态后恢复；
+ *   终态观察走 jobs 轮询 / jobs/{id} / SSE final 三路共用的 noteSnapshots，在飞计数归零才恢复。
+ *   闸门拦着时不抢窗（开不了也不该开）；显式失败折 409 信封上屏，不静默。
  *
  * 转发与事件环的**本体在 core/engine_forward.ts**（阶段 3.2 抽出：路由与 agent 工具共用一份）；
  * 这一层只做「请求形状 → 转发缝 → 响应形状」的贴皮与落库钩子。
@@ -31,6 +35,7 @@ import * as paths from '../core/paths.ts'
 import {
   fetchJobSnapshot, forwardEngine, gateBlocked, pollJobEvents,
 } from '../core/engine_forward.ts'
+import * as llmWindow from '../core/llm_window.ts'
 
 function queryPage(req: FastifyRequest): string {
   const url = String(req.url ?? '')
@@ -44,9 +49,24 @@ export const engineProxyPlugin = {
   apply(ctx: Context): void {
     const svc = studioOf(ctx)
 
+    // LLM 显存窗口（opt-in：设置 llm_window，热生效）：生成提交前开窗、作业终态后恢复。
+    // 终态观察走 jobs 轮询 / jobs/{id} / SSE final 三路共用的 noteSnapshots ——
+    // 谁先看到终态谁触发恢复（在飞计数归零才恢复，只触发一次）。
+    // 管理器是机器级共享的一枚（providers 三条腿同一本账，见 llm_window.sharedManager）。
+    const windows = llmWindow.sharedManager
+    const windowMode = (): string => {
+      try {
+        return String(svc.config.current().llm_window ?? 'off')
+      } catch {
+        return 'off'
+      }
+    }
+
     /**
      * 转发一发到引擎子进程：方法 / 查询 / 请求体原样过去，状态与响应体原样回来。
      * `onJson` 在回给调用方之前落库（参照实现是 submit → record → respond 同一序）。
+     * 生成路由（image/video generate）且 llm_window 非 off 时先开窗口；显式失败折
+     * 409 信封上屏（provider_ambiguous / provider_unavailable / 鉴权 / busy 等），不静默。
      */
     const forward = async (
       req: FastifyRequest, reply: FastifyReply, suffix: string,
@@ -55,11 +75,25 @@ export const engineProxyPlugin = {
       const url = String(req.url ?? '/')
       const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
       const method = String(req.method ?? 'GET') === 'POST' ? 'POST' : 'GET'
+      // 闸门拦着（503 engine_starting / unavailable）时不抢窗：那一发本来就进不了队。
+      let opened = false
+      if (suffix === 'image/generate' || suffix === 'video/generate') {
+        try {
+          opened = await llmWindow.openWindowForSubmit(
+            windows, windowMode(), gateBlocked(svc.engineHandle) === null)
+        } catch (exc) {
+          const err = exc instanceof llmWindow.LlmWindowError ? exc : null
+          sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409)
+          return
+        }
+      }
       const outcome = await forwardEngine(svc, method, suffix, {
         query,
         bodyText: rawText(req),
         contentType: String(req.headers['content-type'] ?? 'application/json'),
       })
+      // 作业 id 是 submit 之后才有的：有 id 绑窗；没拿到（错误形状）手动收账，不留窗悬空。
+      llmWindow.settleSubmitOutcome(windows, opened, outcome.body)
       if (onJson && outcome.body !== null) {
         try {
           onJson(outcome.body, req)
@@ -95,6 +129,7 @@ export const engineProxyPlugin = {
     }))
 
     // 读侧落库：面板每 2s 轮 jobs 这一发就是历史唯一的写入时机（签名去重，没动不写库）。
+    // 顺路给 LLM 窗口进账：追踪中的作业到终态 → 在飞计数减一，归零恢复（谁先看到谁触发）。
     svc.http.get('/engine/jobs', (req, reply) => void forward(req, reply, 'jobs', (body) => {
       const jobs = (body as { jobs?: unknown[] } | null)?.jobs
       if (Array.isArray(jobs)) {
@@ -102,11 +137,13 @@ export const engineProxyPlugin = {
           taskCenter.recordSnapshot(snap as Parameters<typeof taskCenter.recordSnapshot>[0])
         }
       }
+      void windows.noteSnapshots(body).catch(() => undefined)
     }))
     svc.http.get('/engine/jobs/:job_id', (req, reply) => {
       const jobId = encodeURIComponent(String((req.params as Record<string, string>)?.job_id ?? ''))
       return void forward(req, reply, `jobs/${jobId}`, (body) => {
         taskCenter.recordSnapshot((body ?? {}) as Parameters<typeof taskCenter.recordSnapshot>[0])
+        void windows.noteSnapshots(body).catch(() => undefined)
       })
     })
     // 续接记录查询（Web 恢复卡预解析「续接此段」）：成片名原样透传，没记录引擎回 null
@@ -138,6 +175,8 @@ export const engineProxyPlugin = {
       reply.raw.on('error', () => { /* 客户端先断：收流即停 */ })
       const alive = (): boolean => !reply.raw.destroyed && !reply.raw.writableEnded
       await pollJobEvents(svc, jobId, first.snap, (event, payload) => {
+        // SSE final 也进 LLM 窗口的账（与 jobs 轮询同一条 noteSnapshots，先到先触发）。
+        if (event === 'final') void windows.noteSnapshots(payload).catch(() => undefined)
         if (!alive()) return false
         return reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`) !== false
       }, alive)

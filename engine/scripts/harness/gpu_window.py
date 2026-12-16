@@ -11,26 +11,54 @@
 
 窗口模式（--mode）：
   auto    默认 = 全卸载（/unload -> 任务 -> /load）。弹性（--mode=elastic）只显式要它：它会把 expert cache
-          压到 1 GiB 级、窗口期 LLM 常驻留卡上，本引擎实测对 POST /v1/vram 返回 400（this engine cannot
-          resize its VRAM use），不认弹性。弹性失败（POST /v1/vram 非 200）时直接报错，不静默降级成卸载。
+          压到 1 GiB 级、窗口期 LLM 常驻留卡上。Strata 弹性是 opt-in 启动参数（--vram-elastic /
+          配置 vram_elastic=true），不是引擎极限：未带弹性启动的引擎对 POST /v1/vram 返回 400
+          （"VRAM needs an engine started with --vram-elastic"）→ 能力探测标 reserve=unsupported，
+          显式回落全卸载（落码 reserve_unsupported_fell_back，报告 + stderr，不静默不硬失败）。
+          实测 2026-12-16（engine 0.1.79，带 --vram-elastic 启动）：同一引擎回 200，弹性全程可用——
+          缩 2.08s（cache 12420→1536 MiB，slots 6235→772，nvidia-smi used −10.7 GiB 且窗口期稳定）、
+          收回 2.57s；探测自动标 supported，零改码（全卸载/载回对照 32.4s，弹性约 7×快）。
   elastic 显式要弹性：POST /v1/vram {"reserve_mib": N}，秒级归还/收回。
-          （新 schema 的 /metrics 不再带 vram_elastic 字段；以 POST /v1/vram 的真实返回为准。）
-  unload  全卸载：POST /unload -> 任务 -> POST /load（干净卡；恢复要等引擎起来，实测 engine_ready_s=946）。
-  off     不动 Strata（卡本来就空时用）。
+          （/metrics 的 engine.* 带 vram_elastic / vram_free_mib / expert_cache_mib，2026-12-16 实测在；
+          恢复验证仍以 POST /v1/vram 响应 body 为准。）
+          拒绝（400）或不够（引擎地板低于 reserve）→ 显式回落 unload，不 die。
+  unload  全卸载：POST /unload -> 任务 -> 恢复（干净卡；Strata 会话自动载回，恢复不主动 /load）。
+  off     不动 LLM（卡本来就空时用）。
   --perf  性能测量档：强制 unload（与 --mode=unload 同路）。弹性会把 expert cache 压成小段、残留分配污染显存账与步时，
           性能数字必须在干净卡上测；--perf 与 --mode=elastic 同时给 = 直接报错。
 
-控制口契约（读 serve/server.py 实测，别再摸）：
+provider（--provider=strata|lmstudio|ollama|auto|none，默认 auto）：
+  本地 LLM 侧泛化——窗口逻辑不再硬编码 Strata，经 scripts/harness/llm_providers.py 的适配器契约
+  （probe/unload/load/reserve/capabilities/watch）协调任一本地 LLM。provider 名住 harness（R8 豁免
+  scripts/），引擎核心不见 provider 名。
+  auto    探已知口（strata:8080 / lmstudio:1234 / ollama:11434）取响应的一个；
+          多个同时响 = 显式拒（provider_ambiguous，要用户 --provider 点名，不静默选）；
+          全不应 = provider_unavailable。
+  none    不协调任何 LLM：不开任何卸载口、不恢复（mode 强制 off，落 mode_note）；窗口门禁/监视照跑。
+  能力探测是承重设计：reserve() 在不支持弹性的引擎上回 unsupported，调用方显式回落卸载（落码），
+  绝不静默降级；未来引擎若支持弹性 → 探测自动启用，零改码（tests/test_llm_providers.py 钉住该性质）。
+  控制面（2026-12-15 实测）：Strata REST :8080（Bearer key）；LM Studio REST :1234 只推理，
+  控制面 = lms CLI（load/unload/ps）；Ollama REST :11434 + ollama stop CLI（无 REST 卸载口）。
+
+Strata 控制口契约（读 serve/server.py 实测，别再摸；经 llm_providers.StrataProvider 调用）：
   GET  /metrics         -> {engine:{...}, live:{state, queued}, hardware:{gpu_mem_used, gpu_mem_total}}
-                         （新 schema 不再带 vram_free_mib / expert_cache_mib / vram_elastic；
-                           恢复验证一律走 /v1/vram 响应 body，不再依赖 /metrics 的字段）
+                          （engine 0.1.79 实测 2026-12-16：engine.* 带 vram_free_mib /
+                            expert_cache_mib / vram_elastic；恢复验证仍以 /v1/vram 响应 body 为准，
+                            /metrics 字段只作状态参考）
   POST /v1/vram         {"reserve_mib": N|null, "device": null} -> {"status":"ok", vram_free_mib, expert_cache_mib, expert_slots}
-                          null = 回到启动时的预留（恢复就用这个，不回填测量值）
+                          null = 回到启动时的预留（恢复就用这个，不回填测量值）；
+                          模型未载 -> 200 {"status":"not loaded"}（预留顺延到装载时）；
+                          引擎未带 --vram-elastic 启动 -> 400（"VRAM needs an engine started with
+                          --vram-elastic"；opt-in，不是极限——带弹性启动的同一引擎回 200，实测
+                          2026-12-16）。启动期 --vram-reserve-mib 是另一条杠杆
+                          （引擎在 sizing 前扣减），与运行期 /v1/vram 不同——实测 256K 上下文下兑现、
+                          1M 上下文下被运行期分配顶穿（见 reports/llm_providers/）。
   POST /unload[?wait=s] -> 200 {"status":"unloaded"|"not loaded"|"unsupported"} / 409 {"status":"busy"}
   POST /load            -> 200 {"status":"loaded"} / 503 {"error":...} + Retry-After（显存不够 / 引擎在起）
   三条控制口都要 Authorization: Bearer <key> + Content-Type: application/json + 带 body，
   且请求不能带 Origin 头（_own_page：无 Origin 视作非浏览器 -> 放行）。urllib 默认不发 Origin。
-  key 取 --api-key= > env STRATA_API_KEY > 扫 %LOCALAPPDATA%\\Strata\\launch\\*.json 里 port 匹配的 api_key。
+  key 取 --api-key= > env STRATA_API_KEY > 扫 %LOCALAPPDATA%\\Strata\\launch\\*.json 里 port 匹配的 api_key
+  （find_api_key 住 llm_providers.py，StrataProvider 内部解析，key_source 落报告）。
 
 门禁口径：只认 torch.cuda.mem_get_info（与引擎 probe_vram 实时显存账同源）。
   nvidia-smi 在 Windows 上虚高（本机实测：nvidia-smi 报 1369 MiB free，引擎 /engine/health 报 21767 MiB free），
@@ -61,8 +89,10 @@
     要测 LoRA 开销就开两条独立进程各测一次：`--keep-down` 连着跑 A（带 LoRA）与 B（不带），最后一轮恢复。
   - 弹性窗口会把 expert cache 压到 1 GiB 级并把 Strata 的常驻留在卡上（实测 13068 -> 1024 MiB；窗口期间
     nvidia-smi 只报 14032 MiB free，全卸载窗口报 22311 MiB free）。这是性能档的负担，不算功能验证档的门禁，
-    性能数字只在 --perf 窗口里取。本引擎实测对 POST /v1/vram 返回 400（引擎不认弹性：this engine cannot
-    resize its VRAM use），所以 auto 默认全卸载，弹性只显式要；弹性恢复仍按响应 body 验证。
+    性能数字只在 --perf 窗口里取。POST /v1/vram 回 400 = 引擎未带 --vram-elastic 启动（opt-in 启动
+    参数，不是能力极限）；实测 2026-12-16 带弹性：200 ok，缩 2.08s / 收回 2.57s，nvidia-smi used
+    23211→12524→23419（NVML 整卡口径；WDDM 下跨进程 torch cudaMemGetInfo 会低报释放，见
+    llm_providers.py 文档串）。auto 仍默认全卸载；弹性恢复仍按响应 body 验证。
   - 恢复代价实测：弹性收回 5.1 s；全卸载 `/load` 0.01 s 就回 `loaded` 是**假快** —— expert cache 填回要
     145 s（`reports/gpu_window_restore.json`：cache 6548 -> 12960 MiB，`restore_seconds=145.01`，
     `vram_free_mib_after=2116`）。
@@ -73,26 +103,34 @@
       标注 cache_gate=unavailable（不静默通过，但不因此硬失败）。
 """
 import json
-import os
 import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
+
+from llm_providers import (  # sibling harness module; scripts/ is R8-exempt
+    CODE_RESERVE_INSUFFICIENT_FELL_BACK,
+    CODE_RESERVE_UNSUPPORTED_FELL_BACK,
+    DEFAULT_LMSTUDIO,
+    DEFAULT_OLLAMA,
+    DEFAULT_STRATA,
+    PROVIDERS,
+    ProviderError,
+    http_json,
+    resolve_provider,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "reports" / "gpu_window.json"
 MONITOR_PAGE = "http://127.0.0.1:8080/#monitor"
-DEFAULT_STRATA = "http://127.0.0.1:8080"
 DEFAULT_ENGINE = "http://127.0.0.1:8765"
-LAUNCH_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "Strata" / "launch"
 MODES = ("auto", "elastic", "unload", "off")
 FLAGS = ("keep-down", "perf", "allow-dirty", "engine-session-unload", "dry-run", "hold-down")
 INTS = ("reserve-mib", "min-free-mib", "window-timeout-s", "restore-timeout-s", "poll-s",
         "settle-ram-gb", "min-free-ram-gb", "dirty-above-mib")
-STRINGS = ("mode", "strata", "engine", "api-key", "report")
+STRINGS = ("mode", "strata", "engine", "api-key", "report",
+           "provider", "lmstudio", "ollama")
 LISTS = ("cmd",)
 
 
@@ -103,6 +141,7 @@ def die(msg):
 
 def parse_args(argv):
     opts = {"mode": "auto", "strata": DEFAULT_STRATA, "engine": DEFAULT_ENGINE, "api_key": "",
+            "provider": "auto", "lmstudio": DEFAULT_LMSTUDIO, "ollama": DEFAULT_OLLAMA,
             "reserve_mib": 20000, "min_free_mib": 18000, "poll_s": 2.0, "window_timeout_s": 180.0,
             "restore_timeout_s": 300.0, "keep_down": False, "perf": False, "allow_dirty": False,
             "engine_session_unload": False, "dry_run": False, "report": str(REPORT),
@@ -129,6 +168,8 @@ def parse_args(argv):
             die(f"unknown window arg: --{k}")
     if opts["mode"] not in MODES:
         die(f"--mode accepts only {MODES}")
+    if opts["provider"] not in PROVIDERS:
+        die(f"--provider accepts only {list(PROVIDERS)}")
     if opts["perf"] and opts["mode"] == "elastic":
         die("--perf cannot combine with --mode=elastic: elasticity pollutes perf measurement (drop --perf if you need elasticity)")
     if opts["perf"]:
@@ -136,53 +177,6 @@ def parse_args(argv):
     if not task and not opts["dry_run"]:
         die("task command required after `--` (omittable with --dry-run)")
     return opts, task
-
-
-def http_json(base, path, key, body=None, timeout=30):
-    """本地控制口的 JSON 读写：body=None 走 GET，dict 走 POST。故意不发 Origin 头（见模块 docstring）。"""
-    req = urllib.request.Request(base + path, method="POST" if body is not None else "GET")
-    if body is not None:
-        req.data = json.dumps(body).encode("utf-8")
-        req.add_header("Content-Type", "application/json")
-    if key:
-        req.add_header("Authorization", "Bearer " + key)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read().decode("utf-8", "replace")
-            return r.status, (json.loads(raw) if raw.strip() else {}), {}
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", "replace")
-        try:
-            parsed = json.loads(raw)
-        except ValueError:
-            parsed = {"raw": raw[:300]}
-        return e.code, parsed, {k.lower(): v for k, v in e.headers.items()}
-    except OSError as e:
-        return 0, {"error": {"message": f"{type(e).__name__}: {e}"}}, {}
-
-
-def find_api_key(cli_key, base):
-    """key 优先级：命令行 > env STRATA_API_KEY > Strata\\launch\\*.json 里 port 匹配的 api_key。"""
-    if cli_key:
-        return cli_key, "cli"
-    env = os.environ.get("STRATA_API_KEY")
-    if env:
-        return env, "env"
-    if not LAUNCH_DIR.is_dir():
-        return "", "none"
-    port = base.rsplit(":", 1)[-1].split("/")[0]
-    hits = []
-    for p in sorted(LAUNCH_DIR.glob("*.json")):
-        try:
-            cfg = json.loads(p.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(cfg, dict) or str(cfg.get("port", "")) != port:
-            continue
-        v = cfg.get("api_key")
-        if isinstance(v, str) and v.startswith("sk-"):
-            hits.append(v)
-    return (hits[0], "launch-json") if hits else ("", "none")
 
 
 def free_vram_mib():
@@ -286,12 +280,12 @@ def nvidia_smi_used_mib():
 class HoldDown:
     """按住 LLM 不许自己回卡：本机实测 `POST /unload` 之后 ~10 s 起 Strata 自己重新加载，
     50 s 内吃回 72.79 GB WorkingSet / 19 GB 显存（`reports/perf/_unload_ram.log`）。
-    窗口期间只要它回来，腿就跑在脏环境里 —— 这里轮询 /metrics，看到它开始加载/显存被吃回就再卸一次。"""
+    窗口期间只要它回来，腿就跑在脏环境里 —— 这里轮询 provider 适配器的 watch()
+    （Strata = /metrics 的 live.state + engine.vram_free_mib；Ollama = /api/ps；
+    LM Studio = lms ps），看到它开始加载 / 显存被吃回 / 模型回到卡上就再卸一次。"""
 
-    BUSY_STATES = ("reading", "generating", "queued", "loading", "starting")
-
-    def __init__(self, base, key, min_free_mib, poll_s=2.0):
-        self.base, self.key = base, key
+    def __init__(self, adapter, min_free_mib, poll_s=2.0):
+        self.adapter = adapter
         self.min_free_mib = min_free_mib
         self.poll_s = poll_s
         self._stop = threading.Event()
@@ -300,21 +294,30 @@ class HoldDown:
 
     def _loop(self):
         while not self._stop.is_set():
-            _code, st, _ = http_json(self.base, "/metrics", self.key, timeout=15)
-            eng = st.get("engine") or {}
-            live = st.get("live") or {}
-            free = eng.get("vram_free_mib")
-            state = live.get("state")
-            needs = (free is not None and free < self.min_free_mib) or state in self.BUSY_STATES
+            try:
+                w = self.adapter.watch()
+            except Exception as e:  # noqa: BLE001 - 取证口：watch 失败不拖垮窗口，下一轮再试
+                w = {}
+                err = f"{type(e).__name__}: {e}"
+            else:
+                err = None
+            state = w.get("state")
+            free = w.get("vram_free_mib")
+            needs = ((free is not None and free < self.min_free_mib)
+                     or w.get("busy") or w.get("on_card"))
+            if err:
+                needs = True          # 看不到 = 当脏处理（宁多卸一次，不放腿进脏环境）
             if needs:
                 t0 = time.perf_counter()
-                code2, out2, _ = http_json(self.base, "/unload?wait=5", self.key, {}, timeout=90)
+                res = self.adapter.unload(wait_s=5, timeout=90)
+                body = res.get("body") or {}
+                detail = res["status"] or body.get("error")
                 self.events.append({"t": time.strftime("%H:%M:%S"), "state": state,
-                                    "vram_free_mib": free, "unload_status": code2,
-                                    "unload_body": out2.get("status") or out2.get("error"),
+                                    "vram_free_mib": free, "unload_status": res["code"],
+                                    "unload_body": detail, "error": err,
                                     "seconds": round(time.perf_counter() - t0, 2)})
                 print(f"[window] hold-down: state={state} vram_free={free}MiB -> re-unload "
-                      f"{code2} {out2.get('status') or out2.get('error')}", flush=True)
+                      f"{res['code']} {detail}" + (f" (watch err {err})" if err else ""), flush=True)
             self._stop.wait(self.poll_s)
 
     def start(self):
@@ -387,65 +390,110 @@ def main():
         except (AttributeError, ValueError):
             pass
     opts, task = parse_args(sys.argv[1:])
-    key, key_src = find_api_key(opts["api_key"], opts["strata"])
+    bases = {"strata": opts["strata"], "lmstudio": opts["lmstudio"], "ollama": opts["ollama"]}
+    try:
+        adapter = resolve_provider(opts["provider"], bases=bases, api_key=opts["api_key"])
+    except ProviderError as e:
+        die(f"{e.code}: {e}")
     rep = {"generated": time.strftime("%Y-%m-%d %H:%M:%S"), "task": task, "mode_asked": opts["mode"],
-           "perf": opts["perf"], "strata": opts["strata"], "key_source": key_src,
+           "perf": opts["perf"], "provider": opts["provider"], "strata": opts["strata"],
+           "lmstudio": opts["lmstudio"], "ollama": opts["ollama"], "key_source": "n/a",
            "reserve_mib": opts["reserve_mib"], "min_free_mib": opts["min_free_mib"],
            "keep_down": opts["keep_down"], "dry_run": opts["dry_run"], "report": opts["report"]}
-
-    code, st, _ = http_json(opts["strata"], "/metrics", key)
-    if code == 401:
-        die(f"Strata auth failed (key source {key_src}): pass --api-key= or set env STRATA_API_KEY")
-    if code != 200:
-        die(f"GET /metrics -> {code} {st.get('error', st)}")
-    eng, live = st.get("engine", {}), st.get("live", {})
-    rep["strata_state_before"] = live.get("state")
-    rep["strata_vram_free_mib_before"] = eng.get("vram_free_mib")
-    rep["strata_expert_cache_mib_before"] = eng.get("expert_cache_mib")
-    rep["strata_vram_elastic"] = eng.get("vram_elastic")
-    # auto 默认 = 全卸载（LLM 卸载，干净卡）。新 schema 的 /metrics 不再带 vram_elastic，弹性是否可用以
-    # POST /v1/vram 的真实返回为准（失败即 die，见开窗段）。
     mode = opts["mode"]
-    if mode == "auto":
-        mode = "unload"
-    rep["mode_used"] = mode
-    print(f"[window] mode={mode} (asked={opts['mode']}) state={live.get('state')} "
-          f"strata_free={eng.get('vram_free_mib')}MiB expert_cache={eng.get('expert_cache_mib')}MiB "
-          f"key={key_src}", flush=True)
 
-    if opts["dry_run"]:
-        print(f"[window] DRY RUN -> {json.dumps(rep, ensure_ascii=False)}", flush=True)
-        return 0
+    if adapter is None:
+        # --provider=none：没有 LLM 要协调。窗口门禁/监视照跑；不卸、不恢复。
+        rep["provider_resolved"] = "none"
+        if mode != "off":
+            rep["mode_note"] = f"provider=none forces mode=off (asked={mode})"
+            print(f"[window] provider=none: no LLM to coordinate, mode forced to off (asked={mode})", flush=True)
+            mode = "off"
+        rep["mode_used"] = mode
+        if opts["dry_run"]:
+            print(f"[window] DRY RUN -> {json.dumps(rep, ensure_ascii=False)}", flush=True)
+            return 0
+    else:
+        rep["provider_resolved"] = adapter.name
+        rep["provider_base"] = adapter.base
+        p = adapter.probe()
+        if p.get("auth_failed"):
+            die(f"Strata auth failed (key source {adapter.key_source}): pass --api-key= or set env STRATA_API_KEY")
+        if p["code"] != 200:
+            die(f"GET /metrics -> {p['code']} {p['error'] or p['state']}")
+        st = p["state"] or {}
+        rep["state_before"] = st
+        if adapter.name == "strata":
+            rep["key_source"] = adapter.key_source
+            rep["strata_state_before"] = st.get("state")
+            rep["strata_vram_free_mib_before"] = st.get("vram_free_mib")
+            rep["strata_expert_cache_mib_before"] = st.get("expert_cache_mib")
+            rep["strata_vram_elastic"] = st.get("vram_elastic")
+        # 能力探测（承重设计）：逐 provider 探测、绝不假设。Strata 弹性是 opt-in 启动参数：
+        # 引擎未带 --vram-elastic 启动 -> /v1/vram 400 -> reserve "unsupported" -> elastic 显式
+        # 回落卸载（落码）。带弹性启动的同一引擎回 200 -> 探测自动标 supported，零改码
+        # （实测 2026-12-16；tests/test_llm_providers.py 钉住该性质）。
+        rep["capabilities"] = adapter.capabilities()
+        print(f"[window] provider={adapter.name} capabilities={json.dumps(rep['capabilities'], ensure_ascii=False)}", flush=True)
+        # auto 默认 = 全卸载（LLM 卸载，干净卡）。弹性是否可用以 POST /v1/vram 的真实返回为准
+        # （unsupported/insufficient -> 显式回落 unload，见开窗段；不静默不硬失败）。
+        if mode == "auto":
+            mode = "unload"
+        rep["mode_used"] = mode
+        print(f"[window] mode={mode} (asked={opts['mode']}) provider={adapter.name} "
+              f"state={st.get('state', st.get('loaded'))} "
+              f"strata_free={st.get('vram_free_mib')}MiB expert_cache={st.get('expert_cache_mib')}MiB "
+              f"key={rep['key_source']}", flush=True)
+
+        if opts["dry_run"]:
+            print(f"[window] DRY RUN -> {json.dumps(rep, ensure_ascii=False)}", flush=True)
+            return 0
 
     free0 = free_vram_mib()
     rep["free_mib_before"] = free0
     rep["nvidia_smi_free_mib_before"] = nvidia_smi_free_mib()
     rc, opened = 0, False
     try:
-        if mode == "elastic":
-            code, out, _ = http_json(opts["strata"], "/v1/vram", key,
-                                     {"reserve_mib": int(opts["reserve_mib"]), "device": None}, timeout=330)
-            rep["reserve_call"] = {"status": code, "body": out}
-            if code != 200:
-                die(f"POST /v1/vram -> {code} {out.get('error', out)} (engine does not support elasticity: use explicit --mode=unload for full unload)")
-            rep["want_cache_mib"] = out.get("expert_cache_full_mib")
-            rep["vram_free_after_reserve"] = out.get("vram_free_mib")
-            print(f"[window] reserve -> {out.get('vram_free_mib')}MiB free, expert cache "
-                  f"{out.get('expert_cache_mib')}/{out.get('expert_cache_full_mib')}MiB", flush=True)
-        elif mode == "unload":
+        if mode == "elastic" and adapter is not None:
+            res = adapter.reserve(int(opts["reserve_mib"]))
+            rep["reserve_call"] = {"status": res["code"], "body": res["body"], "result": res["status"]}
+            if res["ok"]:
+                rep["want_cache_mib"] = res["body"].get("expert_cache_full_mib")
+                rep["vram_free_after_reserve"] = res["body"].get("vram_free_mib")
+                print(f"[window] reserve -> {res['body'].get('vram_free_mib')}MiB free, expert cache "
+                      f"{res['body'].get('expert_cache_mib')}/{res['body'].get('expert_cache_full_mib')}MiB", flush=True)
+            elif res["status"] == "unsupported":
+                # 显式回落（不 die、不静默）：引擎的 VRAM 命令拒绝（实测 400 = 未带
+                # --vram-elastic 启动；opt-in 启动参数，不是能力极限）。
+                rep["reserve_fell_back"] = CODE_RESERVE_UNSUPPORTED_FELL_BACK
+                mode = "unload"
+                rep["mode_used"] = mode
+                print(f"[window] {CODE_RESERVE_UNSUPPORTED_FELL_BACK}: engine's VRAM command refused "
+                      f"({res['code']} {res['body'].get('error', res['body'])}); falling back to full unload", flush=True)
+            elif res["status"] == "insufficient":
+                # 显式回落：引擎地板给出的空闲低于所请求的 reserve。
+                rep["reserve_fell_back"] = CODE_RESERVE_INSUFFICIENT_FELL_BACK
+                mode = "unload"
+                rep["mode_used"] = mode
+                print(f"[window] {CODE_RESERVE_INSUFFICIENT_FELL_BACK}: engine floor left "
+                      f"{res['body'].get('vram_free_mib')}MiB < {int(opts['reserve_mib'])}MiB; "
+                      f"falling back to full unload", flush=True)
+            else:
+                die(f"reserve -> {res['status']} {res['code']} {res['body'].get('error', res['body'])}")
+        if mode == "unload" and adapter is not None:
             deadline = time.time() + opts["window_timeout_s"]
             while True:
-                code, out, _ = http_json(opts["strata"], "/unload?wait=30", key, {}, timeout=120)
-                rep["unload_call"] = {"status": code, "body": out}
-                if code == 200 and out.get("status") in ("unloaded", "not loaded", "unsupported"):
+                res = adapter.unload(wait_s=30, timeout=120)
+                rep["unload_call"] = {"status": res["code"], "body": res["body"]}
+                if res["ok"]:
                     break
-                if code == 409 or out.get("status") == "busy":
+                if res["code"] == 409 or res["status"] == "busy":
                     if time.time() > deadline:
-                        die(f"Strata persistently busy (409 busy), cannot open window: {out}")
+                        die(f"{adapter.name} persistently busy (409 busy), cannot open window: {res['body']}")
                     print("[window] /unload busy, retry after next poll", flush=True)
                     time.sleep(opts["poll_s"])
                     continue
-                die(f"POST /unload -> {code} {out.get('error', out)}")
+                die(f"POST /unload -> {res['code']} {res['body'].get('error', res['body'])}")
 
         # 开窗判据：torch 的空闲显存必须到 min_free_mib（显存给回要时间，轮询到超时）
         deadline = time.time() + opts["window_timeout_s"]
@@ -509,9 +557,13 @@ def main():
         watch.start()
         hold = None
         if opts["hold_down"]:
-            hold = HoldDown(opts["strata"], key, int(opts["min_free_mib"]), opts["poll_s"])
-            hold.start()
-            print("[window] hold-down mode on: re-unload whenever Strata tries to return to the card during the window", flush=True)
+            if adapter is None:
+                rep["hold_down"] = {"skipped": "provider=none: no LLM to hold down"}
+                print("[window] hold-down skipped (provider=none)", flush=True)
+            else:
+                hold = HoldDown(adapter, int(opts["min_free_mib"]), opts["poll_s"])
+                hold.start()
+                print(f"[window] hold-down mode on: re-unload whenever {adapter.name} tries to return to the card during the window", flush=True)
         cmds = [task] + [c for c in opts["cmds"] if c.strip()]
         rcs = []
         t0 = time.perf_counter()
@@ -551,31 +603,49 @@ def main():
         # 恢复前后的 host 内存对比：证明「restore 把 LLM 的 host 内存拉回多少」（实测 ~55 GB）。
         rep["ram_after_task"] = ram_status_gb()
         rep["top_ws_after_task"] = top_ws_procs()
-        if opts["keep_down"] or not opened:
+        if adapter is None or opts["keep_down"] or not opened:
             rep["restore"] = "skipped"
-            print(f"[window] restore skipped (keep_down={opts['keep_down']}, opened={opened})", flush=True)
+            reason = (f"provider=none, keep_down={opts['keep_down']}, opened={opened}" if adapter is None
+                      else f"keep_down={opts['keep_down']}, opened={opened}")
+            print(f"[window] restore skipped ({reason})", flush=True)
         else:
             t1 = time.perf_counter()
             # mode=off 没有卸载动作要恢复：ok 必须从 True 起（旧代码从 False 起，收尾会误报「恢复失败」并 rc=3），
             # 且 rep["restore"] 必须落一个值（旧代码不落，收尾打印 rep["restore"] 直接 KeyError、report 写不出去）。
             ok = True
-            want = rep.get("want_cache_mib") or rep["strata_expert_cache_mib_before"] or 0
             if mode == "elastic":
-                code, out, _ = http_json(opts["strata"], "/v1/vram", key, {"reserve_mib": None}, timeout=330)
-                cache = out.get("expert_cache_mib")
+                res = adapter.reserve_release()
+                body = res["body"]
+                cache = body.get("expert_cache_mib")
+                # want = 恢复后应有的 expert cache 基线。只在 reserve 真的应用过（result=ok）时
+                # 才拿窗口前基线兜底；deferred（开窗时模型未载，预留顺延）没有缓存要填回 -> 不设门禁。
+                reserve_result = (rep.get("reserve_call") or {}).get("result")
+                if reserve_result == "ok":
+                    want = rep.get("want_cache_mib") or rep.get("strata_expert_cache_mib_before") or 0
+                else:
+                    want = rep.get("want_cache_mib") or 0
                 if want:
                     filled = (cache or 0) >= 0.6 * want
                     cache_gate = "ok" if filled else "below-60%"
                 else:
                     filled, cache_gate = None, "unavailable"
-                ok = code == 200 and out.get("status") == "ok" and (not want or bool(filled))
-                rep["restore"] = {"mode": "elastic", "status": code, "body": out,
-                                 "expert_cache_mib_after": cache,
-                                 "vram_free_mib_after": out.get("vram_free_mib"),
-                                 "cache_refilled": bool(filled), "cache_gate": cache_gate}
+                # "not loaded" 也算恢复成功：预留已交还（装载时生效），模型会在下次会话自动载回
+                # （新语义下 elastic 可能在模型未载时开窗 = deferred；旧代码只认 "ok"，见 plan P1.4）。
+                ok = res["status"] in ("ok", "not loaded") and (not want or bool(filled))
+                rep["restore"] = {"mode": "elastic", "status": res["code"], "body": body,
+                                  "expert_cache_mib_after": cache,
+                                  "vram_free_mib_after": body.get("vram_free_mib"),
+                                  "cache_refilled": bool(filled), "cache_gate": cache_gate}
             elif mode == "unload":
-                rep["restore"] = {"mode": "unload",
-                                  "skipped": "no proactive load: Strata auto-loads on session"}
+                if adapter.load_proactive:
+                    res = adapter.load()
+                    ok = res["ok"]
+                    rep["restore"] = {"mode": "unload",
+                                      "load": {"status": res["code"], "ok": res["ok"],
+                                               "body": res["body"], "note": res.get("note", "")}}
+                else:
+                    rep["restore"] = {"mode": "unload",
+                                      "skipped": f"no proactive load: {adapter.auto_load_note}"}
             else:
                 rep["restore"] = {"mode": mode, "skipped": "no restore step for this mode"}
             rep["restore_seconds"] = round(time.perf_counter() - t1, 2)

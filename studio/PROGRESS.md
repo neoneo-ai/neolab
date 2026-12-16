@@ -3,6 +3,47 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-16 · LLM 显存窗口落产品层（studio/host）+ 弹性实测更正 harness 口径
+
+- **背景**：harness 侧弹性实测（2026-12-16，engine 0.1.79 带 `--vram-elastic` 启动）坐实：
+  Strata 弹性是 **opt-in 启动参数**（`--vram-elastic` / 配置 `vram_elastic: true`），不是引擎极限 ——
+  缩 2.08s（cache 12420→1536 MiB、slots 6235→772、NVML 整卡 used −10.7 GiB 且窗口期稳定）、
+  收回 2.57s；全卸载/载回对照 32.4s（约 7×快）。WDDM 记账更正：跨进程 torch
+  `cudaMemGetInfo` 低报释放（+1.5 GiB vs NVML −10.7 GiB；Strata expert_cache.cpp:43-49 自述，
+  `STRATA_VRAM_FREE=device` 可改读 NVML）。此前「引擎不会缩放 / 只还 ~1.4 GiB」的说法作废。
+- **做了什么**：
+  - harness 口径更正（engine 侧）：`llm_providers.py` / `gpu_window.py` 文档串与注释、
+    `engine_api.md`、`reports/llm_providers/evaluation.md`（新增 D 节：弹性实测表 + WDDM 记账 +
+    状态变更记账）、`reports/index.md`；`test_llm_providers.py` 的 mock 文案换成真实引擎 400 消息。
+  - 产品层缝（新 `studio/host/src/core/llm_window.ts`）：三家适配器（Strata REST 控制口 /
+    LM Studio lms CLI / Ollama stop CLI）+ detect/resolve（auto 歧义、不可用、鉴权失败全是显式码）
+    + `LlmWindowManager`（在飞计数：并发作业共用一窗、终态 `noteSnapshots` 驱动恢复、归零才恢复；
+    elastic 恢复门 cache ≥60% 同 harness P1.4；显式回落码落窗口记录；恢复失败也落明账不静默）。
+  - 接线（`engine_proxy.ts`）：设置 `llm_window`（off/auto/elastic/unload，热生效，`settings.ts`
+    白名单 + 校验 + 读侧坏值落回 off）非 off 时，image/video generate 提交前开窗口；显式失败折
+    409 信封上屏；submit 拿到作业 id 后 `track()` 绑窗；jobs 轮询 / jobs/{id} / SSE final 三路
+    共用 `noteSnapshots` 进账；转发失败拿不到 id 就 `release()` 手动收账，不留窗悬空。
+  - 接线（`providers.ts`，生成三条腿全覆盖）：inhouse 腿（forwardInhouseVideo 绕开 engine_proxy
+    的 forward，单独接）同口径开窗口 + `settleSubmitOutcome` 收账；外部腿（tela / comfyui）在闸
+    拿到手之后、提交之前开窗，开窗显式失败放闸折 409，提交失败 `release()` 收账，成功 `track()`
+    绑窗；终态收口全部进账：settleExternal（轮询 + 巡检共用，completed 映到 succeeded 再进 ——
+    管理器只认引擎词表）、取消口（cancelled）、not-found 与连败 6 发收口（failed）。
+    管理器升为机器级共享一枚（`llmWindow.sharedManager` + `openWindowForSubmit` /
+    `settleSubmitOutcome` 两个生成路由共用helper）：一张卡一个 LLM，在飞计数必须全局一本账
+    （两份实例 = A 还在跑、B 收账把 LLM 载回来，B 的恢复踩 A 的窗口期）。
+  - `llm.ts`：`requiresApiKey` 认档里显式 `requires_api_key: true`（Strata 本机但鉴权，实测无
+    key 回 401 —— 旧「本机不要密钥」启发式会把密钥永久挡在门外）。
+- **判据**：host `npm test` **432** 全绿（llm_window 新 28 + settings 新 1 + requiresApiKey
+  钉 + providers 计数 8→9 + 三条腿接线新 4：外部失败收账 / inhouse 死引擎收账 /
+  settleExternal 词表映射 / engine 生成腿开窗口收账）；host `tsc --noEmit` 零错；
+  引擎 fast lane **1079** 全绿。
+- **产物**：`studio/host/src/core/llm_window.ts`（sharedManager + helpers）、
+  `studio/host/tests/llm_window.test.ts`、`settings.ts` / `engine_proxy.ts` / `providers.ts` /
+  `llm.ts`（改）、engine 侧措辞更正五文件 + evaluation.md D 节。
+- **下一步**：设置页 llm_window 档位（web settings.ts + i18n-en 字典 + m9d 覆盖）；真机开窗口
+  验证（llm_window=auto + 真实 generate + Strata 卸/载回，或进 parity/smoke 台架）；agent 工具缝
+  （agent_tools 的 gen/job）接线另议。
+---
 ## 2026-12-15 · 修：续接 chip 不摆记录 id + chip 不再被拉成大药丸
 
 - **背景**（用户截图指正）：出片页「续接自」chip 摆记录 id 前缀（`91d00c8fbc1059d3…`）——

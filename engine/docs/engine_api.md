@@ -644,6 +644,36 @@ python scripts/harness/gpu_window.py --dry-run -- python scripts/harness/lokr_gp
 - 恢复在 `finally` 里做（任务失败也要把 LLM 载回去），恢复失败 = 非零退出 + 打印监控页链接；
   全过程落 `reports/gpu_window.json`（前后空闲 MiB、归还 MiB、实际模式与是否降级、任务退出码）。
 
+### provider 泛化（`--provider=strata|lmstudio|ollama|auto|none`，默认 `auto`）
+
+LLM 侧不再硬编码 Strata：窗口逻辑经 `scripts/harness/llm_providers.py` 的适配器契约
+（`probe/unload/load/reserve/reserve_release/capabilities/watch`）协调任一本地 LLM。provider 名
+只住 harness 层（R8 豁免 `scripts/`），引擎核心不见 provider 名。
+
+- `auto`：探已知口（strata:8080 / lmstudio:1234 / ollama:11434）取响应的一个；多个同时响 =
+  显式拒（`provider_ambiguous`，要 `--provider` 点名，不静默选）；全不应 = `provider_unavailable`。
+  LM Studio 只按 :1234 探测（app 在跑但 server 没起不算 auto 候选，避免与 Strata 歧义）；
+  点名 `--provider=lmstudio` 时经 `lms` CLI 协调（app-only 也可用）。
+- `none`：不协调任何 LLM，mode 强制 `off`（落 `mode_note`），窗口门禁/监视照跑。
+- **能力探测是承重设计**：`reserve()` 逐 provider 探测、绝不假设。Strata 弹性是 **opt-in 启动
+  参数**（`--vram-elastic` / 配置 `vram_elastic: true`），不是引擎极限：引擎未带弹性启动时
+  `POST /v1/vram` 回 400（"VRAM needs an engine started with --vram-elastic"）→
+  `reserve=unsupported`；带弹性启动的同一引擎回 200 ok（实测 2026-12-16，缩 2.08 s /
+  收回 2.57 s，NVML 整卡 used −10.7 GiB，见 `reports/llm_providers/evaluation.md` D 节）→
+  探测自动标 `supported`、同一套代码走弹性全程，两个方向都**零改码**
+  （`tests/test_llm_providers.py` 钉住该性质）。LM Studio / Ollama 无运行期 VRAM 缩放 → 恒
+  `unsupported`。
+- **显式回落，不 die 不静默**（P1.4）：`--mode=elastic` 在不支持弹性的引擎上回落全卸载，落码
+  `reserve_unsupported_fell_back`；引擎地板低于所请求 reserve 时落 `reserve_insufficient_fell_back`
+  并回落。两者都进报告（`reserve_fell_back` / `mode_used`）与 stderr。
+- 控制面（2026-12-15 实测）：Strata REST :8080（Bearer key，`/metrics /unload /load /v1/vram`）；
+  LM Studio REST :1234 只推理，控制面 = `lms` CLI（`load/unload/ps`）；Ollama REST :11434
+  （`/api/tags /api/ps`）+ `ollama stop` CLI（无 REST 卸载口，请求自动载回）。
+- 启动期 VRAM 上限是另一条杠杆（`strata launch --set vram_reserve_mib=N`，引擎在 sizing 前扣减）：
+  实测 256K 上下文下兑现（12 GiB 预留 → 引擎留 12407 MiB，146 tok/s；16 GiB → cache 地板 344 MiB，
+  68 tok/s；16 GiB + `--mtp off` → 8.4 GiB 占用、引擎留 16513 MiB，67 tok/s），1M 上下文下被运行期
+  分配顶穿（证据 `reports/llm_providers/`）。运行期 `/v1/vram` 与该启动期上限不同源。
+
 ## 作业快照
 
 `id, request, status, stage, step, steps, family, created, started, finished, artifacts, metrics, code, error`
