@@ -10,7 +10,11 @@ node_modules/
 engine/reports/engine/*.json
 engine/reports/engine/*.jsonl
 engine/reports/engine/*.mp4
+engine/reports/engine/*.png
 engine/reports/engine/*.pt
+# 仓库根 reports/ 是「在根目录起进程」时的运行时落点（家族签名缓存 + prompt 嵌入缓存），
+# 不是 engine/reports/ 那套归档；与 DEFAULT_OUT_ROOT 同性质，不入库。
+/reports/
 # 性能/测试结果产物不入库（h3 attn A/B 等逐发落点）
 engine/reports/perf/
 # continuation 记录 store 默认落点（运行时缓存，NEO_CONTINUATION_ROOT 可换走）
