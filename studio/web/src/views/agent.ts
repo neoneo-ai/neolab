@@ -10,7 +10,7 @@
  * 纯逻辑（状态标签 / 步骤行 / 历史行）在 lib/agent-view.ts —— 判据钉在那儿。
  */
 import {
-  agent, artifactUrl, EngineError, openAgentRunEvents,
+  agent, artifactUrl, engine, EngineError, openAgentRunEvents, studio,
   type AgentLogEntry, type AgentRun, type AgentSession, type AgentStep,
 } from "../engine";
 import { clear, el, errorBox, toast } from "../ui";
@@ -60,7 +60,67 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   cancelBtn.addEventListener("click", () => void cancelRun());
   runBar.append(startBtn, cancelBtn);
   const composer = el("div", { class: "ns-agent-composer" }, [goalBox, runBar]);
-  main.append(stream, composer);
+  /** 空态面板：无会话无运行时给引导 + 候选目标 + 当前读数（引擎 / LLM / 窗口档）。 */
+  const emptyState = el("div", { class: "ns-agent-empty-state", attrs: { hidden: "" } });
+  main.append(emptyState, stream, composer);
+
+  const EMPTY_GOALS = [
+    t("用 moss 生成一张古装美女图"),
+    t("生成一段5秒的480P飞吻的视频"),
+    t("用 z_image 生成一张赛博朋克雨夜街景图"),
+  ];
+
+  function syncEmptyState(): void {
+    const idle = currentRun === null && stream.childElementCount === 0;
+    emptyState.hidden = !idle;
+  }
+
+  function buildEmptyState(): void {
+    clear(emptyState);
+    emptyState.appendChild(el("div", { class: "ns-agent-empty-title", text: t("Agent 循环") }));
+    emptyState.appendChild(el("div", {
+      class: "ns-agent-empty-sub",
+      text: t("目标驱动自主循环：LLM 规划 · 引擎出图出片 · 看结果迭代"),
+    }));
+    const chips = el("div", { class: "ns-agent-empty-chips" });
+    for (const goal of EMPTY_GOALS) {
+      const chip = el("button", { class: "ns-agent-empty-chip", attrs: { type: "button" }, text: goal });
+      chip.addEventListener("click", () => { goalBox.value = goal; goalBox.focus(); });
+      chips.appendChild(chip);
+    }
+    emptyState.appendChild(chips);
+    const status = el("div", { class: "ns-agent-empty-status" });
+    emptyState.appendChild(status);
+    void loadEmptyStatus(status);
+  }
+
+  /** 空态读数行：引擎 / LLM / 窗口档 —— 读不到哪条就哪条明说不装。 */
+  async function loadEmptyStatus(status: HTMLElement): Promise<void> {
+    const parts: string[] = [];
+    try {
+      const health = await engine.health();
+      const vram = Number(health.vram_free_mib ?? 0);
+      parts.push(`${t("引擎")}: ${health.ok ? t("就绪") : t("未就绪")}`
+        + `${health.device ? ` · ${String(health.device)}` : ""}`
+        + `${vram > 0 ? ` · VRAM free ${Math.round(vram / 1024)} GiB` : ""}`);
+    } catch {
+      parts.push(`${t("引擎")}: ${t("读不到")}`);
+    }
+    try {
+      const cfg = await studio.llmConfig();
+      parts.push(`${t("LLM")}: ${String(cfg.model ?? "").trim() || t("未配置")}`
+        + `${cfg.api_key_set ? "" : ` · ${t("密钥未设")}`}`);
+    } catch {
+      parts.push(`${t("LLM")}: ${t("读不到")}`);
+    }
+    try {
+      const settings = await engine.settings();
+      parts.push(`${t("窗口")}: ${String(settings.llm_window ?? "")}`);
+    } catch {
+      /* 读不到不加行 —— 空态不堆错误噪音 */
+    }
+    status.textContent = parts.join(" · ");
+  }
 
   /* ---------- 侧栏 ---------- */
   function renderSessions(): void {
@@ -118,6 +178,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       stopStream = null;
       clear(stream);
       clearLive();
+      syncEmptyState();
       await refreshSessions(false);
       setStatus(t("空闲"));
     } catch (exc) {
@@ -258,6 +319,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         stream.appendChild(liveEl);
       }
       if (liveBody) liveBody.innerHTML = mdToHtml(liveText);
+      syncEmptyState();
       stream.scrollTop = stream.scrollHeight;
       return;
     }
@@ -267,7 +329,10 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     liveText = "";
     if (prior) prior.remove();
     if (step.kind === "llm") {
-      stream.appendChild(decisionCard(step.text));
+      // 决策位只铺散文形态：工具形态由合并小盒承载（调用 + 结果同一盒），
+      // 收尾形态由完成卡承载 —— 同一段内容不双显。
+      const formatted = formatDecision(step.text);
+      if (formatted === null) stream.appendChild(decisionCard(step.text));
     } else if (step.kind === "tool_result") {
       pushToolUnit("result", step.text);
     } else if (step.kind === "tool_call") {
@@ -276,6 +341,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       stream.appendChild(card(stepLabelOf(step), clip(step.text),
         el("span", { text: step.text }), true));
     }
+    syncEmptyState();
     stream.scrollTop = stream.scrollHeight;
   }
 
@@ -335,6 +401,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       stream.appendChild(errorBox(run.code || "unknown", run.message));
     }
     renderArtifacts(run);
+    syncEmptyState();
     void refreshSessions(true);
   }
 
@@ -358,16 +425,17 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
    *  由 pushToolUnit 合并进同一盒（返回 null，调用方不另铺）。 */
   function transcriptLine(entry: AgentLogEntry): HTMLElement | null {
     if (entry.kind === "tool_result") return null;
-    if (entry.kind === "action") {
-      const formatted = formatDecision(entry.text);
-      if (formatted !== null && !formatted.md) return null;
-      return decisionCard(entry.text);
+    if (entry.kind === "action") return decisionCard(entry.text);
+    // 目标位：头部只挂标签 —— 正文本就全显，摘要再摆一遍是重复。
+    if (entry.kind === "goal") {
+      return card(historyLabelOf(entry), "", el("span", { text: entry.text }), true);
     }
     return card(historyLabelOf(entry), clip(entry.text), el("span", { text: entry.text }), true);
   }
 
-  /** 对话日志位铺进转录流：工具调用 / 结果合并进同一小盒。 */
-  function appendHistory(entries: AgentLogEntry[]): void {
+  /** 对话日志位铺进转录流：工具调用 / 结果合并进同一小盒。
+   *  `skipFinish` 给最新一发用：收尾摘要由完成卡承载，不双显；旧运行没有完成卡，照铺。 */
+  function appendHistory(entries: AgentLogEntry[], skipFinish = false): void {
     for (const entry of entries) {
       if (entry.kind === "tool_result") {
         pushToolUnit("result", entry.text);
@@ -377,6 +445,13 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         const formatted = formatDecision(entry.text);
         if (formatted !== null && !formatted.md) {
           pushToolUnit("call", formatted.body);
+          continue;
+        }
+        if (formatted !== null && formatted.finish) {
+          // 最新一发的收尾摘要由完成卡承载（不双显）；旧运行没有完成卡，照铺。
+          if (skipFinish) continue;
+          stream.appendChild(clampedCard(formatted.label, clip(formatted.body),
+            el("span", { class: "ns-md", html: mdToHtml(formatted.body) })));
           continue;
         }
       }
@@ -409,7 +484,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         subscribe(latest.run_id);
       } else if (latest !== null) {
         currentRun = latest;
-        appendHistory(payload.history.filter((item) => item.run_id === latest.run_id));
+        appendHistory(payload.history.filter((item) => item.run_id === latest.run_id), true);
         setStatus(`${statusLabel(latest.status)}${t(" · 上次运行")}`, latest.status);
         setRunning(false);
         renderRunFinal(latest);
@@ -418,10 +493,12 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         setStatus(t("空闲"));
         setRunning(false);
       }
+      syncEmptyState();
       stream.scrollTop = stream.scrollHeight;
     } catch (exc) {
       const err = exc instanceof EngineError ? exc : null;
       stream.appendChild(errorBox(err?.code ?? "unknown", err?.message ?? String(exc)));
+      syncEmptyState();
     }
   }
 
@@ -440,7 +517,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       setStatus(t("运行中"), "running");
       setRunning(true);
       // 目标位宿主发起时已落盘；本地先铺一行（SSE 补发只覆盖步骤位）。
-      stream.appendChild(card(t("目标"), clip(goal), el("span", { text: goal }), true));
+      stream.appendChild(card(t("目标"), "", el("span", { text: goal }), true));
       // 新会话（缺省建会话那一发）：选中它再订阅。
       if (!currentSession || currentSession.id !== started.session_id) {
         await refreshSessions(false);
@@ -473,6 +550,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   runBar.append(delBtn);
 
   await refreshSessions(false);
+  buildEmptyState();
   const deep = (ctx as { query?: Record<string, string> })?.query?.session ?? "";
   if (deep) {
     await selectSession(deep);
@@ -480,6 +558,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     await selectSession(sessions[0].id);
   } else {
     setStatus(t("空闲"));
+    syncEmptyState();
   }
 
   window.addEventListener("neo:page-leave", () => { stopStream?.(); }, { once: true });

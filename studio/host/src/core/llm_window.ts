@@ -30,7 +30,12 @@
  *   （neolab / tela / comfyui）都在提交前开窗、终态收账；机器级共用 `sharedManager`
  *   （一张卡一个 LLM，在飞计数全局一本账）。外部作业的终态词表由调用方映射
  *   （completed → succeeded）再进账 —— 管理器只认引擎词表（succeeded / failed / cancelled）。
- * - agent 工具缝（agent_tools 的 gen/job）本轮不接线。
+ * - agent 工具缝（agent_tools 的 gen 两枚）同吃窗口：提交前开窗、回执绑窗；
+ *   终态由循环在生成腿收口处 noteSnapshots 进账（谁先看到终态谁触发恢复）。
+ * - **弹性不还宿主内存**（2026-12-16 用户口径）：elastic 只缩显存（expert cache），
+ *   GGUF 宿主常驻不动 —— 引擎 D4 硬底要的是宿主 RAM（video 档 DiT pageable ~20 GiB）。
+ *   弹性档开完后读宿主空闲：低于 `DEFAULT_RAM_FLOOR_MIB` 显式回落全卸载
+ *   （`elastic_ram_fell_back` 落码落账，不静默）。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,6 +44,8 @@ import { promisify } from 'node:util'
 import * as sysinfo from './sysinfo.ts'
 import { sleep, TERMINAL } from './engine_forward.ts'
 import { logLine } from './diag_log.ts'
+import { estimateFamilyRam, type FamilyRamEstimate } from './family_ram.ts'
+import type { EngineProvider } from './engine_provider.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -55,8 +62,12 @@ export type WindowMode = (typeof MODES)[number]
 export const DEFAULT_STRATA = 'http://127.0.0.1:8080'
 export const DEFAULT_LMSTUDIO = 'http://127.0.0.1:1234'
 export const DEFAULT_OLLAMA = 'http://127.0.0.1:11434'
-/** 与 harness `gpu_window.py --reserve-mib` 缺省同值。 */
+/** 与 harness `gpu_window.py --reserve-mib` 缺省同值（仅无家族预估时的回落缺省）。 */
 export const DEFAULT_RESERVE_MIB = 20000
+/** 弹性档 GPU 工作集地板（MiB）：内存再够、池化差额 W − hostFree 算到 ≤ 0，生成也仍需
+ *  显存装活动层 / 激活 / 注意力缓冲 —— N 不能为 0（用户口径 2026-12-16）。
+ *  N = max(本地板, W − hostFree)，再被卡总量封顶。 */
+export const MIN_RESERVE_MIB = 2048
 export const PROBE_TIMEOUT_MS = 5000
 export const POLL_MS = 2000
 
@@ -71,9 +82,15 @@ export const CODE_PROVIDER_UNAVAILABLE = 'provider_unavailable'
 export const CODE_PROVIDER_AMBIGUOUS = 'provider_ambiguous'
 export const CODE_RESERVE_UNSUPPORTED_FELL_BACK = 'reserve_unsupported_fell_back'
 export const CODE_RESERVE_INSUFFICIENT_FELL_BACK = 'reserve_insufficient_fell_back'
+export const CODE_ELASTIC_RAM_FELL_BACK = 'elastic_ram_fell_back'
 export const CODE_BAD_PROVIDER = 'llm_window_bad_provider'
 export const CODE_AUTH_FAILED = 'llm_window_auth_failed'
 export const CODE_BUSY = 'llm_window_busy'
+
+/** 弹性档的宿主内存准入代理门槛（MiB）：引擎 D4 硬底 = 模型 pageable 常驻
+ *  （video 档 DiT ~20 GiB）+ 系统底线（~5 GiB）。弹性只缩显存不还宿主内存，
+ *  宿主空闲低于这条线就显式回落全卸载（不静默）。 */
+export const DEFAULT_RAM_FLOOR_MIB = 24 * 1024
 
 /** 显式失败：code 原样上屏（路由层折 409/503 信封），不静默降级。 */
 export class LlmWindowError extends Error {
@@ -690,6 +707,22 @@ export interface WindowOptions extends ResolveOptions {
   adapter?: LlmAdapter | null
   /** 卸载 busy 重试的截止（毫秒）；缺省 180s（harness --window-timeout-s 同值）。 */
   windowTimeoutMs?: number
+  /** 宿主空闲内存读缝（测试缝 / 持有者复用）：[已用 MiB, 总 MiB]；缺省 sysinfo.memoryPair。 */
+  ramReader?: () => [number, number] | null
+  /** 弹性档宿主内存准入门槛（MiB）；缺省 DEFAULT_RAM_FLOOR_MIB（有家族预估时让位给家族门槛）。 */
+  ramFloorMib?: number
+  /** 逐卡读数读缝（测试缝）；缺省 sysinfo.gpuReadings。 */
+  gpuReader?: () => Promise<sysinfo.GpuReadings>
+  /** 本发要装的家族 id（有家族预估时门槛按家族算；空 = blanket 门槛）。 */
+  family?: string
+  /** 家族预估的引擎数据缝；与 family 同给才估。 */
+  familyApi?: EngineProvider | null
+  /** 本发请求的 DiT 码制（用户口径 2026-12-16：码制已知按它精算）；缺省走家族出厂码制。 */
+  quant?: string
+  /** 用户点名的 DiT 文件（只选文件、码制由它派生）；点名件优先于码制匹配，直接用其尺寸。 */
+  ditFile?: string
+  /** 点名的 LoRA 路径（注入 DiT，加驻留显存）；计进预估。 */
+  lora?: string[]
 }
 
 export interface WindowRecord {
@@ -704,6 +737,8 @@ export interface WindowRecord {
   reserveCall?: { status: number; body: Record<string, unknown>; result: string }
   reserveFellBack?: string
   wantCacheMib?: number
+  /** 家族装载体量预估（有家族 id 且估得出时落账；门槛与跳过判据都吃它）。 */
+  familyEstimate?: FamilyRamEstimate | null
   openedAt: number
   jobs: string[]
 }
@@ -758,7 +793,65 @@ export class LlmWindowManager {
       if (opts.jobId) this.bind(rec, opts.jobId)
       return rec
     }
-    const resolved = opts.adapter ?? await resolveProvider(String(opts.provider ?? 'auto'), opts)
+    // 家族装载体量预估：估得出时门槛与跳过判据按家族算（用户口径 2026-12-16：
+    // moss / z_image 一类小家族需求小，不该为它们白卸一次 LLM）。
+    const estimate = opts.family === undefined || opts.familyApi === undefined
+      ? null
+      : await estimateFamilyRam(opts.familyApi, opts.family, opts.quant, opts.ditFile, opts.lora)
+    if (estimate !== null) rec.familyEstimate = estimate
+
+    // auto 档（2026-12-16 用户口径）：权重可拆驻显存与内存（卸载 / 分页 / 部分驻留）——
+    // 可行性 = (显存空闲 + 内存空闲) ≥ 要装载的文件大小和 W。纯显存 ≥ 模型大小太严
+    // （装不下的部分本可以去内存）。跳过档不发让卡指令（弹性 POST /v1/vram、全卸载 POST /unload
+    // 只在各自档发；engine host_ram 门够不到 Strata），故只能用当前剩余做池化判。
+    // 够 → 跳过窗口保活 LLM（modeUsed=off 明账）；不够 → 全卸载（POST /unload，两样一起让）。
+    if (mode === 'auto' && estimate !== null) {
+      const mem = opts.ramReader ? opts.ramReader() : sysinfo.memoryPair()
+      const hostFree = mem !== null ? Math.max(0, mem[1] - mem[0]) : 0
+      const gpus = opts.gpuReader ? await opts.gpuReader() : await sysinfo.gpuReadings()
+      const dev = gpus.devices[0]
+      const vramFree = dev !== undefined && dev.mem_total_mb !== null && dev.mem_used_mb !== null
+        ? dev.mem_total_mb - dev.mem_used_mb : null
+      const need = estimate.fileSumMib ?? estimate.residentMib
+      const fit = vramFree !== null && vramFree + hostFree >= need
+      logLine('info', LOG_SOURCE,
+        `auto 判据: family=${estimate.family} need=${need}MiB (fileSum=${estimate.fileSumMib ?? 'n/a'} basis=${estimate.basis}) `
+        + `vram_free=${vramFree === null ? 'unreadable' : `${vramFree}MiB`} host_free=${hostFree}MiB `
+        + `→ ${fit ? 'fits pooled headroom, skip window' : 'pooled headroom short, full unload'}`)
+      if (fit) {
+        rec.modeUsed = 'off'
+        rec.modeNote = `auto: family ${estimate.family} fits pooled headroom (vram free ${vramFree}MiB + host free `
+          + `${hostFree}MiB ≥ ${need}MiB) —— no window, LLM stays`
+        this.current = rec
+        this.currentAdapter = null
+        this.inFlight += 1
+        if (opts.jobId) this.bind(rec, opts.jobId)
+        logLine('info', LOG_SOURCE, `window skipped: family ${estimate.family} fits pooled headroom (auto → off)`)
+        return rec
+      }
+    } else if (mode === 'auto') {
+      logLine('info', LOG_SOURCE,
+        `auto 判据: no family estimate (family=${String(opts.family ?? '').trim() || 'none'}) → full unload`)
+    }
+
+    const requested = String(opts.provider ?? 'auto')
+    let resolved: LlmAdapter | null
+    try {
+      resolved = opts.adapter ?? await resolveProvider(requested, opts)
+    } catch (exc) {
+      // auto 协调：本机没有 LLM = 没要协调的（显式落 off + 落账，不静默吞；
+      // 点名档照旧抛 —— provider_unavailable 是显式失败）。
+      const err = exc instanceof LlmWindowError ? exc : null
+      if (err === null || err.code !== CODE_PROVIDER_UNAVAILABLE || requested !== 'auto') throw exc
+      rec.modeUsed = 'off'
+      rec.modeNote = 'auto: no LLM provider found; no coordination'
+      this.current = rec
+      this.currentAdapter = null
+      this.inFlight += 1
+      if (opts.jobId) this.bind(rec, opts.jobId)
+      logLine('info', LOG_SOURCE, 'window skipped: no LLM provider on this machine (auto → off)')
+      return rec
+    }
     if (resolved === null) {
       // provider=none：不协调任何 LLM —— 与 off 档同形（落 mode_note，不静默）。
       rec.modeUsed = 'off'
@@ -791,13 +884,49 @@ export class LlmWindowManager {
       rec.modeUsed = 'unload'
       rec.modeNote = 'auto 缺省全卸载（LLM 卸载，干净卡）'
     } else if (mode === 'elastic') {
-      const reserveMib = opts.reserveMib ?? DEFAULT_RESERVE_MIB
+      // 弹性档 N（要腾出的显存量）—— DiT 全驻显存口径（用户口径 2026-12-16）：
+      // DiT 主生成角色全进显存采样才快 → N ≥ ditMib；TE / VAE 只在条件阶段、卸内存。
+      // 内存装不下 TE/VAE（hostFree < W − ditMib）时溢出回显存 → N ≥ W − hostFree。
+      // 两者取大、地板兜底、被卡总量封顶（腾不出比卡还多）。内存那半由 elastic_ram_fell_back
+      // 门把（hostFree ≥ floorMib）。无预估 → blanket 缺省。显式 opts.reserveMib 优先。
+      let reserveMib: number
+      if (opts.reserveMib !== undefined) {
+        reserveMib = opts.reserveMib
+      } else {
+        const mem = opts.ramReader ? opts.ramReader() : sysinfo.memoryPair()
+        const hostFree = mem !== null ? Math.max(0, mem[1] - mem[0]) : 0
+        const gpus = opts.gpuReader ? await opts.gpuReader() : await sysinfo.gpuReadings()
+        const dev = gpus.devices[0]
+        const totalVramMib = dev !== undefined && dev.mem_total_mb !== null ? dev.mem_total_mb : null
+        const W = estimate !== null ? (estimate.fileSumMib ?? estimate.residentMib) : DEFAULT_RESERVE_MIB
+        const dit = estimate !== null ? (estimate.ditMib ?? estimate.residentMib) : DEFAULT_RESERVE_MIB
+        const need = estimate !== null ? Math.max(MIN_RESERVE_MIB, dit, W - hostFree) : DEFAULT_RESERVE_MIB
+        reserveMib = totalVramMib !== null ? Math.min(need, totalVramMib) : need
+        logLine('info', LOG_SOURCE,
+          `elastic reserve 判据: dit=${dit}MiB W=${W}MiB host_free=${hostFree}MiB need=${need}MiB `
+          + `total_vram=${totalVramMib === null ? 'unreadable' : `${totalVramMib}MiB`} reserve=${reserveMib}MiB`
+          + (estimate !== null ? ` (family=${estimate.family} basis=${estimate.basis})` : ' (blanket)'))
+      }
       const res = await adapter.reserve(reserveMib)
       rec.reserveCall = { status: res.code, body: res.body, result: res.status }
       if (res.ok) {
         rec.modeUsed = 'elastic'
         const full = typeof res.body.expert_cache_full_mib === 'number' ? res.body.expert_cache_full_mib : 0
         rec.wantCacheMib = full || (typeof rec.stateBefore.expertCacheMib === 'number' ? rec.stateBefore.expertCacheMib : 0) || undefined
+        // 弹性只缩显存、不还宿主内存（引擎 D4 硬底要的是宿主 RAM）：空闲低于准入门槛
+        // 显式回落全卸载（落码落账，不静默）。门槛有家族预估按家族算。
+        const ram = opts.ramReader ? opts.ramReader() : sysinfo.memoryPair()
+        if (ram !== null) {
+          const free = Math.max(0, ram[1] - ram[0])
+          const floor = opts.ramFloorMib ?? (estimate !== null ? estimate.floorMib : DEFAULT_RAM_FLOOR_MIB)
+          if (free < floor) {
+            rec.reserveFellBack = CODE_ELASTIC_RAM_FELL_BACK
+            rec.modeUsed = 'unload'
+            rec.modeNote = `${CODE_ELASTIC_RAM_FELL_BACK}: elastic frees VRAM only; `
+              + `host free ${free}MiB < ${floor}MiB (basis=${estimate !== null ? `family:${estimate.family}` : 'blanket'}); `
+              + `falling back to full unload`
+          }
+        }
       } else if (res.status === 'unsupported') {
         // 显式回落（不 die 不静默）：引擎的 VRAM 命令拒绝（实测 400 = 未带 --vram-elastic 启动）。
         rec.reserveFellBack = CODE_RESERVE_UNSUPPORTED_FELL_BACK
@@ -822,9 +951,12 @@ export class LlmWindowManager {
     this.currentAdapter = adapter
     this.inFlight += 1
     if (opts.jobId) this.bind(rec, opts.jobId)
-    // 开窗落账：哪档、哪家、回落没有 —— 事后能追「这一发为什么走了全卸载」。
+    // 开窗落账：哪档、哪家、回落没有、家族预估多少 —— 事后能追「这一发为什么走了全卸载」。
     logLine(rec.reserveFellBack ? 'warn' : 'info', LOG_SOURCE,
       `窗口已开 provider=${rec.provider} mode=${rec.modeUsed} requested=${rec.requestedMode}`
+      + (rec.familyEstimate
+        ? ` family=${rec.familyEstimate.family} resident=${rec.familyEstimate.residentMib}MiB floor=${rec.familyEstimate.floorMib}MiB basis=${rec.familyEstimate.basis}`
+        : '')
       + (rec.reserveFellBack ? ` fell_back=${rec.reserveFellBack} note=${rec.modeNote ?? ''}` : '')
       + (rec.reserveCall ? ` reserve=${rec.reserveCall.status} ${rec.reserveCall.result}` : ''))
     return rec
@@ -977,15 +1109,30 @@ export class LlmWindowManager {
  */
 export const sharedManager = new LlmWindowManager()
 
+/** 请求 lora 表 → 路径清单：`[{path, strength}]`（引擎契约形）与 `["path", …]` 都收。
+ *  路由 / provider / agent 工具三处共用（开窗预估只吃路径，强度不进门槛）。 */
+export function loraPathsOf(entries: unknown[]): string[] {
+  return entries
+    .map((e) => (e !== null && typeof e === 'object' && !Array.isArray(e)
+      ? String((e as Record<string, unknown>).path ?? '')
+      : String(e ?? '')))
+    .map((p) => p.trim())
+    .filter((p) => p !== '')
+}
+
 /**
  * 生成路由共用：提交前开窗。mode=off 或闸门拦着（503 那一发本来就进不了队，不抢窗）
  * → 不开（返回 false）。显式失败抛 LlmWindowError（code 上屏），调用方折信封。
  */
 export async function openWindowForSubmit(
   mgr: LlmWindowManager, mode: string, gateOpen: boolean,
+  familyOpts?: { family?: string; api?: EngineProvider | null; quant?: string; ditFile?: string; lora?: string[] },
 ): Promise<boolean> {
   if (mode === 'off' || !gateOpen) return false
-  await mgr.open({ mode })
+  await mgr.open({
+    mode, family: familyOpts?.family, familyApi: familyOpts?.api,
+    quant: familyOpts?.quant, ditFile: familyOpts?.ditFile, lora: familyOpts?.lora,
+  })
   return true
 }
 

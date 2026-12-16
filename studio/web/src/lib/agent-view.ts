@@ -63,11 +63,13 @@ export function historyLabelOf(entry: { role: string; kind: string }): string {
 /** 历史位走 markdown 渲染的类别：决策位（LLM 动作原文）。其余保持原样。 */
 export const MD_HISTORY_KINDS = new Set(["action"]);
 
-/** 决策位的格式化结果：label 是动作语义前缀，body 是人读正文，md 决定正文走不走 markdown。 */
+/** 决策位的格式化结果：label 是动作语义前缀，body 是人读正文，md 决定正文走不走 markdown，
+ *  finish 标记收尾形态（完成卡才是收尾的账，调用方据此去重）。 */
 export interface FormattedDecision {
   label: string
   body: string
   md: boolean
+  finish: boolean
 }
 
 /**
@@ -107,7 +109,7 @@ export function formatDecision(text: string): FormattedDecision | null {
   const action = String(row.action ?? "");
   if (action === "finish") {
     const summary = String(row.summary ?? "").trim();
-    return { label: t("收尾"), body: summary || t("（无摘要）"), md: true };
+    return { label: t("收尾"), body: summary || t("（无摘要）"), md: true, finish: true };
   }
   if (action === "tool") {
     const tool = String(row.tool ?? "").trim();
@@ -115,7 +117,7 @@ export function formatDecision(text: string): FormattedDecision | null {
     const args = row.args !== null && typeof row.args === "object" && !Array.isArray(row.args)
       ? row.args as Record<string, unknown> : {};
     const argText = Object.keys(args).length ? JSON.stringify(args) : "";
-    return { label: t("工具"), body: `${tool}${argText ? `(${argText})` : ""}`, md: false };
+    return { label: t("工具"), body: `${tool}${argText ? `(${argText})` : ""}`, md: false, finish: false };
   }
   return null;
 }

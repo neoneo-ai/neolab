@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import * as lw from '../src/core/llm_window.ts'
+import { reading } from '../src/core/sysinfo.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
 /** 本地假控制口：不起公网，把探测 / 能力 / 缩卸全部真跑一遍（llm.test.ts 同纪律）。 */
@@ -343,6 +344,189 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
     expect(mgr.lastRestore).toBe(report)
   })
 
+  it('auto 协调：本机没有 LLM → 显式落 off（不静默吞、也不拦生成）', async () => {
+    const mgr = new lw.LlmWindowManager()
+    const rec = await mgr.open({
+      mode: 'auto', jobId: 'j',
+      bases: { strata: DEAD_BASE, lmstudio: DEAD_BASE, ollama: DEAD_BASE },
+    })
+    expect(rec.modeUsed).toBe('off')
+    expect(String(rec.modeNote ?? '')).toContain('no LLM provider found')
+    expect(mgr.state.inFlight).toBe(1)
+    expect(mgr.state.open).toBe(true)
+  })
+
+  it('elastic 档：有家族预估时门槛按家族算（小家族不逼回落全卸载）', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    const rec = await mgr.open({
+      mode: 'elastic', adapter, jobId: 'j-e',
+      family: 'z_image',
+      familyApi: { models: async () => [{ engine_family: 'z_image', size_gb: 6 }] as never, manifest: async () => null },
+      // 空闲 32 GiB ≥ 家族门槛（~11 GiB）→ 保弹性（blanket 24 GiB 门槛下本会回落）。
+      ramReader: () => [64 * 1024, 96 * 1024],
+    })
+    expect(rec.modeUsed).toBe('elastic')
+    expect(rec.familyEstimate?.residentMib).toBe(6 * 1024)
+    expect(rec.reserveFellBack).toBeFalsy()
+  })
+
+  it('elastic reserve N：DiT 全驻显存（N ≥ ditMib）；内存不够 TE/VAE 回显存（N ≥ W − hostFree），卡总量封顶', async () => {
+    // moss：dit=5G te=9G vae=0.3G → W=14643MiB、ditMib=5120MiB（manifest null → 无预算，文件口径）。
+    const mossApi = {
+      models: async () => ([
+        { engine_family: 'moss', role: 'dit', quant: 'int8', size_gb: 5 },
+        { engine_family: 'moss', role: 'te', quant: 'int8', size_gb: 9 },
+        { engine_family: 'moss', role: 'vae', size_gb: 0.3 },
+      ] as never),
+      manifest: async () => null,
+    }
+    // 内存够（hostFree 10 GiB ≥ W − dit 9.3 GiB）→ N = ditMib 5120（DiT 全驻显存，TE/VAE 卸内存）。
+    let seenLoose = -1
+    const looseAdapter = fakeAdapter('strata', {
+      reserve: async (mib: number) => {
+        seenLoose = mib
+        return { ok: true, status: 'ok', code: 200, body: { status: 'ok', vram_free_mib: mib, expert_cache_full_mib: 12000 }, insufficient: false }
+      },
+    })
+    await new lw.LlmWindowManager().open({
+      mode: 'elastic', adapter: looseAdapter, jobId: 'j-loose', family: 'moss', familyApi: mossApi,
+      ramReader: () => [86 * 1024, 96 * 1024],  // hostFree 10 GiB
+      gpuReader: async () => ({ source: 'nvidia-smi', devices: [reading({ mem_used_mb: 4000, mem_total_mb: 24455 })] }),
+    })
+    expect(seenLoose).toBe(5120)
+
+    // 内存紧（hostFree 2 GiB < W − dit 9.3 GiB）→ TE/VAE 回显存 → N = W − hostFree = 14643 − 2048 = 12595。
+    let seenTight = -1
+    const tightAdapter = fakeAdapter('strata', {
+      reserve: async (mib: number) => {
+        seenTight = mib
+        return { ok: true, status: 'ok', code: 200, body: { status: 'ok', vram_free_mib: mib, expert_cache_full_mib: 12000 }, insufficient: false }
+      },
+    })
+    await new lw.LlmWindowManager().open({
+      mode: 'elastic', adapter: tightAdapter, jobId: 'j-tight', family: 'moss', familyApi: mossApi,
+      ramReader: () => [94 * 1024, 96 * 1024],  // hostFree 2 GiB
+      gpuReader: async () => ({ source: 'nvidia-smi', devices: [reading({ mem_used_mb: 4000, mem_total_mb: 24455 })] }),
+    })
+    expect(seenTight).toBe(12595)
+  })
+
+  it('auto 档：家族放得进余量 → 跳过窗口（modeUsed off 明账，不白卸 LLM）', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    const rec = await mgr.open({
+      mode: 'auto', adapter, jobId: 'j-s',
+      family: 'z_image',
+      familyApi: { models: async () => [{ engine_family: 'z_image', size_gb: 6 }] as never, manifest: async () => null },
+      ramReader: () => [66 * 1024, 96 * 1024],  // 空闲 30 GiB ≥ 家族门槛
+      gpuReader: async () => ({
+        source: 'nvidia-smi',
+        devices: [reading({ mem_used_mb: 2000, mem_total_mb: 24000 })],
+      }),
+    })
+    expect(rec.modeUsed).toBe('off')
+    expect(String(rec.modeNote ?? '')).toContain('pooled headroom')
+    expect(adapter.calls).not.toContain('unload')
+  })
+
+  it('auto 档：无家族预估照旧全卸载', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    const rec = await mgr.open({
+      mode: 'auto', adapter, jobId: 'j-n',
+      ramReader: () => [66 * 1024, 96 * 1024],
+    })
+    expect(rec.modeUsed).toBe('unload')
+    expect(adapter.calls).toContain('unload')
+  })
+
+  it('auto 档：池化判据 —— 显存 alone 不够但（显存+内存）池够 → 保活（生成分页去内存）', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    const rec = await mgr.open({
+      mode: 'auto', adapter, jobId: 'j-v',
+      family: 'z_image',
+      familyApi: { models: async () => [{ engine_family: 'z_image', size_gb: 6 }] as never, manifest: async () => null },
+      ramReader: () => [66 * 1024, 96 * 1024],  // 空闲 30 GiB
+      // 显存 0 空闲（LLM 占满整卡）：显存 alone 不够，但池（0 + 30 GiB）≥ 家族文件求和 6 GiB
+      // → 保活，生成把权重分页去内存（用户口径 2026-12-16：权重可拆显存与内存）。
+      gpuReader: async () => ({ source: 'nvidia-smi', devices: [reading({ mem_used_mb: 24000, mem_total_mb: 24000 })] }),
+    })
+    expect(rec.modeUsed).toBe('off')
+    expect(String(rec.modeNote ?? '')).toContain('pooled headroom')
+    expect(adapter.calls).not.toContain('unload')
+  })
+
+  it('auto 档：池化不够 —— 显存+内存两样都短缺 → 全卸载', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    const rec = await mgr.open({
+      mode: 'auto', adapter, jobId: 'j-p',
+      family: 'z_image',
+      familyApi: { models: async () => [{ engine_family: 'z_image', size_gb: 6 }] as never, manifest: async () => null },
+      ramReader: () => [92 * 1024, 96 * 1024],  // 空闲仅 4 GiB
+      gpuReader: async () => ({ source: 'nvidia-smi', devices: [reading({ mem_used_mb: 24000, mem_total_mb: 24000 })] }),  // 显存 0 空闲
+    })
+    // 池 0 + 4 GiB = 4 GiB < 家族文件求和 6 GiB → 不够 → 全卸载。
+    expect(rec.modeUsed).toBe('unload')
+    expect(adapter.calls).toContain('unload')
+  })
+
+  it('点名 LoRA 计进池化判据：W 变大把保活压成全卸载（注入 DiT 加驻留）', async () => {
+    // moss dit 5G + vae 0.3G → W=5427；点名 2G LoRA → W=7475。
+    const mossApi = {
+      models: async () => ([
+        { engine_family: 'moss', role: 'dit', quant: 'int8', size_gb: 5 },
+        { engine_family: 'moss', role: 'vae', size_gb: 0.3 },
+        { engine_family: 'moss', role: 'lora', size_gb: 2, name: 'big_lora.safetensors' },
+      ] as never),
+      manifest: async () => null,
+    }
+    const gpu = async () => ({ source: 'nvidia-smi' as const, devices: [reading({ mem_used_mb: 22455, mem_total_mb: 24455 })] })
+    // 无 LoRA：池 2000 + 5120 = 7120 ≥ 5427 → 保活。
+    const loose = fakeAdapter('strata')
+    const recLoose = await new lw.LlmWindowManager().open({
+      mode: 'auto', adapter: loose, jobId: 'j-l0', family: 'moss', familyApi: mossApi,
+      ramReader: () => [91 * 1024, 96 * 1024], gpuReader: gpu,
+    })
+    expect(recLoose.modeUsed).toBe('off')
+    expect(recLoose.familyEstimate?.fileSumMib).toBe(5427)
+    // 点名 LoRA：池 7120 < 7475 → 全卸载。
+    const tight = fakeAdapter('strata')
+    const recTight = await new lw.LlmWindowManager().open({
+      mode: 'auto', adapter: tight, jobId: 'j-l1', family: 'moss', familyApi: mossApi,
+      lora: ['big_lora.safetensors'],
+      ramReader: () => [91 * 1024, 96 * 1024], gpuReader: gpu,
+    })
+    expect(recTight.modeUsed).toBe('unload')
+    expect(recTight.familyEstimate?.fileSumMib).toBe(7475)
+    expect(tight.calls).toContain('unload')
+  })
+
+  it('elastic 档宿主内存准入：空闲低于门槛显式回落全卸载，够则保持 elastic', async () => {
+    // 弹性只缩显存、不还宿主内存：空闲 22 GiB < 24 GiB 门槛 → 回落全卸载（落码落账）。
+    const tight = fakeAdapter('strata')
+    const mgrTight = new lw.LlmWindowManager()
+    const rec = await mgrTight.open({
+      mode: 'elastic', adapter: tight, ramReader: () => [74 * 1024, 96 * 1024], jobId: 'j-t',
+    })
+    expect(rec.modeUsed).toBe('unload')
+    expect(rec.reserveFellBack).toBe(lw.CODE_ELASTIC_RAM_FELL_BACK)
+    expect(String(rec.modeNote ?? '')).toContain(lw.CODE_ELASTIC_RAM_FELL_BACK)
+    expect(tight.calls).toContain('unload')
+
+    // 空闲 30 GiB ≥ 门槛 → 保持 elastic（不白卸）。
+    const loose = fakeAdapter('strata')
+    const mgrLoose = new lw.LlmWindowManager()
+    const kept = await mgrLoose.open({
+      mode: 'elastic', adapter: loose, ramReader: () => [66 * 1024, 96 * 1024], jobId: 'j-l',
+    })
+    expect(kept.modeUsed).toBe('elastic')
+    expect(kept.reserveFellBack).toBeFalsy()
+    expect(loose.calls).not.toContain('unload')
+  })
+
   it('loadProactive 档：终态后主动载回', async () => {
     const adapter = fakeAdapter('lmstudio', { loadProactive: true })
     const mgr = new lw.LlmWindowManager()
@@ -402,7 +586,10 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
   it('elastic 全程：缩窗 → 终态收回；cache 填回 ≥60% 才算恢复成功', async () => {
     const adapter = fakeAdapter('strata')
     const mgr = new lw.LlmWindowManager()
-    const rec = await mgr.open({ mode: 'elastic', adapter, jobId: 'j', reserveMib: 12000 })
+    const rec = await mgr.open({
+      mode: 'elastic', adapter, jobId: 'j', reserveMib: 12000,
+      ramReader: () => [70 * 1024, 96 * 1024],  // 钉住宿主空闲，不随真机浮动
+    })
     expect(rec.modeUsed).toBe('elastic')
     expect(rec.reserveCall).toMatchObject({ result: 'ok', status: 200 })
     expect(rec.wantCacheMib).toBe(12000)
@@ -422,7 +609,10 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
       },
     })
     const mgr = new lw.LlmWindowManager()
-    await mgr.open({ mode: 'elastic', adapter, jobId: 'j' })
+    await mgr.open({
+      mode: 'elastic', adapter, jobId: 'j',
+      ramReader: () => [70 * 1024, 96 * 1024],  // 钉住宿主空闲，不随真机浮动
+    })
     const report = await mgr.noteSnapshots({ id: 'j', status: 'succeeded' })
     expect(report?.ok).toBe(false)
     expect(report?.detail).toMatchObject({ cacheGate: 'below-60%', cacheRefilled: false })

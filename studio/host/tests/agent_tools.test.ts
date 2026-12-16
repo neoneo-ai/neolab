@@ -12,7 +12,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { AGENT_TOOLS, stripToken, withSizeFields } from '../src/core/agent/tools.ts'
+import { AGENT_TOOLS, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields } from '../src/core/agent/tools.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
@@ -23,6 +23,7 @@ const TOOL_NAMES = [
   'studio_models_list', 'studio_settings_get',
   // 3.2 生成与作业
   'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
+  'studio_session_unload',
   // 3.3 写操作（agent_writes 总闸）
   'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete', 'studio_media_take', 'studio_media_delete', 'studio_media_upload',
@@ -171,6 +172,11 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(jobGet.code).toBe(routeJobBody.error?.code)
     const events = toolFailure(await client.callTool({ name: 'studio_job_events', arguments: { job_id: 'nope' } }))
     expect(events.code).toBe('engine_unavailable')
+    const unload = toolFailure(await client.callTool({ name: 'studio_session_unload', arguments: {} }))
+    const routeUnload = await inject('POST', '/engine/session/unload')
+    const routeUnloadBody = routeUnload.json() as { error?: { code?: string } }
+    expect(unload.code).toBe(routeUnloadBody.error?.code)
+    expect(unload.code).toBe('engine_unavailable')
     await client.close()
   })
 
@@ -239,5 +245,99 @@ describe('size 便利位（CLI 同口径换算，引擎契约只认 width/height
       code = String((exc as { code?: string }).code ?? '')
     }
     expect(code).toBe('size_invalid')
+  })
+})
+describe('model 便利位（点名衍生模型 → models.dit，引擎契约只认 models dict）', () => {
+  it('model 换算 models.dit；已给 models.dit 不覆盖；model 位摘除；与既有角色合并', () => {
+    expect(withModelField({ prompt: 'p', model: 'krea2_fp8.safetensors' }))
+      .toEqual({ prompt: 'p', models: { dit: 'krea2_fp8.safetensors' } })
+    // 已给 models.dit 优先，model 不覆盖。
+    expect(withModelField({ prompt: 'p', model: 'a.safetensors', models: { dit: 'b.safetensors' } }))
+      .toEqual({ prompt: 'p', models: { dit: 'b.safetensors' } })
+    // 无 model / models → 不增不改。
+    expect(withModelField({ prompt: 'p' })).toEqual({ prompt: 'p' })
+    // 既有 models 带其他角色 → model 并进 dit。
+    expect(withModelField({ prompt: 'p', model: 'a.safetensors', models: { te: 'te.safetensors' } }))
+      .toEqual({ prompt: 'p', models: { te: 'te.safetensors', dit: 'a.safetensors' } })
+  })
+})
+describe('lora 表归一（引擎契约 [{path, strength}]；也收 ["path"]）', () => {
+  it('字符串条目补 strength 1.0；对象条目照原形归一；无 lora 不动；坏形状显式拒', () => {
+    expect(withLoraField({ prompt: 'p', lora: ['F:/models/loras/a.safetensors'] }))
+      .toEqual({ prompt: 'p', lora: [{ path: 'F:/models/loras/a.safetensors', strength: 1.0 }] })
+    expect(withLoraField({ prompt: 'p', lora: [{ path: 'a.safetensors', strength: 0.8 }] }))
+      .toEqual({ prompt: 'p', lora: [{ path: 'a.safetensors', strength: 0.8 }] })
+    // 对象条目缺 strength → 缺省 1.0。
+    expect(withLoraField({ prompt: 'p', lora: [{ path: 'a.safetensors' }] }))
+      .toEqual({ prompt: 'p', lora: [{ path: 'a.safetensors', strength: 1.0 }] })
+    // 无 lora / lora 缺省 → 不增不改。
+    expect(withLoraField({ prompt: 'p' })).toEqual({ prompt: 'p' })
+    let code = ''
+    try {
+      withLoraField({ prompt: 'p', lora: 'a.safetensors' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('lora_invalid')
+    code = ''
+    try {
+      withLoraField({ prompt: 'p', lora: [42] })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('lora_entry_invalid')
+  })
+})
+describe('视频模式位（引擎契约无 mode 字段：校验与意图声明，发出前摘除）', () => {
+  it('mode 摘除；fl2va / ref2va 缺素材显式拒；纯音频参考显式拒；t2va 带素材显式拒', () => {
+    // 无 mode → 不动。
+    expect(withVideoModeFields({ prompt: 'p' })).toEqual({ prompt: 'p' })
+    // 合法组合：mode 摘除、素材照留。
+    expect(withVideoModeFields({ prompt: 'p', mode: 'fl2va', first_frame: 'a.png' }))
+      .toEqual({ prompt: 'p', first_frame: 'a.png' })
+    expect(withVideoModeFields({ prompt: 'p', mode: 'ref2va', ref_images: ['a.png'] }))
+      .toEqual({ prompt: 'p', ref_images: ['a.png'] })
+    expect(withVideoModeFields({ prompt: 'p', mode: 't2va' }))
+      .toEqual({ prompt: 'p' })
+    // 坏 mode 值显式拒。
+    let code = ''
+    try {
+      withVideoModeFields({ prompt: 'p', mode: 'i2v' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('mode_invalid')
+    // fl2va 缺首尾帧显式拒。
+    code = ''
+    try {
+      withVideoModeFields({ prompt: 'p', mode: 'fl2va' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('mode_material_missing')
+    // ref2va 无参考显式拒。
+    code = ''
+    try {
+      withVideoModeFields({ prompt: 'p', mode: 'ref2va' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('mode_material_missing')
+    // 纯音频参考显式拒（必须伴随图 / 视频）。
+    code = ''
+    try {
+      withVideoModeFields({ prompt: 'p', mode: 'ref2va', ref_audios: ['a.wav'] })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('ref_audio_lone')
+    // t2va 带素材显式拒（不静默让引擎按素材推成别的模式）。
+    code = ''
+    try {
+      withVideoModeFields({ prompt: 'p', mode: 't2va', first_frame: 'a.png' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('mode_material_conflict')
   })
 })

@@ -2114,6 +2114,12 @@ export const EN: Record<string, string> = {
   "目标": "Goal",
   "未命名会话": "Untitled session",
   "Agent 循环": "Agent loop",
+  "窗口": "Window",
+  "未配置": "not configured",
+  "密钥未设": "no API key",
+  "用 moss 生成一张古装美女图": "Generate an ancient-costume beauty portrait with moss",
+  "生成一段5秒的480P飞吻的视频": "Generate a 5s 480P blown-kiss video",
+  "用 z_image 生成一张赛博朋克雨夜街景图": "Generate a cyberpunk rainy-night street scene with z_image",
   "目标驱动自主循环：LLM 规划 · 引擎出图出片 · 看结果迭代":
     "Goal-driven autonomous loop: LLM plans, engine generates, agent reviews and iterates",
   "新建会话": "New session",

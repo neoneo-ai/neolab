@@ -568,7 +568,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
         payload: { provider: 'comfyui', prompt: 'p' },
       })
       expect(res.statusCode).toBe(503)
-      expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
+      expect(openSpy).toHaveBeenCalledWith(expect.objectContaining({ mode: 'auto' }))
       expect(releaseSpy).toHaveBeenCalled()
     } finally {
       await host.close()
@@ -592,7 +592,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
         method: 'POST', url: '/studio/providers/video/generate',
         payload: { provider: 'neolab', prompt: 'p' },
       })
-      expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
+      expect(openSpy).toHaveBeenCalledWith(expect.objectContaining({ mode: 'auto' }))
       // forwardEngine 死 base → 503 engine_unavailable（没作业 id）→ 失败手动收账。
       expect(releaseSpy).toHaveBeenCalled()
       expect(res.statusCode).toBe(503)

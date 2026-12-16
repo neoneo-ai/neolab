@@ -805,7 +805,7 @@ describe('host 路由（阶段 0 已迁面）', () => {
     const releaseSpy = vi.spyOn(llmWindow.sharedManager, 'release').mockResolvedValue(null)
     try {
       const res = await inject('POST', '/engine/image/generate', {})
-      expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
+      expect(openSpy).toHaveBeenCalledWith(expect.objectContaining({ mode: 'auto' }))
       expect(releaseSpy).toHaveBeenCalled()
       expect(res.statusCode).toBe(503)
       expect(res.json().error.code).toBe('engine_unavailable')

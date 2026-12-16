@@ -3277,3 +3277,227 @@ agent 循环提交的那一发作业行 request 挂 `agent_run`（运行 id）�
 `m30-agent.test.mjs` → `agent.test.mjs`、`m31-md.test.mjs` → `md.test.mjs`；
 test:js 链、文件头注释、输出标签、`docs/agent-loop.md` 判据引用同步；
 根 AGENTS.md 测试口径落命名约定。web `test:js` exit 0。
+
+## 2026-12-16 · 会话历史去重（收尾不双显 / 目标头不摆摘要）
+
+**现象**（用户截图）：同一段收尾摘要双显（收尾盒 + 完成卡）；目标盒头部摘要与正文重复。
+
+**落点**（`views/agent.ts` + `lib/agent-view.ts`）：`FormattedDecision` 加 `finish` 位；
+最新一发的收尾摘要由完成卡承载、不再铺收尾盒（旧运行没有完成卡，照铺）；
+决策位只铺散文形态（工具形态由合并小盒承载）；目标盒头部只挂标签（正文本就全显）。
+无头截屏自验：无同段双显。web 判据全绿、`dist` 重建。
+
+## 2026-12-16 · 视频三连败复盘与整改（弹性不还宿主内存 / agent 缝接窗口 / 引擎 D4 先让再测）
+
+**复盘**（会话 201bdd48 / 运行 00abcf51）：三发 5 秒视频全部 host_ram_insufficient
+（DiT pageable 需 ~19998 MiB，宿主仅 ~1 GiB 空闲）。挡路的是宿主 RAM 被占满
+（Strata 常驻 + 引擎会话驻留），与提示词/参数无关；agent 面当时既无卸会话的腿、
+生成腿也不吃 LLM 窗口。
+
+**整改**：
+
+1. **引擎 D4 先让再测**（`engine/src/neolab/core/session.py` 新增 `_host_ram_gate`）：
+   硬底判失败且会话有驻留角色 → 先 `yield_release("host_ram_gate")`（阶梯落 off + 全放、
+   两轴实测）复测一次，仍不足才显式失败；无驻留不白让。判据 `test_host_ram_decision.py` +3。
+2. **弹性不还宿主内存的显式回落**（`host/src/core/llm_window.ts`）：elastic 档开完读宿主
+   空闲，低于 `DEFAULT_RAM_FLOOR_MIB`（24 GiB 代理门槛）显式回落全卸载
+   （`elastic_ram_fell_back` 落码落账）；判据 +2（回落 / 不白卸）。
+3. **agent 生成腿同吃窗口**（`host/src/core/agent/tools.ts` `submitGen` + `loop.ts` 终态
+   `noteSnapshots` 收账）：提交前开窗口（mode=off / 闸门拦着不抢窗）、回执绑窗、
+   生成腿终态进账触发恢复 —— 机器级 sharedManager 一本账。
+4. **`studio_session_unload` 工具**（与 POST /engine/session/unload 同一条腿）：
+   `host_ram_insufficient` 时 agent 先卸常驻权重再试一次；循环系统位加第 6 条规则。
+
+判据：host `npm test` 458 全绿、`tsc --noEmit` 干净；engine fast lane 1121 全绿。
+
+## 2026-12-16 · 真实端到端复测（最后会话目标：5 秒 480P 飞吻视频）
+
+**Run 1（llm_window=off）**：agent 按新规约走完流程 —— 首发 `host_ram_insufficient` →
+`studio_session_unload`（unloaded:true）→ 尺寸对齐重投仍不足（占用来自宿主其他大进程，
+非引擎常驻）→ 按规则第 6 条带读数 finish（缺口 ~17.2 GiB，解除办法写清）。诚实失败，不空转。
+
+**Run 2（llm_window=auto）**：窗口在生成腿前全卸载 Strata（还宿主内存）→ 引擎 D4 过 →
+作业 cab30077 **succeeded**：`engine_minimax_h3_832x480x124_0.mp4`（832×480、124 帧、
+24fps ≈ 5.2s，落在 17n+5 网格）。中途 `family=auto` 被引擎拒 `model_required`（需
+models.dit 反解），agent 查 caps 后改显式 minimax_h3 重投 —— 自恢复正确。
+
+**结论**：同机 LLM 常驻时出片档要宿主内存 ≥ ~25 GiB；`llm_window=auto`（全卸载）是
+当前唯一能让 D4 过的档（elastic 只缩显存不还内存，回落门槛在 RAM 富余时才保得住弹性）。
+
+## 2026-12-16 · 缺省 llm_window=auto + 家族装载体量预估门槛
+
+**用户口径**：缺省 auto 全卸载保证成功率（一般用户内存没开发机多）；做得更仔细要
+评估要装载的模型大小（moss / z_image 一类小家族需求小，不该白卸一次 LLM）。
+
+**落点**：
+
+1. **缺省改 auto**（`settings.ts` 读侧缺省 + 坏值落回；`engine_proxy` / `providers` /
+   agent `openWindowForGen` 的 windowMode 缺省同步 auto）。
+2. **auto 本机无 LLM 显式落 off**（`llm_window.ts` open()：resolveProvider 的
+   provider_unavailable 在 auto 档折成 off + modeNote + 落账，不静默也不拦生成）。
+3. **家族装载体量预估**（新 `core/family_ram.ts`）：引擎清单里该家族全部模型
+   size_gb 和 = 驻留代理，+ 系统底线（D4 同口径 max(4 GiB, 5%×总量)）= 门槛；
+   引擎没就绪 / 家族不在清单 = null 回落 blanket（明账）。
+4. **门槛按家族算**：elastic 档回落判据吃家族门槛（`elastic_ram_fell_back` note 带
+   basis=family:xxx）；**auto 档家族放得进余量（宿主内存 ≥ 门槛 且显存可读且 ≥ 驻留代理）
+   跳过窗口不白卸 LLM**（modeUsed=off + modeNote 明账）。生成三条腿 + agent 生成腿把
+   family / 引擎数据缝传进窗口（`openWindowForSubmit` 加 familyOpts）。
+
+判据：`family_ram.test.ts` 2 条新；`llm_window.test.ts` +3（家族门槛保弹性 /
+auto 跳过 / 无预估照旧全卸）；routes / providers 开窗口断言改 objectContaining；
+host `npm test` **464** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · Agent 页空态改进（引导 + 候选目标 + 当前读数）
+
+无会话 / 空转录时不再一片空白：空态面板给标题 + 一句定位 + 三枚候选目标 chips
+（点击填入目标框）+ 读数行（引擎就绪/显存空闲 · LLM 模型与密钥位 · 窗口档），
+读不到哪条明说哪条不装。有内容或运行中自动隐藏（syncEmptyState）。
+判据：web `test:js` exit 0、`tsc --noEmit` 干净；无头截屏自验空态渲染正确。
+
+## 2026-12-16 · 家族预估口径再修：出厂码制优先、非最大文件
+
+**用户口径**：未显式指定码制时走家族出厂档（manifest `default_quant`），
+**不是最大文件** —— 每角色取最大件的口径也错。
+
+**落点**（`core/family_ram.ts`）：读 manifest 的 `default_quant`；每角色优先取
+出厂码制件（`quant` / `quant_form` 命中）之和；该角色查不到出厂档件才回落
+每角色最大件，`basis` 明账（`default-quant` / `default-quant+fallback(role…)` /
+`role-max(no default_quant)`）。LoRA / adapter 仍不计入。判据行（`auto 判据` /
+开窗行）带 `basis=`。判据：`family_ram.test.ts` +2（出厂档优先 / 回落明账）。
+host typecheck 干净、38 条全绿；服务已重启带新口径。
+
+## 2026-12-16 · auto 判据去掉显存条件（装载时会让）
+
+**用户口径**：弹性看当前剩余显存意义不大 —— 装载时该让的会让（engine host_ram 门
+释放 LLM 家族驻留后重查）。判据只算宿主内存账。
+
+**落点**（`core/llm_window.ts`）：auto 档 fit 改为只看 `hostFree ≥ floorMib`
+（驻留代理 + 系统底线）；删去 `vramFree ≥ residentMib` 条件与 auto 分支的 GPU 读数；
+判据行（`auto 判据`）不再带 `vram_free`。测试：`llm_window.test.ts` 新增
+「显存读到 0 空闲、内存够 → 跳过窗口不卸」，「无家族预估照旧全卸载」改名去显存半句。
+判据：host `npm test` **468** 全绿、`tsc --noEmit` 干净；服务重启带新口径。
+
+## 2026-12-16 · auto 判据翻正：剩余显存 + 宿主内存一起看（让卡是指令驱动的）
+
+**用户口径**：让卡是指令驱动 —— 弹性发 `POST /v1/vram {reserve_mib: N}`（N = 要留出的
+显存量，缺省 20000），全卸载发 `POST /unload`；**跳过档（auto 保活）不发任何让卡指令**，
+engine host_ram 门（session.py `_host_ram_gate`）是引擎内部 `yield_release`，只释放
+引擎侧会话驻留、够不到 Strata。所以 Strata 驻留显存/宿主内存原样占着 —— 判据必须把
+当前剩余显存与宿主内存一起看，任一样不够就全卸载（发了 `POST /unload`，两样一起让）。
+
+**落点**（`core/llm_window.ts`）：auto 档 fit 翻回合取 `hostFree ≥ floorMib 且
+vramFree ≥ residentMib`；恢复 GPU 读数（`gpuReader` 缝）；判据行带 `vram_free`。
+测试翻正：「内存够但显存紧照旧全卸载」。判据：host `npm test` **468** 全绿、
+`tsc --noEmit` 干净。
+
+## 2026-12-16 · 弹性档 N 按模型实算、被显卡实际显存封顶（blanket 20000 作废）
+
+**用户口径**：N（要留出的显存量）不能 blanket —— 16G 卡留不出 20G；应按显卡实际显存
+与模型所需量（参数量 / 文件大小）判断。图像需求天然比视频小；krea2 比 z_image / moss 都大。
+
+**落点**（`core/llm_window.ts`）：新增 `RESERVE_MARGIN_MIB = 2048`（工作余量：权重之外
+给激活/缓冲留头）。弹性档 N = 家族驻留代理（`estimate.residentMib`，出厂码制文件大小和
+—— krea2 天然大于 z_image/moss）+ 余量，再 `min(·, 显卡实际显存总量)` 封顶；无预估 →
+blanket 缺省同样被卡总量封顶；显式 `opts.reserveMib` 优先（测试缝）。判据行
+`elastic reserve 判据` 落 model_want / family / resident / margin / total_vram / reserve。
+测试：`llm_window.test.ts` +1（krea2 30 GiB + 16G 卡 → 封顶 16384；z_image 6 GiB + 24G 卡
+→ 8192，图像比视频小）。判据：host `npm test` **469** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · 池化判据落地：auto 保活与弹性 N 都按「显存+内存 ≥ 文件求和」
+
+**用户口径**：权重可拆驻显存与内存（卸载 / 分页 / 部分驻留）——可行性 = (显存空闲 + 内存空闲)
+≥ 要装载的文件大小和 W；纯显存 ≥ 模型大小太严（装不下的部分本可以去内存）。
+
+**落点**：
+1. `core/family_ram.ts` 两个量：**fileSumMib**（文件求和 W，池化判据吃它）与
+   **residentMib**（引擎实测峰预算优先 `budget_by_quant[tier] ?? budget_peak_mib`、
+   与引擎 `budget_advisory` 同口径，没声明回落文件求和）。
+2. **auto 判据 = 池化**：`(vramFree + hostFree) ≥ fileSumMib` → 跳过窗口保活；不够 → 全卸载。
+   替换原合取（hostFree ≥ floorMib 且 vramFree ≥ residentMib）。
+3. **弹性 N = 池化算法**：`N = max(0, W − hostFree)`，被卡总量封顶；内存那半由
+   `elastic_ram_fell_back` 门把。删 `RESERVE_MARGIN_MIB`（blanket 余量作废）。
+
+测试：`family_ram.test.ts` +3（fileSumMib / budget_peak_mib 优先 / budget_by_quant 优先）；
+`llm_window.test.ts` auto 池化三条（够→保活 / 显存alone不够但池够→保活 / 池不够→全卸）
++ elastic N 池化两条。判据：host `npm test` **473** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · 弹性预留改 DiT 全驻显存口径（N ≥ ditMib）
+
+**用户口径**：DiT 全进显存速度才快 —— 采样骨干整副驻显存；TE / VAE 只在条件阶段、
+可卸内存。实测锚点：moss / z_image 8G 可跑、krea2 12G 可跑，差不多是 DiT 模型大小。
+
+**落点**：
+1. `core/family_ram.ts` 新增 **ditMib**（DiT 主生成角色 dit/main 出厂码制件大小）——
+   弹性预留吃它。无 dit/main = null。
+2. **弹性 N = max(MIN_RESERVE_MIB, ditMib, W − hostFree)**，被卡总量封顶：
+   - `ditMib`：DiT 全驻显存（速度口径）。
+   - `W − hostFree`：内存装不下 TE/VAE 时溢出回显存（池化下界）。
+   - `MIN_RESERVE_MIB = 2048`：地板兜底。
+   判据行 `elastic reserve 判据` 落 dit / W / host_free / need / reserve。
+
+测试：`family_ram.test.ts` +2（ditMib dit 优先 / main 回落）；`llm_window.test.ts`
+弹性两条（内存够 → N=ditMib 5120；内存紧 → N=W−hostFree 12595）。判据：host
+`npm test` **475** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · 预估吃请求码制与点名 DiT 文件（用户只选文件、码制由它派生）
+
+**用户口径**：用户侧不单独选码制——只选 **DiT 文件**，码制由文件 header 形态派生。
+预估因此优先吃请求点名的 DiT 文件（直接用其 `size_gb`），没点名才按码制匹配。
+
+**落点**：
+1. `core/family_ram.ts` `estimateFamilyRam(api, family, quant?, ditFile?)`：
+   - **ditFile 点名件优先**：dit/main 角色对上点名文件（basename/name）就用它的尺寸
+     （basis `dit-file`），优先于码制匹配。
+   - **quant 请求码制优先**：选件优先序 [请求码制 → 出厂码制]，都查不到回落该角色最大件；
+     预算 `budget_by_quant[req ?? default]`（与引擎 `budget_advisory` 同口径）。
+2. 透传链：`WindowOptions.quant/ditFile` → `openWindowForSubmit`；engine_proxy /
+   providers 解析请求体 `models.dit`（或 `dit` 简写）+ `quant`；agent tools
+   `openWindowForGen(svc, family, quant, ditFile)`、submitGen 取 `payload.models.dit`。
+
+测试：`family_ram.test.ts` +2（reqQuant 精算 / ditFile 点名优先）。判据：host
+`npm test` **477** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · agent 生成工具加 model 位（点名衍生模型）+ 保留 quant
+
+**用户口径**：agent 工具保留 `quant` 位（输入简单），**也**加模型指定位——衍生模型多，
+想用某个特定模型得能点名。
+
+**落点**（`core/agent/tools.ts`）：
+1. `studio_gen_image` / `studio_gen_video` schema 加 `model` 位（string，DiT 模型文件名）。
+2. 新增 `withModelField(payload)`：`model`（string）便利位 → `models.dit`（引擎契约同形
+   —— 引擎只认 `models` dict，顶层 `model` 是未知字段 = `request_field_unknown`）；
+   已给 `models.dit` 不覆盖；与既有角色合并；`model` 位摘除。submitGen 用它建转发体，
+   ditFile 取 `models.dit` 进窗口预估（点名文件优先于码制匹配）。
+
+测试：`agent_tools.test.ts` +1（model 换算 models.dit / 不覆盖 / 摘除 / 合并）。判据：host
+`npm test` **478** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · LoRA 透传 + agent 视频工具对齐视频页输入面（模式 / 参考素材 / LoRA）
+
+**用户口径**：UI 生成面板的 LoRA 也应支持；agent 工具跟视频页输入框对了一遍，缺
+**参考素材的输入**与**视频模式的选择**。
+
+**落点**：
+1. **LoRA 进窗口预估**（收尾前一批的半程）：`family_ram.estimateFamilyRam(api, family,
+   quant?, ditFile?, lora?)` —— 点名 LoRA（按 path 全名 / basename / name 对上 lora 角色
+   条目）计进 `fileSumMib` / `ditMib` / `residentMib`，basis 追加 `+lora(N)`；
+   `WindowOptions.lora` 透传；`llm_window.loraPathsOf(entries)` 归一 `[{path, strength}]`
+   与 `["path"]` 两形；engine_proxy / providers 解析请求体 `lora` 进窗口门槛。
+2. **agent 视频工具对齐视频页**（`core/agent/tools.ts`）：
+   - `studio_gen_video` schema 补 `mode` / `first_frame` / `last_frame` / `ref_images` /
+     `ref_videos` / `ref_audios` / `keyframe_noise` / `continue_from` / `lora` / `negative` /
+     `fps` / `cfg` / `audio`（引擎 `VideoRequest` 契约位；素材与模式是视频页输入面的主体）。
+   - **新增 `withVideoModeFields(payload)`**：引擎契约**无 mode 字段**（模式由引擎按素材面
+     推导）—— 本位做校验与意图声明，发出前摘除：fl2va 缺首/尾帧显式拒
+     `mode_material_missing`、ref2va 无参考同码、纯音频参考 `ref_audio_lone`、
+     t2va 带素材 `mode_material_conflict`（不静默让引擎按素材推成别的模式）、坏 mode 值
+     `mode_invalid`。校验口径照 UI `buildNeolabPayload` 三条。
+   - **新增 `withLoraField(payload)`**：`lora` 归一引擎契约形 `[{path, strength}]`；
+     字符串条目补 strength 1.0；坏形状 `lora_invalid` / `lora_entry_invalid`。
+     submitGen 对它与 `withModelField` 一并过，lora 路径进窗口预估。
+   - `studio_gen_image` schema 补 `lora` 位（出图契约同有 lora）。
+   - `openWindowForGen` 增 lora 形参；submitGen 取 `forwarded.lora` 路径进预估。
+
+测试：`family_ram.test.ts` +2（点名 LoRA 计进三量 / basename 认形）、`llm_window.test.ts`
++1（LoRA 把池化判据从保活压成全卸载）、`agent_tools.test.ts` +2（lora 归一 / 模式校验四条
+显式拒）。判据：host `npm test` **483** 全绿、`tsc --noEmit` 干净。

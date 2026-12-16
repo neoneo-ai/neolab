@@ -8,7 +8,7 @@
 1. 形态 = **通用自主任务循环**（开放规划 + 工具调用 + 迭代），不是固定管线。
 2. 宿主 = **Studio Node 宿主**（TypeScript）；引擎（Python）零改动。
 3. 动作协议 = **统一 JSON 动作协议**（不用 OpenAI tools 参数，全端点可跑）。
-4. 动作面 = **复用 `core/agent_tools.ts` 的 26 枚工具注册表**，写工具同受 `agent_writes` 闸，
+4. 动作面 = **复用 `core/agent/tools.ts` 的 27 枚工具注册表**，写工具同受 `agent_writes` 闸，
    审计同进 `agent-audit.jsonl`。一个闸、一份审计、零新概念。
 5. 交互 = **专用 Agent 页 + SSE 步骤流**，带取消按钮。
 6. 持久化 = **落盘历史，不续跑**；重启后进行中运行标记 `interrupted`（明账）。

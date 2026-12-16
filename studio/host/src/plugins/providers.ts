@@ -112,9 +112,9 @@ export const providersPlugin = {
     // LLM 显存窗口档位（设置 llm_window，热生效）：每请求读设置；off = 不协调。
     const windowMode = (): string => {
       try {
-        return String(svc.config.current().llm_window ?? 'off')
+        return String(svc.config.current().llm_window ?? 'auto')
       } catch {
-        return 'off'
+        return 'auto'
       }
     }
 
@@ -188,8 +188,14 @@ export const providersPlugin = {
         // 409 信封上屏；回执收账：有作业 id 绑窗，没有（错误形状）手动 release 不悬空。
         let opened = false
         try {
+          const models = body.models
+          const ditFile = models !== null && typeof models === 'object' && !Array.isArray(models)
+            ? String((models as Record<string, unknown>).dit ?? '')
+            : String(body.dit ?? '')
+          const lora = Array.isArray(body.lora) ? llmWindow.loraPathsOf(body.lora) : []
           opened = await llmWindow.openWindowForSubmit(llmWindow.sharedManager, windowMode(),
-            gateBlocked(svc.engineHandle) === null)
+            gateBlocked(svc.engineHandle) === null,
+            { family: String(body.family ?? ''), api: svc.engine, quant: String(body.quant ?? ''), ditFile, lora })
         } catch (exc) {
           const err = exc instanceof llmWindow.LlmWindowError ? exc : null
           sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409)

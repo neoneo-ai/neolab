@@ -19,7 +19,8 @@ import { buildCaps } from '../caps.ts'
 import * as canvas from '../canvas.ts'
 import { cloudStatusPayload } from '../cloud.ts'
 import * as cloud from '../cloud.ts'
-import { forwardEngine, fetchJobSnapshot, pollJobEvents, type ForwardOutcome, type JobFirst } from '../engine_forward.ts'
+import { forwardEngine, fetchJobSnapshot, pollJobEvents, gateBlocked, type ForwardOutcome, type JobFirst } from '../engine_forward.ts'
+import * as llmWindow from '../llm_window.ts'
 import * as files from '../files.ts'
 import { strictInt } from '../fsutil.ts'
 import * as fsutil from '../fsutil.ts'
@@ -67,6 +68,55 @@ function recordJobSnapshot(body: Record<string, unknown>): void {
   const request = snap.request !== null && typeof snap.request === 'object' && !Array.isArray(snap.request)
     ? snap.request as Record<string, unknown> : {}
   recordSnapshot({ ...snap, request: { ...request, agent_run: activeRunId } })
+}
+
+/**
+ * LLM 窗口（agent 工具缝与生成路由同口径）：生成提交前开窗口（mode=off 或闸门拦着
+ * 不抢窗）；回执收账（有作业 id 绑窗，错误形状手动 release 不悬空）；
+ * 终态由循环在生成腿收口处 noteSnapshots 进账（机器级 sharedManager 一本账）。
+ */
+async function openWindowForGen(
+  svc: StudioService, family: string, quant?: string, ditFile?: string, lora?: string[],
+): Promise<boolean> {
+  let mode = 'auto'
+  try {
+    mode = String(svc.config.current().llm_window ?? 'auto')
+  } catch {
+    mode = 'auto'
+  }
+  if (mode === 'off' || gateBlocked(svc.engineHandle) !== null) return false
+  await llmWindow.sharedManager.open({ mode, family, familyApi: svc.engine, quant, ditFile, lora })
+  return true
+}
+
+/** Generation-leg submission: open window (family threshold) → forward → settle account; on explicit failure, release first to avoid dangling the window. */
+async function submitGen(
+  svc: StudioService, suffix: 'image/generate' | 'video/generate', payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const forwarded = withLoraField(withModelField(payload))
+  const models = forwarded.models
+  const ditFile = models !== null && typeof models === 'object' && !Array.isArray(models)
+    ? String((models as Record<string, unknown>).dit ?? '')
+    : ''
+  const lora = Array.isArray(forwarded.lora) ? llmWindow.loraPathsOf(forwarded.lora) : []
+  const opened = await openWindowForGen(
+    svc, String(forwarded.family ?? ''), String(forwarded.quant ?? ''), ditFile, lora)
+  let outcome: ForwardOutcome
+  try {
+    outcome = await forwardEngine(svc, 'POST', suffix, { bodyText: JSON.stringify(forwarded) })
+  } catch (exc) {
+    if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+    throw exc
+  }
+  const err = engineErrorOf(outcome)
+  if (err !== null) {
+    if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+    throw err
+  }
+  llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, outcome.body)
+  const body = (outcome.body ?? {}) as Record<string, unknown>
+  recordJobSnapshot(body)
+  return body
 }
 
 export interface AgentTool {
@@ -199,6 +249,80 @@ export function withSizeFields(args: Record<string, unknown>): Record<string, un
     }
     if (out.width === undefined) out.width = Number(matched[1])
     if (out.height === undefined) out.height = Number(matched[2])
+  }
+  return out
+}
+
+/** `model`（string，DiT 文件名）便利位 → models.dit（引擎契约同形：引擎只认 `models` dict，
+ *  顶层 `model` 是未知字段 = request_field_unknown）。衍生模型多、点名文件比按码制猜准；
+ *  已给 models.dit 时不覆盖。返回可直接转发的请求体（`model` 位已摘）。 */
+export function withModelField(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload }
+  const modelsIn = out.models
+  const models = modelsIn !== null && typeof modelsIn === 'object' && !Array.isArray(modelsIn)
+    ? { ...(modelsIn as Record<string, unknown>) }
+    : {}
+  const model = typeof out.model === 'string' ? out.model.trim() : ''
+  if (model !== '' && models.dit === undefined) models.dit = model
+  delete out.model
+  if (Object.keys(models).length > 0) out.models = models
+  return out
+}
+
+/** `lora` 表归一（引擎契约 `[{path, strength}]`）：也收 `["path", …]`（strength 缺省 1.0）。
+ *  只归形状 —— strength 越界 / 路径不存在等由引擎显式拒（lora_strength_invalid / lora_not_found）。 */
+export function withLoraField(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload }
+  if (out.lora === undefined || out.lora === null) return out
+  if (!Array.isArray(out.lora)) {
+    throw new AgentToolError('lora_invalid', 'lora 形状：[{path, strength}] 或 ["path", …]')
+  }
+  out.lora = (out.lora as unknown[]).map((entry) => {
+    if (typeof entry === 'string') return { path: entry.trim(), strength: 1.0 }
+    if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
+      const row = entry as Record<string, unknown>
+      return {
+        path: String(row.path ?? '').trim(),
+        strength: row.strength === undefined ? 1.0 : Number(row.strength),
+      }
+    }
+    throw new AgentToolError('lora_entry_invalid', `lora 条目形状不认识：${JSON.stringify(entry)}`)
+  })
+  return out
+}
+
+/**
+ * 视频模式位（UI 模式 chip 同口径）：t2va / fl2va / ref2va。引擎请求契约**没有 mode 字段**
+ * （模式由引擎按素材面推导）—— 本位做校验与意图声明，发出前摘除（未知字段 = request_field_unknown）：
+ * - fl2va 要首帧或尾帧、ref2va 要至少一发参考（UI buildNeolabPayload 同两条）；
+ * - 纯音频参考必须伴随图 / 视频（内核拒）；
+ * - t2va 不吃素材：带素材显式拒（不静默让引擎按素材推成别的模式 —— 声明与实发一致）。
+ */
+export function withVideoModeFields(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload }
+  const mode = String(out.mode ?? '').trim().toLowerCase()
+  delete out.mode
+  if (mode === '') return out
+  if (mode !== 't2va' && mode !== 'fl2va' && mode !== 'ref2va') {
+    throw new AgentToolError('mode_invalid', `mode 只认 t2va / fl2va / ref2va：${mode}`)
+  }
+  const first = String(out.first_frame ?? '').trim()
+  const last = String(out.last_frame ?? '').trim()
+  const imgs = Array.isArray(out.ref_images) ? out.ref_images.length : 0
+  const vids = Array.isArray(out.ref_videos) ? out.ref_videos.length : 0
+  const auds = Array.isArray(out.ref_audios) ? out.ref_audios.length : 0
+  if (mode === 'fl2va' && !first && !last) {
+    throw new AgentToolError('mode_material_missing', '首尾帧模式至少要填首帧或尾帧')
+  }
+  if (mode === 'ref2va' && !imgs && !vids && !auds) {
+    throw new AgentToolError('mode_material_missing', '全参考模式至少要有一发图 / 视频 / 音频参考')
+  }
+  if (auds > 0 && !imgs && !vids) {
+    throw new AgentToolError('ref_audio_lone', '参考音频必须与图 / 视频同发（内核拒纯音频参考）')
+  }
+  if (mode === 't2va' && (first !== '' || last !== '' || imgs > 0 || vids > 0 || auds > 0)) {
+    throw new AgentToolError('mode_material_conflict',
+      '文生视频模式不吃素材：去掉素材，或换首尾帧（fl2va）/ 全参考（ref2va）模式')
   }
   return out
 }
@@ -404,6 +528,12 @@ export const AGENT_TOOLS: AgentTool[] = [
         prompt: { type: 'string', description: '正向提示词' },
         negative: { type: 'string', description: '负向提示词' },
         family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
+        quant: { type: 'string', description: 'DiT 码制（int8 / fp8 / nvfp4 / bf16；缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（点名衍生模型；发出前换算 models.dit；码制须与 quant 吻合）' },
+        lora: {
+          type: 'array',
+          description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]（strength 缺省 1.0；越界引擎显式拒）',
+        },
         width: { type: 'integer', description: '宽（缺省 1024；需家族 latent 对齐）' },
         height: { type: 'integer', description: '高（缺省 576；需家族 latent 对齐）' },
         size: { type: 'string', description: 'WxH 便利位（CLI 同口径：发出前换算 width/height；显式 width/height 优先）' },
@@ -412,39 +542,47 @@ export const AGENT_TOOLS: AgentTool[] = [
       },
       required: ['prompt'],
     },
-    run: async (svc, args) => {
-      const payload = withSizeFields(args)
-      const outcome = await forwardEngine(svc, 'POST', 'image/generate', { bodyText: JSON.stringify(payload) })
-      const err = engineErrorOf(outcome)
-      if (err) throw err
-      recordJobSnapshot((outcome.body ?? {}) as Record<string, unknown>)
-      return (outcome.body ?? {}) as Record<string, unknown>
-    },
+    run: async (svc, args) => submitGen(svc, 'image/generate', withSizeFields(args)),
   },
   {
     name: 'studio_gen_video',
-    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。',
+    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。模式位做校验（引擎按素材面推导模式，契约无 mode 字段）；素材位 = 首尾帧锚点与图 / 视频 / 音频参考。',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: '正向提示词' },
+        mode: {
+          type: 'string',
+          description: '视频模式：t2va 文生视频 / fl2va 首尾帧 / ref2va 全参考。引擎契约无 mode 位（引擎按素材面推导）；本位做校验：fl2va 要首/尾帧、ref2va 要至少一发参考、纯音频参考须伴随图/视频、t2va 不吃素材；发出前摘除。',
+        },
+        first_frame: { type: 'string', description: '首帧锚点（图路径；需家族 keyframe_anchors）' },
+        last_frame: { type: 'string', description: '尾帧锚点（图路径；同上）' },
+        ref_images: { type: 'array', items: { type: 'string' }, description: '参考图路径（≤9；需家族 references + ref_images）' },
+        ref_videos: { type: 'array', items: { type: 'string' }, description: '参考视频路径（≤3，第一个即源视频；需 references + ref_videos）' },
+        ref_audios: { type: 'array', items: { type: 'string' }, description: '参考音频路径（≤3；必须伴随图 / 视频）' },
+        keyframe_noise: { type: 'number', description: '锚点噪声档（缺省 0.999）' },
+        continue_from: { type: 'string', description: '续接源：上一段记录 id 或成片 mp4 路径（需家族 capabilities.continuation）' },
+        lora: {
+          type: 'array',
+          description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]（strength 缺省 1.0；越界引擎显式拒）',
+        },
+        negative: { type: 'string', description: '负向提示词' },
         width: { type: 'integer', description: '宽（缺省 480）' },
         height: { type: 'integer', description: '高（缺省 256）' },
         size: { type: 'string', description: 'WxH 便利位（发出前换算 width/height；显式 width/height 优先）' },
         frames: { type: 'integer', description: '帧数（17n+5 网格）' },
+        fps: { type: 'integer', description: '帧率（只写容器不改采样，1..240）' },
         family: { type: 'string', description: '家族 id' },
+        quant: { type: 'string', description: 'DiT 码制（int8 / fp8 / nvfp4 / bf16；缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（点名衍生模型；发出前换算 models.dit；码制须与 quant 吻合）' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        cfg: { type: 'number', description: 'CFG（家族窗口内；H3 = 1.0）' },
+        audio: { type: 'boolean', description: '音轨（双流家族恒出音轨；缺省 true）' },
         seed: { type: 'integer', description: '种子' },
       },
       required: ['prompt'],
     },
-    run: async (svc, args) => {
-      const payload = withSizeFields(args)
-      const outcome = await forwardEngine(svc, 'POST', 'video/generate', { bodyText: JSON.stringify(payload) })
-      const err = engineErrorOf(outcome)
-      if (err) throw err
-      recordJobSnapshot((outcome.body ?? {}) as Record<string, unknown>)
-      return (outcome.body ?? {}) as Record<string, unknown>
-    },
+    run: async (svc, args) => submitGen(svc, 'video/generate', withVideoModeFields(withSizeFields(args))),
   },
   {
     name: 'studio_job_get',
@@ -488,6 +626,17 @@ export const AGENT_TOOLS: AgentTool[] = [
     inputSchema: { type: 'object', properties: { job_id: { type: 'string' } }, required: ['job_id'] },
     run: async (svc, args) => {
       const outcome = await forwardEngine(svc, 'POST', `jobs/${encodeURIComponent(String(args.job_id ?? ''))}/cancel`)
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_session_unload',
+    description: '卸载引擎常驻会话（腾出权重占着的显存与宿主内存；host_ram_insufficient 时先卸再试）：与 POST /engine/session/unload 同一条腿。',
+    inputSchema: { type: 'object', properties: {} },
+    run: async (svc) => {
+      const outcome = await forwardEngine(svc, 'POST', 'session/unload')
       const err = engineErrorOf(outcome)
       if (err) throw err
       return (outcome.body ?? {}) as Record<string, unknown>

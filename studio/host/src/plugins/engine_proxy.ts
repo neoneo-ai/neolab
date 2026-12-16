@@ -56,9 +56,9 @@ export const engineProxyPlugin = {
     const windows = llmWindow.sharedManager
     const windowMode = (): string => {
       try {
-        return String(svc.config.current().llm_window ?? 'off')
+        return String(svc.config.current().llm_window ?? 'auto')
       } catch {
-        return 'off'
+        return 'auto'
       }
     }
 
@@ -78,9 +78,32 @@ export const engineProxyPlugin = {
       // 闸门拦着（503 engine_starting / unavailable）时不抢窗：那一发本来就进不了队。
       let opened = false
       if (suffix === 'image/generate' || suffix === 'video/generate') {
+        // 家族 id + 请求码制 + 点名 DiT 文件 + 点名 LoRA 进窗口门槛（家族装载体量预估：
+        // 用户只选文件、码制由它派生，点名件优先；LoRA 注入 DiT 加驻留）；畸形体给空 = blanket 门槛。
+        let family = ''
+        let quant = ''
+        let ditFile = ''
+        let lora: string[] = []
+        try {
+          const parsed: unknown = JSON.parse(rawText(req))
+          if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const row = parsed as Record<string, unknown>
+            family = String(row.family ?? '')
+            quant = String(row.quant ?? '')
+            const models = row.models
+            if (models !== null && typeof models === 'object' && !Array.isArray(models)) {
+              ditFile = String((models as Record<string, unknown>).dit ?? '')
+            }
+            if (ditFile === '') ditFile = String(row.dit ?? '')
+            if (Array.isArray(row.lora)) {
+              lora = llmWindow.loraPathsOf(row.lora)
+            }
+          }
+        } catch { /* 畸形体照旧往下走，引擎自己显式拒 */ }
         try {
           opened = await llmWindow.openWindowForSubmit(
-            windows, windowMode(), gateBlocked(svc.engineHandle) === null)
+            windows, windowMode(), gateBlocked(svc.engineHandle) === null,
+            { family, api: svc.engine, quant, ditFile, lora })
         } catch (exc) {
           const err = exc instanceof llmWindow.LlmWindowError ? exc : null
           sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409)

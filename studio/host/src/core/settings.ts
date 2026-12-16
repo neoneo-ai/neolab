@@ -108,9 +108,10 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     tela_mode: String(cfg.tela_mode ?? '').trim() === 'serve' ? 'serve' : 'cli',
     tela_exe: String(cfg.tela_exe ?? '').trim(),
     tela_serve_port: String(cfg.tela_serve_port ?? '').trim(),
-    // LLM 显存窗口（热生效：生成路由每请求读，不进重启族）。缺省 off = 不协调；
-    // 存了认不出的值落回 off（读侧不炸，写侧显式拒见 update）。
-    llm_window: LLM_WINDOW_MODES.has(String(cfg.llm_window ?? '')) ? String(cfg.llm_window) : 'off',
+    // LLM 显存窗口（热生效：生成路由每请求读，不进重启族）。缺省 auto = 全卸载
+    // （保证出片成功率：同机 LLM 常驻时 D4 要宿主内存 ≥ ~25 GiB，一般用户内存没这么多）；
+    // 存了认不出的值落回 auto（读侧不炸，写侧显式拒见 update）。
+    llm_window: LLM_WINDOW_MODES.has(String(cfg.llm_window ?? '')) ? String(cfg.llm_window) : 'auto',
     editable: [...EDITABLE],
     restart_keys: [...RESTART_KEYS],
     restart_required: restartRequired(cfg, boot),

@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as llm from '../llm.ts'
 import { AGENT_TOOLS, AgentToolError, auditToolCall, setActiveRun } from './tools.ts'
+import * as llmWindow from '../llm_window.ts'
 import {
   fetchJobSnapshot, pollJobEvents,
 } from '../engine_forward.ts'
@@ -239,6 +240,8 @@ export function buildSystemPrompt(toolList: string): string {
     '   终态的结果（含产物与状态）；成功出图且模型有视觉能力时，产物图会附在对话里供你评估。',
     '4. 不认识的工具有显式 agent_tool_unknown 回喂，换一枚再试，不要卡死。',
     '5. 目标达成就 finish，摘要写清做了什么、产物在哪；不要无谓空转。',
+    '6. 撞 host_ram_insufficient：先 studio_session_unload 腾常驻权重再试一次；',
+    '   仍失败就 finish 带读数（宿主空闲 MiB / 需要 MiB），不空转重试。',
     '',
     '可用工具（运行启动时从注册表快照）：',
     toolList,
@@ -503,14 +506,20 @@ async function executeRun(
           const jobId = String(result.id)
           if (!run.jobs.includes(jobId)) run.jobs.push(jobId)
           current.inFlightJob = jobId
+          let finalStatus = ''
           try {
             const final = await deps.pollGen(svc, jobId, isCancelled)
+            finalStatus = String(final.status ?? '')
             result = compactGenResult(jobId, final)
           } catch (exc) {
             const err = exc instanceof AgentToolError ? exc : null
             result = { job_id: jobId, code: err?.code ?? 'internal', error: String(err?.message ?? exc) }
           } finally {
             current.inFlightJob = ''
+            // LLM 窗口收账：生成腿终态进账（谁先看到终态谁触发恢复，机器级一本账）。
+            void llmWindow.sharedManager
+              .noteSnapshots({ id: jobId, status: finalStatus || (isCancelled() ? 'cancelled' : 'failed') })
+              .catch(() => undefined)
           }
           if (isCancelled() && !JOB_TERMINAL.has(String(result.status ?? ''))) {
             result = { ...result, status: 'cancelled' }
