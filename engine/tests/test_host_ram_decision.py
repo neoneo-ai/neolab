@@ -150,3 +150,44 @@ def test_no_perf_line_when_roomy():
     s.perf = types.SimpleNamespace(strategy=lambda name, **kw: strats.append((name, kw)))
     s._host_ram_check(20 * GIB, "dit", enforce=True)
     assert not [1 for n, _ in strats if n == "host_ram"]
+
+# ---------------- D4 闸：让卡复测（yield-then-recheck） ----------------
+def test_gate_yields_resident_then_raises_when_still_short():
+    """硬底判失败 + 会话有驻留角色 → 先让卡再复测；仍不足才显式失败。"""
+    s = _session(phys=10 * GIB)
+    s.info["residency"] = {"dit": {"mode": "vram"}}
+    released: list = []
+    s.yield_release = lambda reason, **kw: released.append(reason) or {}
+    with pytest.raises(EngineError) as ei:
+        s._host_ram_gate(20 * GIB, "dit")
+    assert ei.value.code == "host_ram_insufficient"
+    assert released == ["host_ram_gate"]
+
+
+def test_gate_passes_after_yield_frees_ram():
+    """让卡后宿主内存回够 → 闸放行（不显式失败）。"""
+    s = _session(phys=10 * GIB)
+    s.info["residency"] = {"dit": {"mode": "vram"}}
+    reads = {"n": 0}
+
+    def _snap():
+        reads["n"] += 1
+        free = 10 * GIB if reads["n"] == 1 else 30 * GIB
+        return {"physical_free_mib": free, "commit_free_mib": free,
+                "total_physical_mib": 96 * GIB}
+
+    s._host_ram_snapshot = _snap
+    released: list = []
+    s.yield_release = lambda reason, **kw: released.append(reason) or {}
+    s._host_ram_gate(20 * GIB, "dit")  # 不抬错
+    assert released == ["host_ram_gate"]
+
+
+def test_gate_no_resident_does_not_yield():
+    """无驻留角色不让卡白等（直接显式失败）。"""
+    s = _session(phys=10 * GIB)
+    released: list = []
+    s.yield_release = lambda reason, **kw: released.append(reason) or {}
+    with pytest.raises(EngineError):
+        s._host_ram_gate(20 * GIB, "dit")
+    assert released == []

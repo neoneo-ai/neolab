@@ -588,6 +588,22 @@ class EngineSession:
                                floor_mib=floor, headroom_mib=headroom, tight=True)
         return {"fail": False, "tight": tight, "physical_free_mib": phys, "est_mib": est_mib}
 
+    def _host_ram_gate(self, est_mib, role):
+        """D4 硬底入口闸（预览判读 → 让卡复测 → 硬底显式失败）。
+
+        与 LLM 引擎同机时挡路的常是本会话上一家族驻留权重占着的宿主 RAM
+        （让卡还显存、不还宿主内存，见 reports/engine-core/serve-elasticity.md）：
+        硬底判失败且会话有驻留角色时，先让一次卡（阶梯落 off + 全放，两轴实测，
+        reason=host_ram_gate 落让卡账）再复测一次 —— 放得下就过；仍放不下
+        `host_ram_insufficient` 显式失败（不静默 OOM）。无驻留角色不让卡白等。
+        """
+        gate = self._host_ram_check(est_mib, role, enforce=False)
+        if gate is None or not gate.get("fail"):
+            return
+        if list((self.info.get("residency") or {}).keys()):
+            self.yield_release("host_ram_gate")
+        self._host_ram_check(est_mib, role, enforce=True)
+
     def _streaming_options(self, spec, options, paths, missing):
         """装载前给本次要装的角色定流式档，返回带 `<role>_streaming` 位的新 options。
 
@@ -615,7 +631,7 @@ class EngineSession:
                     est = estimate_resident_bytes(paths[role], tier) // (2 ** 20)
                 except (OSError, ValueError, KeyError, TypeError):
                     est = None
-            self._host_ram_check(est, role, enforce=True)
+            self._host_ram_gate(est, role)
             opts[f"{role}_streaming"] = mode == STREAM_BLOCK
             if mode == STREAM_BLOCK:
                 opts[f"{role}_resident_budget_mib"] = self._residency_budget_mib(
