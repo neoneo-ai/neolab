@@ -213,8 +213,29 @@ function comfyWidgetDefault(ispec: unknown): unknown {
   return undefined
 }
 
+/**
+ * 让卡门槛（MiB）：**预留给 LLM 的底线** —— 剩余显存低于这条线，LLM 可能起不来 / 一开就 OOM，
+ * 那就主动让卡（ComfyUI 的驻留还出去）。
+ *
+ * **8192 是暂定值，不是测出来的**：真正「预留多少才够」要实测（LLM 引擎在该档位下
+ * 起得来且跑得动所需的最小显存），实测完把这一枚改成实测值 —— 判据是纯函数、门槛从参数走，
+ * 改这一处即可，不必动判据与调用方。**不开环境变量**（AGENTS.md：新旋钮走参数）。
+ */
+export const COMFY_YIELD_FREE_MIB = 8_192
+
+/**
+ * 判据（纯函数，可直打）：剩余显存低于门槛（= LLM 的预留底线）= 该让。
+ * **读数缺失（null）= 不让** —— 不猜（与引擎「无读数不持有」同纪律）；
+ * 非有限数同样不让，免得 NaN 比较把「读不到」误判成「该让」。
+ */
+export function comfyYieldNeeded(freeMib: number | null, thresholdMib: number): boolean {
+  return freeMib !== null && Number.isFinite(freeMib) && freeMib < thresholdMib
+}
+
 export class ComfyUiAdapter implements ProviderAdapter {
   readonly id = PROVIDER_COMFYUI
+  /** 上一次让卡时的剩余显存（MiB）：让过且卡没更紧就不重复让（巡检 5 s 一轮，不刷屏）。 */
+  private lastFreeMib: number | null = null
   /** 取过件的作业：poll 会被页面轮很多次，终态取件只做一发。 */
   private readonly fetchedJobs = new Set<string>()
   /** 提交时的 request 一份：取件后补嵌出处用（收口就忘，重启不补 = 降级明账照旧）。 */
@@ -408,6 +429,80 @@ export class ComfyUiAdapter implements ProviderAdapter {
       /* 用户实例自己管队列：interrupt 尽力而为 */
     }
     this.closeQueueWsIfIdle()
+  }
+
+  /**
+   * 卡上余量读数（`/api/system_stats` 的 `devices[]`，主卡在前 —— 服务端把主卡排在第一个）。
+   * 单位换算：`vram_free` / `vram_total` 是**字节**，这里回 MiB。
+   * 连不上 / 非 200 / 字段缺 = null —— 读数是让卡判据的输入，缺了不让（不猜），也不阻断调用方。
+   */
+  async vram(): Promise<{ freeMib: number; totalMib: number } | null> {
+    try {
+      const { status, body } = await httpJson(`${this.cfg.comfyuiBaseUrl}/api/system_stats`, { timeoutMs: 5_000 })
+      if (status !== 200 || !body) return null
+      const devices = Array.isArray(body.devices) ? body.devices : []
+      for (const item of devices) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Record<string, unknown>
+        const free = Number(rec.vram_free)
+        const total = Number(rec.vram_total)
+        if (Number.isFinite(free) && Number.isFinite(total)) {
+          return { freeMib: Math.round(free / (1024 * 1024)), totalMib: Math.round(total / (1024 * 1024)) }
+        }
+      }
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 让卡：`POST /api/free {unload_models, free_memory}`。
+   *
+   * **不是同步释放** —— `/free` 只往 prompt queue 置标志（`server.py:1294-1302`），
+   * 标志由 prompt worker 在下一轮消费（`main.py:416-427`）：跑完一发后约 10 s 内生效
+   * （worker 超时被 GC 标志收紧到 ~10 s），空转时最坏要等 worker 的 1000 s 超时。
+   * 所以「让完立刻要卡」的场合别指望它；它的用处是**闲置时把卡还出去**。
+   * 非 200 = 显式失败（该实例可能没这条路由 / 版本漂移），不静默当成功。
+   */
+  async free(): Promise<{ freed: boolean }> {
+    const { status } = await httpJson(`${this.cfg.comfyuiBaseUrl}/api/free`, {
+      method: 'POST', body: { unload_models: true, free_memory: true }, timeoutMs: 10_000,
+    })
+    if (status !== 200) {
+      throw new ProviderError({
+        code: 'provider_free_failed',
+        message: `ComfyUI /api/free HTTP ${status}`,
+        detail: `地址 = ${this.cfg.comfyuiBaseUrl}`,
+        remedy: '该实例可能不带 /free 路由（或版本漂移）：让卡不可用，改走全卸载或人工腾卡',
+      }, PROVIDER_COMFYUI)
+    }
+    return { freed: true }
+  }
+
+  /**
+   * 卡紧就让（巡检用）：读剩余显存 → 低于 LLM 预留底线（`COMFY_YIELD_FREE_MIB`）才让
+   * → 让过且卡没更紧就不重复让。读数缺失 = 不动（不猜）。让失败**不吞**：抛出去交调用方落账。
+   *
+   * `skipped` 是**为什么没让**的明账（跟踪与调门槛用）：
+   *   `roomy` 卡够（不低于底线） / `unreadable` 读不到剩余显存 /
+   *   `already_freed` 让过了且卡没更紧。调用方据此落账，不必猜。
+   */
+  async freeIfTight(thresholdMib: number = COMFY_YIELD_FREE_MIB): Promise<{
+    checked: boolean; freed: boolean; freeMib: number | null; skipped: string
+  }> {
+    const vram = await this.vram()
+    const freeMib = vram ? vram.freeMib : null
+    if (freeMib === null) return { checked: true, freed: false, freeMib, skipped: 'unreadable' }
+    if (!comfyYieldNeeded(freeMib, thresholdMib)) {
+      return { checked: true, freed: false, freeMib, skipped: 'roomy' }
+    }
+    if (this.lastFreeMib !== null && freeMib >= this.lastFreeMib) {
+      return { checked: true, freed: false, freeMib, skipped: 'already_freed' }
+    }
+    await this.free()
+    this.lastFreeMib = freeMib
+    return { checked: true, freed: true, freeMib, skipped: '' }
   }
 
   /** /api/view 逐枚拉件进输出根：子目录与文件名拆开喂查询参数；落盘用 basename（Studio 产物平面命名）。

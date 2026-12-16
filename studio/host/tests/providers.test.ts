@@ -10,7 +10,7 @@ import {
   providerConfig as cfg, resolveModelPaths, telaRolePaths, telaFailureError, DEGRADED_ITEMS,
   providerTaggedText, comfyFailureText, fillComfyWorkflow, loadComfyTemplate,
   fillComfyPlaceholders, validateComfyGraph, COMFY_H3_T2V_TEMPLATE, COMFY_MODEL_DEFAULTS,
-  buildTelaRenderArgs,
+  buildTelaRenderArgs, comfyYieldNeeded, COMFY_YIELD_FREE_MIB,
   type ComfyGraph,
 } from '../src/core/providers/index.ts'
 import * as taskCenter from '../src/core/task_center.ts'
@@ -723,5 +723,108 @@ describe('fillComfyWorkflow / loadComfyTemplate（ComfyUI 模板填格口径）'
     } finally {
       rmTmp(dir)
     }
+  })
+
+  describe('comfyui 让卡（预留给 LLM 的底线）', () => {
+    // 本块自带 server 与临时目录：它落在「模板填格」那个 describe 里，那边没有这些变量。
+    let comfyServer: Server | null = null
+    let dir: string
+
+    beforeEach(() => {
+      dir = makeTmpDir('comfy-yield-')
+    })
+
+    afterEach(async () => {
+      if (comfyServer) await new Promise<void>((resolve) => comfyServer!.close(() => resolve()))
+      comfyServer = null
+      rmTmp(dir)
+    })
+
+    /** 假 ComfyUI：/api/system_stats 回指定显存档，/api/free 记一发。 */
+    async function fakeComfy(freeMiB: number, opts: { freeStatus?: number; withDevices?: boolean } = {}):
+      Promise<{ port: number; seen: string[] }> {
+      const seen: string[] = []
+      const devices = opts.withDevices === false ? undefined : [{
+        name: 'fake', type: 'cuda', index: 0,
+        vram_total: 24 * 1024 ** 3, vram_free: freeMiB * 1024 ** 2,
+      }]
+      comfyServer = createServer((req, res) => {
+        const url = req.url ?? ''
+        seen.push(`${req.method ?? ''} ${url}`)
+        if (url === '/api/system_stats') {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(devices ? { system: {}, devices } : { system: {} }))
+          return
+        }
+        if (url === '/api/free') {
+          res.writeHead(opts.freeStatus ?? 200, { 'content-type': 'application/json' })
+          res.end('{}')
+          return
+        }
+        res.writeHead(404, { 'content-type': 'application/json' })
+        res.end('{}')
+      })
+      await new Promise<void>((resolve) => comfyServer!.listen(0, '127.0.0.1', () => resolve()))
+      return { port: (comfyServer.address() as AddressInfo).port, seen }
+    }
+
+    function adapterAt(port: number): ComfyUiAdapter {
+      return new ComfyUiAdapter(
+        {
+          comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '',
+          ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890,
+        },
+        dir, dir,
+      )
+    }
+
+    it('判据是纯函数：低于底线才让；读不到 / NaN 不让（不猜）', () => {
+      expect(comfyYieldNeeded(8191, 8192)).toBe(true)     // 差 1 MiB 也低于底线
+      expect(comfyYieldNeeded(8192, 8192)).toBe(false)    // 正好等于底线 = 够
+      expect(comfyYieldNeeded(20000, 8192)).toBe(false)
+      expect(comfyYieldNeeded(null, 8192)).toBe(false)    // 读不到 = 不让
+      expect(comfyYieldNeeded(Number.NaN, 8192)).toBe(false)
+      expect(COMFY_YIELD_FREE_MIB).toBe(8192)             // 底线 = 预留给 LLM 至少 8 GiB
+    })
+
+    it('vram()：字节换算成 MiB；缺 devices / 字段缺 = null（不阻断）', async () => {
+      const { port } = await fakeComfy(8192)
+      expect(await adapterAt(port).vram()).toEqual({ freeMib: 8192, totalMib: 24576 })
+      const noDevices = await fakeComfy(8192, { withDevices: false })
+      expect(await adapterAt(noDevices.port).vram()).toBeNull()
+    })
+
+    it('freeIfTight：低于底线才发 /api/free；够就不发；让过且没更紧不重复发', async () => {
+      const tight = await fakeComfy(4096)
+      const tightAdapter = adapterAt(tight.port)
+      expect(await tightAdapter.freeIfTight()).toEqual({ checked: true, freed: true, freeMib: 4096, skipped: '' })
+      expect(tight.seen.some((s) => s === 'POST /api/free')).toBe(true)
+      // 同一读数再来一发：让过了、卡没更紧 → 不重复发（原因上账，便于跟踪）
+      expect(await tightAdapter.freeIfTight())
+        .toEqual({ checked: true, freed: false, freeMib: 4096, skipped: 'already_freed' })
+      expect(tight.seen.filter((s) => s === 'POST /api/free')).toHaveLength(1)
+      // 卡更紧了 → 再让一发
+      const tighter = await fakeComfy(2048)
+      const tighterAdapter = adapterAt(tighter.port)
+      expect((await tighterAdapter.freeIfTight()).freed).toBe(true)
+    })
+
+    it('freeIfTight：卡够 = 不发；读不到 = 不动（不猜）；两者的原因各上账', async () => {
+      const roomy = await fakeComfy(20000)
+      expect(await adapterAt(roomy.port).freeIfTight())
+        .toEqual({ checked: true, freed: false, freeMib: 20000, skipped: 'roomy' })
+      expect(roomy.seen.some((s) => s === 'POST /api/free')).toBe(false)
+      const noDevices = await fakeComfy(4096, { withDevices: false })
+      expect(await adapterAt(noDevices.port).freeIfTight())
+        .toEqual({ checked: true, freed: false, freeMib: null, skipped: 'unreadable' })
+      expect(noDevices.seen.some((s) => s === 'POST /api/free')).toBe(false)
+    })
+
+    it('free()：非 200 = 显式失败（provider_free_failed），不静默当成功', async () => {
+      const broken = await fakeComfy(4096, { freeStatus: 404 })
+      await expect(adapterAt(broken.port).free()).rejects.toThrow(/provider_free_failed|HTTP 404/)
+      const ok = await fakeComfy(4096)
+      expect(await adapterAt(ok.port).free()).toEqual({ freed: true })
+    })
   })
 })

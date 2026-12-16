@@ -21,13 +21,32 @@ import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { EngineModelEntry, EngineProvider } from './engine_provider.ts'
 import * as paths from './paths.ts'
-import { logLine } from './diag_log.ts'
+import { logFileOnly, logLine } from './diag_log.ts'
 
 /** stderr 行的档位：带报错特征的落 error / warn（监控页日志面板按档着色），其余 info。 */
 function stderrLevel(line: string): 'info' | 'warn' | 'error' {
   if (/error|exception|traceback|fatal|out of memory|failed|失败/i.test(line)) return 'error'
   if (/warning|warn/i.test(line)) return 'warn'
   return 'info'
+}
+
+/**
+ * 引擎 access_log 的一行 = **请求流水，不是诊断**：
+ * `[neolab] http GET /engine/jobs/<id> status=200 0.1ms`。
+ *
+ * 前端轮询每秒一条，而环只有 500 条 —— 几分钟就被刷满，引擎自己的阶段 / 策略 /
+ * 驻留 / 让卡 / 告警行全被挤出去（2026-12-16 实测：studio.log 里 13705 条 engine 行
+ * 绝大多数是它，监控页当场只剩 GET 流水，看着像「只有调用方的日志」）。
+ *
+ * 口径：**GET + 2xx = 心跳，不进环**（仍进盘与 stderrTail —— 出事要翻得回去）；
+ * 其余照旧进环：POST（提交 / 取消这类动作）、非 2xx（错误）、一切非 access 行。
+ */
+const ACCESS_LINE = /^\[neolab\] http (GET|POST|PUT|PATCH|DELETE|HEAD) (\S+) status=(\d+)/
+
+/** 判据（纯函数）：这一行是不是「GET 且 2xx」的引擎请求流水。 */
+export function isAccessHeartbeat(line: string): boolean {
+  const m = ACCESS_LINE.exec(String(line ?? '').trim())
+  return m !== null && m[1] === 'GET' && String(m[3]).startsWith('2')
 }
 
 export const STATE_STARTING = 'starting'
@@ -255,10 +274,17 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     child.stderr?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8')
       stderrTail = (stderrTail + text).slice(-8000)
-      // 引擎 stderr 逐行进诊断日志环（监控页「日志」面板的数据源之一）：
-      // health 探测不进引擎日志（server.py 的 access_log 已排除），这里收到的都是有诊断价值的。
+      // 引擎 stderr 逐行进诊断日志环（监控页「日志」面板的数据源之一）。
+      // access_log 的 GET 心跳不进环（见 isAccessHeartbeat）—— 否则环被请求流水刷满，
+      // 引擎自己的行被挤出去；**仍落盘**（logFileOnly），出事后翻得回请求流水。
+      // health 探测本就不进引擎日志（server.py 的 access_log 已排除）。
       for (const line of text.split(/\r?\n/)) {
-        if (line.trim()) logLine(stderrLevel(line), 'engine', line)
+        if (!line.trim()) continue
+        if (isAccessHeartbeat(line)) {
+          logFileOnly('info', 'engine', line)
+          continue
+        }
+        logLine(stderrLevel(line), 'engine', line)
       }
     })
     child.stdout?.on('data', () => { /* 服务日志不进面板：stderr 才是诊断口 */ })

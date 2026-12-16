@@ -2950,3 +2950,84 @@ argv 里**没有** compile / fast-disk / mmap 开关）。clean 态起始 GPU 24
   `test_timing_ledger.py` 6 条、m22 现 32 条。
 
 
+
+## 2026-12-16 · 出向让卡：ComfyUI 腿按「预留给 LLM 的底线」主动腾卡
+
+**背景**：引擎侧弹性（`neolab serve --yield`）已落并真机验收（见
+`engine/reports/engine-core/serve-elasticity.md`）。三条 provider 腿里只有 inhouse
+能让卡 —— 让卡动作住在**持有Weights的进程里**。tela / comfyui 是外部进程：
+
+- **tela cli**（缺省形态）：每发一次性子进程（`tela.ts:236` spawn），发完退出、
+  操作系统回收显存 —— **无事可做**，弹性天然成立。
+- **tela serve**：常驻 `/v1/*`（18890+），但已知路由只有 `/health` 与 `/v1/videos`
+  —— **没有卸载口**， today 让不了卡；如实说「不可让」，不假装。
+- **comfyui**：常驻用户实例（8188，Studio 永不 bind）。本地 0.44.0 源核实有
+  `POST /free`（`server.py:1294-1302`）+ `/api/system_stats` 的 `devices[]`
+  （`vram_free` / `vram_total`，**字节**）。
+
+**本次落点**（`studio/host/src/core/providers/comfyui.ts` + `plugins/providers.ts`）：
+
+- `ComfyUiAdapter.vram()`：读 `/api/system_stats` → `{freeMib, totalMib}`；
+  连不上 / 非 200 / 字段缺 = `null`（读数是判据输入，缺了不让，不猜）。
+- `ComfyUiAdapter.free()`：`POST /api/free {unload_models, free_memory}`；
+  非 200 = `provider_free_failed` 显式失败（该实例可能没这条路由），不静默当成功。
+- `comfyYieldNeeded(freeMib, thresholdMib)`（纯函数）：低于底线才让；
+  `null` / `NaN` 不让。
+- `freeIfTight(thresholdMib)`：读 → 判 → 让；让过且卡没更紧就不重复让
+  （水位 `lastFreeMib`，巡检 5 s 一轮不刷屏）；让失败不吞，抛给调用方落账。
+- 巡检挂钩：外部作业空了（`externalJobs.size === 0`）才查 —— 在飞作业正用着卡，不让。
+- 门槛 `COMFY_YIELD_FREE_MIB = 8192`：**预留给 LLM 的底线，暂定值不是测出来的**。
+  真正「预留多少才够」要实测（LLM 引擎在该档位起得来且跑得动所需的最小显存），
+  实测完改这一枚即可 —— 判据是纯函数、门槛从参数走，不动判据与调用方。
+  不开环境变量（AGENTS.md 新旋钮走参数）。
+
+**一条必须记的诚实约束**：`/free` **不是同步释放**。它只往 prompt queue 置标志
+（`server.py:1294-1302`），标志由 prompt worker 在下一轮消费（`main.py:416-427`）——
+跑完一发后约 10 s 内生效（worker 超时被 GC 标志收紧到 ~10 s），空转时最坏要等
+worker 的 1000 s 超时。所以「让完立刻要卡」的场合别指望它；它的用处是**闲置时把卡还出去**。
+
+**测试**：`tests/providers.test.ts` 新增 5 条（判据纯函数 / `vram()` 字节换算与缺读数 /
+`freeIfTight` 三态（该让、不重复让、更紧再让）/ 卡够与读不到不动 / `free()` 非 200 显式失败），
+假 ComfyUI 走真本地 HTTP server（`/api/system_stats` + `/api/free`）。
+host `npm test` **437 passed**、`tsc --noEmit` 干净。
+
+**未做**：门槛实测（8192 暂定）；tela serve 的卸载口（等外部）；
+Studio 宿主 `llm_window` 的 `beforeRestore` 钩子（入向另一半，仍未接线）。
+- 日志（跟踪与调门槛用）：引擎侧本就有 —— `yield_release` 落 `yield_ledger`（上限 20 条）
+  + stderr 一行 `[neolab] yield reason=… freed_mib=… recovered=… free_mib_after=… seconds=…`
+  （`session.py:1074-1082`），失败腿同形带 `error=`（`api.py:321-326`），并经 `health.session.yield` 透出。
+  本次补两处宿主侧空白：
+  · `llm_window.ts` 此前**一条都不记**（只有内存里的 `lastRestore`）—— 现记开窗
+    （provider / mode / requested / 回落码与 note / reserve 状态）与收账
+    （provider / mode / ok / 秒数 / error / cache_gate）；
+  · comfyui 让卡：`freeIfTight` 增 `skipped` 原因（`roomy` / `unreadable` / `already_freed`），
+    巡检按**状态变化**记（5 s 一轮，每轮都记会刷爆环）—— 让了 / 读不到 / 又够了停手各一条。
+  「查了但够」不记：那是常态，记了只刷环。
+
+## 2026-12-16 · 监控页日志面板：引擎自己的行被请求流水刷出去了
+
+**现象**（用户截图）：面板里只有 `[neolab] http GET …` 一行接一行，看着像「只有调用方的日志，
+没有引擎本身的日志」。
+
+**真因不是没采**：引擎 stderr 逐行进了环（`engine_link.ts` 的 stderr 处理），
+`studio.log` 里确实有引擎的阶段 / 策略 / 驻留 / 告警行（实测 13705 条 engine 行）。
+问题是 **access_log 的请求流水是每秒一条**，而环只有 `LOG_RING = 500` 条 ——
+几分钟就被刷满，引擎自己的行全被挤出去。面板读的是环（`logTail`），于是只剩流水。
+
+**落点**（`studio/host/src/core/engine_link.ts` + `core/diag_log.ts`）：
+
+- `isAccessHeartbeat(line)`（纯函数）：`[neolab] http GET … status=2xx` = 心跳。
+  POST（提交 / 取消这类动作）、非 2xx（错误）、一切非 access 行照旧进环。
+- 心跳 **不进环、仍落盘**：新增 `logFileOnly()` —— 环是面板的实时诊断面（500 条），
+  流水刷进去会挤掉诊断；盘是完整记录，出事后照样翻得回请求流水。
+- 实测：重启后打 30 发轮询，环里只剩引擎诊断与宿主行（0 条流水），
+  `studio.log` 尾部照旧是完整流水。
+
+**顺带**（同轮真端到端，走宿主不是直连引擎）：`npx tsx src/host.ts` 起宿主
+（引擎由宿主自己拉起），`/engine/health` 2.1 s 就绪，
+`out_root = <数据根>/output`。1344x768 / 22 帧 / 20 步那一发跑到
+`denoise step=8/20` 时客户端轮询超时断开（引擎侧继续跑）——
+**大分辨率下客户端超时口径值得单独收**（宿主 5 s 巡检与前端轮询各自超时）。
+
+判据：`tests/engine_link.test.ts` 增 1 条（心跳 / 非 2xx / POST / 引擎诊断行的分流）。
+host `npm test` **438 passed**、`tsc --noEmit` 干净。

@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
   EngineHandle, HttpEngineProvider, STATE_FAILED, STATE_READY, STATE_STARTING,
-  failureFromExit, resolvePython, startEngineLink,
+  failureFromExit, isAccessHeartbeat, resolvePython, startEngineLink,
 } from '../src/core/engine_link.ts'
 import { gateBlocked } from '../src/core/engine_forward.ts'
 import * as paths from '../src/core/paths.ts'
@@ -127,6 +127,22 @@ describe('engine_link（参照实现 engine_link.py 的 Node 形态：引擎 HTT
     const spawnFail = failureFromExit(1, 'some unknown crash', opts)
     expect(spawnFail.code).toBe('engine_spawn_failed')
     expect(spawnFail.message).toContain('some unknown crash')
+  })
+
+  it('isAccessHeartbeat：GET 2xx 是心跳（不进环），POST / 非 2xx / 引擎自己的行照旧进', () => {
+    // 心跳：前端轮询刷爆环的那一类
+    expect(isAccessHeartbeat('[neolab] http GET /engine/jobs/726fa9b3 status=200 0.1ms')).toBe(true)
+    expect(isAccessHeartbeat('[neolab] http GET /engine/manifest status=200 5.2ms')).toBe(true)
+    expect(isAccessHeartbeat('  [neolab] http GET /engine/health status=204 0.0ms  ')).toBe(true)
+    // 非 2xx 仍进环（错误要看得见）
+    expect(isAccessHeartbeat('[neolab] http GET /engine/jobs/x status=500 1.0ms')).toBe(false)
+    expect(isAccessHeartbeat('[neolab] http GET /engine/jobs/x status=404 0.2ms')).toBe(false)
+    // POST 是动作（提交 / 取消），进环
+    expect(isAccessHeartbeat('[neolab] http POST /engine/video/generate status=201 3.1ms')).toBe(false)
+    // 引擎自己的诊断行（阶段 / 策略 / 让卡 / 告警）一律进环
+    expect(isAccessHeartbeat('[neolab] job=726fa9b3 stage=dit_load seconds=20.378')).toBe(false)
+    expect(isAccessHeartbeat('[neolab] yield reason=idle freed_mib=3380 recovered=true')).toBe(false)
+    expect(isAccessHeartbeat('[neolab] strategy=residency role=dit mode=cpu')).toBe(false)
   })
 
   it('HttpEngineProvider：契约口读清单与 manifest（假引擎真跑）', async () => {

@@ -77,6 +77,24 @@ export function logLine(level: DiagLogLevel, source: string, text: string): void
   appendFile(line)
 }
 
+/**
+ * 只进盘、不进环：请求流水这类「不是诊断、但要留痕」的行。
+ *
+ * 环是面板的实时诊断面（500 条），流水刷进去会把诊断挤出去（2026-12-16 实测：
+ * 引擎 access_log 每秒一条，几分钟就把环刷满，面板只剩 GET 流水）；
+ * 盘是完整记录，出事后照样翻得回去。
+ */
+export function logFileOnly(level: DiagLogLevel, source: string, text: string): void {
+  const line: DiagLogLine = {
+    ts: Date.now(),
+    level,
+    source: String(source ?? '').trim() || 'host',
+    text: normalizeText(text),
+  }
+  if (!line.text) return
+  appendFile(line)
+}
+
 /** 最近 `count` 条（旧的在前 —— 面板按时间序铺，新的落在底部）。 */
 export function logTail(count = 80): DiagLogLine[] {
   const n = Number.isFinite(count) ? Math.max(1, Math.min(LOG_RING, Math.trunc(count))) : 80

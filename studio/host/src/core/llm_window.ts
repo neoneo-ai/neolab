@@ -38,8 +38,12 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import * as sysinfo from './sysinfo.ts'
 import { sleep, TERMINAL } from './engine_forward.ts'
+import { logLine } from './diag_log.ts'
 
 const execFileAsync = promisify(execFile)
+
+/** 诊断日志的来源标识：LLM 窗口（监控页「日志」面板与 studio.log 同一份）。 */
+const LOG_SOURCE = 'llm_window'
 
 export const PROVIDERS = ['strata', 'lmstudio', 'ollama'] as const
 export type ProviderName = (typeof PROVIDERS)[number]
@@ -818,6 +822,11 @@ export class LlmWindowManager {
     this.currentAdapter = adapter
     this.inFlight += 1
     if (opts.jobId) this.bind(rec, opts.jobId)
+    // 开窗落账：哪档、哪家、回落没有 —— 事后能追「这一发为什么走了全卸载」。
+    logLine(rec.reserveFellBack ? 'warn' : 'info', LOG_SOURCE,
+      `窗口已开 provider=${rec.provider} mode=${rec.modeUsed} requested=${rec.requestedMode}`
+      + (rec.reserveFellBack ? ` fell_back=${rec.reserveFellBack} note=${rec.modeNote ?? ''}` : '')
+      + (rec.reserveCall ? ` reserve=${rec.reserveCall.status} ${rec.reserveCall.result}` : ''))
     return rec
   }
 
@@ -920,6 +929,11 @@ export class LlmWindowManager {
     this.current = null
     this.currentAdapter = null
     this.lastRestore = report
+    // 恢复落账：档 / 成没成 / 花了几秒 —— 弹性与全卸载的耗时差是调门槛与选档的依据。
+    logLine(report.ok ? 'info' : 'warn', LOG_SOURCE,
+      `窗口已收 provider=${rec.provider} mode=${report.mode} ok=${report.ok} ${report.seconds}s`
+      + (report.ok ? '' : ` error=${String(report.detail.error ?? '')}`)
+      + (typeof report.detail.cacheGate === 'string' ? ` cache_gate=${String(report.detail.cacheGate)}` : ''))
     return report
   }
 

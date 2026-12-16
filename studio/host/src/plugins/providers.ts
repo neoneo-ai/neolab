@@ -31,13 +31,15 @@ import { gateBlocked } from '../core/engine_forward.ts'
 import {
   PROVIDERS, PROVIDER_INHOUSE, PROVIDER_TELA, PROVIDER_COMFYUI,
   ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf,
-  providerTaggedText, forwardInhouseVideo,
+  providerTaggedText, forwardInhouseVideo, ComfyUiAdapter, COMFY_YIELD_FREE_MIB,
   type ProviderAdapter, type SubmitParams,
 } from '../core/providers/index.ts'
 
 const gate = new ProviderGate()
 /** 外部作业登记：job id → provider 与提交时刻（闸的 in-flight 判据与取消口共用）。 */
 const externalJobs = new Map<string, { provider: string; created: number; prompt: string }>()
+/** 闲置让卡的上一态（诊断日志按状态变化记，不每 5 s 刷一条）。 */
+let yieldState = ''
 /**
  * 适配器按 provider 共享一份（2026-12-14 实机事故）：tela CLI 的进程跟踪表是**实例字段**，
  * 每请求新建适配器 = submit 与 poll 落在两个实例上，poll 必报 provider_job_not_found。
@@ -403,6 +405,36 @@ export const providersPlugin = {
               void llmWindow.sharedManager.noteSnapshots({ id: jobId, status: 'failed' }).catch(() => undefined)
             }
           })
+      }
+      // 闲置让卡（comfyui 腿）：外部作业空了 = 这一家闲置；剩余显存跌破 LLM 预留底线
+      // （COMFY_YIELD_FREE_MIB）就把它的驻留让出去 —— 不让 LLM 因为卡被占满而不可用。
+      // 只在空转时查（在飞作业正用着卡，不让）；判据与门槛住适配器，这里只触发与落账。
+      //
+      // 日志按**状态变化**记（5 s 一轮，每轮都记会刷爆环）：让了 / 没让成（带原因）/
+      // 从「该让」回到「够」都各记一条 —— 跟踪与调门槛要的是「为什么没让」与「什么时候好了」，
+      // 不是每 5 s 一条「够」。
+      if (externalJobs.size === 0) {
+        const idle = adapterFor(svc, PROVIDER_COMFYUI)
+        if (idle instanceof ComfyUiAdapter) {
+          void idle.freeIfTight().then((out) => {
+            const state = out.freed ? 'freed' : out.skipped
+            if (state === yieldState) return
+            const prev = yieldState
+            yieldState = state
+            if (out.freed) {
+              logLine('info', PROVIDER_COMFYUI,
+                `闲置让卡：剩余 ${out.freeMib} MiB 低于底线，已发 /api/free（上一态 ${prev}）`)
+            } else if (out.skipped === 'unreadable') {
+              logLine('warn', PROVIDER_COMFYUI, `闲置让卡：读不到剩余显存，本轮不动（不猜）`)
+            } else if (prev === 'freed' || prev === 'unreadable') {
+              logLine('info', PROVIDER_COMFYUI,
+                `闲置让卡：剩余 ${out.freeMib} MiB 已够（底线 ${COMFY_YIELD_FREE_MIB} MiB），停手`)
+            }
+          }).catch((exc) => {
+            yieldState = 'error'
+            logLine('warn', PROVIDER_COMFYUI, `闲置让卡失败：${String(exc)}`)
+          })
+        }
       }
     }, 5000)
     sweep.unref()
