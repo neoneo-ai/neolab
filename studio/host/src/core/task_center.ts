@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_studio_tasks_created ON studio_tasks(created DESC
 CREATE INDEX IF NOT EXISTS idx_studio_tasks_status ON studio_tasks(status);
 `
 
-/** 旧库补列：CREATE IF NOT EXISTS 不动已存在的表，provider 列靠这一枚 ALTER（老行 = 空 = inhouse）。 */
+/** 旧库补列：CREATE IF NOT EXISTS 不动已存在的表，provider 列靠这一枚 ALTER（老行 = 空 = neolab）。 */
 const MIGRATE_PROVIDER = `ALTER TABLE studio_tasks ADD COLUMN provider TEXT NOT NULL DEFAULT ''`
 
 /** 词表迁移：外部 provider 曾把 completed 写进任务行（适配器的引擎侧词），页面口径与

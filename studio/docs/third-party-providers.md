@@ -1,15 +1,19 @@
 # 第三方引擎提供方（tela / ComfyUI）
 
-Studio 的引擎提供方缝（P2 双家）：一次生成作业**显式选** provider —— `inhouse`（缺省，自研引擎）/
+Studio 的引擎提供方缝（P2 双家）：一次生成作业**显式选** provider —— `neolab`（缺省，自研引擎）/
 `tela` / `comfyui`。**永不自动路由**：自动降级 / 自动换 provider 违反「不静默降级」铁律；
 provider 不可用 = 显式失败码上屏（`provider_unavailable` / `provider_job_failed` /
 `provider_response_invalid` / `provider_asset_missing` / `provider_busy`）。
+
+> 2026-12-16 改名：旧名 `inhouse` 统一为 `neolab`（与引擎包名同源）。落盘旧值
+> （任务行 provider 列 / 请求体 / gen-memory 存档）经 `normalizeProviderId` 显式认回
+> （`inhouse` → `neolab` 唯一出口）；认不出的照旧显式 `provider_unknown`。
 
 ## 接入形态
 
 | 家 | 形态 | 接入方式 | 端口 |
 | --- | --- | --- | --- |
-| inhouse | 缺省 | 现成 `/engine/*` 代理（引擎 HTTP 子进程） | 18866+ 顺延 |
+| neolab | 缺省 | 现成 `/engine/*` 代理（引擎 HTTP 子进程） | 18866+ 顺延 |
 | tela | CLI 一次性（缺省）/ serve 常驻 | 子进程 `tela render` / 客户端连 `tela serve` | serve 18890+ 顺延 |
 | ComfyUI | 只客户端连用户实例 | `/api/prompt` + `/api/history_v2` + `/api/view` + `/api/interrupt` | 用户实例 8188（**永不 bind**） |
 
@@ -28,7 +32,7 @@ provider 不可用 = 显式失败码上屏（`provider_unavailable` / `provider_
 ## 降级语义（不假数）
 
 provider 作业无 neolab 的 metrics / 出处内嵌 / 确定性自检 / 会话账 —— 任务卡
-`provider` 列显式标注（inhouse 缺省），`request._degraded` 列降级项
+`provider` 列显式标注（neolab 缺省），`request._degraded` 列降级项
 （`metrics` / `provenance` / `determinism` / `session_ledger`），上屏可查。
 
 ## 错误标识（2026-12-14）
@@ -50,7 +54,7 @@ provider 作业无 neolab 的 metrics / 出处内嵌 / 确定性自检 / 会话�
 ## GPU 纪律（P2.5 政策位）
 
 同卡不并发两 provider 重作业：外部作业在途时新外部提交**显式拒**（409 `provider_busy`），
-不做隐形排队；inhouse 不参与该闸（引擎自有预算与流式）。门禁读数口径不变
+不做隐形排队；neolab 不参与该闸（引擎自有预算与流式）。门禁读数口径不变
 （`torch.cuda.mem_get_info` 实测余量，`nvidia-smi` 仅附注）。
 
 ## 端口纪律

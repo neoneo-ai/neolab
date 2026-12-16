@@ -91,7 +91,7 @@ export function buildTelaRenderArgs(o: {
   if (auds.length) {
     throw new ProviderError({
       code: 'provider_asset_missing',
-      message: 'tela 参考位不认音频参考：去掉音频参考或换 inhouse',
+      message: 'tela 参考位不认音频参考：去掉音频参考或换 neolab',
     }, PROVIDER_TELA)
   }
   if (mode === 'fl2va' && (!first || !last)) {
@@ -160,7 +160,7 @@ export class TelaAdapter implements ProviderAdapter {
         code: 'provider_unavailable',
         message: `tela.exe 不存在：${this.cfg.telaExe}`,
         detail: `形态 = cli；设置「tela 路径」可指到已安装的绝对路径`,
-        remedy: '按 docs/third-party-providers.md 安装 tela（用户自装前置），或停用 tela provider 回 inhouse',
+        remedy: '按 docs/third-party-providers.md 安装 tela（用户自装前置），或停用 tela provider 回 neolab',
       }
     }
     return null

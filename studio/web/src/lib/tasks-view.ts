@@ -248,7 +248,7 @@ export function taskRowToJob(row: StudioTaskRow): JobSnapshot {
     steps: Number(row.steps) || 0,
     family: String(row.family ?? ""),
     kind: String(row.kind ?? ""),
-    // 历史行的 provider 原样带出（空 = inhouse，providerOf 同口径）：监控页作业表据此认出外部家。
+    // 历史行的 provider 原样带出（空 = neolab，providerOf 同口径）：监控页作业表据此认出外部家。
     provider: row.provider ? String(row.provider) : undefined,
     created: Number(row.created) || 0,
     started: row.started === null || row.started === undefined ? null : Number(row.started),

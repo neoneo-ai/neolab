@@ -71,7 +71,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
     id: "providers",
     label: t("外部提供方"),
     group: t("生成"),
-    hint: t("tela / ComfyUI 两家外部引擎的接入配置：只作客户端连接，零 import、零随包分发；第三方为独立进程/服务，坏了可整体停用回 inhouse。"),
+    hint: t("tela / ComfyUI 两家外部引擎的接入配置：只作客户端连接，零 import、零随包分发；第三方为独立进程/服务，坏了可整体停用回 neolab。"),
     panels: [SETTINGS_PANELS.providers],
   },
   {

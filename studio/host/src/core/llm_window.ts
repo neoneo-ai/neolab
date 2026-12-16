@@ -27,7 +27,7 @@
  *   （jobs 轮询 / jobs/{id} / SSE final 三路都过这里，谁先看到终态谁触发恢复，只触发一次）。
  *   没人轮询时窗口保持打开（同 harness `--keep-down` 语义），下一发观察补恢复。
  * - 生成路由全吃窗口：engine_proxy 的 image/video generate 两发 + providers 的三条腿
- *   （inhouse / tela / comfyui）都在提交前开窗、终态收账；机器级共用 `sharedManager`
+ *   （neolab / tela / comfyui）都在提交前开窗、终态收账；机器级共用 `sharedManager`
  *   （一张卡一个 LLM，在飞计数全局一本账）。外部作业的终态词表由调用方映射
  *   （completed → succeeded）再进账 —— 管理器只认引擎词表（succeeded / failed / cancelled）。
  * - agent 工具缝（agent_tools 的 gen/job）本轮不接线。
@@ -971,7 +971,7 @@ export class LlmWindowManager {
 
 /**
  * 机器级共享管理器：一张卡一个 LLM —— engine_proxy 的生成两发与 providers 的三条腿
- * （inhouse / tela / comfyui）共用同一枚，在飞计数必须全局一本账。两份实例 = 两本账：
+ * （neolab / tela / comfyui）共用同一枚，在飞计数必须全局一本账。两份实例 = 两本账：
  * A 的作业还在跑、B 收账把 LLM 载回来，B 的恢复就踩了 A 的窗口期。
  * 测试各自 new 实例，不碰这枚（vitest 每文件独立模块注册，跨文件不串）。
  */

@@ -154,6 +154,12 @@ export const STUDIO_APPS: StudioApp[] = [
     ready: true,
   },
   {
+    // Agent 循环（程序内自主）：系统组，不给首页卡 —— 与监控 / 向导同一档（顶栏占一格就够）。
+    id: "agent", tab: t("Agent"), tabGroup: "system", icon: "cpu",
+    title: t("Agent 循环"), sub: t("目标驱动自主循环：LLM 规划 · 引擎出图出片 · 看结果迭代"),
+    deep: "session", ready: true,
+  },
+  {
     // 参考端口径（app-registry.js:49）：设置**不给 tab** —— 顶栏右端那枚图标位与首页这张卡就是入口，
     // 页签条不吃这一格宽度。图标与首页卡同一枚 gear，字形由 main.ts 的 initSettingsEntry 注入。
     id: "settings", section: "material", icon: "gear",

@@ -1,13 +1,13 @@
 /**
  * 三家共用的口径类型与错误形状：provider 缝的判据都认这一份，不各写各的。
  *
- * 概念口径（计划 §3）：一次生成作业**显式选** provider（inhouse 缺省），永不自动路由 ——
+ * 概念口径（计划 §3）：一次生成作业**显式选** provider（neolab 缺省），永不自动路由 ——
  * 自动降级 / 自动换 provider 违反「不静默降级」铁律；provider 不可用 = 显式失败码上屏。
  */
-export const PROVIDER_INHOUSE = 'inhouse'
+export const PROVIDER_NEOLAB = 'neolab'
 export const PROVIDER_TELA = 'tela'
 export const PROVIDER_COMFYUI = 'comfyui'
-export const PROVIDERS = [PROVIDER_INHOUSE, PROVIDER_TELA, PROVIDER_COMFYUI] as const
+export const PROVIDERS = [PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI] as const
 export type ProviderId = (typeof PROVIDERS)[number]
 
 /** 显式失败明细（照 engine_link 的明细形态：code/message/detail/remedy/trace）。 */
@@ -25,7 +25,7 @@ export class ProviderError extends Error {
   readonly provider: ProviderId
   readonly detail: ProviderDetail
 
-  constructor(detail: ProviderDetail, provider: ProviderId = PROVIDER_INHOUSE) {
+  constructor(detail: ProviderDetail, provider: ProviderId = PROVIDER_NEOLAB) {
     super(detail.message)
     this.name = 'ProviderError'
     this.code = detail.code

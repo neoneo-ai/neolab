@@ -24,6 +24,7 @@ import { initQueuePanel, type QueuePanelHandle } from "./lib/queue-panel";
 import { applyThemeChoice, cachedThemeChoice, effectiveTheme, mirrorThemeChoice, watchSystemTheme } from "./lib/theme";
 import { renderCanvas } from "./views/canvas/page";
 import { renderPose } from "./views/pose/page";
+import { renderAgent } from "./views/agent";
 import { t, tf } from "./lib/i18n";
 
 /** 页实现按 id 点名：注册表里 ready 的页必须有这里的一项，缺一项就是「页签在、页不在」。
@@ -43,6 +44,7 @@ const RENDERERS: Record<string, (host: HTMLElement, ctx: PageContext) => Promise
   wizard: renderWizard,
   canvas: renderCanvas,
   pose: renderPose,
+  agent: renderAgent,
   settings: renderSettings,
 };
 

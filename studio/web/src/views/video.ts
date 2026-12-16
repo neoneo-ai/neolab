@@ -169,13 +169,13 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       上一次见过的 adapter 选择记在这里，变了才重铺，不给每格参数改动都陪跑一遍。 */
   let lastAdapter = "";
   let lastDit = "";
-  /* 引擎提供方（P2 双家）：显式选、永不自动路由（inhouse 缺省）。档位住模型家族弹窗底部
+  /* 引擎提供方（P2 双家）：显式选、永不自动路由（neolab 缺省）。档位住模型家族弹窗底部
      （「引擎提供方」一格），chip 壳上带非缺省后缀；外部家不可用 = 弹窗内提示 + 状态行明说，
      生成时后端按显式失败码拒（provider_unavailable / provider_busy），界面不装成功。 */
   let providersState: { id: string; available: boolean; mode: string }[] = [];
   const providerNote = el("p", { class: "ns-panel-hint", text: t("读取中…") });
   const paintProviderNote = (): void => {
-    const bad = providersState.filter((p) => !p.available && p.id !== "inhouse");
+    const bad = providersState.filter((p) => !p.available && p.id !== "neolab");
     providerNote.textContent = bad.length
       ? tf("{0} 当前不可用：{1}", bad.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细"))
       : t("三家探测正常");
@@ -188,11 +188,11 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
     provider: {
       options: [
-        { value: "inhouse", label: t("inhouse（缺省）") },
+        { value: "neolab", label: t("neolab（缺省）") },
         { value: "tela", label: "tela" },
         { value: "comfyui", label: "ComfyUI" },
       ],
-      value: "inhouse",
+      value: "neolab",
       note: providerNote,
       onChange: (sel) => {
         const hit = providersState.find((p) => p.id === sel);
@@ -242,7 +242,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   void engine.providers().then((res) => {
     providersState = res.providers.map((p) => ({ id: p.id, available: p.available, mode: p.mode }));
     paintProviderNote();
-    const unavailable = providersState.filter((p) => !p.available && p.id !== "inhouse");
+    const unavailable = providersState.filter((p) => !p.available && p.id !== "neolab");
     if (unavailable.length) {
       page.setStatus(tf("{0} 当前不可用：{1}",
         unavailable.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细")));
@@ -781,8 +781,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     };
   }
 
-  /** 拼 inhouse payload（模式必填素材校验在内；null = 已显式拒拦）。单发与链编排共用。 */
-  function buildInhousePayload(slots: ReturnType<typeof slotState>):
+  /** 拼 neolab payload（模式必填素材校验在内；null = 已显式拒拦）。单发与链编排共用。 */
+  function buildNeolabPayload(slots: ReturnType<typeof slotState>):
     { payload: Record<string, unknown>; meta: string } | null {
     const { mode, first, last, imgs, vids, auds } = slots;
     // 模式必填的素材先在前端拦住：内核按资产推模式，缺锚点会推成 t2va、纯音频参考是显式拒的
@@ -819,8 +819,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     return { payload, meta: metaText() };
   }
 
-  /** inhouse 提交收口：提交 + 订进度（单发与链编排同一条路），返回作业 id。 */
-  async function launchInhouse(payload: Record<string, unknown>, meta: string): Promise<string> {
+  /** neolab 提交收口：提交 + 订进度（单发与链编排同一条路），返回作业 id。 */
+  async function launchNeolab(payload: Record<string, unknown>, meta: string): Promise<string> {
     lastSubmitPrompt = String(payload.prompt ?? "").trim();
     const job = await engine.submitVideo(payload, "video");
     track(String(job.id ?? ""), meta);
@@ -830,17 +830,17 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   async function submit(): Promise<void> {
     const slots = slotState();
     const { first, last, imgs, vids, auds } = slots;
-    const built = buildInhousePayload(slots);
-    if (!built) return;   // 模式必填素材校验已在 buildInhousePayload 里显式拒拦
+    const built = buildNeolabPayload(slots);
+    if (!built) return;   // 模式必填素材校验已在 buildNeolabPayload 里显式拒拦
     const provider = chips.model.provider();
-    const meta = provider === "inhouse"
+    const meta = provider === "neolab"
       ? built.meta
       : tf("外部 · {0} · {1}", provider, modeChip.select.value);
-    if (provider === "inhouse") {
+    if (provider === "neolab") {
       // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
       flushGenMemory("video", chips.values());
       try {
-        await launchInhouse(built.payload, built.meta);
+        await launchNeolab(built.payload, built.meta);
       } catch (exc) {
         // 引擎错误码原样上屏，不翻译成「生成失败」。
         page.showErr(codeOf(exc), exc instanceof Error ? exc.message : String(exc));
@@ -851,15 +851,15 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     // 素材面按家给口径：comfyui 首版只吃 t2v（素材图没搬，显式拒）；tela 的首尾帧 /
     // 全参考走 CLI 素材位（素材缺不缺由适配器点名拒）；音频参考 tela 不认。
     if (provider === "comfyui" && (first || last || imgs.length || vids.length || auds.length)) {
-      page.setStatus(t("外部提供方首版只吃纯文本出片：去掉素材或换 inhouse"));
+      page.setStatus(t("外部提供方首版只吃纯文本出片：去掉素材或换 neolab"));
       return;
     }
     if (provider === "tela" && auds.length) {
-      page.setStatus(t("tela 参考位不认音频参考：去掉音频参考或换 inhouse"));
+      page.setStatus(t("tela 参考位不认音频参考：去掉音频参考或换 neolab"));
       return;
     }
     if (model.models().adapter) {
-      page.setStatus(t("外部提供方首版不吃加速 adapter：去掉 adapter 或换 inhouse"));
+      page.setStatus(t("外部提供方首版不吃加速 adapter：去掉 adapter 或换 neolab"));
       return;
     }
     // 这一发的参数（含 provider 档）立刻落档：重开页面不重选提供方（2026-12-14 用户追问）

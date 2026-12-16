@@ -26,7 +26,7 @@ export interface JobSnapshot {
   steps: number;
   family: string;
   kind: string;
-  /** 引擎提供方（inhouse 缺省 / tela / comfyui）：实时引擎作业没这枚 = inhouse；
+  /** 引擎提供方（neolab 缺省 / tela / comfyui）：实时引擎作业没这枚 = neolab；
    *  历史行由 task_center 落库（providerOf 同口径）。 */
   provider?: string;
   created: number;
@@ -380,7 +380,7 @@ export const engine = {
   settings: () => call<Record<string, unknown>>("/studio/settings"),
   /** 外部 provider 注册表状态面（可用性 + 降级明账）；探测失败不炸这一发。 */
   providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string }>; external_in_flight: boolean }>("/studio/providers"),
-  /** 显式选家的视频生成（inhouse 缺省）；外部家在途时第二家 409 provider_busy。 */
+  /** 显式选家的视频生成（neolab 缺省）；外部家在途时第二家 409 provider_busy。 */
   submitProviderVideo: (payload: Record<string, unknown>) =>
     call<{ id: string; provider: string; status: string; degraded: string[] }>("/studio/providers/video/generate", { method: "POST", body: JSON.stringify(payload) }),
   providerJob: (id: string) =>
@@ -527,7 +527,7 @@ export interface StudioTaskRow {
   job_id: string;
   kind: string;
   family: string;
-  /** 引擎提供方（inhouse 缺省 / tela / comfyui）：历史行没这枚 = inhouse（providerOf 同口径）。 */
+  /** 引擎提供方（neolab 缺省 / tela / comfyui）：历史行没这枚 = neolab（providerOf 同口径）。 */
   provider?: string;
   status: string;
   stage: string;
@@ -817,6 +817,107 @@ export const studio = {
     return body as { filename: string; subfolder: string; path: string };
   },
 };
+
+/* ============ 程序内 Agent 循环（/studio/agent/*）：会话 ⊇ run，错误码原样上屏 ============ */
+
+/** 会话记录（`sessions/<sid>.json` 的读侧形状）。 */
+export interface AgentSession {
+  id: string;
+  title: string;
+  created: string;
+  updated: string;
+  run_count: number;
+}
+
+/** 对话历史的一条（`sessions/<sid>.log.jsonl`）：role = user/assistant，kind = goal/action/tool_result/note。 */
+export interface AgentLogEntry {
+  ts: string;
+  run_id: string;
+  role: string;
+  kind: string;
+  text: string;
+}
+
+/** 运行记录（`runs/<rid>.json`）：status = running/succeeded/failed/cancelled/budget_exceeded/interrupted。 */
+export interface AgentRun {
+  run_id: string;
+  session_id: string;
+  goal: string;
+  status: string;
+  steps: number;
+  max_steps: number;
+  /** 上下文携带超上限从头截断过（明账位）。 */
+  context_truncated: boolean;
+  artifacts: string[];
+  summary: string;
+  code: string;
+  message: string;
+  config: Record<string, unknown>;
+  created: string;
+  updated: string;
+  started: string;
+  finished: string | null;
+}
+
+/** 步骤日志的一条（`runs/<rid>.steps.jsonl` / SSE `event: step`）。 */
+export interface AgentStep {
+  ts: string;
+  step: number;
+  kind: string;
+  text: string;
+  data?: Record<string, unknown>;
+}
+
+export const agent = {
+  sessions: (limit = 50, offset = 0) =>
+    call<{ sessions: AgentSession[]; limit: number; offset: number }>(`/studio/agent/sessions${q({ limit, offset })}`),
+  /** 新建会话（可空，之后再发 run）。 */
+  createSession: () =>
+    studioPost<{ session_id: string; title: string }>("/studio/agent/sessions"),
+  /** 会话记录 + 对话历史（limit 分页；未知 id 404 agent_session_not_found）。 */
+  session: (id: string, limit = 500) =>
+    call<{ session: AgentSession; history: AgentLogEntry[]; history_total: number; limit: number }>(
+      `/studio/agent/sessions/${encodeURIComponent(id)}${q({ limit })}`),
+  /** 删会话：级联删其下 run 记录与步骤日志；有运行在飞 409 agent_run_busy。 */
+  deleteSession: (id: string) =>
+    call<{ id: string; removed_runs: number }>(`/studio/agent/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** 发起运行：goal 空 400 agent_goal_missing；LLM 未就绪 409；全局在飞 409 agent_run_busy。 */
+  startRun: (goal: string, sessionId = "", maxSteps?: number) =>
+    studioPost<{ session_id: string; run_id: string }>("/studio/agent/run", {
+      goal, session_id: sessionId, ...(maxSteps === undefined ? {} : { max_steps: maxSteps }),
+    }),
+  runs: (limit = 50, offset = 0) =>
+    call<{ runs: AgentRun[]; limit: number; offset: number }>(`/studio/agent/runs${q({ limit, offset })}`),
+  sessionRuns: (id: string, limit = 50) =>
+    call<{ runs: AgentRun[]; limit: number; offset: number }>(
+      `/studio/agent/sessions/${encodeURIComponent(id)}/runs${q({ limit })}`),
+  /** 单份运行全记录 + 已落盘步骤；未知 id 404 agent_run_not_found。 */
+  run: (id: string) =>
+    call<{ run: AgentRun; steps: AgentStep[] }>(`/studio/agent/runs/${encodeURIComponent(id)}`),
+  /** 取消：步间生效；在飞引擎作业同一条腿取消。 */
+  cancelRun: (id: string) =>
+    studioPost<{ run: AgentRun | null; cancelled: boolean }>(`/studio/agent/runs/${encodeURIComponent(id)}/cancel`),
+};
+
+/** Agent 步骤流：先补发落盘历史再接 live tail；终态推 final 后收流（与作业事件流同口径）。 */
+export function openAgentRunEvents(
+  runId: string,
+  onStep: (step: AgentStep) => void,
+  onFinal: (run: AgentRun) => void,
+  onError?: (message: string) => void,
+): () => void {
+  const source = new EventSource(`/studio/agent/runs/${encodeURIComponent(runId)}/events${qs()}`);
+  source.addEventListener("step", (e: MessageEvent) => onStep(JSON.parse(e.data) as AgentStep));
+  source.addEventListener("final", (e: MessageEvent) => {
+    onFinal(JSON.parse(e.data) as AgentRun);
+    source.close();
+  });
+  source.addEventListener("error", () => {
+    onError?.(t("步骤流断开"));
+    source.close();
+  });
+  return () => source.close();
+}
 
 
 /* ============ M13：3D 姿势页的数据形状（后端真值 app/neostudio/pose.py） ============ */

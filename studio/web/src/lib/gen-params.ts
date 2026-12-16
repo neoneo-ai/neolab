@@ -158,8 +158,8 @@ export interface GenParamSeed {
    *  阈值 0 = 落家族 step_cache_default_threshold（阈值是家族知识，需开窗标定） */
   step_cache?: string;
   step_cache_threshold?: number;
-  /** 引擎提供方选择（inhouse / tela / comfyui）：随 gen-memory / 节点存档落盘，重开不重选；
-   *  空 = 缺省 inhouse。只有铺了 provider 档的面板才落这一格（出图页不占档）。 */
+  /** 引擎提供方选择（neolab / tela / comfyui）：随 gen-memory / 节点存档落盘，重开不重选；
+   *  空 = 缺省 neolab。只有铺了 provider 档的面板才落这一格（出图页不占档）。 */
   provider?: string;
 }
 

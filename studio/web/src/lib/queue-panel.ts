@@ -416,11 +416,29 @@ export function initQueuePanel(opts: {
       actions.appendChild(drop);
     }
 
+    return rowShell(job, family, meta, bar, status, actions);
+  }
+
+  /** 关联位：作业行 request 带 agent_run（agent 循环提交的那一发）挂一枚角标（title 是运行 id）——
+   *  任务中心里引擎作业行与 agent 运行行是两本账，这枚角标让这对行读成一件事。 */
+  function agentRunChip(job: JobSnapshot): HTMLElement | null {
+    const request = (job.request ?? {}) as Record<string, unknown>;
+    const runId = String(request.agent_run ?? "").trim();
+    if (!runId) return null;
+    return el("span", {
+      class: "ns-queue-kind ns-queue-kind-agent",
+      attrs: { title: tf("Agent 运行 {0}", runId) },
+      text: t("agent 驱动"),
+    });
+  }
+
+  function rowShell(job: JobSnapshot, family: string, meta: HTMLElement[], bar: HTMLElement, status: HTMLElement, actions: HTMLElement): HTMLElement {
     return el("div", { class: "ns-queue-row" }, [
       thumbEl(job),
       el("div", { class: "ns-queue-main" }, [
         el("div", { class: "ns-queue-top" }, [
           el("span", { class: "ns-queue-kind", text: jobKindLabel(job.kind) }),
+          ...(agentRunChip(job) ? [agentRunChip(job)] : []),
           el("span", { class: "ns-queue-label", attrs: { title: family }, text: family }),
           el("span", { class: "ns-queue-prompt", attrs: { title: jobPromptOf(job) }, text: jobPromptOf(job) || t("无") }),
         ]),
@@ -503,7 +521,7 @@ export function initQueuePanel(opts: {
       const res = await engine.jobs();
       // 外部作业的历史行：宿主巡检把终态落库，本面板历史是展开那一发读的 ——
       // 外部作业在途时每 tick 重读历史按 id 并进来（实时腿随后覆盖同 id），行不冻在 queued。
-      if (activeJobs().some((j) => j.provider && j.provider !== "inhouse")) {
+      if (activeJobs().some((j) => j.provider && j.provider !== "neolab")) {
         try {
           const rows = await loadHistoryRows();
           for (const job of seedJobs(rows, [])) jobs.set(job.id, job);
@@ -525,7 +543,7 @@ export function initQueuePanel(opts: {
 
   /** 外部作业轨（与 video 页同口径）：逐条轮在途的外部作业，终态把行收口（含产物与耗时收口用的 finished）。 */
   async function pullExternal(): Promise<void> {
-    const external = activeJobs().filter((j) => j.provider && j.provider !== "inhouse");
+    const external = activeJobs().filter((j) => j.provider && j.provider !== "neolab");
     if (external.length === 0) return;
     await Promise.all(external.map(async (job) => {
       try {

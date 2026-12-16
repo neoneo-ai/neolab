@@ -106,7 +106,7 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
   function providerNoteText(): string {
     if (providersProbeFailed) return t("探测失败：生成时后端按显式失败码拒");
     if (!providersState.length) return t("读取中…");
-    const bad = providersState.filter((p) => !p.available && p.id !== "inhouse");
+    const bad = providersState.filter((p) => !p.available && p.id !== "neolab");
     return bad.length
       ? tf("{0} 当前不可用：{1}", bad.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细"))
       : t("三家探测正常");
@@ -257,11 +257,11 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         ...(kind === "video" ? {
           provider: {
             options: [
-              { value: "inhouse", label: t("inhouse（缺省）") },
+              { value: "neolab", label: t("neolab（缺省）") },
               { value: "tela", label: "tela" },
               { value: "comfyui", label: "ComfyUI" },
             ],
-            value: "inhouse",
+            value: "neolab",
             note: (() => {
               const note = el("p", { class: "ns-panel-hint", text: providerNoteText() });
               providerNotes.push(note);
@@ -508,16 +508,16 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     // 参数那一整份由卡上的共用胶囊出（composer.genParamChips，与绘画页 / 出视频页同一件）：
     // 家族出厂档、内核自定义、LoRA、时长 → 帧数都在那一发里，节点不再各读散字段拼一份
     const kept = chipCache.get(node.id);
-    const provider = kept ? kept.chips.model.provider() : "inhouse";
-    if (kept && provider && provider !== "inhouse") {
+    const provider = kept ? kept.chips.model.provider() : "neolab";
+    if (kept && provider && provider !== "neolab") {
       // 外部家：显式选、缺件显式拒（素材面 / 加速 adapter 是引擎契约面，外部首版不吃），
-      // 永不静默降级回 inhouse；无 SSE，作业轨走轮询口（trackExternal）。
+      // 永不静默降级回 neolab；无 SSE，作业轨走轮询口（trackExternal）。
       if (images.length || videos.length || audios.length) {
-        const tip = t("外部提供方首版只吃纯文本出片：去掉素材或换 inhouse");
+        const tip = t("外部提供方首版只吃纯文本出片：去掉素材或换 neolab");
         ctx.toast(tip); ctx.setStatus(tip); return;
       }
       if (kept.chips.model.models().adapter) {
-        const tip = t("外部提供方首版不吃加速 adapter：去掉 adapter 或换 inhouse");
+        const tip = t("外部提供方首版不吃加速 adapter：去掉 adapter 或换 neolab");
         ctx.toast(tip); ctx.setStatus(tip); return;
       }
       const v = kept.chips.values();

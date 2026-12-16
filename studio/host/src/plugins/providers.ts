@@ -2,17 +2,17 @@
  * 外部 provider 路由（P2 双家：tela + ComfyUI）：
  *
  * - GET  /studio/providers            注册表状态面（各家可用性与降级明账；探测失败不炸这一发）
- * - POST /studio/providers/video/generate  显式选家的视频生成（inhouse 缺省，走现成引擎代理语义）
- * - GET  /studio/providers/jobs/:job_id   外部作业轮询（inhouse 作业不在这条 —— 走 /engine/jobs）
+ * - POST /studio/providers/video/generate  显式选家的视频生成（neolab 缺省，走现成引擎代理语义）
+ * - GET  /studio/providers/jobs/:job_id   外部作业轮询（neolab 作业不在这条 —— 走 /engine/jobs）
  * - POST /studio/providers/jobs/:job_id/cancel 外部作业取消
  *
  * 语义（计划 §3 + P2 决策）：
  * - 作业**显式选** provider，永不自动路由；provider 不可用 = 显式失败码（503）；
  * - 同卡不并发两 provider 重作业：外部作业在途时新外部提交显式拒（409 provider_busy）；
- * - 产物落 <数据根>/output（inhouse 同款产物根，删除/打开目录沿用现成产物文件服务）；
+ * - 产物落 <数据根>/output（neolab 同款产物根，删除/打开目录沿用现成产物文件服务）；
  * - 任务卡 `provider` 列显式标注；无 metrics/出处 = 降级明账（request._degraded），不假数；
- * - inhouse 分支不新开进程：转发现有 /engine/* 代理（engine_proxy 同一份 forwardEngine）。
- * - LLM 显存窗口（opt-in：设置 `llm_window`，热生效）：三条腿（inhouse / tela / comfyui）
+ * - neolab 分支不新开进程：转发现有 /engine/* 代理（engine_proxy 同一份 forwardEngine）。
+ * - LLM 显存窗口（opt-in：设置 `llm_window`，热生效）：三条腿（neolab / tela / comfyui）
  *   都是同机同卡重作业（与同卡闸同一假设）—— 提交前开窗口、终态收账；管理器与
  *   engine_proxy 共用机器级一枚（llm_window.sharedManager），在飞计数全局一本账。
  *   外部作业的终态词表在进账处映射（completed → succeeded）—— 管理器只认引擎词表。
@@ -29,9 +29,9 @@ import { logLine } from '../core/diag_log.ts'
 import * as llmWindow from '../core/llm_window.ts'
 import { gateBlocked } from '../core/engine_forward.ts'
 import {
-  PROVIDERS, PROVIDER_INHOUSE, PROVIDER_TELA, PROVIDER_COMFYUI,
-  ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf,
-  providerTaggedText, forwardInhouseVideo, ComfyUiAdapter, COMFY_YIELD_FREE_MIB,
+  PROVIDERS, PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI,
+  ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf, normalizeProviderId,
+  providerTaggedText, forwardNeolabVideo, ComfyUiAdapter, COMFY_YIELD_FREE_MIB,
   type ProviderAdapter, type SubmitParams,
 } from '../core/providers/index.ts'
 
@@ -49,7 +49,7 @@ const adapterCache = new Map<string, { cfgKey: string; adapter: ProviderAdapter 
 
 /** 导出给判据直打：适配器共享是纯映射（同配置同实例、配置变才重建），不该等真子进程来验。 */
 export function adapterFor(svc: ReturnType<typeof studioOf>, id: string): ProviderAdapter | null {
-  if (id === PROVIDER_INHOUSE) return null
+  if (id === PROVIDER_NEOLAB) return null
   const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
   const cfgKey = JSON.stringify(cfg)
   const hit = adapterCache.get(id)
@@ -124,11 +124,11 @@ export const providersPlugin = {
       const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
       const rows: Array<Record<string, unknown>> = []
       for (const id of PROVIDERS) {
-        if (id === PROVIDER_INHOUSE) {
+        if (id === PROVIDER_NEOLAB) {
           rows.push({
             id, available: svc.engineHandle?.ready === true,
             detail: svc.engineHandle?.unavailable ?? null,
-            degraded: [], mode: 'inhouse',
+            degraded: [], mode: 'neolab',
           })
           continue
         }
@@ -159,9 +159,12 @@ export const providersPlugin = {
         sendErr(reply, 'provider_body_invalid', '生成请求体不是合法 JSON', 400)
         return
       }
-      const id = String(body.provider ?? PROVIDER_INHOUSE).trim() || PROVIDER_INHOUSE
+      // 旧名 inhouse 显式认回 neolab（2026-12-16 改名）；空 = 缺省；认不出的照旧显式拒。
+      const given = String(body.provider ?? '').trim()
+      const recognized = normalizeProviderId(given)
+      const id: string = recognized ?? (given ? given : PROVIDER_NEOLAB)
       if (!(PROVIDERS as readonly string[]).includes(id)) {
-        sendErr(reply, 'provider_unknown', `不认识 provider：${id}（认 inhouse / tela / comfyui）`, 400)
+        sendErr(reply, 'provider_unknown', `不认识 provider：${given || '(空)'}（认 neolab / tela / comfyui）`, 400)
         return
       }
       const prompt = String(body.prompt ?? '').trim()
@@ -180,8 +183,8 @@ export const providersPlugin = {
         cfg: Number(body.cfg) || 1.0,
       }
 
-      if (id === PROVIDER_INHOUSE) {
-        // LLM 窗口：inhouse 腿同机同卡 —— 提交前开窗口（闸门拦着不抢窗）；显式失败折
+      if (id === PROVIDER_NEOLAB) {
+        // LLM 窗口：neolab 腿同机同卡 —— 提交前开窗口（闸门拦着不抢窗）；显式失败折
         // 409 信封上屏；回执收账：有作业 id 绑窗，没有（错误形状）手动 release 不悬空。
         let opened = false
         try {
@@ -192,8 +195,8 @@ export const providersPlugin = {
           sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409)
           return
         }
-        // 转发现有引擎代理（语义逐条对齐：闸门三态、落库、错误形状透传都在 inhouse 腿）。
-        const out = await forwardInhouseVideo(svc, rawText(req), 'application/json')
+        // 转发现有引擎代理（语义逐条对齐：闸门三态、落库、错误形状透传都在 neolab 腿）。
+        const out = await forwardNeolabVideo(svc, rawText(req), 'application/json')
         llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, out.body)
         reply.status(out.status).header('content-type', out.contentType).send(out.raw)
         return
@@ -202,7 +205,7 @@ export const providersPlugin = {
       // 模式档与素材位：按家给口径 ——
       //   comfyui 首版只有 t2v 那幅图：非 t2va 或带素材 = 显式拒（素材图没搬，不拿 t2v 图替模式）；
       //   tela 认 t2va / fl2va / ref2va（首尾帧 / 全参考走 CLI 素材位），素材缺不缺适配器点名拒；
-      //   inhouse 不吃这一闸（引擎原生认模式档，缺素材引擎自己显式拒）。
+      //   neolab 不吃这一闸（引擎原生认模式档，缺素材引擎自己显式拒）。
       const mode = String(body.mode ?? '').trim() || 't2va'
       const mats = [
         body.first_frame, body.last_frame,

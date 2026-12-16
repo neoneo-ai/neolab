@@ -51,3 +51,5 @@ Node/TS 插件式宿主 `host/` + Tauri 2 壳 + Vite/TS 前端；Python 服务�
   Python 服务栈已退役，Studio 侧不再有 pytest。
 - 依赖同步：`python scripts/check_deps_sync.py`（exit 0 = 两处一致）
 - Studio 冒烟：`studio/scripts/p0_smoke.ps1`；Web 三条冒烟 `dev-web.ps1 -Smoke`（pair 那条要 `-Listen lan`）
+- 测试文件命名：**新加的测试不带里程碑编号**（`mNN-` 前缀是初始计划那一批的产物，
+  此后新增判据直接按主题命名，如 `agent.test.mjs` / `md.test.mjs`）。

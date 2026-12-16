@@ -22,7 +22,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 首页 | 意图卡页 + 原地编辑（卡片增删 / 排序 / 改字 / 列数）落 `home_layout.json`；坏文件回落默认版式不空屏；口径见 [docs/home-cards.md](docs/home-cards.md) | 完成 |
 | 出图页 | 文生图全链路 + 提示词入口 + 结果区灯箱看大图 + 记住最近用的家族与参数 | 完成 |
 | 出片页 | 双流视频 + 帧网格 `17n+5` + 首尾帧锚点 + 记住最近用的家族与参数 | 完成 |
-| 外部提供方（P2 双家） | inhouse 缺省 / tela（CLI·serve）/ ComfyUI（只客户端连 8188）；显式选永不自动路由；同卡不并发闸（409 provider_busy）；任务卡 provider 列 + 降级明账；判据见 [docs/third-party-providers.md](docs/third-party-providers.md) | 完成（host 386 测试全绿；web 选择器 + 设置档；真机各一发待 P2.7） |
+| 外部提供方（P2 双家） | neolab 缺省 / tela（CLI·serve）/ ComfyUI（只客户端连 8188）；显式选永不自动路由；同卡不并发闸（409 provider_busy）；任务卡 provider 列 + 降级明账；判据见 [docs/third-party-providers.md](docs/third-party-providers.md) | 完成（host 386 测试全绿；web 选择器 + 设置档；真机各一发待 P2.7） |
 | 编辑页 | 九发出图（多图编辑 / 机位 / 融合 / 局部重绘带 mask / 姿势 / 删除 / 扩图 / 换头 / 换身）；LoRA 三发钉家族（`loraFamilyFor`）；能力位不足显式 `capability_unsupported` 原码上屏 | 完成 |
 | 画布页 | 纯前端：节点 / 连线 / 生成 / 手势四层 + 撤销；离线可铺可存可重开（逐位还原）、连跑两节点各自收流、400 节点 / 800 连线越限上屏、带 `recipe` 的画布不崩；拖素材落点 + 结果板「摆到画布」 | 完成 |
 | 素材库页 | 树 / 分页 / 缩略图 / 灯箱 / 删除 / `take` 取用链（取用一律走 `POST /studio/media/take`） | 完成 |
@@ -33,11 +33,12 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 模型库 | 家族 = 引擎签名一条腿（手动规则层整层删除）；签名缓存重扫（默认只清认不出的）；`family` 只做展示分组，能力闸门走 `engine_family`；口径见 [docs/models-library.md](docs/models-library.md) | 完成 |
 | 任务中心 | 队列面板 + 显存/内存读数（`nvidia-smi`；Node 侧 NVML 腿恒 null）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |
 | LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框；strata 档本机但鉴权（`requires_api_key: true` 压过「本机不要密钥」启发式，实测无 key 回 401） | 完成 |
-| LLM 显存窗口 | 引擎作业前腾本机 LLM 显存（Strata / LM Studio / Ollama 三家适配器）、作业终态后必恢复；生成三条腿全吃窗口（inhouse / tela / comfyui：提交前开、终态收账，机器级 sharedManager 一本账，外部词表 completed→succeeded 在进账处映射）；opt-in = 设置 `llm_window`（off/auto/elastic/unload，热生效）；能力探测承重（弹性 = opt-in 启动参数 `--vram-elastic`，400 → unsupported → 显式回落卸载落码）；在飞计数归零才恢复；elastic 恢复门 cache ≥60% 同 harness 口径；判据见 `engine/reports/llm_providers/` | 进行中（host 缝 + 三条腿接线 + 设置格完成、432 测试全绿；设置页档位与真机开窗口待落） |
+| LLM 显存窗口 | 引擎作业前腾本机 LLM 显存（Strata / LM Studio / Ollama 三家适配器）、作业终态后必恢复；生成三条腿全吃窗口（neolab / tela / comfyui：提交前开、终态收账，机器级 sharedManager 一本账，外部词表 completed→succeeded 在进账处映射）；opt-in = 设置 `llm_window`（off/auto/elastic/unload，热生效）；能力探测承重（弹性 = opt-in 启动参数 `--vram-elastic`，400 → unsupported → 显式回落卸载落码）；在飞计数归零才恢复；elastic 恢复门 cache ≥60% 同 harness 口径；判据见 `engine/reports/llm_providers/` | 进行中（host 缝 + 三条腿接线 + 设置格完成、432 测试全绿；设置页档位与真机开窗口待落） |
 | 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业（含提供方列）/ 日志（诊断日志环：引擎 stderr 与外部 provider 错误，自带引擎标识）；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
 | 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
 | Agent 面（MCP） | Streamable HTTP `/mcp` + 26 枚工具（12 只读同构剥 token + 5 生成作业 detach + 9 写操作 `agent_writes` 总闸）+ 审计 jsonl + `API_PATHS` 闸门；dsh 只是客户端之一（studio 依赖图不进 dsh）；判据见 [docs/phase3-agent-design.md](docs/phase3-agent-design.md) | 完成（3.1–3.3；设置卡 / stdio shim 未开工） |
+| Agent 循环（程序内自主） | 目标驱动自主循环：会话（⊇ run）+ 统一 JSON 动作协议 + 复用 26 枚工具注册表（`agent_writes` 闸与审计同面）+ SSE 步骤流（补发 + live tail，流式决策逐段上屏）+ 全局单活跃运行 + 步数触顶显式；持久化 `<数据根>/agent/`；重启 interrupted 明账；判据见 [docs/agent-loop.md](docs/agent-loop.md) | 完成（host 13 条 + web m30 判据；真机 GPU 手动判据待跑） |
 | 打包发布 | `cargo tauri build` 出 NSIS + 便携 exe；CI workflow；未签名说明 | 完成（发布构建实跑：NSIS 2.0MB + 便携包 53MB，host/ 与 runtime/node.exe 随包；smoke_desktop_quit 真机判据 PASS；CI 已切 Node 宿主判据） |
 | 导演页 | 一份三段配方逐段出片；帧数越窗上屏 `frames_invalid`（前置 = 引擎侧锚点原语 E1，在引擎仓库） | 未开工 |
 | 可选追加 | SAM3 分割服务未迁（删除已走「遮罩当第二张参考图」腿，不依赖它）；引擎侧 LoRA 注入已验收、前端已落地 | 按需排期 |

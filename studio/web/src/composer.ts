@@ -910,7 +910,7 @@ export interface ModelPanelHandle {
   setPlatoKey: (v: unknown) => boolean;
   /** 节点存过的那一份钉回面板（画布节点重铺时用） */
   applySeed: (seed: { models?: Record<string, string>; loras?: { path: string; strength: number }[]; platoKey?: string }) => void;
-  /** 引擎提供方现值（inhouse / tela / comfyui）：面板没铺 provider 档时恒空串 */
+  /** 引擎提供方现值（neolab / tela / comfyui）：面板没铺 provider 档时恒空串 */
   provider: () => string;
   /** 程序侧换 provider（预设 / 记忆钉回）：认 option 表里的值，认不到不动 */
   setProvider: (v: string) => void;
@@ -1040,7 +1040,7 @@ export function modelPanel(o: {
     providerSel = select(o.provider.options.map((op) => ({ value: op.value, label: op.label })));
     providerSel.value = o.provider.value && o.provider.options.some((op) => op.value === o.provider!.value)
       ? o.provider.value : providerDefault;
-    providerSel.title = o.provider.title ?? t("inhouse = 自研引擎（缺省）；tela / ComfyUI = 用户自装的外部引擎，只作客户端连接");
+    providerSel.title = o.provider.title ?? t("neolab = 自研引擎（缺省）；tela / ComfyUI = 用户自装的外部引擎，只作客户端连接");
     providerSel.addEventListener("change", () => {
       updateBadge();
       o.provider?.onChange?.(providerSel!.value);
@@ -1066,7 +1066,7 @@ export function modelPanel(o: {
 
   function updateBadge(): void {
     const famLabel = o.manifest.families[fam]?.display ?? fam;
-    // 非缺省 provider 上壳：不点开面板也看得见这一发选的是哪家（inhouse 缺省不带后缀）
+    // 非缺省 provider 上壳：不点开面板也看得见这一发选的是哪家（neolab 缺省不带后缀）
     const prov = providerSel?.value ?? "";
     chipValue.textContent = o.provider && prov && prov !== providerDefault ? `${famLabel} · ${prov}` : famLabel;
     const overrides = Object.values(roleSelect).filter((s) => s.value).length;

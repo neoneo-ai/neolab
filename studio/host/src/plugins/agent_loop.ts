@@ -1,0 +1,218 @@
+/**
+ * 程序内 agent 循环路由（计划 §2.3）：会话与运行两组路由 + SSE 步骤流。
+ *
+ * 鉴权走现成 onRequest 闸门（`API_PATHS` 增 `/studio/agent/`，非回环对端必须带 token）。
+ * 错误形状与 /studio/* 一致：`{error:{code,message}}`，码原样上屏不粉饰。
+ *
+ * SSE 口径：先从落盘步骤补发历史（`event: step`），再接 live tail；
+ * 终态推 `event: final` 后收流。请求先解析完 —— 参数错给 HTTP 4xx，不给「一条空流」。
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { studioOf } from '../kernel/seam.ts'
+import { sendErr, sendJson, rawText } from '../kernel/http.ts'
+import * as sessions from '../core/agent/sessions.ts'
+import * as agentRuns from '../core/agent/runs.ts'
+import { AgentLoopError, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
+import { LlmError } from '../core/llm.ts'
+import type { StudioService } from '../kernel/studio.ts'
+
+function bodyJson(req: FastifyRequest): Record<string, unknown> {
+  const text = rawText(req).trim()
+  if (!text) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new AgentLoopError('agent_body_invalid', '请求体不是 JSON')
+  }
+  return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? parsed as Record<string, unknown> : {}
+}
+
+function pagingOf(req: FastifyRequest): [number, number] {
+  const query = (req.query ?? {}) as Record<string, unknown>
+  const limit = Math.max(1, Math.min(200, Math.trunc(Number(query.limit ?? 50) || 50)))
+  const offset = Math.max(0, Math.trunc(Number(query.offset ?? 0) || 0))
+  return [limit, offset]
+}
+
+function respondError(reply: FastifyReply, exc: unknown): void {
+  if (exc instanceof AgentLoopError) {
+    sendErr(reply, exc.code, exc.message, exc.status)
+    return
+  }
+  if (exc instanceof LlmError) {
+    sendErr(reply, exc.code, exc.message, exc.status)
+    return
+  }
+  throw exc
+}
+
+export const agentLoopPlugin = {
+  name: 'studio-agent-loop',
+  inject: ['studio'],
+  apply(ctx: Context): void {
+    const svc = studioOf(ctx)
+
+    // ---------------- 会话 ----------------
+
+    // 新建会话（可空，之后再发 run）。
+    svc.http.post('/studio/agent/sessions', (_req, reply) => {
+      const record = sessions.newSession()
+      sendJson(reply, { session_id: record.id, title: record.title }, 201)
+    })
+
+    // 会话清单（分页）。
+    svc.http.get('/studio/agent/sessions', (req, reply) => {
+      const [limit, offset] = pagingOf(req)
+      sendJson(reply, { sessions: sessions.listSessions(limit, offset), limit, offset })
+    })
+
+    // 会话记录 + 对话历史（带 limit 分页；未知 id 显式 404）。
+    svc.http.get('/studio/agent/sessions/:id', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      const record = sessions.getSession(id)
+      if (record === null) {
+        sendErr(reply, 'agent_session_not_found', `会话不存在：${id}`, 404)
+        return
+      }
+      const [limit] = pagingOf(req)
+      const history = sessions.readLog(id)
+      sendJson(reply, {
+        session: record,
+        history: history.slice(-limit),
+        history_total: history.length,
+        limit,
+      })
+    })
+
+    // 删会话：级联删其下 run 记录与步骤日志（任务中心快照不删，自成记录）；
+    // 该会话有运行在飞时 409 agent_run_busy。
+    svc.http.app.delete('/studio/agent/sessions/:id', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      const record = sessions.getSession(id)
+      if (record === null) {
+        sendErr(reply, 'agent_session_not_found', `会话不存在：${id}`, 404)
+        return
+      }
+      const busy = agentRuns.listRuns(id, 200, 0).some((run) => run.status === 'running')
+      if (busy) {
+        sendErr(reply, 'agent_run_busy', `该会话有运行在飞：${id}（等它收掉再删）`, 409)
+        return
+      }
+      sendJson(reply, sessions.deleteSession(id))
+    })
+
+    // ---------------- 运行 ----------------
+
+    // 发起：goal 空显式拒；会话缺省自动新建；LLM 未就绪 409；全局活跃运行在飞 409。
+    svc.http.post('/studio/agent/run', async (req, reply) => {
+      try {
+        const body = bodyJson(req)
+        const result = startAgentRun(svc, {
+          goal: String(body.goal ?? ''),
+          session_id: String(body.session_id ?? ''),
+          max_steps: body.max_steps,
+        })
+        sendJson(reply, result, 201)
+      } catch (exc) {
+        respondError(reply, exc)
+      }
+    })
+
+    // 全局运行清单（分页）。
+    svc.http.get('/studio/agent/runs', (req, reply) => {
+      const [limit, offset] = pagingOf(req)
+      sendJson(reply, { runs: agentRuns.listRuns(null, limit, offset), limit, offset })
+    })
+
+    // 会话内运行清单。
+    svc.http.get('/studio/agent/sessions/:id/runs', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      if (sessions.getSession(id) === null) {
+        sendErr(reply, 'agent_session_not_found', `会话不存在：${id}`, 404)
+        return
+      }
+      const [limit, offset] = pagingOf(req)
+      sendJson(reply, { runs: agentRuns.listRuns(id, limit, offset), limit, offset })
+    })
+
+    // 单份运行全记录；未知 id 显式 404。
+    svc.http.get('/studio/agent/runs/:id', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      const record = agentRuns.getRun(id)
+      if (record === null) {
+        sendErr(reply, 'agent_run_not_found', `运行不存在：${id}`, 404)
+        return
+      }
+      sendJson(reply, { run: record, steps: agentRuns.readSteps(id) })
+    })
+
+    // SSE 步骤流：先补发落盘历史，再接 live tail；终态推 final 后收流。
+    svc.http.get('/studio/agent/runs/:id/events', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      const record = agentRuns.getRun(id)
+      if (record === null) {
+        sendErr(reply, 'agent_run_not_found', `运行不存在：${id}`, 404)
+        return
+      }
+      reply.hijack()
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-store',
+        'X-Accel-Buffering': 'no',
+      })
+      reply.raw.flushHeaders()
+      reply.raw.on('error', () => { /* 客户端先断：收流即停 */ })
+      const alive = (): boolean => !reply.raw.destroyed && !reply.raw.writableEnded
+      const write = (event: string, payload: unknown): boolean => {
+        if (!alive()) return false
+        return reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`) !== false
+      }
+      // 补发历史步骤。
+      for (const step of agentRuns.readSteps(id)) {
+        if (!write('step', step)) {
+          reply.raw.end()
+          return
+        }
+      }
+      if (agentRuns.TERMINAL_STATUSES.has(record.status)) {
+        write('final', record)
+        reply.raw.end()
+        return
+      }
+      // live tail。
+      let unsubscribe = (): void => {}
+      const finish = (): void => {
+        unsubscribe()
+        if (alive()) reply.raw.end()
+      }
+      unsubscribe = agentRuns.subscribeRun(id, (event, payload) => {
+        if (!alive()) { finish(); return }
+        write(event, payload)
+        if (event === 'final') finish()
+      })
+      reply.raw.on('close', () => {
+        unsubscribe()
+        const fresh = agentRuns.getRun(id)
+        if (fresh && !agentRuns.TERMINAL_STATUSES.has(fresh.status) && alive()) {
+          // 收流时若已终态（订阅错过），补一发 final，不让前端挂着转圈。
+          write('final', fresh)
+          reply.raw.end()
+        }
+      })
+    })
+
+    // 取消：步间生效；在飞引擎作业同一条腿取消。
+    svc.http.post('/studio/agent/runs/:id/cancel', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      try {
+        const record = cancelAgentRun(svc, id)
+        sendJson(reply, { run: record, cancelled: record !== null })
+      } catch (exc) {
+        respondError(reply, exc)
+      }
+    })
+  },
+}

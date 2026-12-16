@@ -23,7 +23,7 @@
     白名单 + 校验 + 读侧坏值落回 off）非 off 时，image/video generate 提交前开窗口；显式失败折
     409 信封上屏；submit 拿到作业 id 后 `track()` 绑窗；jobs 轮询 / jobs/{id} / SSE final 三路
     共用 `noteSnapshots` 进账；转发失败拿不到 id 就 `release()` 手动收账，不留窗悬空。
-  - 接线（`providers.ts`，生成三条腿全覆盖）：inhouse 腿（forwardInhouseVideo 绕开 engine_proxy
+  - 接线（`providers.ts`，生成三条腿全覆盖）：neolab 腿（forwardNeolabVideo 绕开 engine_proxy
     的 forward，单独接）同口径开窗口 + `settleSubmitOutcome` 收账；外部腿（tela / comfyui）在闸
     拿到手之后、提交之前开窗，开窗显式失败放闸折 409，提交失败 `release()` 收账，成功 `track()`
     绑窗；终态收口全部进账：settleExternal（轮询 + 巡检共用，completed 映到 succeeded 再进 ——
@@ -34,7 +34,7 @@
   - `llm.ts`：`requiresApiKey` 认档里显式 `requires_api_key: true`（Strata 本机但鉴权，实测无
     key 回 401 —— 旧「本机不要密钥」启发式会把密钥永久挡在门外）。
 - **判据**：host `npm test` **432** 全绿（llm_window 新 28 + settings 新 1 + requiresApiKey
-  钉 + providers 计数 8→9 + 三条腿接线新 4：外部失败收账 / inhouse 死引擎收账 /
+  钉 + providers 计数 8→9 + 三条腿接线新 4：外部失败收账 / neolab 死引擎收账 /
   settleExternal 词表映射 / engine 生成腿开窗口收账）；host `tsc --noEmit` 零错；
   引擎 fast lane **1079** 全绿。
 - **产物**：`studio/host/src/core/llm_window.ts`（sharedManager + helpers）、
@@ -106,7 +106,7 @@
   `continue_from` = 上一段记录 id（轮询终态做串行闸）、`chain_id` 全链共用（引擎
   `VideoRequest.chain_id` 透传落出处与任务账本）、`out_prefix` 带段号后缀防同参互覆；
   **D8 限制住调用方**：≤8 段、<10s 段 ≤4 段（前端拦 + toast）；任一段失败 / 无记录 =
-  停链明说。submit() 重构出 `buildInhousePayload` / `launchInhouse`（单发与链同一条路）。
+  停链明说。submit() 重构出 `buildNeolabPayload` / `launchNeolab`（单发与链同一条路）。
   链显：任务卡标题链标签（`tasks-view.chainTagOf`）+ 队列行链标签（`ns-queue-chain`）。
 - **判据**：引擎 fast lane **1033** 全绿（schema chain_id roundtrip 新增）；web
   tsc / test:js（m26 一键链判据块；i18n 漏包闸抓回一处裸模板串）/ build 全绿。
@@ -177,7 +177,7 @@
     （`source` = provider id）。
   - web：监控页「日志」面板（时间序铺、新的在底、滚动粘性、档位着色、落盘路径脚注 +
     「打开日志目录」钮；生命周期同页：不可见不采、离页停表）；「近期作业」多一列「提供方」
-    （`JobSnapshot.provider`，实时引擎作业与旧历史行没这枚 = inhouse，`providerOf` 同口径）。
+    （`JobSnapshot.provider`，实时引擎作业与旧历史行没这枚 = neolab，`providerOf` 同口径）。
   - i18n：新句全进字典；顺手补齐 P2 外部提供方界面遗留的 30 条唯一英文缺项 ——
     m9d 全量闸此前排在 m8 断链之后从没跑到，这一轮直跑才暴露（m9d 现全过：字典 1827 项）。
   - 判据修：m11「八档」→「九档」（P2 的 providers 档进了档表，判据没跟上）。
@@ -2954,7 +2954,7 @@ argv 里**没有** compile / fast-disk / mmap 开关）。clean 态起始 GPU 24
 ## 2026-12-16 · 出向让卡：ComfyUI 腿按「预留给 LLM 的底线」主动腾卡
 
 **背景**：引擎侧弹性（`neolab serve --yield`）已落并真机验收（见
-`engine/reports/engine-core/serve-elasticity.md`）。三条 provider 腿里只有 inhouse
+`engine/reports/engine-core/serve-elasticity.md`）。三条 provider 腿里只有 neolab
 能让卡 —— 让卡动作住在**持有Weights的进程里**。tela / comfyui 是外部进程：
 
 - **tela cli**（缺省形态）：每发一次性子进程（`tela.ts:236` spawn），发完退出、
@@ -3031,3 +3031,249 @@ Studio 宿主 `llm_window` 的 `beforeRestore` 钩子（入向另一半，仍未
 
 判据：`tests/engine_link.test.ts` 增 1 条（心跳 / 非 2xx / POST / 引擎诊断行的分流）。
 host `npm test` **438 passed**、`tsc --noEmit` 干净。
+
+## 2026-12-16 · 程序内 Agent 循环（自身驱动 LLM + AIGC 引擎）
+
+**落地**（计划真源：仓库根 `.kilo/plans/1797411314387-self-agent-loop.md`；设计判据
+`docs/agent-loop.md`）：studio 不再只当「被外部 agent（MCP 客户端）驱动的一方」——
+程序内嵌自主 agent 循环：用户给自然语言目标，内嵌 agent 自己规划、调 LLM（流式决策逐段上屏）、
+调 AIGC 生成、看结果、迭代，直到完成或触顶。
+
+- **复用不造第二份**：LLM 腿 `core/llm.ts` streamChat / 动作面 `core/agent_tools.ts`
+  26 枚注册表（`agent_writes` 闸与审计同面）/ 引擎作业 `core/engine_forward.ts` /
+  显存窗口 `core/llm_window.ts` 既有账 / 任务中心 `recordSnapshot`（provider = neolab-agent）。
+- **新增**：`core/agent_sessions.ts`（会话 + 对话日志 + 上下文携带截断）、`core/agent_runs.ts`
+  （run 落盘 + 步骤日志 + live 帧 + 启动清扫 interrupted）、`core/agent_loop.ts`
+  （状态机 + JSON 动作协议 + 全局单运行闸 + 预算 40/5..200 + 取消；LLM/工具/轮询/视觉全注入缝）、
+  `plugins/agent_loop.ts`（10 条路由 + SSE 补发/live tail；`API_PATHS` 增 `/studio/agent/`）。
+- **前端**：`views/agent.ts`（会话侧栏 + 会话视图 + 步骤时间线 + 取消）+ `lib/agent-view.ts`
+  纯逻辑 + `engine.ts` agent 客户端与 `openAgentRunEvents` + 注册表 / main.ts 接线。
+- **决策腿流式**（2026-12-16 修订，原非流式）：逐段 live 帧上屏、收尾累积正文再解析；
+  thinking 只上屏不进解析；落盘账只有收尾整段 `llm` 记录。
+- 引擎（Python）零改动；MCP 面不动；不做续跑 / 并行 / 新设置键。
+
+判据：`host/tests/agent_loop.test.ts` 13 条全绿（含契约判据：循环内工具输出与注册表
+handler 输出逐字同源）；`web` m30-agent 7 条全绿；host `tsc --noEmit` 干净、
+web `tsc --noEmit` 干净、`npm run test:js` 全绿。真机 GPU 手动判据待跑。
+
+## 2026-12-16 · 统一改名：inhouse → neolab（含引擎名）
+
+**决定**（用户）：studio 的提供方缝里 inhouse 统一改名 
+eolab —— 与引擎包名
+（
+eolab）同源，「inhouse」不再出现。
+
+- **wire 值**：provider id inhouse → 
+eolab（请求体 / 任务行 provider 列 / UI 选择档 /
+  i18n 文案同步）；agent 循环任务中心 provider 列 inhouse-agent → 
+eolab-agent。
+- **代码**：PROVIDER_INHOUSE → PROVIDER_NEOLAB；providers/inhouse.ts → providers/neolab.ts；
+  orwardInhouseVideo → orwardNeolabVideo；web uildInhousePayload / launchInhouse →
+  uildNeolabPayload / launchNeolab。
+- **旧值兼容（显式，不静默）**：
+ormalizeProviderId + LEGACY_PROVIDER_ALIASES
+  （inhouse → 
+eolab 唯一出口）—— 落盘旧值（任务行 / 请求体 / gen-memory 存档）认回；
+  认不出的照旧显式 provider_unknown。判据：providers.test.ts 增旧名认回断言。
+- 引擎（Python）侧零改动（engine 树本无 inhouse 字样）。
+
+判据：host `npm test` 451 全绿、`tsc --noEmit` 干净；web `tsc --noEmit` 干净、
+`npm run test:js` 全绿（exit 0）。
+
+## 2026-12-16 · Agent 循环全链路自动化判据（假 LLM 端点层）
+
+`host/tests/agent_loop_http.test.ts`（vitest，5 条）：vitest 内起本地 OpenAI 兼容
+mock server（`node:http`，按脚本回 SSE 流式帧），`llm_config.json` 钉过去 ——
+**`streamChat` 真实接线进判据**（此前注入缝层绕过它）。经 HTTP 路由断言：
+请求体 `stream:true` 与 messages 形状 / 决策累积成动作 / 步骤落盘账 /
+取消步间生效 / 全局单运行 409 `agent_run_busy` / 解析重试 ×2 用尽显式
+`agent_action_parse_failed` / SSE 补发（含 live 碎片不落盘）/ 任务中心
+`neolab-agent` provider 行 / `agent-audit.jsonl` 工具账。
+
+无密钥、无 GPU、无外网 —— CI 默认可跑。host `npm test` **456 passed**（39 文件）、
+`tsc --noEmit` 干净。真 LLM + GPU 端到端（出图视觉评估那一发）仍留手动。
+
+## 2026-12-16 · Agent 页时间线支持 markdown（决策位渲染）
+
+**现象**（用户截图）：步骤时间线把 LLM 决策原文当纯文本铺 —— 围栏、列表、加粗全露原形，好乱。
+
+**落点**：新增 `web/src/lib/md.ts` 最小 markdown → HTML 渲染器（只覆盖 LLM 真会写的语法：
+围栏代码块 / 行内代码 / 加粗斜体 / 链接 / 列表 / 标题 / 分隔线 / 段落；先整段 escape 再拼语法，
+脚本与属性吃不掉；不引第三方库）。`views/agent.ts` 时间线与历史行的**决策位**走 mdToHtml
+（流式 live 块同样逐段渲染），前缀标签（`#N 决策 ·`）保持纯文本；**工具结果位保持原样**
+（JSON 不被语法吃）。`lib/agent-view.ts` 出 `stepLabelOf` / `historyLabelOf` /
+`MD_STEP_KINDS` / `MD_HISTORY_KINDS`；样式 `.ns-md*` 只吃 `--ns` token。
+
+判据：`tests/js/m31-md.test.mjs` 7 条全绿；web `tsc --noEmit` 干净、`test:js` exit 0。
+
+## 2026-12-16 · Agent 回看行按动作语义格式化（决策位不再露 JSON 信封）
+
+**现象**（用户截图）：会话历史里「决策 · `{"action":"finish","summary":…}`」把 LLM 原样
+动作 JSON 当人读文案铺 —— 回看时是噪音（摘要已在「完成」行、工具已在时间线）。
+
+**落点**：`lib/agent-view.ts` 新增 `formatDecision`（与循环侧同一份容错口径：剥围栏、
+取第一个完整 `{…}`）：`finish` → 「收尾 · 摘要」（正文走 markdown）；`tool` →
+「工具 · 名字(参数)」（原样）；解不出照旧原样走 markdown。`views/agent.ts` 时间线决策位
+与历史决策位都走它；`.ns-agent-steps:empty` 不铺空壳。对话账与上下文携带仍是原样文本，
+只改回看显示。判据：`m30-agent.test.mjs` 增 `formatDecision` 三条。
+web `tsc --noEmit` 干净、`test:js` exit 0。
+
+## 2026-12-16 · Agent 页仿 kilo code 界面收口（工具结果折叠 / 状态胶囊 / 产物条）
+
+**现象**（用户截图）：真机跑一发后时间线把 `studio_media_list` 的整份 JSON 原样铺开，好乱。
+
+**落点**（`web/src/lib/agent-view.ts` + `views/agent.ts` + `styles.css`）：
+
+- **工具结果折叠行**（kilo 式）：一行 `结果 · <工具名> · <摘要>`（摘要 = 码 / 状态 /
+  作业 id / 产物数；认不出的形状截原文进摘要行），「展开 / 收起」才看原文（`pre` 等宽块，
+  限高滚动）；结果里的产物另铺缩略图 / 直链条（不展开也看得见图）。
+- **状态胶囊按状态吃色档**：running 青 / succeeded 绿 / failed 红 / cancelled·budget·interrupted 橙
+  （只吃 `--ns` token）；`statusClass` 判据进 m30。
+- 历史回看的工具结果位同样折叠。决策位 / markdown 渲染口径不变。
+
+判据：`m30-agent.test.mjs` 增 `parseToolFeed` / `toolFeedArtifacts` / `statusClass` 三条。
+web `tsc --noEmit` 干净、`test:js` exit 0；`build:web` 重建、运行中服务已吐新包。
+
+## 2026-12-16 · Agent 页改单一转录流（历史不再另铺只读小盒）
+
+**现象**（用户）：历史被塞在顶部 200px 只读小盒里、下面一大片空 —— 铺得不对。
+
+**落点**（`views/agent.ts` + `styles.css`）：砍掉 `historyHost` 小盒与独立步骤区，
+改**单一转录流**（kilo 式）：对话日志（目标 / 决策按动作语义格式化 / 结果折叠 / 注记）
+与运行步骤（流式 live / 工具结果折叠 / 完成行 + 产物条）同一条流、铺满主区；
+旧 run 回看按日志渲染，最新在飞 run 交 SSE 补发从头（不重不漏）；发起时本地先铺目标行。
+转录流吃满视口剩余高度，输入卡钉底。等宽只留给工具名与展开原文块，正文走比例字体。
+
+判据：m30 接线护栏照旧全绿；web `tsc --noEmit` 干净、`test:js` exit 0；
+无头截屏自验：历史铺满主区、输入卡钉底。
+
+## 2026-12-16 · Agent 转录改一步一小盒（kilo 式卡片）
+
+**用户口径**：kilo 不是一起一个小盒，而是一步一个小盒 —— 每步自带头部行（标签 + 摘要 +
+折展角标），正文可收放。
+
+**落点**（`views/agent.ts` + `styles.css`）：转录里每一步 / 每条日志位都包成
+`.ns-agent-card`：头部 = 标签（目标 / 决策 / 工具 / 结果 / 完成 / 注记）+ 单行摘要
+（截断）+ 折展角标（chevron 旋转），点头部收放正文；**长正文（>200 字）默认收、
+短正文默认开**；工具结果盒头部带名字与摘要（码 / 状态 / 产物数），正文里缩略图条 +
+原文等宽块；决策盒按动作语义格式化（收尾 / 工具）。流式 live 行保持逐段替换不包盒。
+
+判据：m31 接线护栏改钉「一步一小盒」分流；web `tsc --noEmit` 干净、`test:js` exit 0；
+无头截屏自验：每步独立卡片、摘要单行、角标折展、输入卡钉底。
+
+**补（同轮自验抓到的叠字）**：转录流是定高 flex 列，卡片默认 `flex-shrink: 1` 会被压得
+比头部还矮（实测卡 22px / 头 31px），文字截断叠字 —— `.ns-agent-steps > * { flex: none }`
+收口；CDP 几何复测卡高 = 头 + 正文，无叠字。
+
+## 2026-12-16 · 生成工具尺寸字段对齐引擎契约（size 便利位换算）
+
+**现象**（用户截图里的备注）：agent 首发 `studio_gen_image` 带 `size` 被引擎显式拒
+`request_field_unknown` —— 工具 schema 把 `size` 当引擎字段列了，而引擎请求契约
+（`engine/docs/engine_api.md`）只认 `width` / `height`（int）；`--size` 是 CLI
+装配层的便利位。
+
+**落点**（`host/src/core/agent_tools.ts`）：新增 `withSizeFields` —— `size`（"WxH"）
+发出前显式换算 `width`/`height`（显式 width/height 优先；坏形状显式拒 `size_invalid`，
+不静默丢）；`studio_gen_image` / `studio_gen_video` 两枚 schema 补 `width`/`height`
+位并改述 `size` 为便利位；两枚 `run` 走换算后再转发。引擎零改动（契约权威仍在引擎）。
+
+判据：`agent_tools.test.ts` 增 `withSizeFields` 一条（换算 / 显式优先 / 坏形状显式拒）。
+host `npm test` **457 passed**、`tsc --noEmit` 干净。
+
+## 2026-12-16 · Agent 展示口径再调：推理位限高展示部分，工具结果默认收
+
+推理 / 决策位（含完成摘要）默认开但正文限高（`.is-clamped` 5.5em）展示部分，
+卡内「展开 / 收起」看全文；工具结果位默认收（展开才看原文 + 缩略图条不变）。
+判据照旧全绿；`dist` 重建、无头截屏自验。
+
+## 2026-12-16 · 推理位限高改直接内滚（去掉展开钮）
+
+推理 / 决策 / 完成位限高正文改 `overflow-y: auto` 直接内滚看全文，卡内「展开」钮撤掉；
+工具结果位默认收口径不变。无头截屏自验；`dist` 重建。
+
+## 2026-12-16 · 工具位改单行不展开（展开内容与摘要重复）
+
+**用户口径**：工具不用展开 —— 展开也是重复的。
+
+**落点**（`views/agent.ts` + `styles.css`）：工具调用位与工具结果位改**单行**
+（`工具 · 名字(参数)` / `结果 · 名字 · 摘要`，等宽单行省略号），不再包卡 / 不再展开；
+结果位有产物时行下直接铺缩略图条。决策位里工具形态同样单行（头部与正文本就重复）；
+散文 / 收尾形态仍限高内滚。标签 `flex:none + nowrap` 收掉折行瑕疵。
+
+判据照旧全绿；`dist` 重建；无头截屏自验单行无重复。
+
+## 2026-12-16 · 工具结果缩略图默认收（点行才铺）
+
+**用户口径**：工具结果默认页不展开，否则连铺几张图好奇怪。
+
+**落点**（`views/agent.ts` + `styles.css`）：工具结果单行尾挂「图」提示，缩略图条
+`hidden` 默认收，点行才铺 / 再点收（`[hidden]` 显式 `display:none` 压过
+`.ns-agent-artifacts` 的 flex）。决策位 / 完成位口径不变。
+
+判据照旧全绿；`dist` 重建；无头截屏自验默认无图、行带「图」提示。
+
+## 2026-12-16 · 工具位改回默认收的小盒（可展开看全文）
+
+**用户口径**：工具默认不展开，并不是完全取消 —— 也有很长显示不下的时候。
+
+**落点**（`views/agent.ts` + `styles.css`）：工具调用位 / 工具结果位 / 决策位工具形态
+统一改**默认收的小盒**：头部 = 名字 + 摘要（码 / 状态 / 产物数 / 参数截断），展开看全文
+（等宽可滚 `pre`）+ 结果缩略图条 —— 长内容不被单行省略号吞掉，默认页也不连铺图。
+散文 / 收尾形态仍限高内滚。
+
+判据照旧全绿；`dist` 重建；无头截屏自验默认收、角标可展。
+
+## 2026-12-16 · Agent 产物图 / 视频点开灯箱放大
+
+产物缩略图条（工具结果展开里与完成行下）图 / 视频点击开现成 `Lightbox`
+（同一份清单可翻、视频原生控件、尺寸角标），其余直链新窗口不变；缩略图 `cursor: zoom-in`。
+判据照旧全绿；`dist` 重建。
+
+## 2026-12-16 · 任务中心两本账成对读出（agent 运行行 + 引擎作业行关联）
+
+**用户问**：任务中心里一次 agent 出图怎么出现两条 —— 上面引擎作业行（那一发图本身）、
+下面 agent 运行行（程序内循环的账，provider = neolab-agent）。两本账是刻意的
+（作业账记 GPU 那一发；运行账记循环的步数 / 目标 / 终态），但裸摆着读不成一件事。
+
+**落点**：关联位打通 —— `agent_tools` 的 `setActiveRun` + `recordJobSnapshot`：
+agent 循环提交的那一发作业行 request 挂 `agent_run`（运行 id）；`agent_loop` 收集
+`run.jobs` 并进运行行 request.jobs。队列面板对带 `agent_run` 的作业行挂
+「agent 驱动」角标（title = 运行 id），两行成对可读。判据：agent_loop 生成腿判据
+增运行行 request.jobs 断言。host 457 全绿、web 判据全绿、`dist` 重建。
+
+## 2026-12-16 · agent 代码收进 core/agent/ 目录（providers 同形状）
+
+**用户口径**：agent 的可扩展内容后面比较多（skills 等），照 providers 的形状新建目录。
+
+**落点**：`host/src/core/agent_{sessions,runs,loop,tools}.ts` → `core/agent/{sessions,runs,loop,tools}.ts`
++ `core/agent/index.ts` 桶入口（对外只认这一枚）；外部引用全部改指新路径
+（`app.ts` / `plugins/mcp.ts` / `plugins/agent_loop.ts` / 三份测试）。后续 skills 等
+同目录收口，不散落 core/ 根下。
+
+判据：host `npm test` 457 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-16 · 步数显示去掉、上限暂时不限
+
+**用户口径**：去掉步数显示，暂时不限制。
+
+**落点**：状态胶囊只摆状态人话（`已完成` 等），不再带 `· 6/40 步`；循环缺省步数上限
+改 0 = 不限（`MAX_STEPS_DEFAULT = 0`，触顶判据加 `max_steps > 0` 门）——显式入参
+仍夹 5..200 执法（触顶判据不变，判据照绿）。
+
+判据：agent 两批 18 条全绿；host / web `tsc --noEmit` 干净；`dist` 重建。
+
+## 2026-12-16 · 工具调用与结果合并进同一个小盒
+
+**用户口径**：工具与结果还是不需要隔离开。
+
+**落点**（`views/agent.ts`）：`pushToolUnit` —— 调用位落盒（头部 = 名字 + 参数摘要），
+结果到达原位换头部摘要（名字 · 码 / 状态 / 产物数）、原文与缩略图条塞进同一盒；
+无对应调用的结果回退独立结果盒。对话日志回看（`appendHistory`）同口径合并。
+无头截屏自验：一次调用一行盒、不再成对隔离。web 判据全绿、`dist` 重建。
+
+## 2026-12-16 · 新测试去里程碑编号
+
+用户口径：里程碑编号是初始计划才有的，新加测试不再带 `mNN-` 前缀。
+`m30-agent.test.mjs` → `agent.test.mjs`、`m31-md.test.mjs` → `md.test.mjs`；
+test:js 链、文件头注释、输出标签、`docs/agent-loop.md` 判据引用同步；
+根 AGENTS.md 测试口径落命名约定。web `test:js` exit 0。

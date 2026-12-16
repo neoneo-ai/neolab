@@ -29,7 +29,9 @@ import { pairingPlugin } from './plugins/pairing.ts'
 import { engineProxyPlugin } from './plugins/engine_proxy.ts'
 import { providersPlugin } from './plugins/providers.ts'
 import { mcpPlugin } from './plugins/mcp.ts'
+import { agentLoopPlugin } from './plugins/agent_loop.ts'
 import { markStaleActive } from './core/task_center.ts'
+import { cleanupInterrupted } from './core/agent/index.ts'
 import * as paths from './core/paths.ts'
 
 export interface StudioHost {
@@ -67,12 +69,16 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(engineProxyPlugin),
     root.plugin(providersPlugin),
     root.plugin(mcpPlugin),
+    root.plugin(agentLoopPlugin),
     root.plugin(staticPlugin),
   ]
   await Promise.all(fibers)
   // 服务刚起来：上次留下的 queued/running 全收进 failed（参照实现 build_app 同时机）。
   // 写库失败只 warn，不把服务带崩（task_center 内部已兜）。
   markStaleActive()
+  // 启动清扫（agent 循环）：上次留在 running 的运行一律改标 interrupted（明账不装死）；
+  // 会话对话历史原样保留。写失败只 warn（agent_runs 内部已兜）。
+  cleanupInterrupted()
   const studio = (root as StudioContext).studio
   if (!studio) {
     throw new Error('studio 内核没有挂上：fiber 全部 settle 后 ctx.studio 仍缺')

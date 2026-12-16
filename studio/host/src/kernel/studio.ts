@@ -25,7 +25,7 @@ export interface StudioKernelConfig {
 
 // 非回环对端必须带 token 的两类路径（参照实现 service.py 的 API_PATHS）。
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
-const API_PATHS = ['/engine/', '/studio/', '/mcp']
+const API_PATHS = ['/engine/', '/studio/', '/studio/agent/', '/mcp']
 
 /**
  * 闸门判据（纯函数，判据可直打）：非 API 路径放行；回环对端放行；

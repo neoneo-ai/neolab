@@ -4,9 +4,9 @@ import path from 'node:path'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
-  PROVIDER_INHOUSE, PROVIDER_TELA, PROVIDER_COMFYUI,
+  PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI,
   ProviderError, ProviderBusy, ProviderGate,
-  ComfyUiAdapter, TelaAdapter, makeAdapter, providerConfig, providerOf,
+  ComfyUiAdapter, TelaAdapter, makeAdapter, providerConfig, providerOf, normalizeProviderId,
   providerConfig as cfg, resolveModelPaths, telaRolePaths, telaFailureError, DEGRADED_ITEMS,
   providerTaggedText, comfyFailureText, fillComfyWorkflow, loadComfyTemplate,
   fillComfyPlaceholders, validateComfyGraph, COMFY_H3_T2V_TEMPLATE, COMFY_MODEL_DEFAULTS,
@@ -76,11 +76,16 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     expect(o.telaServePort).toBe(19991)
   })
 
-  it('providerOf：历史行没这枚 = inhouse；认得的值原样；不认的落 inhouse', () => {
-    expect(providerOf({})).toBe(PROVIDER_INHOUSE)
+  it('providerOf：历史行没这枚 = neolab；认得的值原样；不认的落 neolab', () => {
+    expect(providerOf({})).toBe(PROVIDER_NEOLAB)
     expect(providerOf({ provider: 'tela' })).toBe('tela')
-    expect(providerOf({ provider: 'nope' })).toBe(PROVIDER_INHOUSE)
-    expect(providerOf(null)).toBe(PROVIDER_INHOUSE)
+    expect(providerOf({ provider: 'nope' })).toBe(PROVIDER_NEOLAB)
+    expect(providerOf(null)).toBe(PROVIDER_NEOLAB)
+    // 2026-12-16 改名：旧名 inhouse 显式认回 neolab（唯一出口，不静默编新值）。
+    expect(providerOf({ provider: 'inhouse' })).toBe(PROVIDER_NEOLAB)
+    expect(normalizeProviderId('inhouse')).toBe(PROVIDER_NEOLAB)
+    expect(normalizeProviderId('')).toBeNull()
+    expect(normalizeProviderId('nope')).toBeNull()
   })
 
   it('telaRolePaths：模式档定 dit 变体 —— t2va / fl2va 吃 fl2va pruned，ref2va 吃 ref2va pruned', () => {
@@ -138,7 +143,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     expect(() => telaRolePaths(thin)).toThrow(/模型目录不存在|缺资产|provider_asset_missing/)
   })
 
-  it('ProviderGate：外部在途显式拒第二家（provider_busy）；inhouse 不参与', () => {
+  it('ProviderGate：外部在途显式拒第二家（provider_busy）；neolab 不参与', () => {
     const gate = new ProviderGate()
     gate.acquire('tela')
     expect(gate.inFlight).toBe(true)
@@ -152,7 +157,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     expect((caught as ProviderBusy).code).toBe('provider_busy')
     gate.release('tela')
     expect(gate.inFlight).toBe(false)
-    gate.acquire('inhouse') // 不炸、不占闸
+    gate.acquire('neolab') // 不炸、不占闸
     expect(gate.inFlight).toBe(false)
   })
 
@@ -171,8 +176,8 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     // 配置变了（tela 形态切 serve）：重建新实例，旧跟踪表随之作废（显式语义）
     const a3 = adapterFor(svc({ tela_mode: 'serve' }), 'tela')
     expect(a3).not.toBe(a1)
-    // inhouse 不占适配器
-    expect(adapterFor(svc({}), 'inhouse')).toBeNull()
+    // neolab 不占适配器
+    expect(adapterFor(svc({}), 'neolab')).toBeNull()
   })
 
   it('ComfyUiAdapter：probe 通 / 提交拿 prompt_id / 轮询 completed + artifacts / 取消走 interrupt', async () => {
@@ -391,7 +396,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     expect(detail?.message).toContain('tela.exe')
   })
 
-  it('task_center：provider 列落库与读回（缺省空 = inhouse）', () => {
+  it('task_center：provider 列落库与读回（缺省空 = neolab）', () => {
     taskCenter.recordSnapshot({
       id: 'prov-1', kind: 'video', family: 'minimax_h3', provider: 'tela',
       status: 'completed', step: 1, steps: 1, artifacts: ['x.mp4'], created: 1,
@@ -519,7 +524,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       const list = await inject({ method: 'GET', url: '/studio/providers' })
       expect(list.statusCode).toBe(200)
       const ids = (list.json() as { providers: Array<{ id: string }> }).providers.map((p) => p.id)
-      expect(ids).toEqual(['inhouse', 'tela', 'comfyui'])
+      expect(ids).toEqual(['neolab', 'tela', 'comfyui'])
     } finally {
       await host.close()
     }
@@ -571,7 +576,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     }
   })
 
-  it('路由：llm_window=auto 时 inhouse 腿引擎死端口 → 开窗口后收账（503 透传不悬空）', async () => {
+  it('路由：llm_window=auto 时 neolab 腿引擎死端口 → 开窗口后收账（503 透传不悬空）', async () => {
     paths.saveConfig({ llm_window: 'auto' })
     const host = await createStudioHost({})
     const { EngineHandle } = await import('../src/core/engine_link.ts')
@@ -585,7 +590,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       const inject = host.studio.http.app.inject.bind(host.studio.http.app)
       const res = await inject({
         method: 'POST', url: '/studio/providers/video/generate',
-        payload: { provider: 'inhouse', prompt: 'p' },
+        payload: { provider: 'neolab', prompt: 'p' },
       })
       expect(openSpy).toHaveBeenCalledWith({ mode: 'auto' })
       // forwardEngine 死 base → 503 engine_unavailable（没作业 id）→ 失败手动收账。

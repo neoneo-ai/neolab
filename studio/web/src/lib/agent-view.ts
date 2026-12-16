@@ -1,0 +1,202 @@
+/**
+ * agent-view.ts — Agent 页的纯逻辑（状态标签 / 步骤行 / 历史行 / 产物名）。
+ * 判据钉在这里（tests/js/agent.test.mjs）；views/agent.ts 只管 DOM 与进出。
+ */
+import { t, tf } from "./i18n";
+
+/** 运行终态集（与后端 agent_runs.TERMINAL_STATUSES 同一份口径）。 */
+export const TERMINAL_STATUSES = new Set([
+  "succeeded", "failed", "cancelled", "budget_exceeded", "interrupted",
+]);
+
+export function isTerminal(status: string): boolean {
+  return TERMINAL_STATUSES.has(status);
+}
+
+/** 状态的人话；认不出的原样上屏（错误码原样纪律）。 */
+export function statusLabel(status: string): string {
+  switch (status) {
+    case "running": return t("运行中");
+    case "succeeded": return t("已完成");
+    case "failed": return t("失败");
+    case "cancelled": return t("已取消");
+    case "budget_exceeded": return t("步数触顶");
+    case "interrupted": return t("已中断");
+    default: return status;
+  }
+}
+
+/** 步骤时间线的一行：`#步号 · 类别 · 内容`。类别认不出的原样上屏。 */
+export function stepLine(step: { step: number; kind: string; text: string }): string {
+  const label = STEP_LABELS[step.kind] ?? step.kind;
+  return `#${step.step} ${label} · ${step.text}`;
+}
+
+/** 步骤行的前缀标签（`#步号 · 类别`）：视图把前缀与正文分开拼 —— 正文走 markdown。 */
+export function stepLabelOf(step: { step: number; kind: string }): string {
+  return `#${step.step} ${STEP_LABELS[step.kind] ?? step.kind}`;
+}
+
+/** 走 markdown 渲染的步骤类别：决策位（流式 live 与收尾整段）。工具结果位保持原样（JSON 不被语法吃掉）。 */
+export const MD_STEP_KINDS = new Set(["llm", "llm_live"]);
+
+const STEP_LABELS: Record<string, string> = {
+  llm: t("决策"),
+  tool_call: t("工具"),
+  tool_result: t("结果"),
+  note: t("注记"),
+};
+
+/** 会话历史的一行（回看只读）：role + kind 的人话前缀。 */
+export function historyLine(entry: { role: string; kind: string; text: string }): string {
+  return `${historyLabelOf(entry)} · ${entry.text}`;
+}
+
+/** 历史行的前缀标签：视图把前缀与正文分开拼 —— 决策位正文走 markdown。 */
+export function historyLabelOf(entry: { role: string; kind: string }): string {
+  return entry.kind === "goal" ? t("目标")
+    : entry.kind === "action" ? t("决策")
+    : entry.kind === "tool_result" ? t("结果")
+    : entry.role === "assistant" ? t("决策") : t("注记");
+}
+
+/** 历史位走 markdown 渲染的类别：决策位（LLM 动作原文）。其余保持原样。 */
+export const MD_HISTORY_KINDS = new Set(["action"]);
+
+/** 决策位的格式化结果：label 是动作语义前缀，body 是人读正文，md 决定正文走不走 markdown。 */
+export interface FormattedDecision {
+  label: string
+  body: string
+  md: boolean
+}
+
+/**
+ * 决策位（LLM 动作原文）按动作语义格式化：`finish` → 「收尾 · 摘要」，`tool` → 「工具 · 名字(参数)」。
+ * 解不出的给 null（调用方照旧原样上屏 —— 容错口径与循环侧同一份：剥围栏、取第一个完整 `{…}`）。
+ * 对话账与携带仍是原样文本，这里只改回看显示。
+ */
+export function formatDecision(text: string): FormattedDecision | null {
+  // 围栏剥除的正则走 RegExp 构造（反引号不进正则字面量 —— i18n 扫描器会误判，同 lib/md.ts 口径）。
+  const cleaned = String(text ?? "").replace(new RegExp("\\u0060\\u0060\\u0060[a-zA-Z0-9_-]*\\r?\\n?", "g"), "\n");
+  let start = -1;
+  let depth = 0;
+  let candidate = "";
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        candidate = cleaned.slice(start, i + 1);
+        break;
+      }
+      if (depth < 0) { start = -1; depth = 0; }
+    }
+  }
+  if (!candidate) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const row = parsed as Record<string, unknown>;
+  const action = String(row.action ?? "");
+  if (action === "finish") {
+    const summary = String(row.summary ?? "").trim();
+    return { label: t("收尾"), body: summary || t("（无摘要）"), md: true };
+  }
+  if (action === "tool") {
+    const tool = String(row.tool ?? "").trim();
+    if (!tool) return null;
+    const args = row.args !== null && typeof row.args === "object" && !Array.isArray(row.args)
+      ? row.args as Record<string, unknown> : {};
+    const argText = Object.keys(args).length ? JSON.stringify(args) : "";
+    return { label: t("工具"), body: `${tool}${argText ? `(${argText})` : ""}`, md: false };
+  }
+  return null;
+}
+
+/** 产物名只留末段（绝对路径与 id 形都收）。 */
+export function artifactLeaf(name: string): string {
+  const parts = String(name ?? "").replace(/\\/g, "/").split("/");
+  return parts[parts.length - 1] || String(name ?? "");
+}
+
+  /** 运行状态 → 状态胶囊的色档类（只吃 --ns token，判据在 agent.test）。 */
+export function statusClass(status: string): string {
+  switch (status) {
+    case "running": return "ns-agent-chip-running";
+    case "succeeded": return "ns-agent-chip-ok";
+    case "failed": return "ns-agent-chip-bad";
+    case "cancelled": return "ns-agent-chip-warn";
+    case "budget_exceeded": return "ns-agent-chip-warn";
+    case "interrupted": return "ns-agent-chip-warn";
+    default: return "";
+  }
+}
+
+/** 工具结果行的摘要：`tool result [name]: {json}` → 名字 + 一句人读摘要（码 / 状态 / 产物数）。 */
+export interface ToolFeedSummary {
+  name: string
+  summary: string
+}
+
+export function parseToolFeed(text: string): ToolFeedSummary | null {
+  const matched = /^tool result \[([^\]]+)\]:\s*([\s\S]*)$/.exec(String(text ?? ""));
+  if (matched === null) return null;
+  const name = matched[1];
+  const raw = matched[2];
+  let payload: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      payload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    payload = null;
+  }
+  if (payload === null) return { name, summary: [...raw].slice(0, 120).join("") };
+  const parts: string[] = [];
+  const code = String(payload.code ?? "").trim();
+  if (code) parts.push(code);
+  const status = String(payload.status ?? "").trim();
+  if (status) parts.push(status === "succeeded" ? t("已完成") : statusLabel(status));
+  const jobId = String(payload.job_id ?? payload.id ?? "").trim();
+  if (jobId) parts.push(jobId);
+  const artifacts = Array.isArray(payload.artifacts) ? payload.artifacts.length : 0;
+  if (artifacts) parts.push(tf("{0} 个产物", String(artifacts)));
+  if (!parts.length) {
+    // 认不出的形状（清单类结果等）：截原文进摘要行，展开才看全量。
+    const err = String(payload.error ?? "").trim();
+    parts.push(err ? [...err].slice(0, 120).join("") : [...raw].slice(0, 120).join(""));
+  }
+  return { name, summary: parts.join(" · ") };
+}
+
+/** 工具结果里的产物名列表（折叠行下面铺缩略图用）。 */
+export function toolFeedArtifacts(text: string): string[] {
+  const matched = /^tool result \[([^\]]+)\]:\s*([\s\S]*)$/.exec(String(text ?? ""));
+  if (matched === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(matched[2]);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const artifacts = (parsed as Record<string, unknown>).artifacts;
+      if (Array.isArray(artifacts)) return artifacts.map(String);
+    }
+  } catch {
+    /* 解不出就是没产物 */
+  }
+  return [];
+}
+
+/** 会话标题的显示形：空标题落「未命名会话」，超长截断。 */
+export function sessionLabel(title: string, limit = 40): string {
+  const text = String(title ?? "").trim();
+  if (!text) return t("未命名会话");
+  const chars = [...text];
+  return chars.length <= limit ? text : `${chars.slice(0, limit).join("")}…`;
+}

@@ -1960,11 +1960,11 @@ export const EN: Record<string, string> = {
 
   /* ---- 外部提供方（P2 双家：tela / ComfyUI 接入面） ---- */
   "引擎提供方": "Engine provider",
-  "inhouse = 自研引擎（缺省）；tela / ComfyUI = 用户自装的外部引擎，只作客户端连接":
-    "inhouse = in-house engine (default); tela / ComfyUI = external engines installed by the user, used only as a client connection",
+  "neolab = 自研引擎（缺省）；tela / ComfyUI = 用户自装的外部引擎，只作客户端连接":
+    "neolab = neolab engine (default); tela / ComfyUI = external engines installed by the user, used only as a client connection",
   "外部提供方": "External providers",
-  "tela / ComfyUI 两家外部引擎的接入配置：只作客户端连接，零 import、零随包分发；第三方为独立进程/服务，坏了可整体停用回 inhouse。":
-    "Connection settings for the two external engines tela / ComfyUI: client connection only, zero imports, zero bundled distribution; third parties are standalone processes/services - if one breaks you can disable it entirely and fall back to inhouse.",
+  "tela / ComfyUI 两家外部引擎的接入配置：只作客户端连接，零 import、零随包分发；第三方为独立进程/服务，坏了可整体停用回 neolab。":
+    "Connection settings for the two external engines tela / ComfyUI: client connection only, zero imports, zero bundled distribution; third parties are standalone processes/services - if one breaks you can disable it entirely and fall back to neolab.",
   "tela / ComfyUI 两家外部引擎：只作客户端连接 · 用户自装前置":
     "The two external engines tela / ComfyUI: client connection only · user self-install prerequisite",
   "留空 = %LOCALAPPDATA%\\tela\\bin\\tela.exe": "Empty = %LOCALAPPDATA%\\tela\\bin\\tela.exe",
@@ -2001,15 +2001,15 @@ export const EN: Record<string, string> = {
   "「{0}」当前不可用：{1}": "「{0}」 is currently unavailable: {1}",
   "看设置「外部提供方」一栏的探测明细": "see the probe details under External providers in settings",
   "三家探测正常": "All three probes healthy",
-  "inhouse（缺省）": "inhouse (default)",
+  "neolab（缺省）": "neolab (default)",
   "探测失败：生成时后端按显式失败码拒": "Probe failed: the backend rejects with an explicit failure code at generation time",
   "外部作业失败": "External job failed",
   "进度流断了": "Progress stream broken",
-  "外部提供方首版只吃纯文本出片：去掉素材或换 inhouse":
-    "The first version of external providers only takes plain-text video jobs: remove the materials or switch to inhouse",
-  "tela 参考位不认音频参考：去掉音频参考或换 inhouse": "tela reference slots don't take audio refs: drop the audio ref or use inhouse",
-  "外部提供方首版不吃加速 adapter：去掉 adapter 或换 inhouse":
-    "The first version of external providers does not take the acceleration adapter: remove the adapter or switch to inhouse",
+  "外部提供方首版只吃纯文本出片：去掉素材或换 neolab":
+    "The first version of external providers only takes plain-text video jobs: remove the materials or switch to neolab",
+  "tela 参考位不认音频参考：去掉音频参考或换 neolab": "tela reference slots don't take audio refs: drop the audio ref or use neolab",
+  "外部提供方首版不吃加速 adapter：去掉 adapter 或换 neolab":
+    "The first version of external providers does not take the acceleration adapter: remove the adapter or switch to neolab",
 
   "下一步": "Next",
   "上一步": "Back",
@@ -2095,4 +2095,39 @@ export const EN: Record<string, string> = {
   "解包完成 · 产物 {0} · 素材 {1} 件": "Unpacked · artifact {0} · {1} material(s) placed",
   "，{0} 当时就没在包里，需重选": ", {0} wasn't in the package - pick them again",
   "，出处改写失败：素材需重选": ", provenance rewrite failed - pick materials again",
+  /* M30：程序内 Agent 循环页 */
+  "Agent": "Agent",
+  "收尾": "Wrap up",
+  "（无摘要）": "(no summary)",
+  "展开": "Expand",
+  "收起": "Collapse",
+  "agent 驱动": "agent-driven",
+  "Agent 运行 {0}": "Agent run {0}",
+  "{0} 个产物": "{0} artifact(s)",
+  "步骤流断开": "step stream disconnected",
+  "步数触顶": "step budget reached",
+  "已中断": "interrupted",
+  "决策": "Decision",
+  "工具": "Tool",
+  "结果": "Result",
+  "注记": "Note",
+  "目标": "Goal",
+  "未命名会话": "Untitled session",
+  "Agent 循环": "Agent loop",
+  "目标驱动自主循环：LLM 规划 · 引擎出图出片 · 看结果迭代":
+    "Goal-driven autonomous loop: LLM plans, engine generates, agent reviews and iterates",
+  "新建会话": "New session",
+  "会话历史": "Session history",
+  "给 agent 一个自然语言目标…": "Give the agent a natural-language goal...",
+  "空闲": "Idle",
+  "发起": "Start",
+  "还没有会话": "No sessions yet",
+  "会话清单读不到：{0}": "Could not read session list: {0}",
+  "新建会话失败：{0}": "New session failed: {0}",
+  " 步": " steps",
+  "完成 · {0}": "Done · {0}",
+  "对话历史（只读）": "Conversation history (read-only)",
+  " · 上次运行": " · last run",
+  "goal 不能为空": "goal must not be empty",
+  "删除会话": "Delete session",
 };

@@ -14,36 +14,59 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { APP_NAME, APP_VERSION } from './version.ts'
-import { buildCaps } from './caps.ts'
-import * as canvas from './canvas.ts'
-import { cloudStatusPayload } from './cloud.ts'
-import * as cloud from './cloud.ts'
-import { forwardEngine, fetchJobSnapshot, pollJobEvents, type ForwardOutcome, type JobFirst } from './engine_forward.ts'
-import * as files from './files.ts'
-import { strictInt } from './fsutil.ts'
-import * as fsutil from './fsutil.ts'
-import { isReady as llmReady } from './llm.ts'
-import { nextUploadSeq } from './library.ts'
-import * as media from './media.ts'
-import * as modelFamilies from './model_families.ts'
-import * as paths from './paths.ts'
-import * as prompts from './prompts.ts'
-import * as recipes from './recipes.ts'
-import { LIST_LIMIT, MAX_TASKS, listTasks, recordSnapshot } from './task_center.ts'
-import { statusPayload } from './startup.ts'
-import { ALLOWED_EXT, MAX_BYTES as UPLOAD_MAX_BYTES, UploadError, saveUpload } from './uploads.ts'
-import { engineVersion } from './engine_version.ts'
-import type { StudioService } from '../kernel/studio.ts'
-
+import { APP_NAME, APP_VERSION } from '../version.ts'
+import { buildCaps } from '../caps.ts'
+import * as canvas from '../canvas.ts'
+import { cloudStatusPayload } from '../cloud.ts'
+import * as cloud from '../cloud.ts'
+import { forwardEngine, fetchJobSnapshot, pollJobEvents, type ForwardOutcome, type JobFirst } from '../engine_forward.ts'
+import * as files from '../files.ts'
+import { strictInt } from '../fsutil.ts'
+import * as fsutil from '../fsutil.ts'
+import { isReady as llmReady } from '../llm.ts'
+import { nextUploadSeq } from '../library.ts'
+import * as media from '../media.ts'
+import * as modelFamilies from '../model_families.ts'
+import * as paths from '../paths.ts'
+import * as prompts from '../prompts.ts'
+import * as recipes from '../recipes.ts'
+import { LIST_LIMIT, MAX_TASKS, listTasks, recordSnapshot } from '../task_center.ts'
+import { statusPayload } from '../startup.ts'
+import { ALLOWED_EXT, MAX_BYTES as UPLOAD_MAX_BYTES, UploadError, saveUpload } from '../uploads.ts'
+import { engineVersion } from '../engine_version.ts'
+import type { StudioService } from '../../kernel/studio.ts'
 /** 工具失败：code 与对应路由的错误码逐字同源。 */
 export class AgentToolError extends Error {
   readonly code: string
+
   constructor(code: string, message: string) {
     super(message)
     this.code = code
     this.name = 'AgentToolError'
   }
+}
+
+/**
+ * 在飞的 agent 运行 id（agent_loop 起 / 收时设与清）：生成工具提交作业落任务中心时
+ * 把运行 id 挂进行 request（``agent_run``），任务中心里引擎作业行与 agent 运行行
+ * 因此能成对读出 —— 一次生成两本账是刻意的，关联位让这对行读成一件事。
+ */
+let activeRunId = ''
+
+export function setActiveRun(id: string): void {
+  activeRunId = String(id ?? '')
+}
+
+/** 作业快照落库：有在飞 agent 运行时 request 挂 ``agent_run``；没有照旧落。 */
+function recordJobSnapshot(body: Record<string, unknown>): void {
+  const snap = body as Parameters<typeof recordSnapshot>[0]
+  if (activeRunId === '') {
+    recordSnapshot(snap)
+    return
+  }
+  const request = snap.request !== null && typeof snap.request === 'object' && !Array.isArray(snap.request)
+    ? snap.request as Record<string, unknown> : {}
+  recordSnapshot({ ...snap, request: { ...request, agent_run: activeRunId } })
 }
 
 export interface AgentTool {
@@ -158,6 +181,26 @@ function requireWrites(svc: StudioService): void {
       'Agent 写闸未开：设置页把 agent_writes 打开（用户动作）后才收写工具；只读工具不受此闸',
     )
   }
+}
+
+/**
+ * `size`（"WxH"）是 CLI 装配层口径的便利位（``neolab image --size 1024x1024``）——
+ * 引擎请求契约只认 `width` / `height`（int）。生成两枚工具发出前显式换算：
+ * 显式 width/height 优先于 size；形状不合法显式拒（``size_invalid``），不静默丢。
+ */
+export function withSizeFields(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...args }
+  const size = out.size
+  delete out.size
+  if (typeof size === 'string' && size.trim()) {
+    const matched = /^(\d+)\s*[x×]\s*(\d+)$/.exec(size.trim())
+    if (matched === null) {
+      throw new AgentToolError('size_invalid', `size 形状须为 WxH：${size}`)
+    }
+    if (out.width === undefined) out.width = Number(matched[1])
+    if (out.height === undefined) out.height = Number(matched[2])
+  }
+  return out
 }
 
 export const AGENT_TOOLS: AgentTool[] = [
@@ -325,7 +368,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'studio_tasks_list',
-    description: '任务队列 + 历史（limit 钳 1..200，坏值回落默认不炸）：与 GET /studio/tasks 同构。',
+    description: '任务队列 + 历史（limit 钳 1...200，坏值回落默认不炸）：与 GET /studio/tasks 同构。',
     inputSchema: { type: 'object', properties: { limit: { type: 'integer', description: '条数，缺省 48' } } },
     run: async (_svc, args) => {
       // 参照实现吃 int()：坏值回落默认，不炸这一发（与路由逐字同口径，不是 strictInt）。
@@ -354,34 +397,40 @@ export const AGENT_TOOLS: AgentTool[] = [
   // ---------------- 3.2 生成与作业（与 /engine/* 路由共用一份转发代码） ----------------
   {
     name: 'studio_gen_image',
-    description: '提交一发图像生成作业（detach 语义：立即回作业快照）：与 POST /engine/image/generate 同一条转发路径，入队即落一条历史；参数以引擎 manifest 为唯一权威（越表字段引擎显式拒）。',
+    description: '提交一发图像生成作业（detach 语义：立即回作业快照）：与 POST /engine/image/generate 同一条转发路径，入队即落一条历史；参数以引擎 manifest 为唯一权威（越表字段引擎显式拒）。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: '正向提示词' },
         negative: { type: 'string', description: '负向提示词' },
         family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
-        size: { type: 'string', description: 'WxH' },
+        width: { type: 'integer', description: '宽（缺省 1024；需家族 latent 对齐）' },
+        height: { type: 'integer', description: '高（缺省 576；需家族 latent 对齐）' },
+        size: { type: 'string', description: 'WxH 便利位（CLI 同口径：发出前换算 width/height；显式 width/height 优先）' },
         steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
         seed: { type: 'integer', description: '种子（缺省随机）' },
       },
       required: ['prompt'],
     },
     run: async (svc, args) => {
-      const outcome = await forwardEngine(svc, 'POST', 'image/generate', { bodyText: JSON.stringify(args) })
+      const payload = withSizeFields(args)
+      const outcome = await forwardEngine(svc, 'POST', 'image/generate', { bodyText: JSON.stringify(payload) })
       const err = engineErrorOf(outcome)
       if (err) throw err
-      recordSnapshot((outcome.body ?? {}) as Parameters<typeof recordSnapshot>[0])
+      recordJobSnapshot((outcome.body ?? {}) as Record<string, unknown>)
       return (outcome.body ?? {}) as Record<string, unknown>
     },
   },
   {
     name: 'studio_gen_video',
-    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。',
+    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。',
     inputSchema: {
       type: 'object',
       properties: {
         prompt: { type: 'string', description: '正向提示词' },
+        width: { type: 'integer', description: '宽（缺省 480）' },
+        height: { type: 'integer', description: '高（缺省 256）' },
+        size: { type: 'string', description: 'WxH 便利位（发出前换算 width/height；显式 width/height 优先）' },
         frames: { type: 'integer', description: '帧数（17n+5 网格）' },
         family: { type: 'string', description: '家族 id' },
         seed: { type: 'integer', description: '种子' },
@@ -389,10 +438,11 @@ export const AGENT_TOOLS: AgentTool[] = [
       required: ['prompt'],
     },
     run: async (svc, args) => {
-      const outcome = await forwardEngine(svc, 'POST', 'video/generate', { bodyText: JSON.stringify(args) })
+      const payload = withSizeFields(args)
+      const outcome = await forwardEngine(svc, 'POST', 'video/generate', { bodyText: JSON.stringify(payload) })
       const err = engineErrorOf(outcome)
       if (err) throw err
-      recordSnapshot((outcome.body ?? {}) as Parameters<typeof recordSnapshot>[0])
+      recordJobSnapshot((outcome.body ?? {}) as Record<string, unknown>)
       return (outcome.body ?? {}) as Record<string, unknown>
     },
   },

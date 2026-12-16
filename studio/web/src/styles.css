@@ -6235,3 +6235,82 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
   .ns-monitor-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .ns-monitor-stage { grid-template-columns: 70px 1fr 54px; }
 }
+
+/* ---------- Agent 页（程序内自主循环）：会话侧栏 + 会话视图 ---------- */
+.ns-agent { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; padding: 12px; height: calc(100dvh - 76px); box-sizing: border-box; }
+.ns-agent-side { background: var(--ns-panel); border: 1px solid var(--ns-border-3); border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; }
+.ns-agent-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--ns-border-3); }
+.ns-agent-side-title { font-size: 12px; color: var(--ns-fg-6); }
+.ns-agent-sessions { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ns-agent-session { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ns-fg); cursor: pointer; font: inherit; }
+.ns-agent-session:hover { background: var(--ns-hover); }
+.ns-agent-session.is-on { background: var(--ns-primary-soft); border-color: var(--ns-accent); }
+.ns-agent-session-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-agent-session-meta { font-size: 11px; color: var(--ns-faint); }
+.ns-agent-empty { padding: 12px; font-size: 12px; color: var(--ns-faint); }
+.ns-agent-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.ns-agent-history-line { font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
+.ns-agent-history-goal { color: var(--ns-fg-strong); }
+.ns-agent-steps { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; background: var(--ns-code); border: 1px solid var(--ns-border-3); border-radius: 8px; }
+/* 转录流是定高 flex 列：子项默认 flex-shrink 会把卡片压得比头部还矮（文字叠在一起）。一律不缩。 */
+.ns-agent-steps > * { flex: none; }
+.ns-agent-step { font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
+.ns-agent-step-llm { color: var(--ns-fg-strong); }
+.ns-agent-step-tool_call { color: var(--ns-cyan); }
+.ns-agent-step-tool_result { color: var(--ns-fg-3); }
+.ns-agent-step-note { color: var(--ns-faint); }
+.ns-agent-step-finish { color: var(--ns-fg-strong); }
+.ns-agent-artifacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ns-agent-artifact { max-height: 96px; border-radius: 6px; border: 1px solid var(--ns-border); cursor: zoom-in; }
+.ns-agent-artifact-link { font-size: 12px; color: var(--ns-link-blue); }
+.ns-agent-composer { display: flex; flex-direction: column; gap: 8px; flex: none; margin-top: auto; }
+.ns-agent-composer .textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.ns-agent-runbar { display: flex; align-items: center; gap: 8px; }
+.ns-agent-chip { font-size: 12px; color: var(--ns-fg-6); padding: 4px 10px; border: 1px solid var(--ns-border-soft); border-radius: 999px; }
+.ns-agent-runbar .btn { margin-left: 0; }
+.ns-agent-runbar .btn:nth-of-type(2) { margin-left: auto; }
+@media (max-width: 720px) {
+  .ns-agent { grid-template-columns: minmax(0, 1fr); }
+  .ns-agent-side { max-height: 160px; }
+}
+
+/* 流式决策的 live 行：逐段替换的同一行，比落账行暗一档（收尾整段到达即收）。 */
+.ns-agent-step-llm-live { color: var(--ns-fg-6); opacity: 0.85; }
+
+/* markdown 渲染块（agent 时间线 / 历史行）：代码块、行内代码、列表、链接 —— 只吃 --ns token。 */
+.ns-md { min-width: 0; max-width: 100%; }
+.ns-md p { margin: 2px 0; }
+.ns-md code { background: var(--ns-sunken); border-radius: 4px; padding: 0 4px; }
+.ns-md pre.ns-md-code { background: var(--ns-sunken); border: 1px solid var(--ns-border-3); border-radius: 6px; padding: 8px 10px; overflow-x: auto; margin: 4px 0; }
+.ns-md pre.ns-md-code code { background: none; padding: 0; }
+.ns-md ul, .ns-md ol { margin: 4px 0; padding-left: 20px; }
+.ns-md h1, .ns-md h2, .ns-md h3, .ns-md h4, .ns-md h5, .ns-md h6 { margin: 6px 0 2px; font-size: 13px; color: var(--ns-fg-strong); }
+.ns-md hr { border: none; border-top: 1px solid var(--ns-border-3); margin: 6px 0; }
+.ns-md a { color: var(--ns-link-blue); }
+.ns-agent-step-label, .ns-agent-history-label { color: var(--ns-faint); }
+
+/* 步骤区空着不铺空壳（旧会话回看只有历史行时，黑壳不该占位）。 */
+.ns-agent-steps:empty { display: none; }
+
+/* 一步一小盒（kilo 式）：头部标签 + 摘要 + 折展角标，正文可收放；长正文默认收。 */
+.ns-agent-card { border: 1px solid var(--ns-border-3); border-radius: 8px; background: var(--ns-panel-2); overflow: hidden; }
+.ns-agent-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; min-width: 0; }
+.ns-agent-card-head:hover { background: var(--ns-hover); }
+.ns-agent-card-label { font-size: 12px; color: var(--ns-fg-6); flex: none; }
+.ns-agent-card-summary { font-size: 12px; color: var(--ns-fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ns-agent-card-chevron { margin-left: auto; color: var(--ns-faint); display: inline-flex; transform: rotate(90deg); transition: transform 0.12s ease; }
+.ns-agent-card.is-open .ns-agent-card-chevron { transform: rotate(270deg); }
+.ns-agent-card-body { padding: 8px 10px; border-top: 1px solid var(--ns-border-3); font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
+.ns-agent-card-body .ns-md { white-space: normal; }
+.ns-agent-card-body-inner { display: flex; flex-direction: column; gap: 6px; }
+.ns-agent-tool-raw { margin: 0; padding: 8px 10px; background: var(--ns-sunken); border: 1px solid var(--ns-border-3); border-radius: 6px; font-family: var(--ns-mono, monospace); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; color: var(--ns-fg-3); }
+.ns-agent-chip-running { color: var(--ns-cyan); border-color: var(--ns-cyan); }
+.ns-agent-chip-ok { color: var(--ns-ok); border-color: var(--ns-ok); }
+.ns-agent-chip-bad { color: var(--ns-bad); border-color: var(--ns-bad); }
+.ns-agent-chip-warn { color: var(--ns-warn); border-color: var(--ns-warn); }
+
+/* 推理/决策位限高直接内滚（不点展开）；工具结果默认收不在此列。 */
+.ns-agent-card-body.is-clamped { max-height: 5.5em; overflow-y: auto; }
+
+/* 关联角标：agent 循环提交的那一发作业行（request.agent_run）挂一枚，与 agent 运行行成对读出。 */
+.ns-queue-kind-agent { color: var(--ns-cyan); border-color: var(--ns-cyan); }

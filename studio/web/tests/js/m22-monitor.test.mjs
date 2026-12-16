@@ -308,8 +308,8 @@ async function main() {
     const running = jobRows([{ ...JOB, status: "running", metrics: {} }], null, 1,
       new Map([["j1", { seconds: 10, steps: 5 }]]))[0];
     assert.equal(running.sec_per_step, 2);
-    // 提供方：实时引擎作业没这枚 = inhouse；外部家原样上屏（错误认得出是哪家）
-    assert.equal(engineered.provider, "inhouse");
+    // 提供方：实时引擎作业没这枚 = neolab；外部家原样上屏（错误认得出是哪家）
+    assert.equal(engineered.provider, "neolab");
     assert.equal(jobRows([{ ...JOB, id: "ext", provider: "tela" }], null, 1)[0].provider, "tela");
     assert.equal(jobRows([{ ...JOB, id: "ext2", provider: "comfyui" }], null, 1)[0].provider, "comfyui");
   });
@@ -440,7 +440,7 @@ async function main() {
     assert.ok(view.includes('t("提供方")'), "表头缺提供方");
     assert.ok(view.includes("row.provider"), "provider 没上屏");
     const lib = srcOf("../../src/lib/monitor-view.ts");
-    assert.ok(lib.includes('job.provider || "inhouse"'), "provider 缺省不是 inhouse 就是空串冒充");
+    assert.ok(lib.includes('job.provider || "neolab"'), "provider 缺省不是 neolab 就是空串冒充");
   });
 
   ok("日志面板：吃 /studio/logs、时间序铺、档位着色、滚动粘性、打开日志目录钮", () => {

@@ -175,8 +175,8 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
   面板时间序铺（新的在底、滚动粘性：翻旧行不被下一拍拽回）、档位着色（error 红 / warn 黄），
   脚注给落盘路径，标题行带「打开日志目录」钮。**每条日志的 `source` 就是引擎标识**
   （engine / tela / comfyui / host）—— 错误认得出是哪家。
-- **近期作业表多一列「提供方」（2026-12-14）**：`provider`（inhouse / tela / comfyui；
-  实时引擎作业与旧历史行没这枚 = inhouse，`providerOf` 同口径）。配套地，外部 provider 的错误
+- **近期作业表多一列「提供方」（2026-12-14）**：`provider`（neolab / tela / comfyui；
+  实时引擎作业与旧历史行没这枚 = neolab，`providerOf` 同口径）。配套地，外部 provider 的错误
   全链路带引擎标识：错误信封多 `provider` 字段（`sendErr` 的 extra）、文案缺家名补 `[tela]` 一类
   前缀（`providerTaggedText`，含家名不重复）、ComfyUI 作业失败从 `status.messages` 捞明细
   （`comfyFailureText`，不再只有一句「error」）、失败作业落库带 `code=provider_job_failed`。

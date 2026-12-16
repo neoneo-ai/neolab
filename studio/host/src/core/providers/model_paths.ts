@@ -34,7 +34,7 @@ export function resolveModelPaths(opts: ModelResolveOptions): Record<string, str
         code: 'provider_asset_missing',
         message: `缺资产：${dir}/ 下找不到 *${needle}*${quantForm ? `（${quantForm}）` : ''}`,
         detail: `模型根 = ${opts.modelRoot}`,
-        remedy: '按缺口面板手动下载对应件（生成永不自动取件）；或改用 inhouse provider',
+        remedy: '按缺口面板手动下载对应件（生成永不自动取件）；或改用 neolab provider',
       }, PROVIDER_TELA)
     }
     out[role] = path.join(base, hit)

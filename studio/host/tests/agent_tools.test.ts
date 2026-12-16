@@ -12,7 +12,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { AGENT_TOOLS, stripToken } from '../src/core/agent_tools.ts'
+import { AGENT_TOOLS, stripToken, withSizeFields } from '../src/core/agent/tools.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
@@ -224,5 +224,20 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(delRow.exists_after).toBe(false)
     host!.studio.config.update({ agent_writes: false })
     await client.close()
+  })
+})
+describe('size 便利位（CLI 同口径换算，引擎契约只认 width/height）', () => {
+  it('size 换算 width/height；显式 width/height 优先；坏形状显式拒 size_invalid', () => {
+    expect(withSizeFields({ prompt: 'p', size: '1024x576' })).toEqual({ prompt: 'p', width: 1024, height: 576 })
+    expect(withSizeFields({ prompt: 'p', size: '1024x576', width: 512, height: 288 }))
+      .toEqual({ prompt: 'p', width: 512, height: 288 })
+    expect(withSizeFields({ prompt: 'p' })).toEqual({ prompt: 'p' })
+    let code = ''
+    try {
+      withSizeFields({ prompt: 'p', size: '1024*576' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('size_invalid')
   })
 })
