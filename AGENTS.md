@@ -34,6 +34,11 @@ Node/TS 插件式宿主 `host/` + Tauri 2 壳 + Vite/TS 前端；Python 服务�
   UI 文案（i18n 字典）与落盘数据文件（JSON / JSONL / reports，UTF-8）。引擎侧消息必须进
   日志时转义（`backslashreplace`），原文回数据文件查。存量脚本（spike / smoke 一族）
   随手清：碰到谁改谁，不另开专项；新写脚本 / harness 一律照本条。
+- **新旋钮默认走参数，不开环境变量**（2026-12-16 立）：环境变量散在模块里、看不见、跨进程传不动，
+  参数面至少有一处能读全（`neolab knobs` 打全表，目录唯一真源 `engine/src/neolab/core/knobs.py`）。
+  例外只有**凭据类**（`*_TOKEN` 这种不该明文进参数面 / 不回显进输出的）。
+  存量环境变量不主动改：**碰到哪块逻辑就顺手把那块转成参数**，转完同步目录与
+  `engine/tests/test_knobs.py` 的 env-only 基线（新增一枚 env-only = 红）。
 
 ## 测试口径（细节与实测数字见根 RUNTIME.md）
 

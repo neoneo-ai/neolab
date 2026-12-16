@@ -19,5 +19,8 @@ neolab 引擎（monorepo `engine/` 子树）：自研图像/视频生成引擎�
 - GPU 任务先开显存窗口（`scripts/harness/gpu_window.py`），跑完必恢复；门禁只认
   `torch.cuda.mem_get_info`，`nvidia-smi` 在 Windows 虚高、只作报告附注。
 - 模型资产全在模型根（`NEO_MODEL_ROOT`，默认 `F:\models`），仓库只存路径索引，不复制大文件；
-  只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
+   只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
 - 不静默降级：能力位不足、家族认不出、参数越界、出图 nan/inf/平坦 = 显式失败。
+- **新旋钮默认走参数，不开环境变量**（2026-12-16 立，根 AGENTS.md 同条）：目录唯一真源
+  `core/knobs.py`（`neolab knobs` 打全表）；例外只有凭据类（`*_TOKEN`）。存量 env 不主动改，
+  碰到哪块逻辑就把那块转成参数并同步 `tests/test_knobs.py` 的 env-only 基线。

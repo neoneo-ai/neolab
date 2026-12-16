@@ -45,6 +45,7 @@ reports/
 | 图像引擎与家族 | `core/{image,image_prep}.py` + `families/{krea2,qwen21}.py` + `parts/{krea2,q21,flux2}/` | `images/{plan,keymap,shapes,vae-te-parity,t2i-parity,ref-edit-parity,qwen21-processor-transformers526}.md` + `images/quant-tiers/` |
 | MOSS-Image 家族 | `families/moss.py` + `parts/moss/` | `moss/acceptance.md`（家族验收明细）· `moss/lora.md` |
 | 引擎核心运行时 | `engine/{api,server,cli,registry,session,pipeline,sampler,manifest,jobs}.py` | `engine-core/{families-api,validation,startup-import-budget,comfyui-loading-comparison,block-streaming-image-families,phase0-residency-calibration,phase12-e2e-serve-verification,continuation-spike,continuation-chain-tier-c}.md` |
+| serve 弹性（闲置让卡）+ 旋钮目录 | `core/{api,server,session,cli,knobs}.py` | `engine-core/serve-elasticity.md`（真机端到端：出图 + **出片**压力档让卡实测、`--yield off` 对照、参数拒绝路径、宿主 RAM 约束） |
 | 叶子工具 | `src/neolab/{media,metrics}/` + `errors.py` | `media/review.md` |
 | 性能对标 | `scripts/perf/` + `tools/reference/` | `perf/`（保留原名） |
 | 外部 Provider 对标 | `scripts/perf/provider_ab.py` + `scripts/harness/gpu_window.py` | `tela/evaluation.md` · `comfyui-provider/evaluation.md`（原始账在各自 `raw/`） |

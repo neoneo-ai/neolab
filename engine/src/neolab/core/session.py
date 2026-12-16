@@ -18,6 +18,7 @@ free 归 0 的源头），改为**一发收尾**由 `settle()` 统一交还（`e
 """
 import gc
 import os
+import sys
 import time
 
 import torch
@@ -73,6 +74,46 @@ def _sim_cap_int(value, source):
         raise EngineError("residency_unsupported", f"{source}={value!r} 不是整数 MiB") from None
 
 
+# ---- 闲置让卡（serve 弹性，FreeVideo §4 同形；plan §4.7 落点） ----
+# 让卡判据的常量（FreeVideo keep.py 同值借来，标定后可改）：
+#   OTHER_GROWTH_MIB = 512  —— 别家在卡上拿走的字节阈值（闲置引擎不分配，卡上的增长归别家）。
+#   PLATEAU_S / CAP_S = 3.0 / 20.0 —— 让完必实测（await_released_gpu 口径）：空闲读数
+#   停止上涨 3 s（别家扣着）或 20 s 封顶即放弃、按最新读数落账，永不虚构。
+#   LEDGER_CAP = 20 —— 让卡账保留最近 20 条（FreeVideo 同数）。
+YIELD_OTHER_GROWTH_MIB = 512
+YIELD_PLATEAU_S = 3.0
+YIELD_CAP_S = 20.0
+YIELD_LEDGER_CAP = 20
+# stderr 账前缀与 perflog.PREFIX 同形 —— session 不 import perflog（鸭子口径见 self.perf 注）。
+_YIELD_LOG_PREFIX = "[neolab]"
+
+
+def yield_trigger(*, readable: bool, idle_seconds: float, idle_limit_s: float,
+                  baseline_free_mib, current_free_mib, other_growth_mib: int,
+                  host_available_mib, host_floor_mib: int):
+    """闲置让卡判据（FreeVideo §4.3 同序，纯函数无 IO —— Tier A 可测）。
+
+    顺序 = 严重度，命中即让（返回原因词表）：
+      gpu_unreadable   —— 读不到就放（**无读数不持有**，三纪律之一）；
+      idle             —— 持有超时（`idle_limit_s <= 0` = 不看闲置，只按压力让，
+                         FreeVideo keeps_idle 式）；
+      other_program_gpu—— 别家拿走的卡上增长 ≥ 阈值（baseline 在持有开始时刻取，
+                         三纪律之二；闲置引擎不分配，所以卡上的下降是别家的）；
+      host_memory_low  —— 宿主物理可用跌破底线（借 host_margin 口径）。
+    全不命中 = 继续持有（None）。读数缺失（None）= 该条不判，不猜不误让。
+    """
+    if not readable:
+        return "gpu_unreadable"
+    if idle_limit_s > 0 and idle_seconds >= idle_limit_s:
+        return "idle"
+    if (baseline_free_mib is not None and current_free_mib is not None
+            and baseline_free_mib - current_free_mib >= other_growth_mib):
+        return "other_program_gpu"
+    if host_available_mib is not None and host_available_mib < host_floor_mib:
+        return "host_memory_low"
+    return None
+
+
 class EngineSession:
     def __init__(self, device="cuda", dtype=torch.bfloat16, cache=True, sim_vram_mib=None):
         self.device, self.dtype, self.cache = device, dtype, cache
@@ -86,8 +127,12 @@ class EngineSession:
         self.t0 = time.perf_counter()
         self.cond_cache = {}
         # 当前作业的 stderr 计时账（api 侧注入；None = 策略/资源行不落）。
-        # 串行队列一发一账：作业开始覆盖，作业间不残留。鸭子类型，不 import perflog。
+        # 串行队列一发一账：作业开始覆盖、作业间不残留。鸭子类型，不 import perflog。
         self.perf = None
+        # 让卡账（serve 弹性）：每条 {at, reason, demoted, freed_mib, recovered,
+        # free_mib_after, seconds}。**跨 unload 存活**（unload 清 info，让卡账不清——
+        # 「为什么放了卡」是事后要能对账的），保留最近 YIELD_LEDGER_CAP 条。
+        self.yield_ledger: list = []
 
 
     def cuda(self):
@@ -970,7 +1015,81 @@ class EngineSession:
         if self.cuda():
             torch.cuda.empty_cache()
 
+    def yield_release(self, reason: str, *, sleep=time.sleep, monotonic=time.monotonic,
+                      free_reader=None) -> dict:
+        """一次闲置让卡（FreeVideo §4.4 同形：阶梯释放 + 让完必实测）。
+
+        阶梯（plan §4.7）：先把驻留角色逐个落 `off`（逐角色记真搬走的字节），再
+        `unload()` 全放 + 清池。**让完必实测**（三纪律之三，await_released_gpu 口径）：
+        轮询空闲读数直到停止上涨 3 s（平台）或 20 s 封顶 —— `recovered` 如实记
+        （别家扣着 = False，按最新读数落账，永不虚构）。账进 `yield_ledger`
+        （跨 unload 存活、上限 20 条）+ 一行英文 ASCII stderr。
+
+        `sleep` / `monotonic` / `free_reader` 可注入（Tier A 无 GPU 判据；缺省走真钟真卡）。
+        返回账目条目（api 侧落 stderr / 测试断言用）。
+        """
+        reader = free_reader if free_reader is not None else self.free_vram_mib
+        t0 = monotonic()
+        try:
+            before_free = int(self.free_vram_mib())
+        except Exception:                      # noqa: BLE001 - 读数尽力而为，读不到不拦让卡
+            before_free = None
+        # 阶梯第一步：驻留角色逐个落 off（角色名只从账本来 —— 核心不写角色字面量，R1）。
+        demoted: dict = {}
+        for role in list((self.info.get("residency") or {}).keys()):
+            try:
+                mode, freed, pinned = self.keep_role(role, RESIDENCY_OFF)
+                demoted[role] = {"mode": mode, "freed_mib": int(freed // 2 ** 20),
+                                 "pinned": bool(pinned)}
+            except Exception as exc:           # noqa: BLE001 - 单角色落档失败不拦整发让卡
+                demoted[role] = {"mode": "error", "error": str(exc)[:120]}
+        # 阶梯第二步：全放 + 清池。
+        self.unload()
+        # 让完必实测：平台 = 读数停止上涨 3 s；封顶 = 20 s。
+        last = None
+        last_rise = t0
+        recovered = False
+        while monotonic() - t0 < YIELD_CAP_S:
+            sleep(0.5)
+            try:
+                cur = reader()
+                cur = int(cur) if cur is not None else None
+            except Exception:                  # noqa: BLE001 - 读不到不猜，按已读到的落账
+                cur = None
+            if cur is None:
+                break
+            if last is None or cur > last:
+                last = cur
+                last_rise = monotonic()
+            elif monotonic() - last_rise >= YIELD_PLATEAU_S:
+                recovered = True
+                break
+        freed_mib = None
+        if before_free is not None and last is not None:
+            freed_mib = max(0, last - before_free)
+        entry = {"at": time.time(), "reason": reason,
+                 "demoted": demoted or None, "freed_mib": freed_mib,
+                 "recovered": recovered, "free_mib_after": last,
+                 "seconds": round(monotonic() - t0, 1)}
+        self.yield_ledger.append(entry)
+        del self.yield_ledger[:-YIELD_LEDGER_CAP]
+        line = (f"{_YIELD_LOG_PREFIX} yield reason={reason} freed_mib={entry['freed_mib']} "
+                f"recovered={str(recovered).lower()} free_mib_after={entry['free_mib_after']} "
+                f"seconds={entry['seconds']}\n")
+        try:
+            sys.stderr.write(line)
+            sys.stderr.flush()
+        except Exception:                      # noqa: BLE001 - 账在 ledger 里，stderr 尽力而为
+            pass
+        return entry
+
+    def yield_state(self) -> dict:
+        """让卡账摘要（health 透出用）：条数 + 最近一条原文。"""
+        return {"count": len(self.yield_ledger),
+                "last": self.yield_ledger[-1] if self.yield_ledger else None}
+
     def status(self):
         return {"device": self.device, "dtype": str(self.dtype),
-                "loaded": self.info or None, "vram_free_mib": self.free_vram_mib()}
+                "loaded": self.info or None, "vram_free_mib": self.free_vram_mib(),
+                "yield": self.yield_state()}
 

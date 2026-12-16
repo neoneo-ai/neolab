@@ -13,7 +13,7 @@
 
 | 方法 | 路径                           | 成功返回                                   |
 | ---- | ------------------------------ | ------------------------------------------ |
-| GET  | `/engine/health`               | `{ok, device, cuda, vram_free_mib, session, families, out_root}`（`out_root` = 产物根：客户端侧靠它定位 `metrics.png` / `artifacts` 落在哪台机器的哪条路径） |
+| GET  | `/engine/health`               | `{ok, device, cuda, vram_free_mib, session, families, out_root, yield_watch}`（`out_root` = 产物根：客户端侧靠它定位 `metrics.png` / `artifacts` 落在哪台机器的哪条路径；`yield_watch` = 常驻让卡口径，`null` = 没起观察，见「常驻服务的闲置让卡」） |
 | GET  | `/engine/manifest`             | 家族能力矩阵（UI 的能力真值）              |
 | GET  | `/engine/models`               | `{models: [...]}` 模型索引（LoRA / TE / VAE 条目带 `engine_family`，见「LoRA 家族识别」「TE / VAE 家族识别」） |
 | POST | `/engine/image/generate`       | 202 + 作业快照                             |
@@ -49,6 +49,7 @@
 | `jobs` / `job` / `cancel` / `unload` | 常驻服务的作业与会话 | ❌ `client_mode_required` | ✅ |
 | `download` | 模型取件（清单驱动本地下载：断点续传 + 校验 + 落位） | ✅（仅本地，不建 EngineAPI） | ❌（无 `--base-url`） |
 | `provenance` | 读产物内嵌的 request（出处）：`--save` 落一份可直接喂回 `--request` 的请求体文件 | ✅（仅本地，不建 EngineAPI） | ❌（无 `--base-url`） |
+| `knobs` | 旋钮全表：环境变量 + CLI 参数 + 缺省 + 本机实际值（一处看全；`--scope` 取一档、`--set-only` 只看设了的） | ✅（仅本地，不建 EngineAPI、不碰 GPU） | ❌（无 `--base-url`） |
 | `preload` | 预装载家族权重进常驻会话（轮询到终态；`--detach` 只入队） | ✅（本机冷装载基准） | ✅（给常驻服务预热） |
 | `serve` | 起引擎 HTTP 服务（转接 `server.main`，口径不变） | ✅ | — |
 
@@ -928,6 +929,50 @@ Windows 无 `expandable_segments`，每发重建段 = 采样期 `reserved` 涨�
 
 LoRA 只在采样期注入（`apply_loras` / `release_loras` 成对，由阶段机 `StageRunner.sampling` 的
 `finally` 保证卸钩），装载期不注入。快照里 `metrics.lora` 的口径见上节 LoRA 注入。
+
+## 常驻服务的闲置让卡（serve 弹性，`neolab serve`）
+
+常驻服务把权重装进会话后**一直占着卡**：别的程序（LLM 引擎、别的服务）要显存时无处可去。
+让卡观察线程（`EngineAPI.start_yield_watch`，`server.main` 起、`on_shutdown` 收）在**空闲时**
+把驻留让出去，让完由调用侧按需重装 —— 判据与阈值全在参数面，**不开环境变量**。
+
+参数（`neolab serve` 与 `python -m neolab.core.server` 同一份，缺省即下表右列）：
+
+| 参数 | 缺省 | 含义 |
+| --- | --- | --- |
+| `--yield on\|off` | `on` | 让卡总开关：`on` = 闲置/别家要卡时让出去；`off` = 权重常驻、从不让卡 |
+| `--yield-idle-s N` | `300` | 闲置满这么多秒就让卡；`0` = 不看闲置，只按压力让 |
+| `--yield-other-mib N` | `512` | 别家在卡上占走的量到阈值就让卡（baseline 在持有开始时刻取） |
+| `--yield-poll-s N` | `1.0` | 观察轮询间隔秒（下限 `0.01`） |
+
+非数字或越界 = **服务起不来**（`yield_knob_invalid`，退出码 2，stderr 一行），不静默按缺省跑。
+非 cuda 设备不起观察（卡上没有可让的东西）。
+
+判据顺序 = 严重度：`gpu_unreadable` > `idle` > `other_program_gpu` > `host_memory_low`。
+三条纪律（FreeVideo §4 / plan §4.7 同形）：
+
+- **无读数不持有**：读不到卡 = 立即让，不带看不见的口径硬撑；
+- **baseline 在持有开始时刻取**（队列排空、会话有驻留的那一刻）—— 卡上的下降 = 别家拿走的；
+- **让完必实测**：`EngineSession.yield_release` 走梯度（`keep_role(role, off)` → `unload`），
+  再按**平台（3 s 停止上涨）/ 封顶（20 s）**口径落账，读不到 = `recovered: false`，永不虚构。
+
+作业在飞（`queued` / `running`）= 不让卡也不评估，下一发排空再取 baseline。
+每次让卡落进 `session.yield_ledger`（上限 20 条，含失败原因），经 `health` 的
+`session.yield` 透出；当前生效口径在 `health.yield_watch`。
+
+```
+neolab serve --port 8765                                  # 缺省：闲置 300 s 就让卡
+neolab serve --yield off                                  # 只持有，不让（独占机器时）
+neolab serve --yield-idle-s 60 --yield-other-mib 1024     # 紧一点：与 LLM 引擎同机常驻
+```
+
+`health` 例（让卡口径 + 让卡账）：
+
+```json
+{"yield_watch": {"idle_limit_s": 300.0, "other_growth_mib": 512.0, "poll_s": 1.0},
+ "session": {"yield": {"count": 1, "last": {"reason": "other_program_gpu",
+                                            "recovered": true, "free_mib_after": 11800}}}}
+```
 
 ## 预装载与就绪探测（`POST /engine/session/load`）
 

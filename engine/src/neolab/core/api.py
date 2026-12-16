@@ -5,6 +5,8 @@
 作业类型（`Job.kind`）= image / video / preload：同一串行队列、同一 GPU session。
 """
 import os
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -19,8 +21,9 @@ from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
 from neolab.core.perflog import PerfLog
 from neolab.core.schema import (GenerateRequest, PreloadRequest, VideoRequest, validate,
-                                  validate_video)
-from neolab.core.session import EngineSession
+                                validate_video)
+from neolab.core.session import (EngineSession, HOST_FLOOR_MIN_MIB, HOST_FLOOR_PCT,
+                                 YIELD_LEDGER_CAP, YIELD_OTHER_GROWTH_MIB, yield_trigger)
 from neolab.core.timing_log import append_job_timing
 from neolab.core.video import generate_video
 
@@ -28,6 +31,33 @@ from neolab.core.video import generate_video
 # 产物根可配（与 registry 的 MODEL_ROOT 同一口径：import 期读 env，不设环境变量时逐位保持现状）。
 # Neo-Studio 桌面端进程内直连时是显式传 `out_root=<数据根>/output`，这一发是给独立服务与脚本用的。
 DEFAULT_OUT_ROOT = os.environ.get("NEO_OUT_ROOT") or "reports/engine"
+
+# ---- 闲置让卡旋钮（serve 弹性，FreeVideo §4 同形；plan §4.7 落点） ----
+# 旋钮只走参数，不开 env（参数面是 CLI 契约，一处能读全；env 会漏进脚本与桌面端两处）。
+# 缺省值即判据常数：要改由调用侧显式给（`neolab serve --yield-*` 经 server.main 透传）。
+# 非法值显式失败（与 `sim_vram_mib` 同纪律，不静默换缺省）。
+DEFAULT_YIELD_IDLE_S = 300.0
+DEFAULT_YIELD_OTHER_MIB = YIELD_OTHER_GROWTH_MIB
+DEFAULT_YIELD_POLL_S = 1.0
+
+
+def yield_knob_float(value, name, default, minimum=None):
+    """旋钮归一：显式参数 > 缺省；非数字或越界 = 显式失败（`yield_knob_invalid`）。
+
+    不给 = 缺省（`default`）；给了坏值不悄悄退回缺省 —— 构造/起观察期就炸，
+    让调用侧知道参数没生效，而不是带着看不见的口径跑。
+    """
+    if value is None:
+        return float(default)
+    try:
+        num = float(str(value).strip())
+    except (TypeError, ValueError):
+        raise EngineError("yield_knob_invalid", f"{name}={value!r} is not a number") from None
+    if num < 0:
+        raise EngineError("yield_knob_invalid", f"{name}={value!r} cannot be negative")
+    if minimum is not None and num < minimum:
+        raise EngineError("yield_knob_invalid", f"{name}={value!r} is below {minimum}")
+    return num
 
 
 def _preload_roles(spec, paths):
@@ -66,14 +96,21 @@ class EngineAPI:
         self.session = session or EngineSession(device, dtype, sim_vram_mib=sim_vram_mib)
         self.out_root = Path(out_root)
         self.store = store or JobStore(self._run_job)
+        # 闲置让卡观察线程（serve 弹性；start_yield_watch 起、stop_yield_watch 收）。
+        self._yield_stop = None
+        self._yield_thread = None
+        self._yield_knobs = None
 
     def health(self):
         # `out_root` 是客户端调用侧要读的字段：HTTP 侧的产物路径由服务端这台机器决定，
         # 拿不到产物根就不知道 metrics.png / artifacts 落在哪（CLI 客户端模式、外部监控都吃这条）。
+        # `yield_watch` 回当前让卡口径（null = 没起观察：显式关或非 cuda）—— 参数生效没生效，
+        # 从健康面就能读，不用靠日志或环境变量猜。
         return {"ok": True, "device": self.session.device, "cuda": torch.cuda.is_available(),
                 "vram_free_mib": self.session.free_vram_mib(),
                 "session": self.session.status(), "families": sorted(FAMILIES),
-                "out_root": str(self.out_root)}
+                "out_root": str(self.out_root),
+                "yield_watch": dict(self._yield_knobs) if self._yield_knobs else None}
 
     def manifest(self):
         return manifest()
@@ -172,6 +209,124 @@ class EngineAPI:
     def unload(self):
         self.session.unload()
         return {"unloaded": True}
+
+    # ---- 闲置让卡观察（serve 弹性；FreeVideo §4 同形，plan §4.7 落点） ----
+
+    def start_yield_watch(self, *, enabled=True, idle_limit_s=None, other_growth_mib=None,
+                          poll_s=None, clock=time.monotonic, sleep=time.sleep):
+        """起闲置/压力让卡观察（daemon 线程；只对 cuda 设备起 —— 卡上没有可让的东西就不起）。
+
+        三纪律（FreeVideo §4.6 / plan §4.7）：**无读数不持有**（读不到卡 = 立即让）；
+        **baseline 在持有开始时刻取**（队列排空、会话有驻留的那一刻）；**让完必实测**
+        （`session.yield_release` 内平台/封顶口径，永不虚构）。作业在飞（queued/running）
+        = 不让卡不评估，下一发排空再取 baseline。判据 = `session.yield_trigger`（纯函数）。
+
+        旋钮全走参数：`enabled`（关 = 不起观察）、`idle_limit_s`、`other_growth_mib`、`poll_s`；
+        不给 = `DEFAULT_YIELD_*` 缺省。非法值显式失败 `yield_knob_invalid`。
+        返回观察线程（None = 显式关或非 cuda 设备）。
+        """
+        if not self.session.cuda():
+            return None
+        idle_limit_s = yield_knob_float(idle_limit_s, "idle_limit_s", DEFAULT_YIELD_IDLE_S)
+        other_growth_mib = yield_knob_float(other_growth_mib, "other_growth_mib",
+                                             float(DEFAULT_YIELD_OTHER_MIB))
+        poll_s = yield_knob_float(poll_s, "poll_s", DEFAULT_YIELD_POLL_S, minimum=0.01)
+        if not enabled:
+            return None
+        self._yield_knobs = {"idle_limit_s": idle_limit_s, "other_growth_mib": other_growth_mib,
+                             "poll_s": poll_s}
+        stop = threading.Event()
+        thread = threading.Thread(target=self._yield_loop,
+                                  args=(stop, idle_limit_s, other_growth_mib, poll_s, clock, sleep),
+                                  daemon=True, name="neolab-yield")
+        thread.start()
+        self._yield_stop, self._yield_thread = stop, thread
+        return thread
+
+    def stop_yield_watch(self, timeout: float = 2.0):
+        """收观察线程（serve 关停口；没起过 = 空操作）。"""
+        stop = self._yield_stop
+        thread = self._yield_thread
+        if stop is not None:
+            stop.set()
+        if thread is not None and thread.is_alive():
+            thread.join(timeout)
+        self._yield_stop = None
+        self._yield_thread = None
+
+    def _yield_loop(self, stop, idle_limit_s, other_growth_mib, poll_s, clock, sleep):
+        """观察主循环：排空 + 有驻留 = 持有开始（取 baseline）；每轮按判据评估；
+        作业在飞 = 暂停评估。读不到不拦——按读到的让（无读数不持有）。"""
+        holding = False
+        baseline = None
+        hold_since = 0.0
+        while not stop.is_set():
+            stop.wait(poll_s)
+            if stop.is_set():
+                break
+            jobs = list(self.store.jobs.values())
+            if any(j.status in ("queued", "running") for j in jobs):
+                holding = False            # 作业在飞：不让卡不评估（下一发排空再取 baseline）
+                continue
+            if not self.session.info:
+                holding = False            # 没驻留：没卡可让
+                continue
+            if not holding:
+                readable = self.session.cuda()
+                try:
+                    baseline = int(self.session.free_vram_mib()) if readable else None
+                except Exception:          # noqa: BLE001 - 读不到 = 无读数，走立即让
+                    baseline = None
+                hold_since = clock()
+                holding = True
+                if baseline is None:
+                    self._yield_now("gpu_unreadable")   # 无读数不持有
+                continue
+            readable = self.session.cuda()
+            current = None
+            if readable:
+                try:
+                    current = int(self.session.free_vram_mib())
+                except Exception:          # noqa: BLE001 - 读不到按不可读判
+                    readable = False
+            snap = None
+            try:
+                snap = self.session._host_ram_snapshot()
+            except Exception:              # noqa: BLE001 - 宿主读数尽力而为
+                snap = None
+            host_available = None
+            host_floor = HOST_FLOOR_MIN_MIB
+            if snap is not None and snap.get("physical_free_mib") is not None:
+                host_available = int(snap["physical_free_mib"])
+                total = int(snap.get("total_physical_mib") or 0)
+                host_floor = (max(HOST_FLOOR_MIN_MIB, int(HOST_FLOOR_PCT * total))
+                              if total else HOST_FLOOR_MIN_MIB)
+            reason = yield_trigger(readable=readable, idle_seconds=clock() - hold_since,
+                                   idle_limit_s=idle_limit_s, baseline_free_mib=baseline,
+                                   current_free_mib=current,
+                                   other_growth_mib=int(other_growth_mib),
+                                   host_available_mib=host_available,
+                                   host_floor_mib=host_floor)
+            if reason is not None:
+                self._yield_now(reason)
+                holding = False
+
+    def _yield_now(self, reason: str):
+        """执行一次让卡 + 落账。让失败也落账（不静默吞）：ledger 带 error + stderr 一行。"""
+        try:
+            self.session.yield_release(reason)
+        except Exception as exc:          # noqa: BLE001 - 让卡失败也要留证据
+            entry = {"at": time.time(), "reason": reason,
+                     "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+            ledger = getattr(self.session, "yield_ledger", None)
+            if isinstance(ledger, list):
+                ledger.append(entry)
+                del ledger[:-YIELD_LEDGER_CAP]
+            try:
+                sys.stderr.write(f"[neolab] yield reason={reason} error={entry['error']}\n")
+                sys.stderr.flush()
+            except Exception:             # noqa: BLE001 - 账在 ledger，stderr 尽力而为
+                pass
 
     def submit_preload(self, payload):
         """预装载入队（202 + 作业快照）：与生成作业**同一条串行队列**（显存不打架、可取消、

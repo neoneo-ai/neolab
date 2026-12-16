@@ -163,13 +163,36 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--device", default="cuda")
     p.add_argument("--out", default=None,
-                   help="产物目录；缺省 = 环境变量 NEO_OUT_ROOT，再缺省 reports/engine")
+                   help="output directory; default = env NEO_OUT_ROOT, then reports/engine")
+    p.add_argument("--yield", dest="yield_mode", choices=("on", "off"), default="on",
+                   help="card yielding while idle or when another program needs the card: "
+                        "on = yield (default); off = keep the weights resident and never give the card back")
+    p.add_argument("--yield-idle-s", dest="yield_idle_s", type=float, default=None, metavar="N",
+                   help="yield after this many idle seconds (default 300; 0 = yield only under pressure)")
+    p.add_argument("--yield-other-mib", dest="yield_other_mib", type=float, default=None,
+                   metavar="N", help="yield once another program has taken this many MiB on the card (default 512)")
+    p.add_argument("--yield-poll-s", dest="yield_poll_s", type=float, default=None, metavar="N",
+                   help="card-yield watch poll interval in seconds (default 1.0)")
     a = p.parse_args(argv)
     from neolab.core.api import DEFAULT_OUT_ROOT, EngineAPI
-    app = create_app(EngineAPI(device=a.device, out_root=a.out or DEFAULT_OUT_ROOT))
+    api = EngineAPI(device=a.device, out_root=a.out or DEFAULT_OUT_ROOT)
+    app = create_app(api)
+    # serve 弹性（闲置/压力让卡，FreeVideo §4 同形）：起观察线程，关停口挂 on_shutdown。
+    # 旋钮全走参数（`--yield on|off` / `--yield-*`），不开 env；非法值显式失败
+    # （`yield_knob_invalid`）= 服务不起来（退出码 2），不静默按缺省跑。
+    try:
+        watch = api.start_yield_watch(enabled=(a.yield_mode != "off"), idle_limit_s=a.yield_idle_s,
+                                      other_growth_mib=a.yield_other_mib,
+                                      poll_s=a.yield_poll_s)
+    except EngineError as exc:
+        sys.stderr.write(f"{PREFIX} serve refusing to start: {exc.code}: {exc.message}\n")
+        sys.stderr.flush()
+        raise SystemExit(2) from None
+    app.on_shutdown.append(api.stop_yield_watch)
     if enabled():
         sys.stderr.write(f"{PREFIX} serve listening http://{a.host}:{a.port} "
-                         f"device={a.device} out_root={a.out or DEFAULT_OUT_ROOT}\n")
+                         f"device={a.device} out_root={a.out or DEFAULT_OUT_ROOT} "
+                         f"yield_watch={'on' if watch is not None else 'off'}\n")
         sys.stderr.flush()
     web.run_app(app, host=a.host, port=a.port)
 

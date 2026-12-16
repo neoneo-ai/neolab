@@ -14,6 +14,13 @@
 
 ## 引擎侧根（环境变量是唯一配置口径）
 
+**旋钮的统一查看口 = `neolab knobs`**（`engine/src/neolab/core/knobs.py` 是唯一目录）：
+环境变量 + CLI 参数 + 缺省 + 本机实际值一张表打出来，`--scope` 取一档（`engine` / `serve` /
+`harness` / `scripts` / `credential`）、`--set-only` 只看环境里真设了的。
+`unregistered_env` 非空 = 环境里有目录没登记的旋钮，该补登记（`tests/test_knobs.py` 执法：
+`src/neolab/**` 里的 env 字面量必须全在目录里，新增即红）。
+下面这张表只列**三枚根路径**（import 期读一次的那类），全表以 `neolab knobs` 为准。
+
 | 变量 | 生效处（都是 import 期读一次） | 不设时的默认 | 桌面端（studio/ 子树）填的 |
 | --- | --- | --- | --- |
 | `NEO_MODEL_ROOT` | `registry.MODEL_ROOT`（扫盘与解析根） | `F:\models` | 设置「模型根」→ `paths.model_root()` |
@@ -28,6 +35,13 @@
   每次作业构造时读）、`NEO_VRAM_TELEMETRY=1`（逐窗口显存遥测窗口，默认关；报告进
   `metrics.vram_telemetry` + `telemetry.jsonl` 账本，见 docs/engine_api.md「逐窗口显存遥测」）、
   `NEO_TELEMETRY_LOG`（遥测账本落点）。
+- **让卡旋钮不是环境变量**：serve 弹性（闲置/压力让卡）走 `neolab serve` 的
+  `--yield on|off` / `--yield-idle-s` / `--yield-other-mib` / `--yield-poll-s`，缺省即判据常数，
+  生效口径从 `health.yield_watch` 读 —— 明细见 docs/engine_api.md「常驻服务的闲置让卡」。
+  环境里没有对应项（曾有过 `NEO_YIELD*` 四枚，2026-12-16 收进参数面）。
+- **新旋钮默认走参数，不开环境变量**（2026-12-16 立，根/引擎 AGENTS.md 同条）：例外只有
+  凭据类（`*_TOKEN`）。存量 env 不主动改，碰到哪块逻辑就把那块转成参数，并同步
+  `core/knobs.py` 目录与 `tests/test_knobs.py` 的 env-only 基线（新增一枚 env-only = 红）。
 - 签名缓存跟着数据根走之后，Studio 侧「重扫家族」清的候选第一项就是这一发
   （`model_families._cache_candidates()`：只清自己 CWD 那份 = 重扫了但什么都没变）。
 

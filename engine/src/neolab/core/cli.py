@@ -389,13 +389,15 @@ def family_default_quant(req, is_client):
 
 
 # ---------------- 参数面（argparse；子命令 = 契约动作，flag = 契约字段） ----------------
+# 控制台输出（含 --help）一律英文 ASCII：Windows 控制台代码页在管道/捕获下把中文变乱码。
+# 中文只进注释、文档与落盘数据（AGENTS.md 硬口径）。
 def _add_request_input(sp):
-    sp.add_argument("--request", help="JSON 请求体文件（与 HTTP 请求体同一契约）；'-' 读 stdin")
+    sp.add_argument("--request", help="JSON request body file (same contract as the HTTP body); '-' reads stdin")
     sp.add_argument("--request-json", dest="request_json",
-                    help="JSON 请求体字符串（逐字段 flag 覆盖它）")
+                    help="JSON request body string (per-field flags override it)")
     sp.add_argument("--from", dest="from_artifact",
-                    help="产物路径（.png/.mp4）：以内嵌 request（出处）打底，逐字段 flag 覆盖它；"
-                         "与 --request/--request-json 互斥")
+                    help="artifact path (.png/.mp4): start from its embedded request (provenance), "
+                         "per-field flags override it; mutually exclusive with --request/--request-json")
 
 
 def _add_sim_flag(sp):
@@ -406,9 +408,10 @@ def _add_sim_flag(sp):
     仅本地进程级：客户端模式（`--base-url`）显式拒 —— serve 场景继续用 env。
     """
     sp.add_argument("--sim-vram-mib", dest="sim_vram_mib", default=None, metavar="N",
-                    help="模拟总显存（MiB，验证旋钮，不进请求契约）：优先级 = 显式参数 > "
-                         "env NEO_VRAM_SIM_MIB > 未设；门禁/降档/池交还按小卡决策口径算"
-                         "（只模拟决策不模拟物理）；仅本地进程级")
+                    help="simulate total VRAM (MiB, verification knob, not a request field): "
+                         "priority = explicit param > env NEO_VRAM_SIM_MIB > unset; gates, "
+                         "downgrades and pool returns follow the small-card decision path "
+                         "(decision only, not physics); local process only")
 
 
 def _add_generation_flags(sp, video=False):
@@ -417,123 +420,125 @@ def _add_generation_flags(sp, video=False):
     _add_request_input(sp)
     sp.add_argument("--prompt")
     sp.add_argument("--negative")
-    sp.add_argument("--family", help="家族 id；缺省 auto = 由权重 header 的根键签名反解")
-    sp.add_argument("--size", help="宽x高（例 1024x576）")
+    sp.add_argument("--family", help="family id; default auto = resolved from the weight header root-key signature")
+    sp.add_argument("--size", help="width x height (e.g. 1024x576)")
     sp.add_argument("--seed", type=int)
     sp.add_argument("--steps", type=int)
     sp.add_argument("--cfg", type=float)
     sp.add_argument("--sampler")
     sp.add_argument("--scheduler")
-    sp.add_argument("--shift", type=float, help="sigma 位移；缺省 = 家族出厂 shift")
-    sp.add_argument("--model", action="append", default=None, metavar="角色=模型名",
-                    help="按角色指定模型（可重复；名 = 模型根下文件名或绝对路径）")
+    sp.add_argument("--shift", type=float, help="sigma shift; default = the family factory shift")
+    sp.add_argument("--model", action="append", default=None, metavar="ROLE=MODEL",
+                    help="per-role model (repeatable; name = filename under the model root or an absolute path)")
     for role in _ROLE_SHORTHANDS:
-        sp.add_argument(f"--{role}", dest=role, default=None, metavar="路径",
-                        help=f"{role} 权重路径（等价 --model {role}=路径；两处同写这处赢）")
-    sp.add_argument("--lora", action="append", default=None, metavar="路径[:强度]",
-                    help="LoRA 注入（可重复，强度缺省 1.0，窗口 [-2, 2]）")
+        sp.add_argument(f"--{role}", dest=role, default=None, metavar="PATH",
+                        help=f"{role} weight path (same as --model {role}=PATH; this one wins if both are given)")
+    sp.add_argument("--lora", action="append", default=None, metavar="PATH[:STRENGTH]",
+                    help="LoRA injection (repeatable; strength defaults to 1.0, window [-2, 2])")
     sp.add_argument("--out-prefix", dest="out_prefix")
-    sp.add_argument("--quant", help="DiT 装载档；缺省 = 落该族出厂档（读出厂件的码制事实）")
-    sp.add_argument("--attn", help="注意力实现；合法值看该家族 attn_modes")
-    sp.add_argument("--step-cache", help="步间缓存档（TeaCache）；合法值看该家族 step_cache_modes（off/tea）")
+    sp.add_argument("--quant", help="DiT load tier; default = the family factory tier (read from the factory file)")
+    sp.add_argument("--attn", help="attention implementation; legal values are that family's attn_modes")
+    sp.add_argument("--step-cache", help="step cache tier (TeaCache); legal values are that family's step_cache_modes (off/tea)")
     sp.add_argument("--step-cache-threshold", dest="step_cache_threshold", type=float,
-                    help="步间缓存阈值（0 = 落家族默认档；阈值越高跳步越激进、越省但越糙）")
+                    help="step cache threshold (0 = family default; higher skips more aggressively: cheaper but rougher)")
     sp.add_argument("--check-determinism", dest="check_determinism", action="store_true",
-                    help="首步双前向自检（出厂关）")
+                    help="double forward on the first step as a self-check (off by default)")
     if video is None or video:
-        sp.add_argument("--frames", type=int, help="解码帧数（时长窗看家族声明）")
+        sp.add_argument("--frames", type=int, help="decoded frames (duration window comes from the family)")
         sp.add_argument("--fps", type=int)
         sp.add_argument("--tae", action="store_true",
-                        help="TAE 预览解码（跳过视频 VAE；需家族验收 tae_preview）")
-        sp.add_argument("--upscale", type=float, help="latent 空间上采样倍数（0 = 不升）")
+                        help="TAE preview decode (skip the video VAE; needs the family's tae_preview acceptance)")
+        sp.add_argument("--upscale", type=float, help="latent-space upscale factor (0 = no upscale)")
         sp.add_argument("--no-audio", dest="no_audio", action="store_true",
-                        help="请静音出流（双流家族会显式拒）")
-        sp.add_argument("--first-frame", dest="first_frame", help="首帧锚点")
-        sp.add_argument("--last-frame", dest="last_frame", help="尾帧锚点")
+                        help="request a silent stream (dual-stream families reject it explicitly)")
+        sp.add_argument("--first-frame", dest="first_frame", help="first-frame anchor")
+        sp.add_argument("--last-frame", dest="last_frame", help="last-frame anchor")
         sp.add_argument("--keyframe-noise", dest="keyframe_noise", type=float)
         sp.add_argument("--ref-image", dest="ref_image", action="append", default=None,
-                        help="有序参考图（<=9，可重复）")
+                        help="ordered reference images (<=9, repeatable)")
         sp.add_argument("--ref-video", dest="ref_video", action="append", default=None,
-                        help="有序参考视频（<=3，第一个即源视频）")
+                        help="ordered reference videos (<=3, the first one is the source video)")
         sp.add_argument("--ref-audio", dest="ref_audio", action="append", default=None,
-                        help="有序参考音频（<=3）")
+                        help="ordered reference audio (<=3)")
         sp.add_argument("--plato-key", dest="plato_key",
-                    help="Plato Keys donor TE 投影标定 key（绝对路径 / 模型根相对 / 裸名落模型根 "
-                         "plato_keys/ 子目录；需家族验收 plato_keys 能力位，donor 塔由 key 元数据解析"
-                         "（元数据记模型根相对路径，跨机器可移植））")
+                        help="Plato Keys donor TE projection calibration key (absolute path / relative to the "
+                             "model root / bare name resolved under the model root plato_keys/ subdirectory; needs "
+                             "the family's plato_keys capability; the donor tower is resolved from key metadata, "
+                             "which stores a model-root-relative path so it is portable across machines)")
         sp.add_argument("--continue-from", dest="continue_from",
-                        help="continuation 链源：记录 id（64-hex）或成片 mp4 路径"
-                             "（引擎算媒体包哈希得 id；无记录 = 显式拒——外部视频续接"
-                             "暂不支持；需家族验收 continuation 能力位）")
+                        help="continuation chain source: record id (64-hex) or a finished mp4 path (the engine "
+                             "hashes the media pack to get the id); no record = explicit rejection (external video "
+                             "continuation is not supported yet); needs the family's continuation capability")
         sp.add_argument("--hide-tail", dest="hide_tail", action="store_true",
-                        help="hide-tail（continuation 发）：多生成 17 帧再丢尾，"
-                             "段末不让模型跑飞；输出与记录尾只取保留区")
+                        help="hide-tail (continuation): generate 17 extra frames and drop the tail so the model "
+                             "cannot run away at the segment end; output and record tail keep only the retained range")
     if video is None or not video:
         sp.add_argument("--ref", action="append", default=None,
-                        help="参考图路径（可重复，顺序即条件顺序）")
+                        help="reference image path (repeatable; order is the condition order)")
         sp.add_argument("--ref-method", dest="ref_method")
         sp.add_argument("--ref-resolution", dest="ref_resolution", type=int)
         sp.add_argument("--residency",
-                        help="条件塔驻留档：off / cpu / vram（空串 = 家族声明的默认档）")
+                        help="condition tower residency tier: off / cpu / vram (empty string = the family default)")
         sp.add_argument("--dit-residency", dest="dit_residency",
-                        help="解码前 DiT 落档：off / cpu / vram（空串 = 家族默认档）")
+                        help="DiT tier before decode: off / cpu / vram (empty string = the family default)")
 
 
 def _add_output_flags(sp):
-    sp.add_argument("--pretty", action="store_true", help="JSON 缩进 2（默认单行）")
+    sp.add_argument("--pretty", action="store_true", help="indent JSON by 2 (single line by default)")
     sp.add_argument("--traceback", action="store_true",
-                    help="未预期异常时把栈放进 details.traceback")
+                    help="put the traceback into details.traceback on unexpected exceptions")
 
 
 def _add_client_flags(sp):
     sp.add_argument("--base-url", dest="base_url",
-                    help="派给常驻服务（例 http://127.0.0.1:8765）；不给 = 进程内引擎")
+                    help="dispatch to a resident service (e.g. http://127.0.0.1:8765); unset = in-process engine")
     sp.add_argument("--header", action="append", default=None, metavar="K=V",
-                    help="附加请求头（可重复；给鉴权/网关留口）")
+                    help="extra request header (repeatable; for auth / gateway hooks)")
     sp.add_argument("--http-timeout", dest="http_timeout", type=float, default=30.0,
-                    help="单发 HTTP 请求时限（秒）")
+                    help="per-request HTTP deadline in seconds")
 
 
 def _add_run_flags(sp, dry_run=True):
     sp.add_argument("--timeout", type=float, default=0.0,
-                    help="等作业终态的时限（秒）；0 = 不限。超时 = 发取消 + 退出码 4")
-    sp.add_argument("--poll", type=float, default=0.5, help="轮询间隔（秒）")
+                    help="deadline waiting for the job to finish (seconds); 0 = unlimited. "
+                         "Timeout cancels the job and exits 4")
+    sp.add_argument("--poll", type=float, default=0.5, help="poll interval in seconds")
     sp.add_argument("--progress", action="store_true",
-                    help="进度行打 stderr（stdout 保持纯 JSON）")
+                    help="write progress lines to stderr (stdout stays pure JSON)")
     sp.add_argument("--brief", action="store_true",
-                    help="瘦指标：剔逐 token 轨迹/sigma 表/逐段计时账/逐条 LoRA 注入表，"
-                         "并打 metrics_brief=true + metrics_dropped")
+                    help="slim metrics: drop per-token traces, sigma tables, per-stage timings and the "
+                         "per-entry LoRA injection table; also sets metrics_brief=true and metrics_dropped")
     sp.add_argument("--detach", action="store_true",
-                    help="只入队即返回（需 --base-url：作业活在常驻服务进程里）")
+                    help="enqueue and return immediately (needs --base-url: the job lives in the resident service)")
     if dry_run:
         sp.add_argument("--dry-run", dest="dry_run", action="store_true",
-                        help="只解析 + 校验，不入队不占显存（本地模式）")
+                        help="parse and validate only: no enqueue, no VRAM use (local mode)")
     sp.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
-                    help="本地模式设备；auto = 有 CUDA 用 CUDA")
-    sp.add_argument("--out", help="本地模式产物根；缺省 = env NEO_OUT_ROOT，再缺省 reports/engine")
+                    help="local-mode device; auto = CUDA when available")
+    sp.add_argument("--out", help="local-mode output root; default = env NEO_OUT_ROOT, then reports/engine")
 
 
 
 def build_parser():
     p = argparse.ArgumentParser(
         prog="neolab",
-        description="Neo 引擎命令行入口：stdout 恒为一份 JSON，成败看退出码"
-                    "（0 成功 / 2 被拒 / 3 作业失败 / 4 超时 / 5 连不上 / 130 Ctrl-C）",
-        epilog="例：neolab image --prompt \"...\" --size 1024x1024 --steps 8 --brief\n"
+        description="Neo engine CLI: stdout is always one JSON document, exit code is the verdict "
+                    "(0 ok / 2 rejected / 3 job failed / 4 timeout / 5 unreachable / 130 Ctrl-C)",
+        epilog="e.g.: neolab image --prompt \"...\" --size 1024x1024 --steps 8 --brief\n"
                "    neolab plan image --prompt \"...\" --sim-vram-mib 12288   "
-               "# 容量决策预览（小卡会走哪档 + 逐条理由）\n"
-               "    neolab serve --port 8765  之后  neolab image "
+               "# capacity decision preview (which tier a small card takes, with reasons)\n"
+               "    neolab serve --port 8765  then  neolab image "
                "--base-url http://127.0.0.1:8765 ...")
     sub = p.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
-    img = sub.add_parser("image", help="一次性出图（提交作业 + 轮询到终态）")
+    img = sub.add_parser("image", help="one-shot image (submit the job and poll to a terminal state)")
     _add_generation_flags(img)
     _add_run_flags(img)
     _add_sim_flag(img)
     _add_client_flags(img)
     _add_output_flags(img)
 
-    vid = sub.add_parser("video", help="一次性出片（同一串行队列，多流出片管线）")
+    vid = sub.add_parser("video", help="one-shot video (same serial queue, multi-stream video pipeline)")
     _add_generation_flags(vid, video=True)
     _add_run_flags(vid)
     _add_sim_flag(vid)
@@ -542,97 +547,120 @@ def build_parser():
 
     plan_cmd = sub.add_parser(
         "plan",
-        help="容量决策预览：dry_run 解析 + 模拟显存档位决策（流式档/partial 预算/驻留档），"
-             "不装载不入队（决策端读真实卡，只预测不拦请求）")
+        help="capacity decision preview: dry_run resolution plus a simulated-VRAM tier decision "
+             "(stream tier / partial budget / residency); no load, no enqueue (the decision side reads the real card)")
     plan_cmd.add_argument("kind", nargs="?", choices=("image", "video"), default="image",
-                          help="请求契约 kind（缺省 image）")
+                          help="request contract kind (default image)")
     _add_generation_flags(plan_cmd, video=None)
     _add_sim_flag(plan_cmd)
     plan_cmd.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
-                          help="本地设备；auto = 有 CUDA 用 CUDA")
+                          help="local device; auto = CUDA when available")
     _add_client_flags(plan_cmd)      # 声明了才轮得到 `plan_local_only` 显式拒（同 --dry-run 口径）
     _add_output_flags(plan_cmd)
 
-    models = sub.add_parser("models", help="模型库清单（扫盘 + 家族签名判定）")
-    models.add_argument("--role", help="按角色目录过滤（DiT / 条件塔 / VAE ...）")
-    models.add_argument("--family", help="按 engine_family 过滤")
-    models.add_argument("--match", help="按名称子串过滤（不区分大小写）")
-    models.add_argument("--limit", type=int, help="最多返回几条（count 给过滤后的总数）")
+    models = sub.add_parser("models", help="model library listing (disk scan plus family signature detection)")
+    models.add_argument("--role", help="filter by role directory (DiT / condition tower / VAE ...)")
+    models.add_argument("--family", help="filter by engine_family")
+    models.add_argument("--match", help="filter by name substring (case-insensitive)")
+    models.add_argument("--limit", type=int, help="max rows to return (count still gives the filtered total)")
     models.add_argument("--gaps", action="store_true",
-                        help="对照清单扫缺口（本地模式）：按家族汇总缺几项 / 缺多少 GB / 必需缺不缺")
+                        help="scan gaps against the manifest (local mode): per family, how many items are "
+                             "missing, how many GB, and whether a required one is missing")
     _add_client_flags(models)
     _add_output_flags(models)
 
     dl = sub.add_parser("download",
-                        help="模型取件（清单驱动本地下载：断点续传 + 校验 + 落位；生成路径永不自动取件）")
-    dl.add_argument("family", help="家族 id（清单与 families 注册表同源）")
-    dl.add_argument("--role", help="只取这一角色（缺省 = 该族全部必填条目）")
+                        help="fetch model assets (manifest-driven local download: resume + verify + place; "
+                             "the generation path never fetches automatically)")
+    dl.add_argument("family", help="family id (the manifest comes from the families registry)")
+    dl.add_argument("--role", help="fetch only this role (default = every required entry of that family)")
     dl.add_argument("--all", dest="all_roles", action="store_true",
-                    help="连可选条目一起取（预览解码 / latent 超分这类缺了不拦出片的）")
+                    help="also fetch optional entries (preview decode / latent upscale: missing ones do not block video)")
     dl.add_argument("--source", choices=("modelscope", "huggingface"), default="modelscope",
-                    help="取件源（缺省 modelscope；失败不自动换源，换源是显式决定）")
+                    help="fetch source (default modelscope; a failure does not switch source automatically)")
     dl.add_argument("--hf-endpoint", dest="hf_endpoint", default=None,
-                    help="HF 端点/镜像（缺省 env NEO_HF_ENDPOINT，再缺省 huggingface.co）")
+                    help="HF endpoint / mirror (default = env NEO_HF_ENDPOINT, then huggingface.co)")
     dl.add_argument("--token", default=None,
-                    help="源 token（缺省按源取 env HF_TOKEN / MODELSCOPE_TOKEN；不回显进输出）")
+                    help="source token (default = env HF_TOKEN / MODELSCOPE_TOKEN per source; never echoed into output)")
     dl.add_argument("--force", action="store_true",
-                    help="落点已存在也重下（原子覆盖旧文件，旧件不保留）")
+                    help="re-download even when the target exists (atomic overwrite, the old file is not kept)")
     dl.add_argument("--dry-run", dest="dry_run", action="store_true",
-                    help="只出取件计划（落点/源/直链/大小），不触网不写盘")
-    dl.add_argument("--quiet", action="store_true", help="进度不打 stderr")
+                    help="print the fetch plan only (target / source / direct link / size); no network, no writes")
+    dl.add_argument("--quiet", action="store_true", help="do not write progress to stderr")
     _add_output_flags(dl)
 
     prov = sub.add_parser("provenance",
-                          help="读产物内嵌的 request（出处）：复跑打底的检视面；--save 落请求体文件")
-    prov.add_argument("artifact", help="产物路径（.png/.mp4，内嵌过出处才有得读）")
+                          help="read the request embedded in an artifact (provenance): the basis for a rerun; "
+                               "--save writes the request body file")
+    prov.add_argument("artifact", help="artifact path (.png/.mp4; readable only if provenance was embedded)")
     prov.add_argument("--save",
-                      help="把 request 另存为这份 JSON 文件（与 --request 的请求体同一契约，可改可回放）")
+                      help="write the request to this JSON file (same contract as the --request body, editable and replayable)")
     _add_output_flags(prov)
 
-    manifest_cmd = sub.add_parser("manifest", help="能力矩阵（族 -> 能力位 / 合法档 / 默认值）")
-    manifest_cmd.add_argument("--family", help="只回这一族（切片，省调用侧 token）")
+    manifest_cmd = sub.add_parser("manifest", help="capability matrix (family -> capability flags / legal tiers / defaults)")
+    manifest_cmd.add_argument("--family", help="return only this family (a slice, saves caller tokens)")
     _add_client_flags(manifest_cmd)
     _add_output_flags(manifest_cmd)
 
-    health = sub.add_parser("health", help="设备 / 显存余量 / 会话 / 已注册家族 / 产物根")
+    health = sub.add_parser("health", help="device / free VRAM / session / registered families / output root")
     _add_client_flags(health)
     _add_output_flags(health)
 
-    jobs = sub.add_parser("jobs", help="作业列表（需 --base-url：作业表住在常驻服务进程里）")
+    knobs = sub.add_parser(
+        "knobs",
+        help="every knob in one place: environment variables plus CLI parameters, defaults and current values "
+             "(pure local, never touches the GPU)")
+    knobs.add_argument("--scope", choices=("engine", "serve", "harness", "scripts", "credential"),
+                       help="return only this group (default = the full table)")
+    knobs.add_argument("--set-only", dest="set_only", action="store_true",
+                       help="return only the knobs actually set in the environment (what is set on this machine)")
+    _add_output_flags(knobs)
+
+    jobs = sub.add_parser("jobs", help="job list (needs --base-url: the job table lives in the resident service)")
     _add_client_flags(jobs)
     _add_output_flags(jobs)
 
-    job = sub.add_parser("job", help="查一发作业（需 --base-url）")
+    job = sub.add_parser("job", help="inspect one job (needs --base-url)")
     job.add_argument("job_id")
     _add_client_flags(job)
     _add_output_flags(job)
 
-    cancel = sub.add_parser("cancel", help="取消一发作业（需 --base-url）")
+    cancel = sub.add_parser("cancel", help="cancel one job (needs --base-url)")
     cancel.add_argument("job_id")
     _add_client_flags(cancel)
     _add_output_flags(cancel)
 
-    unload = sub.add_parser("unload", help="卸掉常驻会话的显存（需 --base-url）")
+    unload = sub.add_parser("unload", help="release the resident session's VRAM (needs --base-url)")
     _add_client_flags(unload)
     _add_output_flags(unload)
 
     preload = sub.add_parser(
         "preload",
-        help="预装载家族权重进常驻会话（客户端 = 给服务预热，轮询到终态；本地 = 冷装载基准）")
-    preload.add_argument("family", help="家族 id（auto = 要靠 --model 给出 DiT 路径反解）")
-    preload.add_argument("--model", action="append", default=None, metavar="角色=模型名",
-                         help="按角色覆盖权重（可重复；缺省 = 家族出厂默认件）")
-    preload.add_argument("--quant", help="码制档；缺省 = 落该族出厂档（读出厂件的码制事实）")
-    preload.add_argument("--attn", help="注意力实现；缺省 = 落该族首个合法档")
+        help="preload family weights into the resident session (client = warm the service and poll to a terminal "
+             "state; local = cold-load baseline)")
+    preload.add_argument("family", help="family id (auto = needs --model to resolve the DiT path)")
+    preload.add_argument("--model", action="append", default=None, metavar="ROLE=MODEL",
+                         help="override weights per role (repeatable; default = the family factory files)")
+    preload.add_argument("--quant", help="codec tier; default = the family factory tier (read from the factory file)")
+    preload.add_argument("--attn", help="attention implementation; default = the family's first legal tier")
     _add_run_flags(preload, dry_run=False)
     _add_client_flags(preload)
     _add_output_flags(preload)
 
-    serve = sub.add_parser("serve", help="起引擎 HTTP 服务（转接 neolab.core.server，口径不变）")
+    serve = sub.add_parser("serve", help="start the engine HTTP service (delegates to neolab.core.server)")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
-    serve.add_argument("--out", help="产物根；缺省 = env NEO_OUT_ROOT，再缺省 reports/engine")
+    serve.add_argument("--out", help="output root; default = env NEO_OUT_ROOT, then reports/engine")
+    serve.add_argument("--yield", dest="yield_mode", choices=("on", "off"), default="on",
+                       help="card yielding while idle or when another program needs the card: "
+                            "on = yield (default); off = keep the weights resident and never give the card back")
+    serve.add_argument("--yield-idle-s", dest="yield_idle_s", type=float, default=None, metavar="N",
+                       help="yield after this many idle seconds (default 300; 0 = yield only under pressure)")
+    serve.add_argument("--yield-other-mib", dest="yield_other_mib", type=float, default=None,
+                       metavar="N", help="yield once another program has taken this many MiB on the card (default 512)")
+    serve.add_argument("--yield-poll-s", dest="yield_poll_s", type=float, default=None, metavar="N",
+                       help="card-yield watch poll interval in seconds (default 1.0)")
     return p
 
 
@@ -905,12 +933,22 @@ def run_query(api, args, command):
 
 
 def run_serve(args, ctx):
-    """转接 `neolab.core.server.main`：服务侧的参数口径与独立入口**逐位不变**。"""
+    """转接 `neolab.core.server.main`：服务侧的参数口径与独立入口**逐位不变**。
+
+    让卡旋钮只在**显式给了**时才透传 —— 没给 = 服务侧缺省，不拿 CLI 的 None 去压它。
+    """
     from neolab.core import server
     argv = ["--host", str(args.host), "--port", str(args.port),
             "--device", ctx.get("device") or "cuda"]
     if getattr(args, "out", None):
         argv += ["--out", str(args.out)]
+    if getattr(args, "yield_mode", None) and args.yield_mode != "on":
+        argv += ["--yield", str(args.yield_mode)]
+    for flag, value in (("--yield-idle-s", getattr(args, "yield_idle_s", None)),
+                        ("--yield-other-mib", getattr(args, "yield_other_mib", None)),
+                        ("--yield-poll-s", getattr(args, "yield_poll_s", None))):
+        if value is not None:
+            argv += [flag, str(value)]
     server.main(argv)
     return {"ok": True, "command": "serve", "host": args.host, "port": args.port}, EXIT_OK
 
@@ -985,6 +1023,22 @@ def run_provenance(args):
             "v": env.get("v"), "request": env["request"], "saved": saved}, EXIT_OK
 
 
+def run_knobs(args):
+    """旋钮快照：目录全表（环境变量 + CLI 参数 + 缺省）+ 本机实际值。
+
+    纯本地：不建 EngineAPI、不碰 GPU、不读盘模型库 —— 与 `download` / `provenance`
+    同一条纪律（查询类命令不该占显存）。`unregistered_env` 非空 = 环境里有目录没登记的
+    旋钮，该补登记（不静默忽略）。
+    """
+    from neolab.core import knobs
+    snap = knobs.snapshot(scope=getattr(args, "scope", None))
+    rows = snap["knobs"]
+    if getattr(args, "set_only", False):
+        rows = [row for row in rows if row["set"]]
+    return {"ok": True, "command": "knobs", "count": len(rows),
+            "knobs": rows, "unregistered_env": snap["unregistered_env"]}, EXIT_OK
+
+
 def dispatch(api, args, command, ctx, err, stdin, t0):
     if command == "serve":
         return run_serve(args, ctx)
@@ -992,6 +1046,8 @@ def dispatch(api, args, command, ctx, err, stdin, t0):
         return run_download(args, ctx, err)
     if command == "provenance":
         return run_provenance(args)
+    if command == "knobs":
+        return run_knobs(args)
     if command in ("image", "video"):
         return run_generation(api, args, command, ctx, err, stdin, t0)
     if command == "plan":
@@ -1032,8 +1088,8 @@ def main(argv=None, api_factory=None, stdout=None, stderr=None, stdin=None):
             ctx["base_url"] = normalize_base_url(args.base_url)
         elif getattr(args, "device", None):
             ctx["device"] = resolve_device(args.device)
-        # download / provenance = 纯本地：不建 EngineAPI（不初始化 GPU session，也不走 api 门面 import 链）
-        api = None if command in ("download", "provenance") else (api_factory or default_api_factory)(args, ctx)
+        # download / provenance / knobs = 纯本地：不建 EngineAPI（不初始化 GPU session，也不走 api 门面 import 链）
+        api = None if command in ("download", "provenance", "knobs") else (api_factory or default_api_factory)(args, ctx)
         if ctx["transport"] == "local" and getattr(api, "out_root", None):
             ctx["out_root"] = str(api.out_root)   # 客户端模式看 health 的 out_root（服务端那台的）
         body, code = dispatch(api, args, command, ctx, err, stdin, time.time())
