@@ -69,6 +69,12 @@ export const agentLoopPlugin = {
       sendJson(reply, { sessions: sessions.listSessions(limit, offset), limit, offset })
     })
 
+    // 全局目标历史（新在前、相邻重复折叠）：输入框 ↑↓ 召回从这里取。
+    svc.http.get('/studio/agent/history', (req, reply) => {
+      const [limit] = pagingOf(req)
+      sendJson(reply, { history: sessions.goalHistory(limit), limit })
+    })
+
     // 会话记录 + 对话历史（带 limit 分页；未知 id 显式 404）。
     svc.http.get('/studio/agent/sessions/:id', (req, reply) => {
       const id = String((req.params as Record<string, string>)?.id ?? '')
@@ -114,6 +120,10 @@ export const agentLoopPlugin = {
           goal: String(body.goal ?? ''),
           session_id: String(body.session_id ?? ''),
           max_steps: body.max_steps,
+          skill: String(body.skill ?? ''),
+          model: body.model,
+          reasoning_effort: body.reasoning_effort,
+          mentions: body.mentions,
         })
         sendJson(reply, result, 201)
       } catch (exc) {

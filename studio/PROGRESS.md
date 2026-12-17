@@ -3,6 +3,54 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-17 · 技能融入 agent（Kilo 式渐进披露）+ 运行级绑定技能
+
+- **背景**：`studio/skills` 的 15 条预设此前只走 UI 链（`/studio/llm/stream` 带 `skill`
+  → 系统位）；agent 两面（程序内循环 + MCP 客户端）共用注册表，此前没有任何技能工具。
+  参照 Kilo Code 的做法（紧凑目录进系统位 + `skill` 工具按需取正文），两形一起做：
+  A agent 自主用技能、B 运行级绑定（Agent 页选技能）。计划真源：
+  `.kilo/plans/1797473432929-studio-skills-agent-integration.md`。
+- **做了什么**：
+  - 工具面（`core/agent/tools.ts`）：+`studio_skills_list` / `studio_skills_load` 两枚只读工具
+    （薄壳复用 `core/skills.ts`，与 `GET /studio/skills` / `POST /studio/skills/load` 同构，
+    错误码逐字同源 `skills_not_found`；不受 `agent_writes` 闸；MCP 面零改动自动暴露）。
+  - 系统位（`core/agent/loop.ts`）：`skillSnapshot()` 启动快照目录（id / 标题 / 分类 / 标签，
+    `SKILL_CATALOG_MAX = 6000` 预算、超限 note 明账截断）；`buildSystemPrompt` 加规则 7
+    （挑技能 → load 正文 → 照正文组提示词，defaults 并入生成参数）；绑定时加规则 8
+    + 技能段（标题 + defaults JSON + 正文）。
+  - 运行级绑定：`POST /studio/agent/run` 入参 `skill`（可选）；`startAgentRun` 经 `loadSkill`
+    校验，点名不存在显式拒 404 `skills_not_found`（与路由同码，不建运行）；`RunRecord.skill`
+    字段（空串 = 未绑定，读侧回落旧记录不炸）；路由透传（`plugins/agent_loop.ts`）。
+  - Web 面（kilo 式 composer）：输入框一个带边框的盒 —— textarea 与底栏同住盒内（底栏胶囊行：
+    技能 / 模型 / 思考档 —— `chipSelect` 同一胶囊形，模型列表从端点取、思考档与设置页同一名单、
+    缺省跟配置档）+ 右下角单枚发起 / 停止钮（同一枚槽：空闲 = 发起 send 形，运行中 = 停止方块形）；
+    删除会话移到会话行上、hover 才出现；绑定槽胶囊明账 `绑定技能: <标题>`（只摆标签）；
+    绑定时目标盒摘要挂技能位；`engine.ts` `startRun` 带 skill / model / reasoning；
+    i18n 字典 +3 项。
+  - 运行级模型与推理强度覆盖：运行入参 `model` / `reasoning_effort`（kilo 式 composer 选择档），
+    `startAgentRun` 折进运行配置档（`config.model` / `config.reasoning_effort` 明账，决策腿
+    `streamChat` 收覆盖档）；坏强度显式拒 `llm_config_reasoning_invalid`（与配置写侧同源）。
+  - 输入框两条增强（kilo 式）：`@` 提及**本机磁盘文件**，纯逻辑独立成件（web
+    `lib/agent-mention`：词元识别 / 本机闸 / 过滤 / 选中替换；host `core/agent/mentions`：
+    id 解析与系统位明账）—— 后续逻辑（视频参考图位、更多本地来源）在这两件上长。来源口径：
+    本机磁盘根（gallery / output / input / 自定义挂载）；云端不算本机不进名单；text 档不进
+    拾取器（`GET /studio/media/kind` 按类型逐档取 ——     空 `kind` 只回计数是这一枚的坑）；行带预览位（图铺缩略图、视频铺首帧 —— `preload=metadata`
+    浏览器自取第一帧、都铺不了落字母占位）；名单按类型交错（每类新在前轮流出，默认视图不让一类吃满前排 —— 最近连出的
+    几条视频不该把整库的图埋掉）；浮层 = kilo 式菜单：类型顶排（全部 / 图像 / 视频 / 音频点一下
+    收窄）→ 目录行（目录段点一下收窄、子档继续钻、收窄时返回行回全库）→ 文件行（目录段右对齐）→
+    底两入口：**浏览素材库…**（开挑素材浮层，选完替换 @ 词元写回并记 id —— 不跳页）与
+    **浏览本地文件…**（仅桌面端：壳 `pick_file` 系统文件对话框，浏览器直连不铺）；写回一律替换
+    @ 词元（不叠第二个 @）；宿主提及照收存在的绝对本地路径（引擎吃磁盘路径）；提及 id 随运行上送 `mentions`，宿主逐枚 `resolveId` 解析成真文件进系统位明账，生视频腿把提及图路径进
+    `studio_gen_video` 素材位。光标头位 ↑↓ 召回全局目标历史（新 `GET /studio/agent/history`：
+    扫全部会话日志取 user+goal、新在前、相邻重复折叠）。
+- **判据**：host `npm test` 492 全绿（agent_tools 14 条 + 技能 list/load 同构与未知 id 同码；
+  agent_loop 19 条 + 绑定正文 / defaults 进系统位、未知技能 404、目录快照与超预算明账、
+  模型 / 推理强度覆盖进决策腿、@ 提及素材解析明账与认不出显式拒、全局目标历史扫描折叠；
+  agent_loop_http 7 条 + 技能全链路与覆盖档全链路）；
+  host / web `tsc --noEmit` 干净；web `test:js` 全绿（agent 12 条 + agent-mention 6 条纯逻辑；
+  m9d 字典 1920 项全覆盖）。
+- **下一步**：技能写工具（save / delete 走 `agent_writes`）未做 —— 本阶段只用不写。
+
 ## 2026-12-16 · LLM 显存窗口落产品层（studio/host）+ 弹性实测更正 harness 口径
 
 - **背景**：harness 侧弹性实测（2026-12-16，engine 0.1.79 带 `--vram-elastic` 启动）坐实：

@@ -843,6 +843,10 @@ export interface AgentRun {
   run_id: string;
   session_id: string;
   goal: string;
+  /** 绑定技能 id（空串 = 未绑定）。 */
+  skill: string;
+  /** @ 提及素材 id 表（素材坐标；空表 = 无）。 */
+  mentions: string[];
   status: string;
   steps: number;
   max_steps: number;
@@ -871,6 +875,9 @@ export interface AgentStep {
 export const agent = {
   sessions: (limit = 50, offset = 0) =>
     call<{ sessions: AgentSession[]; limit: number; offset: number }>(`/studio/agent/sessions${q({ limit, offset })}`),
+  /** 全局目标历史（新在前、相邻重复折叠）：输入框 ↑↓ 召回从这里取。 */
+  goalHistory: (limit = 50) =>
+    call<{ history: string[]; limit: number }>(`/studio/agent/history${q({ limit })}`),
   /** 新建会话（可空，之后再发 run）。 */
   createSession: () =>
     studioPost<{ session_id: string; title: string }>("/studio/agent/sessions"),
@@ -881,10 +888,25 @@ export const agent = {
   /** 删会话：级联删其下 run 记录与步骤日志；有运行在飞 409 agent_run_busy。 */
   deleteSession: (id: string) =>
     call<{ id: string; removed_runs: number }>(`/studio/agent/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /** 发起运行：goal 空 400 agent_goal_missing；LLM 未就绪 409；全局在飞 409 agent_run_busy。 */
-  startRun: (goal: string, sessionId = "", maxSteps?: number) =>
+  /** 发起运行：goal 空 400 agent_goal_missing；LLM 未就绪 409；全局在飞 409 agent_run_busy；skill 点名不存在 404 skills_not_found。
+   *  `model` / `reasoning` 是运行级覆盖（空 = 跟配置走；reasoning 空串 = 不送这一位）。 */
+  startRun: (opts: {
+    goal: string;
+    sessionId?: string;
+    maxSteps?: number;
+    skill?: string;
+    model?: string;
+    reasoning?: string;
+    mentions?: string[];
+  }) =>
     studioPost<{ session_id: string; run_id: string }>("/studio/agent/run", {
-      goal, session_id: sessionId, ...(maxSteps === undefined ? {} : { max_steps: maxSteps }),
+      goal: opts.goal,
+      session_id: opts.sessionId ?? "",
+      ...(opts.maxSteps === undefined ? {} : { max_steps: opts.maxSteps }),
+      ...(opts.skill ? { skill: opts.skill } : {}),
+      ...(opts.model ? { model: opts.model } : {}),
+      ...(opts.reasoning === undefined ? {} : { reasoning_effort: opts.reasoning }),
+      ...(opts.mentions && opts.mentions.length ? { mentions: opts.mentions } : {}),
     }),
   runs: (limit = 50, offset = 0) =>
     call<{ runs: AgentRun[]; limit: number; offset: number }>(`/studio/agent/runs${q({ limit, offset })}`),

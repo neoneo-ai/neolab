@@ -202,3 +202,13 @@ export function sessionLabel(title: string, limit = 40): string {
   const chars = [...text];
   return chars.length <= limit ? text : `${chars.slice(0, limit).join("")}…`;
 }
+
+/** 绑定技能位的显示形：空 id → 空串（视图收掉胶囊）；命中池内行 → 「绑定技能: 标题」；
+ *  池里认不出的 id 原样上屏（错误码原样纪律，不假装认得）。 */
+export function skillChipLabel(skillId: string, rows: { id: string; title: string }[]): string {
+  const id = String(skillId ?? "").trim();
+  if (!id) return "";
+  const hit = rows.find((row) => row.id === id);
+  const title = hit ? String(hit.title ?? "").trim() : "";
+  return `${t("绑定技能")}: ${title || id}`;
+}

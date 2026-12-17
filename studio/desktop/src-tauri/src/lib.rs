@@ -156,6 +156,17 @@ fn open_dir(kind: String) -> Result<String, String> {
     Ok(dir.to_string_lossy().to_string())
 }
 
+/// 桌面端独有：系统文件对话框挑一枚本地文件 —— 回绝对路径；关窗取消回 None（不当错误）。
+/// 异步命令里跑 blocking 口是插件文档给的那条路（主线程不冻事件循环）。
+#[tauri::command]
+async fn pick_file(app: AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    match app.dialog().file().blocking_pick_file() {
+        Some(file) => file.into_path().ok().map(|p| p.to_string_lossy().to_string()),
+        None => None,
+    }
+}
+
 /// scheme 门：只认 http / https（大小写不敏感，与前端 `safeUrl`、后端 `home_layout._url` 同一条门）。
 /// `js:` / `data:` / `file:` 这类 scheme 不落进版式文件，也不能被交出去当系统打开器。
 fn url_gate(text: &str) -> Result<(), String> {
@@ -490,6 +501,7 @@ pub fn run() {
             _single: Mutex::new(Some(guard)),
             chrome: Mutex::new(win_chrome::Chrome::default()),
         })
+        .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             let root = win_frameless::data_root();
             for sub in ["logs", "run", "input", "output"] {
@@ -569,6 +581,7 @@ pub fn run() {
             startup_status,
             open_dir,
             open_url,
+            pick_file,
             ping,
             win_chrome::win_state,
             win_chrome::win_minimize,

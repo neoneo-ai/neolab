@@ -212,4 +212,48 @@ describe('agent 循环全链路（假 LLM 端点）', () => {
     // 补发里只有落盘账（llm / tool_call / tool_result），没有 live 碎片。
     expect(body).not.toContain('llm_live')
   })
+
+  it('带技能全链路：正文进系统位（真实 streamChat 接线）；点名不存在显式 404', async () => {
+    const dir = path.join(paths.skillsDir(), 'custom', 'http_probe_skill')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'skill.md'), [
+      '---', 'name: http_probe_skill', 'cn_name: HTTP 探针技能', 'category: image_enhance', '---', '', 'HTTP PROBE BODY',
+    ].join('\n'), 'utf8')
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+      title: 'HTTP 探针技能', desc: '', category: 'image_enhance', defaults: { steps: 4 },
+    }), 'utf8')
+    await pointLlmAtFake([{ text: '{"action":"finish","summary":"ok"}' }])
+
+    // 点名不存在：显式 404 skills_not_found（与路由同码），不进循环。
+    const bad = await inject('POST', '/studio/agent/run', { goal: '试一个不存在的技能', skill: 'nope' })
+    expect(bad.statusCode).toBe(404)
+    expect((bad.json() as { error?: { code?: string } }).error?.code).toBe('skills_not_found')
+
+    const started = await inject('POST', '/studio/agent/run', { goal: '绑技能收尾', skill: 'http_probe_skill' })
+    expect(started.statusCode).toBe(201)
+    const { run_id } = started.json() as { run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    expect(record.skill).toBe('http_probe_skill')
+    // 真实接线：假端点收到的系统位带技能正文与默认参数。
+    const messages = (fake!.requests[0]?.messages ?? []) as Array<{ role: string; content: string }>
+    expect(messages[0]?.role).toBe('system')
+    const systemText = String(messages[0]?.content ?? '')
+    expect(systemText).toContain('HTTP PROBE BODY')
+    expect(systemText).toContain('"steps":4')
+  })
+
+  it('带模型 / 推理强度覆盖全链路：请求体带覆盖位', async () => {
+    await pointLlmAtFake([{ text: '{"action":"finish","summary":"ok"}' }])
+    const started = await inject('POST', '/studio/agent/run', {
+      goal: '覆盖档位收尾', model: 'override-model', reasoning_effort: 'high',
+    })
+    expect(started.statusCode).toBe(201)
+    const { run_id } = started.json() as { run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    const request = fake!.requests[0] as Record<string, unknown>
+    expect(request.model).toBe('override-model')
+    expect(request.reasoning_effort).toBe('high')
+  })
 })

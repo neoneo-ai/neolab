@@ -1,27 +1,41 @@
 /**
  * Agent 页（程序内自主循环）：会话侧栏 + 会话视图。
  *
- * - 侧栏：会话历史列表（GET /studio/agent/sessions）+「新建会话」+ 删除会话。
- * - 会话视图：目标输入 + 发起按钮（运行中禁用）；步骤时间线逐条上屏
- *   （SSE 补发历史 + live tail，frames 形状与作业事件流同口径）；取消按钮；
+ * - 侧栏：会话历史列表（GET /studio/agent/sessions）+「新建会话」；删除会话挂在会话行上，
+ *   hover 才出现（kilo 式列表行动作）。
+ * - 会话视图（kilo 式 composer）：目标输入 + 底栏胶囊行（技能 / 模型 / 思考档）
+ *   + 右下角单枚发起 / 停止钮（同一枚：空闲 = 发起 send 形，运行中 = 停止方块形）；
+ *   步骤时间线逐条上屏（SSE 补发历史 + live tail，frames 形状与作业事件流同口径）；
  *   错误码原样上屏不粉饰（三条铁律）。
+ * - 运行级覆盖：技能绑定 / 模型 / 推理强度都随这一发走（空 = 跟配置走）。
+ * - 绑定技能：运行记录带 `skill` 位，胶囊明账显示「绑定技能: 标题」；正文不铺。
  * - 切到旧会话 = 只读回看其对话历史与逐 run 记录；在该会话发起新 run 自动携带旧上下文。
  *
- * 纯逻辑（状态标签 / 步骤行 / 历史行）在 lib/agent-view.ts —— 判据钉在那儿。
+ * 纯逻辑（状态标签 / 步骤行 / 历史行 / 技能胶囊）在 lib/agent-view.ts —— 判据钉在那儿。
  */
 import {
   agent, artifactUrl, engine, EngineError, openAgentRunEvents, studio,
   type AgentLogEntry, type AgentRun, type AgentSession, type AgentStep,
+  type LlmModelRow, type MediaAsset, type SkillRow,
 } from "../engine";
 import { clear, el, errorBox, toast } from "../ui";
-import { icon } from "../lib/icons";
+import { shellInvoke, tauriCore } from "../lib/shell";
+import { icon, setIconLabel } from "../lib/icons";
+import { chipSelect } from "../composer";
 import { t, tf } from "../lib/i18n";
 import { mediaKindOf } from "../lib/media-kind";
 import { mdToHtml } from "../lib/md";
 import { Lightbox } from "../lib/lightbox";
+import { LLM_REASONING_OPTIONS, llmModelOptions, skillOptions } from "../lib/llm-view";
+import { openMaterialPicker } from "./assets";
+import {
+  MENTION_DIR_MAX, MENTION_PICK_KINDS, MENTION_ROWS_CAP, MENTION_ROWS_MAX, MENTION_TYPE_FILTERS,
+  applyMention, directoryOf, filterMentionRows, interleaveByKind, isLocalAsset,
+  listDirectories, mentionPreview, mentionTokenAt, scopeRows,
+} from "../lib/agent-mention";
 import {
   artifactLeaf, formatDecision, historyLabelOf, parseToolFeed,
-  sessionLabel, statusClass, statusLabel, stepLabelOf, toolFeedArtifacts,
+  sessionLabel, skillChipLabel, statusClass, statusLabel, stepLabelOf, toolFeedArtifacts,
 } from "../lib/agent-view";
 import type { PageContext } from "../lib/registry";
 
@@ -31,6 +45,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   let currentSession: AgentSession | null = null;
   let currentRun: AgentRun | null = null;
   let stopStream: (() => void) | null = null;
+  let skillRows: SkillRow[] = [];
+  /** 运行中位：底栏那枚钮据此在 发起 / 停止 两形之间切。 */
+  let runActive = false;
 
   /* ---------- 骨架 ---------- */
   const root = el("div", { class: "ns-agent" });
@@ -47,19 +64,43 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   side.append(sideHead, sessionList);
 
   const goalBox = el("textarea", {
-    class: "input textarea", attrs: { rows: "3", placeholder: t("给 agent 一个自然语言目标…") },
+    class: "input textarea",
+    attrs: { rows: "3", placeholder: t("给 agent 一个自然语言目标…（@ 提文件 · ↑↓ 翻历史）") },
   }) as HTMLTextAreaElement;
+  /** kilo 式 composer 底栏：胶囊行（技能 / 模型 / 思考档）+ 右下角单枚发起 / 停止钮。
+   *  技能胶囊（运行级绑定）：与 chipSelect 同一胶囊形；数据源与技能页同一份；
+   *  「无技能」= 不绑定。 */
+  const skillChip = chipSelect({ label: t("技能"), options: [{ value: "", label: t("无技能") }] });
+  const skillSel = skillChip.select;
+  /** 模型胶囊（运行级覆盖）：列表从端点取；取不到只给「跟配置」与已配置那一发。 */
+  const modelChip = chipSelect({ label: t("模型"), options: [{ value: "", label: t("跟配置") }] });
+  const modelSel = modelChip.select;
+  /** 思考档胶囊（运行级推理强度）：与设置页同一份名单；空 = 不送这一位。 */
+  const reasoningChip = chipSelect({ label: t("思考"), options: LLM_REASONING_OPTIONS });
+  const reasoningSel = reasoningChip.select;
+  /** 绑定槽胶囊：当前运行带绑定就显示「绑定技能: 标题」；未绑定收掉。 */
+  const skillBound = el("span", { class: "ns-agent-chip ns-agent-skill-chip", attrs: { hidden: "" } });
   /** 单一转录流（kilo 式）：对话历史与运行步骤同一条流，历史不再另铺只读小盒。 */
   const stream = el("div", { class: "ns-agent-steps" });
   const statusChip = el("span", { class: "ns-agent-chip", text: t("空闲") });
-  const runBar = el("div", { class: "ns-agent-runbar" }, [statusChip]);
-  const startBtn = el("button", { class: "btn btn-primary", text: t("发起") }) as HTMLButtonElement;
-  const cancelBtn = el("button", { class: "btn btn-ghost", text: t("取消") }) as HTMLButtonElement;
-  cancelBtn.disabled = true;
-  startBtn.addEventListener("click", () => void startRun());
-  cancelBtn.addEventListener("click", () => void cancelRun());
-  runBar.append(startBtn, cancelBtn);
-  const composer = el("div", { class: "ns-agent-composer" }, [goalBox, runBar]);
+  /** 单枚发起 / 停止钮（kilo 式 send→stop）：同一枚槽 —— 空闲 = 发起（send 形），
+   *  运行中 = 停止（方块形）；钉右下角。 */
+  const runBtn = el("button", { class: "btn btn-primary" }) as HTMLButtonElement;
+  setIconLabel(runBtn, "send", t("发起"));
+  runBtn.addEventListener("click", () => {
+    if (runActive) void cancelRun();
+    else void startRun();
+  });
+  const runBar = el("div", { class: "ns-agent-runbar" }, [
+    statusChip, skillChip.el, modelChip.el, reasoningChip.el, skillBound,
+  ]);
+  runBar.append(runBtn);
+  /** @ 提及浮层：自输入盒上缘向上弹（kilo 式菜单浮层，不占流）；开时铺行、关时收掉。 */
+  const mentionBox = el("div", { class: "ns-agent-mention", attrs: { hidden: "" } });
+  /** kilo 式输入框：textarea 与底栏（胶囊 + 单枚钮）同住一个带边框的盒；
+   *  盒自己吃边框与焦点环，里面的 textarea 无边框透明。 */
+  const inputShell = el("div", { class: "ns-agent-input-shell" }, [goalBox, mentionBox, runBar]);
+  const composer = el("div", { class: "ns-agent-composer" }, [inputShell]);
   /** 空态面板：无会话无运行时给引导 + 候选目标 + 当前读数（引擎 / LLM / 窗口档）。 */
   const emptyState = el("div", { class: "ns-agent-empty-state", attrs: { hidden: "" } });
   main.append(emptyState, stream, composer);
@@ -138,6 +179,23 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         el("span", { class: "ns-agent-session-meta", text: `${session.run_count} run` }),
       ]);
       row.addEventListener("click", () => void selectSession(session.id));
+      /** 会话行上的删除钮：hover 才出现（kilo 式列表行动作）；点击吞掉传播不触选中。 */
+      const del = el("span", {
+        class: "ns-agent-session-del",
+        attrs: { role: "button", tabindex: "0", title: t("删除会话") },
+      });
+      del.appendChild(icon("trash", 12));
+      del.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void deleteSession(session.id);
+      });
+      del.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        void deleteSession(session.id);
+      });
+      row.appendChild(del);
       sessionList.appendChild(row);
     }
   }
@@ -168,19 +226,23 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     }
   }
 
-  async function deleteCurrent(): Promise<void> {
-    if (!currentSession) return;
+  /** 删一条会话（会话行 hover 入口）：删的是当前会话就清视图回空闲；别的只从清单收掉。 */
+  async function deleteSession(id: string): Promise<void> {
     try {
-      await agent.deleteSession(currentSession.id);
-      currentSession = null;
-      currentRun = null;
-      stopStream?.();
-      stopStream = null;
-      clear(stream);
-      clearLive();
-      syncEmptyState();
+      await agent.deleteSession(id);
+      if (currentSession && currentSession.id === id) {
+        currentSession = null;
+        currentRun = null;
+        stopStream?.();
+        stopStream = null;
+        clear(stream);
+        clearLive();
+        showSkill("");
+        setRunning(false);
+        syncEmptyState();
+        setStatus(t("空闲"));
+      }
       await refreshSessions(false);
-      setStatus(t("空闲"));
     } catch (exc) {
       const err = exc instanceof EngineError ? exc : null;
       toast(tf("会话清单读不到：{0}", err?.message ?? String(exc)));
@@ -194,10 +256,404 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   }
 
   function setRunning(running: boolean): void {
-    startBtn.disabled = running;
-    cancelBtn.disabled = !running;
+    runActive = running;
     goalBox.disabled = running;
+    skillSel.disabled = running;
+    modelSel.disabled = running;
+    reasoningSel.disabled = running;
+    setIconLabel(runBtn, running ? "stop" : "send", running ? t("停止") : t("发起"));
   }
+
+  /* ---------- 底栏胶囊数据源（运行级覆盖）：技能 / 模型 / 思考档 ---------- */
+
+  /** 胶囊数据源：技能与技能页同一份；模型列表从端点取（取不到只给已配置那一发）；
+   *  思考档缺省跟配置档。读不到哪条就哪条留缺省项 —— 不堆错误噪音。 */
+  async function loadComposerSources(): Promise<void> {
+    try {
+      skillRows = (await studio.skillsList()).skills;
+    } catch {
+      skillRows = [];
+    }
+    renderSkillOptions();
+    let cfgModel = "";
+    let cfgReasoning = "";
+    try {
+      const cfg = await studio.llmConfig();
+      cfgModel = String(cfg.model ?? "");
+      cfgReasoning = String(cfg.reasoning_effort ?? "");
+    } catch { /* 配置读不到：模型留「跟配置」、思考档留不送 */ }
+    let rows: LlmModelRow[] = [];
+    try {
+      rows = (await studio.llmModels()).models;
+    } catch { /* 端点列表取不到：只给已配置那一发 */ }
+    renderModelOptions(cfgModel, rows);
+    reasoningSel.value = cfgReasoning;
+  }
+
+  /** 技能胶囊重铺：头一项「无技能」（value 空 = 不绑定），其余走 skillOptions 同一份分组形
+   *  （隐藏三类不进；分组标题锁住选不中）。 */
+  function renderSkillOptions(): void {
+    const kept = skillSel.value;
+    const nodes = [el("option", { text: t("无技能"), attrs: { value: "" } })];
+    for (const option of skillOptions(skillRows)) {
+      const node = el("option", { text: option.label, attrs: { value: option.value } }) as HTMLOptionElement;
+      if (option.disabled) node.disabled = true;
+      nodes.push(node);
+    }
+    skillSel.replaceChildren(...nodes);
+    if (kept) skillSel.value = kept;
+  }
+
+  /** 模型胶囊重铺：头一项「跟配置」（value 空 = 运行不带 model 位），其余走 llmModelOptions
+   *  同一份文案（已加载排前）；缺省选中配置里那一发。 */
+  function renderModelOptions(current: string, rows: LlmModelRow[]): void {
+    const kept = modelSel.value;
+    const nodes = [el("option", { text: t("跟配置"), attrs: { value: "" } })];
+    for (const option of llmModelOptions(current, rows)) {
+      nodes.push(el("option", { text: option.label, attrs: { value: option.value } }));
+    }
+    modelSel.replaceChildren(...nodes);
+    const pick = kept || current;
+    if (pick) modelSel.value = pick;
+  }
+
+  /** 绑定技能胶囊：当前运行带绑定就显示「绑定技能: 标题」（池里认不出的 id 原样上屏）；
+   *  未绑定收掉。只摆标签，不铺正文。 */
+  function showSkill(skillId: string): void {
+    const label = skillChipLabel(skillId, skillRows);
+    skillBound.textContent = label;
+    skillBound.hidden = !label;
+  }
+
+  /* ---------- 输入框增强：@ 文件提及 + ↑↓ 全局历史召回 ---------- */
+
+  /** 全局目标历史（新在前）：↑↓ 召回从这里取；首召才加载一次，读不到就空召回不堆噪音。 */
+  let goalHistoryRows: string[] = [];
+  let historyLoaded = false;
+  let historyIndex = -1;
+
+  async function loadGoalHistory(): Promise<void> {
+    historyLoaded = true;
+    try {
+      goalHistoryRows = (await agent.goalHistory(100)).history;
+    } catch {
+      goalHistoryRows = [];
+    }
+  }
+
+  /** 召回：dir=1 往旧（↑）、dir=-1 往新（↓）；退过最新一条清空输入退出召回态。
+   *  光标在头位才触发（编辑器式历史召回口径）；手打编辑退出召回态。 */
+  async function recallHistory(dir: 1 | -1): Promise<void> {
+    if (!historyLoaded) await loadGoalHistory();
+    if (goalHistoryRows.length === 0) return;
+    historyIndex = dir === 1
+      ? (historyIndex < 0 ? 0 : Math.min(historyIndex + 1, goalHistoryRows.length - 1))
+      : historyIndex - 1;
+    if (historyIndex < 0) {
+      historyIndex = -1;
+      goalBox.value = "";
+      return;
+    }
+    goalBox.value = goalHistoryRows[historyIndex];
+    const end = goalBox.value.length;
+    goalBox.setSelectionRange(end, end);
+  }
+
+  /** @ 提及：文件名单（素材库两 tab 聚合、懒加载、新在前、封顶 100 条）。
+   *  `mediaKind` 空 `kind` 只回计数不带条目 —— 要条目得按类型逐档取（四档 × 两 tab）。 */
+  let mentionRows: MediaAsset[] = [];
+  let mentionFiltered: MediaAsset[] = [];
+  let mentionIndex = 0;
+  let mentionLoading = false;
+  let mentionRange: [number, number] | null = null;
+  /** 这一发运行带上的 @ 提及素材 id 表（去重；发起成功后清空）。 */
+  const mentionedIds: string[] = [];
+
+  /** 名单：本机磁盘根（云端坐标不算本机）；只取 image / video / audio 三档 —— text 档不进。 */
+  async function loadMentionRows(): Promise<void> {
+    const merged: MediaAsset[] = [];
+    for (const tab of ["material", "output"] as const) {
+      for (const kind of MENTION_PICK_KINDS) {
+        try {
+          const items = (await studio.mediaKind({ tab, kind, limit: 40 })).items;
+          merged.push(...items.filter(isLocalAsset));
+        } catch { /* 一档读不到就空那一档 */ }
+      }
+    }
+    merged.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
+    // 按类型交错再封顶：默认视图每类都有前排，不让一类吃满。
+    mentionRows = interleaveByKind(merged, MENTION_PICK_KINDS).slice(0, MENTION_ROWS_CAP);
+  }
+
+  /** 认光标处的 @ 词元（纯逻辑在 lib/agent-mention）。 */
+  function mentionToken(): [number, number, string] | null {
+    return mentionTokenAt(goalBox.value, goalBox.selectionStart ?? 0);
+  }
+
+  /** 类型档与目录档（浮层浏览态）：类型空 = 全部；目录空 = 不收窄。 */
+  let mentionType = "";
+  let mentionDir = "";
+
+  /** 文件名单重算：needle × 类型档 × 目录档三档叠在一起筛。 */
+  function refreshMention(): void {
+    const token = mentionToken();
+    if (token === null) return;
+    mentionFiltered = scopeRows(mentionRows, token[2], mentionType, mentionDir);
+    if (mentionIndex >= Math.min(mentionFiltered.length, MENTION_ROWS_MAX)) mentionIndex = 0;
+    renderMention();
+  }
+
+  /** 输入 / 光标移动都重算词元：无词元收掉；有词元铺菜单（名单懒加载，只加载一次）。 */
+  function updateMention(): void {
+    const token = mentionToken();
+    if (token === null) {
+      closeMention();
+      return;
+    }
+    mentionRange = [token[0], token[1]];
+    if (mentionRows.length === 0 && !mentionLoading) {
+      mentionLoading = true;
+      void loadMentionRows().then(() => {
+        mentionLoading = false;
+        updateMention();
+      });
+    }
+    refreshMention();
+    mentionBox.hidden = false;
+  }
+
+  /** 浮层 = kilo 式菜单：类型顶排 →（收窄时）返回行 → 目录行 → 文件行 → 底「浏览文件…」入口。 */
+  function renderMention(): void {
+    clear(mentionBox);
+    const needle = mentionToken()?.[2] ?? "";
+
+    // 类型顶排：全部 / 图像 / 视频 / 音频 —— 点一下收窄，亮的是当前档。
+    const filterRow = el("div", { class: "ns-agent-mention-filter" });
+    for (const type of MENTION_TYPE_FILTERS) {
+      const label = type === "" ? t("全部")
+        : type === "image" ? t("图像")
+        : type === "video" ? t("视频")
+        : t("音频");
+      const chip = el("button", {
+        class: `ns-agent-mention-filter-chip${type === mentionType ? " is-on" : ""}`,
+        attrs: { type: "button", "data-type": type },
+        text: label,
+      });
+      filterRow.appendChild(chip);
+    }
+    mentionBox.appendChild(filterRow);
+
+    // 收窄了的返回行：点一下回全库。
+    if (mentionDir !== "") {
+      const up = el("div", { class: "ns-agent-mention-dir", attrs: { "data-dir": "" } }, [
+        el("span", { class: "ns-agent-mention-dir-name", text: t("返回") }),
+        el("span", { class: "ns-agent-mention-dir-count", text: mentionDir }),
+      ]);
+      mentionBox.appendChild(up);
+    }
+
+    // 目录行：类型档筛后名单里出现的目录段（目录收窄前）—— 点一下收窄，子档能继续钻。
+    const typeScoped = mentionType
+      ? filterMentionRows(mentionRows, needle).filter((row) => row.kind === mentionType)
+      : filterMentionRows(mentionRows, needle);
+    for (const entry of listDirectories(typeScoped).slice(0, MENTION_DIR_MAX)) {
+      const nameSpan = el("span", { class: "ns-agent-mention-dir-name" });
+      nameSpan.appendChild(icon("folder", 12));
+      nameSpan.appendChild(document.createTextNode(` ${entry.dir}`));
+      const row = el("div", { class: "ns-agent-mention-dir", attrs: { "data-dir": entry.dir } }, [
+        nameSpan,
+        el("span", { class: "ns-agent-mention-dir-count", text: String(entry.count) }),
+      ]);
+      mentionBox.appendChild(row);
+    }
+
+    // 文件行：缩略图 + 名字，目录段右对齐（kilo 式）。
+    if (mentionFiltered.length === 0) {
+      mentionBox.appendChild(el("div", { class: "ns-agent-mention-empty", text: t("没有可用文件") }));
+    }
+    mentionFiltered.slice(0, MENTION_ROWS_MAX).forEach((row, index) => {
+      const preview = mentionPreview(row);
+      const item = el("div", {
+        class: `ns-agent-mention-row${index === mentionIndex ? " is-on" : ""}`,
+        attrs: { role: "button", "data-index": String(index) },
+      }, [
+        // 预览位：图铺缩略图；视频铺首帧（浏览器自取第一帧）；都铺不了落类型字母占位。
+        preview.tag === "img"
+          ? el("img", { class: "ns-agent-mention-thumb", attrs: { src: preview.src, alt: "" } })
+          : preview.tag === "video"
+            ? el("video", { class: "ns-agent-mention-thumb", attrs: { src: preview.src, preload: "metadata", muted: "", playsinline: "" } })
+            : el("span", { class: "ns-agent-mention-thumb ns-agent-mention-thumb-kind", text: preview.letter }),
+        el("span", { class: "ns-agent-mention-name", text: row.basename }),
+        el("span", { class: "ns-agent-mention-path", text: directoryOf(row) || "/" }),
+      ]);
+      item.addEventListener("mouseenter", () => {
+        mentionIndex = index;
+        renderMention();
+      });
+      mentionBox.appendChild(item);
+    });
+
+    // 底入口一：浏览素材库… —— 开挑素材浮层（不跳页）；取用写回输入框并记 id。
+    const foot = el("div", { class: "ns-agent-mention-foot", attrs: { "data-act": "library" } });
+    const footName = el("span", { class: "ns-agent-mention-foot-name" });
+    footName.appendChild(icon("folder", 12));
+    footName.appendChild(document.createTextNode(` ${t("浏览素材库…")}`));
+    foot.appendChild(footName);
+    foot.appendChild(el("span", { class: "ns-agent-mention-foot-desc", text: t("浮层里挑素材") }));
+    mentionBox.appendChild(foot);
+    // 底入口二（仅桌面端）：浏览本地文件… —— 系统文件对话框；浏览器直连没有壳，不铺。
+    if (tauriCore() !== null) {
+      const local = el("div", { class: "ns-agent-mention-foot", attrs: { "data-act": "local" } });
+      const localName = el("span", { class: "ns-agent-mention-foot-name" });
+      localName.appendChild(icon("folder", 12));
+      localName.appendChild(document.createTextNode(` ${t("浏览本地文件…")}`));
+      local.appendChild(localName);
+      local.appendChild(el("span", { class: "ns-agent-mention-foot-desc", text: t("桌面端系统对话框") }));
+      mentionBox.appendChild(local);
+    }
+  }
+
+  /** 取用的文件写回输入框：有 @ 词元就替换词元（不在它头上再叠一个 @）；否则插光标位。 */
+  function insertMention(id: string, name: string, range: [number, number] | null): void {
+    if (!id || !name) return;
+    if (!mentionedIds.includes(id)) mentionedIds.push(id);
+    let caret = range !== null ? range[0] : (goalBox.selectionStart ?? goalBox.value.length);
+    let end = range !== null ? range[1] : caret;
+    const value = goalBox.value;
+    goalBox.value = `${value.slice(0, caret)}@${name} ${value.slice(end)}`;
+    caret += name.length + 2;
+    goalBox.setSelectionRange(caret, caret);
+  }
+
+  /** 底入口动作：开挑素材浮层（不跳页）；取用的行写回输入框并记 id。 */
+  function openBrowsePicker(): void {
+    // 先记 @ 词元位：选完替换词元 —— 插光标位会在 @ 头上再叠一个（@@）。
+    let range = mentionRange;
+    closeMention();
+    void openMaterialPicker({ label: t("浏览素材库…") }).then((rows) => {
+      for (const row of rows) {
+        insertMention(String(row.id ?? ""), String(row.basename ?? ""), range);
+        range = null; // 词元已替掉，后续那几枚走光标位
+      }
+      goalBox.focus();
+    });
+  }
+
+  /** 底入口动作（仅桌面端）：系统文件对话框挑一枚本地文件；绝对路径写回作提及（引擎吃磁盘路径）。 */
+  function openLocalPicker(): void {
+    const core = tauriCore();
+    const range = mentionRange;
+    closeMention();
+    if (core === null) {
+      toast(t("浏览本地文件只在桌面端支持"));
+      return;
+    }
+    void shellInvoke(core, "pick_file").then((picked) => {
+      const text = String(picked ?? "");
+      if (!text) return; // 取消就静默收掉，不写东西
+      insertMention(text, text.split(/[\\/]/).pop() ?? text, range);
+      goalBox.focus();
+    });
+  }
+
+  /** 浮层统一走委托：真实按下时事件目标可能落在壳的空隙上（行上的监听接不到），
+   *  用 `elementFromPoint` 反查指针底下那一行 —— 类型档 / 目录行 / 文件行都走这一条。 */
+  function mentionHit(event: MouseEvent, className: string): Element | null {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const viaTarget = target?.closest(className) ?? null;
+    if (viaTarget !== null) return viaTarget;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    return hit?.closest(className) ?? null;
+  }
+
+  mentionBox.addEventListener("mousedown", (event) => {
+    if (mentionRange === null) return;
+    const chip = mentionHit(event, ".ns-agent-mention-filter-chip");
+    if (chip !== null) {
+      event.preventDefault();
+      mentionType = chip.getAttribute("data-type") ?? "";
+      refreshMention();
+      return;
+    }
+    const dir = mentionHit(event, ".ns-agent-mention-dir");
+    if (dir !== null) {
+      event.preventDefault();
+      mentionDir = dir.getAttribute("data-dir") ?? "";
+      refreshMention();
+      return;
+    }
+    const row = mentionHit(event, ".ns-agent-mention-row");
+    if (row !== null) {
+      event.preventDefault();
+      mentionIndex = Number(row.getAttribute("data-index") ?? "-1");
+      pickMention();
+      return;
+    }
+    // 底入口走 mousedown（与行同一条路）：click 等不到 —— 按下那一下 blur 就把浮层收掉了。
+    const foot = mentionHit(event, ".ns-agent-mention-foot");
+    if (foot !== null) {
+      event.preventDefault();
+      if (foot.getAttribute("data-act") === "local") openLocalPicker();
+      else openBrowsePicker();
+    }
+  });
+
+  /** @ 词元换 `@<basename> ` 并收掉浮层；素材 id 记进这一发的提及表（去重）。 */
+  function pickMention(): void {
+    const row = mentionFiltered[mentionIndex];
+    if (row === undefined || mentionRange === null) {
+      closeMention();
+      return;
+    }
+    if (!mentionedIds.includes(row.id)) mentionedIds.push(row.id);
+    const applied = applyMention(goalBox.value, mentionRange, row);
+    goalBox.value = applied.value;
+    goalBox.setSelectionRange(applied.caret, applied.caret);
+    closeMention();
+    goalBox.focus();
+  }
+
+  function closeMention(): void {
+    mentionRange = null;
+    mentionIndex = 0;
+    mentionFiltered = [];
+    mentionType = "";
+    mentionDir = "";
+    mentionBox.hidden = true;
+  }
+
+  /** 键位口径：浮层开着箭头选行、Enter 选、Esc 收；浮层关着光标头位箭头召回历史。 */
+  goalBox.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (mentionRange !== null) {
+        event.preventDefault();
+        const last = Math.min(mentionFiltered.length, MENTION_ROWS_MAX) - 1;
+        mentionIndex = event.key === "ArrowDown" ? Math.min(mentionIndex + 1, last) : Math.max(mentionIndex - 1, 0);
+        renderMention();
+        return;
+      }
+      const atStart = (goalBox.selectionStart ?? 0) === 0 && (goalBox.selectionEnd ?? 0) === 0;
+      if (!atStart) return;
+      event.preventDefault();
+      void recallHistory(event.key === "ArrowUp" ? 1 : -1);
+      return;
+    }
+    if (event.key === "Enter" && mentionRange !== null) {
+      event.preventDefault();
+      pickMention();
+      return;
+    }
+    if (event.key === "Escape" && mentionRange !== null) {
+      event.preventDefault();
+      closeMention();
+    }
+  });
+  goalBox.addEventListener("input", () => {
+    historyIndex = -1; // 手打编辑退出历史召回态
+    updateMention();
+  });
+  goalBox.addEventListener("keyup", () => { updateMention(); });
+  goalBox.addEventListener("blur", () => { closeMention(); });
 
   /** 流式决策的 live 累积块：逐段替换同一行（正文走 markdown），收尾整段到达时收掉。 */
   let liveEl: HTMLElement | null = null;
@@ -393,6 +849,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   function renderRunFinal(run: AgentRun): void {
     setStatus(statusLabel(run.status), run.status);
     setRunning(false);
+    // 绑定槽以运行记录为准（SSE final 与回看同一口径）。
+    showSkill(run.skill ?? "");
     if (run.summary) {
       stream.appendChild(clampedCard(t("完成"), clip(run.summary),
         el("span", { class: "ns-md", html: mdToHtml(run.summary) })));
@@ -472,6 +930,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       clearPendingTools();
       const runs = await agent.sessionRuns(id);
       const latest = runs.runs[0] ?? null;
+      // 绑定槽以最新一发的运行记录为准（未绑定收掉胶囊）。
+      showSkill(latest?.skill ?? "");
       // 单一转录流：旧 run 按对话日志回看；最新在飞 run 交 SSE（补发从头，不重不漏）。
       const previous = latest === null
         ? payload.history
@@ -508,16 +968,28 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       stream.appendChild(errorBox("agent_goal_missing", t("goal 不能为空")));
       return;
     }
+    const skill = skillSel.value.trim();
+    const model = modelSel.value.trim();
     clear(stream);
     clearLive();
     clearPendingTools();
     try {
-      const started = await agent.startRun(goal, currentSession?.id ?? "");
+      const started = await agent.startRun({
+        goal,
+        sessionId: currentSession?.id ?? "",
+        skill,
+        model,
+        reasoning: reasoningSel.value,
+        mentions: mentionedIds.slice(),
+      });
+      mentionedIds.length = 0;
       currentRun = null;
       setStatus(t("运行中"), "running");
       setRunning(true);
       // 目标位宿主发起时已落盘；本地先铺一行（SSE 补发只覆盖步骤位）。
-      stream.appendChild(card(t("目标"), "", el("span", { text: goal }), true));
+      // 绑定了技能：目标盒摘要挂技能位（只摆标签，正文不铺）。
+      stream.appendChild(card(t("目标"), skillChipLabel(skill, skillRows), el("span", { text: goal }), true));
+      showSkill(skill);
       // 新会话（缺省建会话那一发）：选中它再订阅。
       if (!currentSession || currentSession.id !== started.session_id) {
         await refreshSessions(false);
@@ -545,12 +1017,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   }
 
   /* ---------- 进出 ---------- */
-  const delBtn = el("button", { class: "btn btn-ghost", text: t("删除会话") });
-  delBtn.addEventListener("click", () => void deleteCurrent());
-  runBar.append(delBtn);
-
   await refreshSessions(false);
   buildEmptyState();
+  void loadComposerSources();
   const deep = (ctx as { query?: Record<string, string> })?.query?.session ?? "";
   if (deep) {
     await selectSession(deep);

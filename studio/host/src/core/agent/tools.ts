@@ -31,6 +31,7 @@ import * as modelFamilies from '../model_families.ts'
 import * as paths from '../paths.ts'
 import * as prompts from '../prompts.ts'
 import * as recipes from '../recipes.ts'
+import * as skills from '../skills.ts'
 import { LIST_LIMIT, MAX_TASKS, listTasks, recordSnapshot } from '../task_center.ts'
 import { statusPayload } from '../startup.ts'
 import { ALLOWED_EXT, MAX_BYTES as UPLOAD_MAX_BYTES, UploadError, saveUpload } from '../uploads.ts'
@@ -516,6 +517,37 @@ export const AGENT_TOOLS: AgentTool[] = [
     description: '设置只读子集（白名单键，不含任何密钥位）：与 GET /studio/settings 同构；写设置不在 agent 面（用户决定）。',
     inputSchema: { type: 'object', properties: {} },
     run: async (svc) => svc.config.current() as Record<string, unknown>,
+  },
+  {
+    name: 'studio_skills_list',
+    description: '技能池清单（custom + presets 两池、不含正文；行带 id / 标题 / 分类 / 标签 / 默认参数）：与 GET /studio/skills 同构。先列再挑，挑中用 studio_skills_load 取正文。',
+    inputSchema: { type: 'object', properties: {} },
+    run: async () => ({
+      skills: skills.scanSkills(),
+      max: skills.MAX_SKILLS,
+      categories: [...skills.CATEGORIES],
+      gen_categories: [...skills.GEN_CATEGORIES],
+      skills_dir: skills.skillsRoot(),
+      presets_dir: skills.poolDir('presets'),
+      custom_dir: skills.poolDir('custom'),
+    }),
+  },
+  {
+    name: 'studio_skills_load',
+    description: '取单条技能全行（正文 body + 默认参数 defaults）：与 POST /studio/skills/load 同码。拿到后组提示词照正文的构图 / 词表 / 校验 / 输出格式做；defaults 并入生成工具入参，目标里显式给的参数优先。',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: '技能 id（池内目录名）' } },
+      required: ['id'],
+    },
+    run: async (_svc, args) => {
+      try {
+        return { skill: skills.loadSkill(args.id) }
+      } catch (exc) {
+        if (exc instanceof skills.SkillError) throw new AgentToolError(exc.code, exc.message)
+        throw exc
+      }
+    },
   },
 
   // ---------------- 3.2 生成与作业（与 /engine/* 路由共用一份转发代码） ----------------

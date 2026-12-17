@@ -19,6 +19,7 @@ import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './
 const TOOL_NAMES = [
   'studio_info', 'studio_caps', 'studio_media_list', 'studio_media_text',
   'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list',
+  'studio_skills_list', 'studio_skills_load',
   'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
   'studio_models_list', 'studio_settings_get',
   // 3.2 生成与作业
@@ -65,8 +66,13 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return next
   }
 
-  function inject(method: 'GET' | 'POST', url: string) {
-    return host!.studio.http.app.inject({ method, url })
+  function inject(method: 'GET' | 'POST', url: string, body?: unknown) {
+    const opts: Record<string, unknown> = { method, url }
+    if (body !== undefined) {
+      opts.payload = JSON.stringify(body)
+      opts.headers = { 'content-type': 'application/json' }
+    }
+    return host!.studio.http.app.inject(opts)
   }
 
   /** callTool 的返回在 SDK 类型上是宽口径：取 isError + 内容里的 code 走这一发。 */
@@ -76,7 +82,7 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return { isError: Boolean(typed.isError), code: (JSON.parse(first) as { code?: string }).code ?? '' }
   }
 
-  it('注册表：12 枚只读工具、名字不重、入参都是 object schema', () => {
+  it('注册表：14 枚只读工具、名字不重、入参都是 object schema', () => {
     expect(AGENT_TOOLS.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
     for (const tool of AGENT_TOOLS) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
@@ -155,6 +161,45 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     delete routeBody.success
     expect(res.structuredContent).toEqual(routeBody)
     expect(JSON.stringify(res.structuredContent)).not.toContain('api_key')
+    await client.close()
+  })
+
+  it('studio_skills_list 与 GET /studio/skills 同构；studio_skills_load 与 POST /studio/skills/load 同码', async () => {
+    const customDir = path.join(paths.skillsDir(), 'custom', 'agent_probe_skill')
+    fs.mkdirSync(customDir, { recursive: true })
+    fs.writeFileSync(path.join(customDir, 'skill.md'), [
+      '---', 'name: agent_probe_skill', 'cn_name: Agent 探针技能', 'category: image_enhance', '---', '', 'PROBE BODY',
+    ].join('\n'), 'utf8')
+    fs.writeFileSync(path.join(customDir, 'config.json'), JSON.stringify({
+      title: 'Agent 探针技能', desc: '', category: 'image_enhance',
+      defaults: { width: 512, height: 512, steps: 4 },
+    }), 'utf8')
+    const client = await connectClient()
+
+    const list = await client.callTool({ name: 'studio_skills_list', arguments: {} })
+    const route = await inject('GET', '/studio/skills')
+    const routeBody = route.json() as Record<string, unknown>
+    delete routeBody.success
+    expect(list.structuredContent).toEqual(routeBody)
+    const listed = (list.structuredContent as { skills: Array<{ id: string }> }).skills
+    expect(listed.some((row) => row.id === 'agent_probe_skill')).toBe(true)
+
+    const loaded = await client.callTool({ name: 'studio_skills_load', arguments: { id: 'agent_probe_skill' } })
+    const routeLoad = await inject('POST', '/studio/skills/load', { id: 'agent_probe_skill' })
+    const routeLoadBody = routeLoad.json() as Record<string, unknown>
+    delete routeLoadBody.success
+    expect(loaded.structuredContent).toEqual(routeLoadBody)
+    const skill = (loaded.structuredContent as { skill: { body: string; defaults: Record<string, unknown> } }).skill
+    expect(skill.body).toContain('PROBE BODY')
+    expect(skill.defaults).toMatchObject({ width: 512, height: 512, steps: 4 })
+
+    // 未知 id：工具与路由同码（skills_not_found · 404）。
+    const unknown = toolFailure(await client.callTool({ name: 'studio_skills_load', arguments: { id: 'no_such_skill' } }))
+    expect(unknown.isError).toBe(true)
+    expect(unknown.code).toBe('skills_not_found')
+    const routeBad = await inject('POST', '/studio/skills/load', { id: 'no_such_skill' })
+    expect(routeBad.statusCode).toBe(404)
+    expect((routeBad.json() as { code?: string }).code).toBe('skills_not_found')
     await client.close()
   })
 

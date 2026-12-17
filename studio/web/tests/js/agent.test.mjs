@@ -6,7 +6,9 @@
  *   2) 状态人话：认不出的原样上屏（错误码原样纪律）；
  *   3) 步骤行 / 历史行前缀：类别认不出的原样上屏，不翻译不粉饰；
  *   4) 产物名取末段（绝对路径与 id 形都收）；会话标题空落「未命名会话」、超长截断；
- *   5) 接线：注册表点了名、main.ts 挂了 renderer。
+ *   5) 接线：注册表点了名、main.ts 挂了 renderer；底栏胶囊行（技能 / 模型 / 思考档）
+ *      与绑定槽接线；单枚发起停止钮；会话行 hover 删除；engine 客户端带
+ *      skill / model / reasoning 透传。
  * 跑法：npm run test:js
  */
 import assert from "node:assert/strict";
@@ -14,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   TERMINAL_STATUSES, artifactLeaf, formatDecision, historyLine, isTerminal, parseToolFeed,
-  sessionLabel, statusClass, statusLabel, stepLine, toolFeedArtifacts,
+  sessionLabel, skillChipLabel, statusClass, statusLabel, stepLine, toolFeedArtifacts,
 } from "../../.tmp-m7/lib/agent-view.js";
 
 let n = 0;
@@ -111,6 +113,44 @@ ok("接线：注册表点了名、main.ts 挂了 renderer", () => {
   const main = srcOf("../../src/main.ts");
   assert.ok(main.includes('agent: renderAgent'), "main.ts 缺 agent renderer 接线");
   assert.ok(main.includes('from "./views/agent"'), "main.ts 缺 agent 页 import");
+});
+
+ok("绑定技能位：空 → 空串；命中 → 「绑定技能: 标题」；认不出的 id 原样上屏", () => {
+  const rows = [{ id: "probe", title: "探针技能" }];
+  assert.equal(skillChipLabel("", rows), "");
+  assert.equal(skillChipLabel("   ", rows), "");
+  assert.equal(skillChipLabel("probe", rows), "绑定技能: 探针技能");
+  assert.equal(skillChipLabel("ghost", rows), "绑定技能: ghost");
+  assert.equal(skillChipLabel("probe", []), "绑定技能: probe");
+});
+
+ok("接线：agent 页带胶囊行（技能 / 模型 / 思考档）与绑定槽；单枚发起停止钮；会话行 hover 删除", () => {
+  const view = srcOf("../../src/views/agent.ts");
+  assert.ok(view.includes("chipSelect"), "views/agent.ts 缺 chipSelect 胶囊接线");
+  assert.ok(view.includes('t("无技能")'), "views/agent.ts 缺「无技能」头一项");
+  assert.ok(view.includes("llmModelOptions"), "views/agent.ts 缺模型胶囊接线");
+  assert.ok(view.includes("LLM_REASONING_OPTIONS"), "views/agent.ts 缺思考档胶囊接线");
+  assert.ok(view.includes("skillChipLabel"), "views/agent.ts 缺绑定槽显示");
+  assert.ok(view.includes("showSkill"), "views/agent.ts 缺绑定槽胶囊");
+  assert.ok(view.includes('t("停止")'), "views/agent.ts 缺停止态（send→stop 同一枚钮）");
+  assert.ok(view.includes("ns-agent-session-del"), "views/agent.ts 缺会话行删除钮");
+  assert.ok(view.includes("ns-agent-input-shell"), "views/agent.ts 缺输入框壳（底栏融入输入框内部）");
+  assert.ok(view.includes("goalHistory"), "views/agent.ts 缺历史召回接线");
+  assert.ok(view.includes("ns-agent-mention"), "views/agent.ts 缺 @ 提及浮层");
+  assert.ok(view.includes("ArrowUp"), "views/agent.ts 缺箭头键位");
+  assert.ok(view.includes("mentionedIds"), "views/agent.ts 缺提及素材 id 表");
+  assert.ok(view.includes("ns-agent-mention-thumb"), "views/agent.ts 缺预览位（缩略图）");
+  assert.ok(view.includes("lib/agent-mention"), "views/agent.ts 缺 agent-mention 纯逻辑接线");
+  assert.ok(view.includes("scopeRows"), "views/agent.ts 缺三档叠筛接线");
+  assert.ok(view.includes("listDirectories"), "views/agent.ts 缺目录行接线");
+  assert.ok(view.includes("ns-agent-mention-foot"), "views/agent.ts 缺底浏览文件入口");
+  assert.ok(view.includes("openMaterialPicker"), "views/agent.ts 浏览文件入口缺挑素材浮层接线（不跳页）");
+  assert.ok(view.includes("openLocalPicker"), "views/agent.ts 缺桌面端本地文件入口");
+  assert.ok(view.includes("tauriCore"), "views/agent.ts 本地文件入口缺桌面门");
+  const engine = srcOf("../../src/engine.ts");
+  assert.ok(engine.includes("skill: string"), "engine.ts AgentRun 缺 skill 位");
+  assert.ok(engine.includes("model: opts.model"), "engine.ts startRun 缺 model 透传");
+  assert.ok(engine.includes("reasoning_effort: opts.reasoning"), "engine.ts startRun 缺 reasoning 透传");
 });
 
 console.log(`agent: ${n} checks passed`);

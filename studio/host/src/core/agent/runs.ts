@@ -28,6 +28,10 @@ export interface RunRecord {
   run_id: string
   session_id: string
   goal: string
+  /** 绑定技能 id（用户选定；空串 = 未绑定）。 */
+  skill: string
+  /** @ 提及素材 id 表（素材坐标；空表 = 无）。 */
+  mentions: string[]
   status: RunStatus
   steps: number
   max_steps: number
@@ -92,6 +96,8 @@ export function getRun(rid: string): RunRecord | null {
     run_id: String(raw.run_id ?? rid),
     session_id: String(raw.session_id ?? ''),
     goal: String(raw.goal ?? ''),
+    skill: String(raw.skill ?? ''),
+    mentions: Array.isArray(raw.mentions) ? raw.mentions.map((item) => String(item ?? '')) : [],
     status,
     steps: Math.trunc(fsutil.num(raw.steps, 0)),
     max_steps: Math.trunc(fsutil.num(raw.max_steps, 0)),

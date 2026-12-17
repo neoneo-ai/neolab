@@ -107,6 +107,29 @@ export function getSession(sid: string): SessionRecord | null {
   }
 }
 
+/** 全局目标历史（新在前）：扫全部会话日志取 user+goal 条目，按 ts 倒序，
+ *  相邻重复折叠（同一条目标连发两遍不占两格）。坏行照 readLog 跳过。 */
+export function goalHistory(limit: unknown = 50): string[] {
+  const max = Math.trunc(fsutil.clamp(fsutil.num(limit, 50), 1, 200))
+  const entries: Array<{ ts: string; text: string }> = []
+  for (const session of listSessions(500)) {
+    for (const entry of readLog(session.id)) {
+      const text = String(entry.text ?? '').trim()
+      if (entry.role === 'user' && entry.kind === 'goal' && text) {
+        entries.push({ ts: String(entry.ts ?? ''), text })
+      }
+    }
+  }
+  entries.sort((a, b) => (b.ts < a.ts ? -1 : b.ts > a.ts ? 1 : 0))
+  const out: string[] = []
+  for (const entry of entries) {
+    if (out.length > 0 && out[out.length - 1] === entry.text) continue
+    out.push(entry.text)
+    if (out.length >= max) break
+  }
+  return out
+}
+
 /** 会话清单：updated 新在前；坏行跳过（读侧不炸）。 */
 export function listSessions(limit: unknown = 50, offset = 0): SessionRecord[] {
   const rows: SessionRecord[] = []

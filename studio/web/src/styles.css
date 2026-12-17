@@ -6242,7 +6242,12 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-agent-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--ns-border-3); }
 .ns-agent-side-title { font-size: 12px; color: var(--ns-fg-6); }
 .ns-agent-sessions { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
-.ns-agent-session { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ns-fg); cursor: pointer; font: inherit; }
+.ns-agent-session { position: relative; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 26px 8px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ns-fg); cursor: pointer; font: inherit; }
+/* 会话行删除钮：hover 才出现（kilo 式列表行动作）；键盘焦点也露出。 */
+.ns-agent-session-del { position: absolute; top: 6px; right: 6px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; color: var(--ns-faint); opacity: 0; }
+.ns-agent-session:hover .ns-agent-session-del { opacity: 1; }
+.ns-agent-session-del:hover { background: var(--ns-hover); color: var(--ns-fg); }
+.ns-agent-session-del:focus-visible { opacity: 1; outline: 1px solid var(--ns-accent); }
 .ns-agent-session:hover { background: var(--ns-hover); }
 .ns-agent-session.is-on { background: var(--ns-primary-soft); border-color: var(--ns-accent); }
 .ns-agent-session-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6264,11 +6269,44 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-agent-artifact { max-height: 96px; border-radius: 6px; border: 1px solid var(--ns-border); cursor: zoom-in; }
 .ns-agent-artifact-link { font-size: 12px; color: var(--ns-link-blue); }
 .ns-agent-composer { display: flex; flex-direction: column; gap: 8px; flex: none; margin-top: auto; }
-.ns-agent-composer .textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.ns-agent-runbar { display: flex; align-items: center; gap: 8px; }
+/* kilo 式输入框：盒吃边框与焦点环；里面 textarea 无边框透明。 */
+.ns-agent-input-shell { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--ns-field-bd); border-radius: 8px; background: var(--ns-field); }
+.ns-agent-input-shell:focus-within { border-color: var(--ns-accent); }
+.ns-agent-composer .textarea { width: 100%; box-sizing: border-box; resize: vertical; border: none; background: transparent; padding: 0; min-height: 64px; }
+.ns-agent-composer .textarea:focus { outline: none; }
+/* @ 提及浮层：自输入盒上缘向上弹（kilo 式菜单浮层），不占 normal flow。 */
+.ns-agent-mention { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; border: 1px solid var(--ns-border); border-radius: 8px; background: var(--ns-panel); padding: 4px; box-shadow: 0 6px 20px var(--ns-scrim-5, rgba(0, 0, 0, .45)); }
+/* 作者样式压过 UA 的 [hidden]：hidden 属性必须显式收掉这一条。 */
+.ns-agent-mention[hidden] { display: none; }
+.ns-agent-mention-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--ns-fg-6); }
+.ns-agent-mention-row.is-on { background: var(--ns-hover); color: var(--ns-fg); }
+/* 预览位：缩略图 28px 裁切；出不了图的落类型字母占位块。 */
+.ns-agent-mention-thumb { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; flex: none; }
+/* 视频首帧位：取帧之前那一格落深色底，不露破图。 */
+video.ns-agent-mention-thumb { background: var(--ns-sunken); }
+.ns-agent-mention-thumb-kind { display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--ns-faint); border: 1px solid var(--ns-border-soft); }
+.ns-agent-mention-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-agent-mention-kind { flex: none; font-size: 11px; color: var(--ns-faint); }
+.ns-agent-mention-empty { font-size: 12px; color: var(--ns-faint); padding: 4px 8px; }
+/* kilo 式菜单分档：类型顶排 / 目录行 / 底入口 —— 与文件行同一张卡面。 */
+.ns-agent-mention-filter { display: flex; gap: 4px; padding: 2px 2px 4px; border-bottom: 1px solid var(--ns-border-soft); margin-bottom: 2px; }
+.ns-agent-mention-filter-chip { appearance: none; border: 1px solid var(--ns-border-soft); border-radius: 999px; background: transparent; color: var(--ns-fg-6); font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.ns-agent-mention-filter-chip.is-on { background: var(--ns-hover); color: var(--ns-fg); border-color: var(--ns-accent); }
+.ns-agent-mention-dir { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 12px; color: var(--ns-fg-6); }
+.ns-agent-mention-dir:hover { background: var(--ns-hover); color: var(--ns-fg); }
+.ns-agent-mention-dir-name { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-agent-mention-dir-count { flex: none; font-size: 11px; color: var(--ns-faint); }
+.ns-agent-mention-path { margin-left: auto; flex: none; font-size: 11px; color: var(--ns-faint); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-agent-mention-foot { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-top: 1px solid var(--ns-border-soft); margin-top: 2px; cursor: pointer; font-size: 12px; color: var(--ns-fg-6); }
+.ns-agent-mention-foot:hover { background: var(--ns-hover); color: var(--ns-fg); }
+.ns-agent-mention-foot-name { display: flex; align-items: center; gap: 6px; }
+.ns-agent-mention-foot-desc { margin-left: auto; font-size: 11px; color: var(--ns-faint); }
+.ns-agent-runbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ns-agent-chip { font-size: 12px; color: var(--ns-fg-6); padding: 4px 10px; border: 1px solid var(--ns-border-soft); border-radius: 999px; }
-.ns-agent-runbar .btn { margin-left: 0; }
-.ns-agent-runbar .btn:nth-of-type(2) { margin-left: auto; }
+/* 底栏单枚发起 / 停止钮：钉右下角（kilo 式 send→stop 同一枚槽）。 */
+.ns-agent-runbar .btn { margin-left: auto; }
+.ns-agent-runbar .ns-chip { flex: none; }
+.ns-agent-skill-chip { flex: none; color: var(--ns-cyan); }
 @media (max-width: 720px) {
   .ns-agent { grid-template-columns: minmax(0, 1fr); }
   .ns-agent-side { max-height: 160px; }
