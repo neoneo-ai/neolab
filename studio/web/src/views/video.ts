@@ -6,7 +6,7 @@ import {
   type Manifest, type StudioTaskRow,
 } from "../engine";
 import {
-  applyGenPreset, applyStoredValues, chipGroup, chipSelect, errText, genPage, genParamChips, mediaSlot, resultCard, turboOf, variantOf,
+  applyGenPreset, applyStoredValues, chipGroup, chipPanel, errText, genPage, genParamChips, mediaSlot, resultCard, turboOf, variantOf,
   type GenParamChips, type GenParamHost, type SlotItem,
 } from "../composer";
 import { clear, el, toast } from "../ui";
@@ -241,9 +241,9 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     onPreset: (id) => {
       const def = GEN_PRESETS.find((x) => x.id === id);
       if (!def?.t2vaOnly) return;
-      if (modeChip.select.value === "t2va") return;
-      if (!Array.from(modeChip.select.options).some((op) => op.value === "t2va")) return;
-      modeChip.select.value = "t2va";
+      if (modeCur === "t2va") return;
+      if (!modeOpts.some((op) => op.value === "t2va")) return;
+      modeCur = "t2va";
       firstSlot.clear();
       lastSlot.clear();
       refImages.clear();
@@ -258,13 +258,39 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   const { width, height, steps, seed } = chips.controls;
   const rows = chips.rows;
 
-  const modeChip = chipSelect({
+  /* 模式 chip 也走 chipPanel 浮层（Kilo 式悬浮切换要整行都是浮层：原生 select 程序化
+     开不了）。档表由 applyMode 按家族能力位派生（t2va / fl2va / ref2va 三档），开层时
+     铺行；现值与档表住下面两枚，applyMode 与素材回填都读写它们。 */
+  const modeListBody = el("div", { class: "ns-chip-list-wrap" }, [el("div", { class: "ns-chip-list" })]);
+  let modeOpts: { value: string; label: string; title: string }[] =
+    [{ value: "t2va", label: t("文生视频"), title: t("纯文本出视频：不填素材，吃家族出厂权重") }];
+  let modeCur = "t2va";
+  const modeChip = chipPanel({
     label: t("模式"),
-    options: [{ value: "t2va", label: t("文生视频") }],
-    value: "t2va",
     title: t("模式决定要哪些素材、铺哪些参数、吃哪个变体的 DiT 权重"),
-    onChange: () => applyMode(),
+    panelClass: "ns-chip-list-panel-auto",
+    body: modeListBody,
+    onPanelOpen: () => fillModeList(),
   });
+  /** 浮层铺行：当前档 is-on；点击落档并 applyMode（素材位 / 参数面 / DiT 变体跟着换） */
+  function fillModeList(): void {
+    const list = modeListBody.querySelector(".ns-chip-list") as HTMLElement;
+    list.replaceChildren(...modeOpts.map((op) => {
+      const row = el("button", {
+        class: `ns-chip-list-row${op.value === modeCur ? " is-on" : ""}`,
+        attrs: { type: "button", title: op.title },
+        text: op.label,
+      }) as HTMLButtonElement;
+      row.addEventListener("click", () => {
+        modeChip.close();
+        modeCur = op.value;
+        fillModeList();
+        applyMode();
+      });
+      return row;
+    }));
+    modeChip.setValue(modeOpts.find((x) => x.value === modeCur)?.label ?? "");
+  }
 
   /* 探测一拍：弹窗内提示位与状态行同源（不可用的家点名说清，不装绿） */
   void engine.providers().then((res) => {
@@ -326,10 +352,10 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     const hasRefs = Boolean(plan.byKey.ref_images?.length || plan.byKey.ref_videos?.length || plan.byKey.ref_audios?.length);
     const want = hasAnchors ? "fl2va" : hasRefs ? "ref2va" : "";
     let note = "";
-    if (want && !Array.from(modeChip.select.options).some((op) => op.value === want)) {
+    if (want && !modeOpts.some((op) => op.value === want)) {
       note = t("这一族没有这些素材的模式档：素材在格里但不会进这一发请求");
     } else if (want) {
-      modeChip.select.value = want;
+      modeCur = want;
       applyMode();
     }
     const restored = firstSlot.items.length + lastSlot.items.length
@@ -353,11 +379,11 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     if (caps.keyframe_anchors) opts.push({ value: "fl2va", label: t("首尾帧"), title: t("首帧 / 尾帧锚点：要 fl2va 或 hybrid 变体的 DiT 权重") });
     if (caps.references && !withAdapter) opts.push({ value: "ref2va", label: t("全参考"), title: t("图 / 视频 / 音频参考：要 ref2va 或 hybrid 变体的 DiT 权重") });
 
-    const keep = modeChip.select.value;
-    modeChip.select.replaceChildren(...opts.map((o) => el("option", { text: o.label, attrs: { value: o.value } })));
+    const keep = modeCur;
+    modeOpts = opts;
     const mode = opts.some((o) => o.value === keep) ? keep : (opts[0]?.value ?? "");
-    modeChip.select.value = mode;
-    modeChip.select.title = opts.find((o) => o.value === mode)?.title ?? "";
+    modeCur = mode;
+    fillModeList();
     if (withAdapter && keep && keep !== mode) {
       page.setStatus(t("加速 adapter 不支持全参考模式：已切回可用模式"));
     }
@@ -661,7 +687,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     ],
   });
   page.chips.append(promptGroup);
-  const metaText = (): string => `${chips.family()} · ${modeChip.select.value} · ${width.value}×${height.value}`
+  const metaText = (): string => `${chips.family()} · ${modeCur} · ${width.value}×${height.value}`
     + tf(" × {0} 秒（{1} 帧）· {2} 步 · 种子 {3}", String(chips.seconds()), String(chips.frames()), steps.value,
       Number(seed.value) > 0 ? String(seed.value) : t("随机（不固定）"));
 
@@ -800,7 +826,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
 
   function slotState() {
     return {
-      mode: modeChip.select.value,
+      mode: modeCur,
       first: firstSlot.el.hidden ? "" : (firstSlot.items[0]?.path ?? ""),
       last: lastSlot.el.hidden ? "" : (lastSlot.items[0]?.path ?? ""),
       imgs: refImages.el.hidden ? [] : refImages.items.map((it) => it.path),
@@ -863,7 +889,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     const provider = chips.model.provider();
     const meta = provider === "neolab"
       ? built.meta
-      : tf("外部 · {0} · {1}", provider, modeChip.select.value);
+      : tf("外部 · {0} · {1}", provider, modeCur);
     if (provider === "neolab") {
       // 这一发用的就是这一份参数：立刻落档（面板里改一格的攒档不等这一发）
       flushGenMemory("video", chips.values());
@@ -896,7 +922,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       const job = await engine.submitProviderVideo({
         provider,
         prompt: page.prompt.value,
-        mode: modeChip.select.value,
+        mode: modeCur,
         first_frame: first,
         last_frame: last,
         ref_images: imgs,

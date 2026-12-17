@@ -61,7 +61,7 @@ export const GEN_PRESETS: GenPresetDef[] = [
     label: t("Pi 加速"),
     title: t("pi-Flow 少步蒸馏：加速 adapter + pi_flow + 2/4 步（DiT 只配 pruned 基座）"),
     roles: ["adapter"],
-    clears: ["vdn_stage"],
+    clears: ["vdn_stage", "lora"],
     scheduler: "pi_flow",
     stepsFromWindow: true,
   },
@@ -110,8 +110,8 @@ export function presetPanelShows(def: GenPresetDef | undefined): {
     adapter: def.roles.includes("adapter"),
     vdn: def.roles.includes("vdn_stage"),
     plato: false,
-    // LoRA 不只有加速 LoRA：只有「清了 LoRA 且不钉回来」的预设（VDN）才隐藏 LoRA 块；
-    // 钉出厂默认 LoRA 的（Pika）要摆着那行，其余预设 LoRA 照旧可加
+    // LoRA 不只有加速 LoRA：只有「清了 LoRA 且不钉回来」的预设（VDN / Pi）才隐藏 LoRA 块；
+    // 钉出厂默认 LoRA 的（Pika）要摆着那行，其余预设（Tea）LoRA 照旧可加
     lora: !def.clears.includes("lora") || !!def.defaultLora,
     chrome: false,
   };

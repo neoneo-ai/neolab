@@ -501,6 +501,11 @@ export function chipSelect(o: {
  *  菜单开着的 chip 点外面才收；换页会重建页面，离场时把 document 监听摘掉。
  *  壳上只铺关键值（`value`，随面板里的输入由 `setValue` 更新），名称走 title 与 aria-label；
  *  面板里那一栏标题就是名字，点开看得见。 */
+/** Kilo 式菜单栏手感：点一下任何 chip 开一个面板（菜单会话开始），之后悬浮到别的 chip
+ *  上直接浮出切换（先收当前再浮新的）；点外收 / 点合 = 会话结束，悬浮不再浮 */
+let activeChipPanelClose: (() => void) | null = null;
+let chipMenuActive = false;
+
 export function chipPanel(o: {
   label: string;
   value?: string;
@@ -542,6 +547,10 @@ export function chipPanel(o: {
    *  overflow 裁掉（参考端的运行时菜单同样是 body 上的 fixed 层）。输入卡钉在页底，菜单朝上开，
    *  上方放不下才落到 chip 下沿。 */
   const place = () => {
+    // 浮出前先收别的 chip 面板（一颗只浮一个，移动切换不叠层）
+    if (activeChipPanelClose && activeChipPanelClose !== close) activeChipPanelClose();
+    activeChipPanelClose = close;
+    chipMenuActive = true;
     if (!document.body.contains(panel)) document.body.appendChild(panel);
     panel.hidden = false;
     // 打开面板那一下按输入框现值重算壳上的关键值：家族预设那一类是代码直接写的 `.value`，
@@ -562,13 +571,16 @@ export function chipPanel(o: {
   };
 
   const close = () => {
+    if (activeChipPanelClose === close) activeChipPanelClose = null;
     panel.hidden = true;
     btn.classList.remove("ns-chip-open");
   };
+  // Kilo 式：菜单会话开着（点过一个）才悬浮浮出切换；点按照旧开合，点合 = 会话结束
+  btn.addEventListener("mouseenter", () => { if (chipMenuActive && panel.hidden) place(); });
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     if (panel.hidden) place();
-    else close();
+    else { close(); chipMenuActive = false; }
   });
 
   const onDocPress = (e: Event) => {
@@ -578,6 +590,7 @@ export function chipPanel(o: {
     // 同开时点下拉里的过滤框，这层不能跟着收 —— 收了浮层就悬空没锚
     if (target instanceof Element && target.closest(".ns-param-panel")) return;
     close();
+    chipMenuActive = false;
   };
   document.addEventListener("pointerdown", onDocPress, true);
   // 浮层挂在 body 上：节点/页面没了就得自己收（画布每改一格参数就整层重画，收不干净就会
@@ -828,7 +841,7 @@ const ROLE_LABEL: Record<string, string> = {
   audio_vae: t("音频 VAE"),
   adapter: t("加速 Adapter"),
   llm: "LLM",
-  vdn_stage: t("VDN 档（8 步蒸馏补丁）"),
+  vdn_stage: t("VDN 档"),
 };
 
 /** 家族 RoleSpec 角色 -> 模型索引里的角色（TE / VAE / 视频 / 音频 VAE 走 `componentCandidates`，
@@ -966,6 +979,8 @@ export function modelPanel(o: {
   platoKeys?: boolean;
   /** 面板里任何一格改动都通知一次（换家族 / 换角色 / LoRA 进出）：画布靠这一位把参数写回节点 */
   onChanged?: () => void;
+  /** 角色格改动（加速角色手选的反向切换对账用：清了在场预设钉的角色 ⇒ 预设落回默认档） */
+  onRoleChange?: (role: string, value: string) => void;
   /** 引擎提供方档（出片页 P2 双家）：给了就在面板底部铺「引擎提供方」一格
    *  （显式选、永不自动路由；chip 壳上带非缺省后缀）。不给 = 面板没有这一档 */
   provider?: {
@@ -1094,9 +1109,9 @@ export function modelPanel(o: {
    *  adapter 那一格的家族默认是「无」：写「默认」像内核会自己挑一发 adapter，
    *  直说「无」（空 = 不带 adapter，基座直跑）。 */
   function autoLabel(role: string): string {
-    if (role === "adapter") return t("无");
+    // adapter / vdn_stage 没有家族默认：空 = 不挂那一发（基座直跑），叫「无」不叫「默认」
+    if (role === "adapter" || role === "vdn_stage") return t("无");
     const def = defaultOf(role);
-    // 只有 DiT 那格叫「默认模型」（标签撤了，值要自己说清是模型）；其余角色照旧「默认」
     if (!def) return role === "dit" ? t("默认模型") : t("默认");
     return role === "dit" ? tf("默认模型 · {0}", def) : tf("默认 · {0}", def);
   }
@@ -1184,15 +1199,17 @@ export function modelPanel(o: {
   /** 角色一格（标签 + 下拉 + hint）：三档共用同一件，`fillRole` 的候选/「自动」点名逻辑不分支 */
   function roleRow(r: RoleSpecInfo, cls = ""): HTMLElement {
     const row = el("div", { class: cls ? `ns-model-row ${cls}` : "ns-model-row" });
-    // DiT 那行不摆标签：值本身就是「默认模型 · 文件名」，标签是重复信息
-    if (r.role !== "dit") row.appendChild(el("label", { class: "ns-model-label", text: ROLE_LABEL[r.role] ?? r.role }));
+    // 每行都摆标签列（定宽 84px）：DiT 那行不摆的话 select 列跟别行错开一截（值列对不齐）
+    row.appendChild(el("label", { class: "ns-model-label", text: ROLE_LABEL[r.role] ?? r.role }));
     const sel = select([{ value: "", label: autoLabel(r.role) }]);
     sel.value = "";
     sel.title = r.role === "adapter"
       ? t("不带 adapter = 基座直跑")
-      : (r.default
-        ? (r.role === "dit" ? tf("默认模型：{0}", r.default) : tf("默认：{0}", r.default))
-        : t("家族出厂权重"));
+      : (r.role === "vdn_stage"
+        ? t("VDN 档 = 8 步蒸馏补丁：stage 权重 + er_sde + beta + 8 步（与 adapter / LoRA 互斥）")
+        : (r.default
+          ? (r.role === "dit" ? tf("默认模型：{0}", r.default) : tf("默认：{0}", r.default))
+          : t("家族出厂权重")));
     roleSelect[r.role] = sel;
     roleRowEl[r.role] = row;
     const hint = el("span", { class: "ns-model-hint", text: loaded ? "" : t("扫描中…") });
@@ -1200,6 +1217,7 @@ export function modelPanel(o: {
     sel.addEventListener("change", () => {
       // 加速角色手选：住着的扩展档自动展开（收起行里藏着像凭空没了）
       if ((r.role === "adapter" || r.role === "vdn_stage") && sel.value) expandAdv();
+      o.onRoleChange?.(r.role, sel.value);
       o.onChanged?.();
     });
     row.append(sel, hint);
@@ -1723,6 +1741,8 @@ export interface GenParamChips extends GenParamHost {
   applyFamily: () => void;
   /** 步间缓存行的摆处联动：tea 档选中时从「更多参数」提出来摆进采样组（回 off 放回收起档） */
   syncStepCachePlacement: () => void;
+  /** 步间缓存整档联动：摆处 + 预设 chip 双向同步（手选 tea / 回 off 都跟 chip 对账） */
+  syncStepCacheRow: () => void;
   /** 应用一套加速预设（一键设置）：id = "" / 缺省 = 默认档（清掉加速权重、
    *  采样档回家族出厂）；预设不适用（没声明 / 没候选 / 还在扫描）返 false 并静默回退 */
   applyPreset: (id: string, silent?: boolean) => boolean;
@@ -1844,8 +1864,8 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
   }
   // donor 投影住模型面板的扩展档：存过的 key 从那里钉回（出图家族 / 能力位没验收钉不上，不算钉过）
   if (o.chips.model.setPlatoKey(s.plato_key)) pinned.push("plato_key");
-  /* 步间缓存：钉档（tea 那档把行提出来摆进采样组，否则收着看不到） */
-  if (!rows.stepCache.hidden && pinSelect(c.stepCache, s.step_cache)) o.chips.syncStepCachePlacement();
+  /* 步间缓存：钉档（tea 那档把行提出来摆进采样组，否则收着看不到）+ chip 同步 */
+  if (!rows.stepCache.hidden && pinSelect(c.stepCache, s.step_cache)) o.chips.syncStepCacheRow();
   /* 加速预设最后钉：它会顶掉采样核 / 调度器 / 步数 / shift，先钉这几格再被顶是白钉。
      清单没到手（角色候选判不出）就静默跳过 —— 页面侧 onLoaded 到手后补钉一发。 */
   if (typeof s.preset === "string" && s.preset && o.chips.applyPreset(s.preset, true)) pinned.push("preset");
@@ -1968,12 +1988,16 @@ export function genParamChips(o: {
      （可用性由 manifest 的 roles / steps_by_scheduler / step_cache_modes 与本机候选判，
      这一层不写家族名也不写文件名）。默认 = 不挂加速权重，基座直跑。
      住胶囊行（跟模式 / 尺寸同一排：不打开面板就换得到），不进模型面板。 */
-  const presetChip = chipSelect({
+  /* 加速预设 chip 走 chipPanel 那副浮层（不是原生 select）：Kilo 式菜单会话里悬浮到这颗
+     也要浮出 —— 原生下拉程序化开不了，列表行自己铺（可用性同 fillPresets 那一套判）。 */
+  const presetListBody = el("div", { class: "ns-chip-list-wrap" }, [el("div", { class: "ns-chip-list" })]);
+  const presetChip = chipPanel({
     label: t("加速预设"),
     title: t("一键加速预设：VDN 8 步蒸馏 / pi-Flow 少步蒸馏 / TeaCache 步间缓存等；可用性由家族声明与本机候选判"),
-    options: [{ value: "", label: t("默认（不加速）") }],
-    value: "",
-    onChange: (v) => { applyPreset(v, false); },
+    // 档名都是短词：宽度随内容收（max-content），不铺到参数面板那一档宽
+    panelClass: "ns-chip-list-panel-auto",
+    body: presetListBody,
+    onPanelOpen: () => fillPresetList(),
   });
   const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, audio: audioRow, stepCache: stepCacheRow };
   const controls: GenParamControls = {
@@ -2017,7 +2041,9 @@ export function genParamChips(o: {
     provider: o.provider,
     modelRows: o.modelRows,
     // adapter 那一格动了 = 配对档重收（调度器选项 / 步数窗口 / D7 的 TAE·放大显隐）
-    onChanged: () => { if (pairingReady) syncAdapterPairing(true); o.onChanged?.(); },
+    onChanged: () => { if (pairingReady) syncAdapterPairing(true); checkPresetConflict(); o.onChanged?.(); },
+    // 加速角色手选那一拍就对账（反向切换：手选无 ⇒ 在场预设落回默认档 + 采样回家族出厂）
+    onRoleChange: (role) => { if (role === "adapter" || role === "vdn_stage") checkPresetConflict(); },
     // 清单到手才有 `adapter_variant` 可认（dwd 显隐）：重收一次配对
     onLoaded: () => { if (pairingReady) syncAdapterPairing(); o.onLoaded?.(); },
     // 出厂档（家族步数 / CFG 区间 / 采样档 / DiT 档）要在壳上同步可见：applyFamily 写的是
@@ -2096,24 +2122,56 @@ export function genParamChips(o: {
       };
     });
   };
-  const durChip = chipSelect({
+  /* 时长 chip 也走 chipPanel 浮层（Kilo 式悬浮切换要整行都是浮层；原生 select 程序化
+     开不了）。档表由 fillDuration 按家族网格铺；controls.duration 仍是 pinSelect / 存参
+     读写的那一位「值 + options + change」（shim，不是真 select）。 */
+  const durListBody = el("div", { class: "ns-chip-list-wrap" }, [el("div", { class: "ns-chip-list" })]);
+  let durItemsCur: { value: string; label: string; title: string }[] = [];
+  let durCur = "0";
+  const durChip = chipPanel({
     label: t("时长"),
-    options: [{ value: "0", label: "" }],
-    value: "0",
     title: t("时长只列秒数：帧数按家族的 frames_rule 网格取最近合法值，越界由引擎 frames_invalid 显式拒绝"),
+    panelClass: "ns-chip-list-panel-auto",
+    body: durListBody,
+    onPanelOpen: () => fillDurationList(),
   });
-  controls.duration = durChip.select;   // 面板与时长档都读这一位，先接上再铺档
+  const durChangeCbs: (() => void)[] = [];
+  const durShim = {
+    get value(): string { return durCur; },
+    set value(v: string) {
+      durCur = v;
+      durChip.setValue(durItemsCur.find((it) => it.value === v)?.label ?? "");
+    },
+    get options(): { value: string }[] { return durItemsCur.map((it) => ({ value: it.value })); },
+    addEventListener(_type: string, cb: () => void): void { durChangeCbs.push(cb); },
+  } as unknown as HTMLSelectElement;
+  controls.duration = durShim;   // 面板与时长档都读这一位，先接上再铺档
+  /** 浮层铺行：当前档 is-on；点击落档并走 change 回调（攒档 / 壳值同一发） */
+  function fillDurationList(): void {
+    const list = durListBody.querySelector(".ns-chip-list") as HTMLElement;
+    list.replaceChildren(...durItemsCur.map((it) => {
+      const row = el("button", {
+        class: `ns-chip-list-row${it.value === durCur ? " is-on" : ""}`,
+        attrs: { type: "button", title: it.title },
+        text: it.label,
+      }) as HTMLButtonElement;
+      row.addEventListener("click", () => {
+        durChip.close();
+        durCur = it.value;
+        durChip.setValue(it.label);
+        for (const cb of durChangeCbs) cb();
+      });
+      return row;
+    }));
+  }
   /** 网格与帧率重铺一遍时长档：存过的帧数还在格上就留着，认不出格才落第一档 */
   function fillDuration(): void {
     const items = durItems();
-    const keep = Number(controls.duration.value) || 0;
-    controls.duration.replaceChildren(...items.map((it) => {
-      const opt = el("option", { text: it.label, attrs: { value: it.value } });
-      opt.title = it.title;
-      return opt;
-    }));
+    const keep = Number(durCur) || 0;
+    durItemsCur = items;
     const hit = items.find((it) => Number(it.value) === keep);
-    controls.duration.value = hit ? hit.value : items[0].value;
+    durCur = hit ? hit.value : items[0].value;
+    durChip.setValue(durItemsCur.find((it) => it.value === durCur)?.label ?? "");
   }
   controls.duration.value = String(seedIn.frames && seedIn.frames > 0
     ? seedIn.frames
@@ -2174,7 +2232,16 @@ export function genParamChips(o: {
     const target = stepCache.value === "tea" ? samplingGroup : moreBox;
     if (stepCacheRow.parentElement !== target) target.appendChild(stepCacheRow);
   }
-  stepCache.addEventListener("change", () => { syncStepCachePlacement(); o.onChanged?.(); });
+  /* 步间缓存 ↔ 预设 chip 双向同步：手选 tea = TeaCache 加速生效（chip 跟上）；回 off = 预设取消 */
+  function syncTeaPresetChip(): void {
+    const want = stepCache.value === "tea" ? "tea" : "";
+    if (want === presetCur) return;
+    presetCur = want;
+    presetChip.setValue(presetLabel(want));
+    syncPresetVisibility();
+  }
+  function syncStepCacheRow(): void { syncStepCachePlacement(); syncTeaPresetChip(); }
+  stepCache.addEventListener("change", () => { syncStepCacheRow(); o.onChanged?.(); });
   const paramBody = el("div", { class: "ns-param-body" }, [
     // 宽高不在参数面板里铺行 —— 尺寸那一档（含「自定义」弹窗）全在「尺寸」chip 里，面板不重复一份
     samplingGroup,
@@ -2440,9 +2507,14 @@ export function genParamChips(o: {
    *  （清单到手才判得了）。换家族 / 清单到手重铺（fillPresets）：现值还选得住就留着，
    *  选不住落默认档 —— 应用预设是用户的显式意图，不替用户做主。 */
   let presetCur = "";
-  function fillPresets(): void {
+  /** 预设壳值文本：空 = 默认档（不加速），其余取词表 label */
+  const presetLabel = (id: string): string =>
+    id === "" ? t("默认（不加速）") : GEN_PRESETS.find((x) => x.id === id)?.label ?? "";
+  /** 浮层列表铺行：可用性 = manifest 声明 × 本机候选（同 fillPresets 那一套判）；
+   *  选中档 is-on；点击应用预设并收层（不开第二层菜单）。 */
+  function fillPresetList(): void {
     const fam = o.manifest.families[model.family()] as PresetFamilyInfo | undefined;
-    const keep = presetCur;
+    const list = presetListBody.querySelector(".ns-chip-list") as HTMLElement;
     const opts = [
       { value: "", label: t("默认（不加速）"), title: t("不挂加速权重：基座直跑，采样档跟家族出厂"), disabled: false },
       ...GEN_PRESETS.map((def) => {
@@ -2454,15 +2526,26 @@ export function genParamChips(o: {
         };
       }),
     ];
-    presetChip.select.replaceChildren(...opts.map((op) => {
-      const node = el("option", { text: op.label, attrs: { value: op.value, title: op.title } }) as HTMLOptionElement;
-      node.disabled = op.disabled;
-      return node;
+    list.replaceChildren(...opts.map((op) => {
+      const row = el("button", {
+        class: `ns-chip-list-row${op.value === presetCur ? " is-on" : ""}`,
+        attrs: { type: "button", title: op.title },
+        text: op.label,
+      }) as HTMLButtonElement;
+      row.disabled = op.disabled;
+      row.addEventListener("click", () => { presetChip.close(); applyPreset(op.value, false); });
+      return row;
     }));
-    const hit = opts.some((op) => op.value === keep && !op.disabled);
+    presetChip.setValue(presetLabel(presetCur));
+  }
+  function fillPresets(): void {
+    const fam = o.manifest.families[model.family()] as PresetFamilyInfo | undefined;
+    const keep = presetCur;
+    const hit = ["" as string, ...GEN_PRESETS
+      .filter((def) => !presetOptionOf(def, fam, ditRows, libLoaded, model.family()).disabled)
+      .map((def) => def.id)].includes(keep);
     if (!hit) presetCur = "";
-    presetChip.select.value = presetCur;
-    fitSelectWidth(presetChip.select);
+    fillPresetList();
     syncPresetVisibility();
   }
 
@@ -2482,6 +2565,37 @@ export function genParamChips(o: {
     model.setAdvVisibility(!!def && (s.adapter || s.vdn || s.plato), false);
   }
 
+  /** 采样档回家族出厂：采样核第一档 / 调度器非配对档 / 出厂步数 / 出厂 shift / 步间缓存 off */
+  function resetSamplingToFactory(): void {
+    const s = (o.manifest.families[model.family()]?.sampling || {}) as Record<string, unknown>;
+    const v = (o.manifest.families[model.family()]?.video_sampling || {}) as Record<string, unknown>;
+    sampler.value = String(((s.kernels as string[] | undefined) ?? ["euler"])[0] ?? "euler");
+    syncAdapterPairing(true);
+    const defSteps = Number(s.default_steps ?? 0);
+    if (defSteps >= 1) steps.value = String(defSteps);
+    shift.value = String(isVideo ? (v.shift_video ?? s.shift ?? 1) : (s.shift ?? 1));
+    stepCache.value = "off";
+    syncStepCachePlacement();
+  }
+
+  /* 反向切换：手改加速角色跟在场预设打架（清了它钉的角色 / 加了它清的角色 / 加了它清的 LoRA）
+     ⇒ 预设落回默认档、采样档回家族出厂 —— 不然留着预设钉的调度器档就是引擎显式拒的组合
+     （vdn 档被手选成「无」而调度器还钉着 beta 就是这一类）。 */
+  function checkPresetConflict(): void {
+    const def = GEN_PRESETS.find((x) => x.id === presetCur);
+    if (!def) return;
+    const models = model.models();
+    const clash = def.roles.some((role) => !models[role])
+      || def.clears.some((role) => role === "lora"
+        ? (!!def.defaultLora ? false : model.loras().length > 0)
+        : !!models[role]);
+    if (!clash) return;
+    presetCur = "";
+    presetChip.setValue(presetLabel(""));
+    syncPresetVisibility();
+    resetSamplingToFactory();
+  }
+
   /** 一键应用一套加速预设：互斥角色先清（vdn 与 adapter / LoRA 互斥是引擎显式拒的），
    *  再钉角色候选，最后采样核 / 调度器 / 步数 / shift 落预设档（shift 回家族出厂档 ——
    *  蒸馏轨迹只在这张格上校准）。不适用（没声明 / 没候选 / 还在扫描）静默回退上一档。 */
@@ -2491,18 +2605,9 @@ export function genParamChips(o: {
     if (!def) {
       // 默认档：清掉加速权重，采样档回家族出厂
       for (const role of ["adapter", "vdn_stage"]) model.setRole(role, "");
-      const s = (fam?.sampling || {}) as Record<string, unknown>;
-      const v = (fam?.video_sampling || {}) as Record<string, unknown>;
-      sampler.value = String(((s.kernels as string[] | undefined) ?? ["euler"])[0] ?? "euler");
-      syncAdapterPairing(true);
-      const defSteps = Number(s.default_steps ?? 0);
-      if (defSteps >= 1) steps.value = String(defSteps);
-      shift.value = String(isVideo ? (v.shift_video ?? s.shift ?? 1) : (s.shift ?? 1));
-      // 默认档不挂步间缓存（off 档）
-      stepCache.value = "off";
-      syncStepCachePlacement();
+      resetSamplingToFactory();
       presetCur = "";
-      presetChip.select.value = "";
+      presetChip.setValue(presetLabel(""));
       syncPresetVisibility();
       o.onChanged?.();
       return true;
@@ -2510,7 +2615,7 @@ export function genParamChips(o: {
     const av = presetOptionOf(def, fam as PresetFamilyInfo | undefined, ditRows, libLoaded, model.family());
     if (av.disabled) {
       if (!silent) toast(tf("加速预设不适用：{0}", av.reason));
-      presetChip.select.value = presetCur;
+      presetChip.setValue(presetLabel(presetCur));
       return false;
     }
     for (const role of def.clears) {
@@ -2521,7 +2626,7 @@ export function genParamChips(o: {
       const name = resolveRoleModel(role, model.family(), ditRows);
       if (!name) {
         if (!silent) toast(tf("加速预设不适用：{0}", t("本机没有这个角色的候选权重")));
-        presetChip.select.value = presetCur;
+        presetChip.setValue(presetLabel(presetCur));
         return false;
       }
       model.setRole(role, name);
@@ -2529,7 +2634,7 @@ export function genParamChips(o: {
     // 出厂默认 LoRA 那一套（pika）：清完互斥行再钉回来（ensureDefaultLora 认不出候选就回退）
     if (def.defaultLora && !model.ensureDefaultLora()) {
       if (!silent) toast(tf("加速预设不适用：{0}", t("本机没有出厂默认 LoRA 的候选")));
-      presetChip.select.value = presetCur;
+      presetChip.setValue(presetLabel(presetCur));
       return false;
     }
     // t2va 风格预设：ref2va 变体是引擎显式拒的（vdn_pairing_violation）—— DiT 落回自动（家族出厂 pruned）
@@ -2555,7 +2660,7 @@ export function genParamChips(o: {
     syncStepCachePlacement();
     shift.value = String(isVideo ? (v.shift_video ?? s.shift ?? 1) : (s.shift ?? 1));
     presetCur = def.id;
-    presetChip.select.value = def.id;
+    presetChip.setValue(presetLabel(def.id));
     syncPresetVisibility();
     if (!silent) toast(tf("已应用加速预设「{0}」", def.label));
     o.onChanged?.();
@@ -2691,6 +2796,7 @@ export function genParamChips(o: {
     },
     applyFamily,
     syncStepCachePlacement,
+    syncStepCacheRow,
     applyPreset,
     preset: () => presetCur,
     dispose: () => {

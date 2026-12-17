@@ -1908,6 +1908,9 @@ body.shell-native #win-controls {
   font-size: 12px;
   color: var(--ns-fg);
   white-space: nowrap;
+  /* 长标签截断不压到下拉值上（VDN 档那回叠字就是 nowrap 溢出来的） */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ns-model-row > select,

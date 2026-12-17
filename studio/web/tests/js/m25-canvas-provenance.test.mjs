@@ -141,7 +141,7 @@ ok("出视频页：素材回填 = 五格整份换上 + 模式档跟着走 + 回�
   assert.match(videoSrc, /planMaterialRestore\(request, roots\)/);
   assert.match(videoSrc, /firstSlot\.set\(/, "五格都走整份换上（没带的那几格清空，不让上一发漏进来）");
   assert.match(videoSrc, /refAudios\.set\(/);
-  assert.match(videoSrc, /modeChip\.select\.value = want/, "锚点回来 → 首尾帧档，参考回来 → 全参考档");
+  assert.match(videoSrc, /modeCur = want/, "锚点回来 → 首尾帧档，参考回来 → 全参考档");
   assert.match(videoSrc, /applyMode\(\)/);
   assert.match(videoSrc, /这一族没有这些素材的模式档/, "模式搬不动就说破：素材在格里也不进这一发");
   assert.match(videoSrc, /applyMaterials \}/, "两处调用点（结果卡 + 灯箱交接）都带着回填器");

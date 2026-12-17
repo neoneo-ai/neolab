@@ -299,7 +299,19 @@ export async function renderEdit(host: HTMLElement, ctx: PageContext): Promise<v
     negativeRow,
     el("div", { class: "ns-param-foot", text: t("目标尺寸按原图算：32 对齐、超过目标 MP 等比封顶") }),
   ]);
-  const paramChip = chipPanel({ label: t("参数"), title: t("目标 MP / 步数 / CFG / 种子 / 采样核 / 调度器 / shift / 注意力 / 负向提示"), body: paramBody });
+  /* 壳上只铺步数（这一排的关键值一格）：面板里输入一动、换家族重铺出厂步数，壳都跟着回填 */
+  const paramChipText = (): string => tf("{0} 步", steps.value);
+  const paramChip = chipPanel({
+    label: t("参数"),
+    title: t("目标 MP / 步数 / CFG / 种子 / 采样核 / 调度器 / shift / 注意力 / 负向提示"),
+    value: paramChipText(),
+    body: paramBody,
+    onPanelOpen: () => paramChip.setValue(paramChipText()),
+  });
+  const onEditParam = (): void => { paramChip.setValue(paramChipText()); };
+  for (const ctl of Array.from(paramBody.querySelectorAll("input, select, textarea"))) {
+    ctl.addEventListener("input", onEditParam);
+  }
 
   const model: ModelPanelHandle = modelPanel({
     label: t("模型家族"),
@@ -476,6 +488,8 @@ export async function renderEdit(host: HTMLElement, ctx: PageContext): Promise<v
       steps.title = tf("默认 {0} 步", defSteps);
       if (!stepsTouched) steps.value = String(defSteps);
     }
+    // 程序侧写值不吃事件：壳上的步数自己回填（换家族落出厂档那一下）
+    paramChip.setValue(paramChipText());
     negativeRow.hidden = !fc.negative_cfg;
 
     modes = editModesFor(caps, fam);

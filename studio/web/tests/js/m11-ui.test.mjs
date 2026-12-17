@@ -540,7 +540,9 @@ ok("chip 壳上不铺名称档：壳上是关键值，名字进 title 与 aria-l
   for (const view of ["image", "video"]) {
     const src = srcOf(`../../src/views/${view}.ts`);
     assert.ok(src.includes("genParamChips({"), `${view} 页没用共用的参数胶囊（画布节点吃的是同一件）`);
-    for (const moved of ["chipPanel(", "modelPanel(", "paramRow(", "promptCustomSize(", "paramChip.setValue("]) {
+    // 模式 chip 是页本地的一枚（档表由 applyMode 按家族能力位派生，不进共用件）：
+    // chipPanel 不在禁单里；禁的是把共用面板那几件在页面里再铺一份
+    for (const moved of ["modelPanel(", "paramRow(", "promptCustomSize(", "paramChip.setValue("]) {
       assert.ok(!src.includes(moved), `${view} 页还在自己铺 ${moved}（共用件里那一份没人吃）`);
     }
   }

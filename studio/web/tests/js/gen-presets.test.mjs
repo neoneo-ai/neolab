@@ -57,10 +57,10 @@ function main() {
     assert.equal(d.stepsFromWindow, true);
     assert.equal(d.t2vaOnly, true);
   });
-  ok("定义层：Pi 要 adapter、清 vdn_stage、钉 pi_flow", () => {
+  ok("定义层：Pi 要 adapter、清 vdn_stage 与 LoRA、钉 pi_flow", () => {
     const d = defOf("pi");
     assert.deepEqual(d.roles, ["adapter"]);
-    assert.deepEqual(d.clears, ["vdn_stage"]);
+    assert.deepEqual(d.clears, ["vdn_stage", "lora"]);
     assert.equal(d.scheduler, "pi_flow");
     assert.equal(d.t2vaOnly, undefined);
   });
@@ -81,13 +81,13 @@ function main() {
   });
 
   /* ---------- 2. 可用性：manifest 声明 × 本机候选 ---------- */
-  ok("面板显隐：基线全摆；VDN 只摆 VDN 行（LoRA 块收——引擎拒 LoRA+VDN）；Pi / Tea / Pika 的 LoRA 块照旧", () => {
+  ok("面板显隐：基线全摆；VDN 只摆 VDN 行（LoRA 块收——引擎拒 LoRA+VDN）；Pi 收 LoRA 块（与蒸馏档互斥）；Tea / Pika 的 LoRA 块照旧", () => {
     assert.deepEqual(presetPanelShows(undefined), { adapter: true, vdn: true, plato: true, lora: true, chrome: true });
     assert.deepEqual(presetPanelShows(defOf("vdn")), { adapter: false, vdn: true, plato: false, lora: false, chrome: false });
     const p = presetPanelShows(defOf("pi"));
     assert.equal(p.adapter, true);
     assert.equal(p.vdn, false);
-    assert.equal(p.lora, true, "Pi 不碰 LoRA：块照旧摆（LoRA 不只有加速 LoRA）");
+    assert.equal(p.lora, false, "Pi 清 LoRA（pika 那颗不钉回来）：块收掉，不然留着就是引擎未验收的组合");
     assert.equal(p.chrome, false);
     const k = presetPanelShows(defOf("pika"));
     assert.equal(k.lora, true);

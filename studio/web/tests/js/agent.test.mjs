@@ -126,7 +126,7 @@ ok("绑定技能位：空 → 空串；命中 → 「绑定技能: 标题」；�
 
 ok("接线：agent 页带胶囊行（技能 / 模型 / 思考档）与绑定槽；单枚发起停止钮；会话行 hover 删除", () => {
   const view = srcOf("../../src/views/agent.ts");
-  assert.ok(view.includes("chipSelect"), "views/agent.ts 缺 chipSelect 胶囊接线");
+  assert.ok(view.includes("chipPanel"), "views/agent.ts 缺 chipPanel 胶囊接线（底栏浮层与生成页同一副）");
   assert.ok(view.includes('t("无技能")'), "views/agent.ts 缺「无技能」头一项");
   assert.ok(view.includes("llmModelOptions"), "views/agent.ts 缺模型胶囊接线");
   assert.ok(view.includes("LLM_REASONING_OPTIONS"), "views/agent.ts 缺思考档胶囊接线");

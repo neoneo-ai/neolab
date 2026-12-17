@@ -18,10 +18,10 @@ import {
   type AgentLogEntry, type AgentRun, type AgentSession, type AgentStep,
   type LlmModelRow, type MediaAsset, type SkillRow,
 } from "../engine";
-import { clear, el, errorBox, fitSelectWidth, toast } from "../ui";
+import { clear, el, errorBox, toast } from "../ui";
 import { shellInvoke, tauriCore } from "../lib/shell";
 import { icon, setIconLabel } from "../lib/icons";
-import { chipSelect } from "../composer";
+import { chipPanel } from "../composer";
 import { t, tf } from "../lib/i18n";
 import { mediaKindOf } from "../lib/media-kind";
 import { mdToHtml } from "../lib/md";
@@ -67,16 +67,58 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     attrs: { rows: "3", placeholder: t("给 agent 一个自然语言目标…（@ 提文件 · ↑↓ 翻历史）") },
   }) as HTMLTextAreaElement;
   /** kilo 式 composer 底栏：胶囊行（技能 / 模型 / 思考档）+ 右下角单枚发起 / 停止钮。
-   *  技能胶囊（运行级绑定）：与 chipSelect 同一胶囊形；数据源与技能页同一份；
+   *  技能胶囊（运行级绑定）：与生成页胶囊同一副浮层；数据源与技能页同一份；
    *  「无技能」= 不绑定。 */
-  const skillChip = chipSelect({ label: t("技能"), options: [{ value: "", label: t("无技能") }] });
-  const skillSel = skillChip.select;
+  /* 底栏三枚胶囊走 chipPanel 浮层（Kilo 式悬浮切换要整行都是浮层；原生 select 程序化开不了）。
+     清单异步到（技能 / 模型）：setItems 重铺，现值还在就留着；disabled 跟运行态走。 */
+  function agentListChip(label: string): {
+    el: HTMLElement;
+    setItems: (items: { value: string; label: string; disabled?: boolean }[]) => void;
+    getValue: () => string;
+    setValue: (v: string) => void;
+    setDisabled: (v: boolean) => void;
+  } {
+    let items: { value: string; label: string; disabled?: boolean }[] = [];
+    let cur = "";
+    const body = el("div", { class: "ns-chip-list-wrap" }, [el("div", { class: "ns-chip-list" })]);
+    const chip = chipPanel({ label, panelClass: "ns-chip-list-panel-auto", body, onPanelOpen: () => fill() });
+    function fill(): void {
+      const list = body.querySelector(".ns-chip-list") as HTMLElement;
+      list.replaceChildren(...items.map((it) => {
+        const row = el("button", {
+          class: `ns-chip-list-row${it.value === cur ? " is-on" : ""}`,
+          attrs: { type: "button", title: it.label },
+          text: it.label,
+        }) as HTMLButtonElement;
+        row.disabled = !!it.disabled;
+        row.addEventListener("click", () => { chip.close(); setValue(it.value); });
+        return row;
+      }));
+      chip.setValue(items.find((it) => it.value === cur)?.label ?? "");
+    }
+    function setValue(v: string): void {
+      cur = items.some((it) => it.value === v) ? v : "";
+      fill();
+    }
+    return {
+      el: chip.el,
+      setItems: (next) => { items = next; setValue(cur); },
+      getValue: () => cur,
+      setValue,
+      setDisabled: (v) => {
+        const btn = chip.el.querySelector(".ns-chip-btn") as HTMLButtonElement | null;
+        if (btn) btn.disabled = v;
+      },
+    };
+  }
+  const skillChip = agentListChip(t("技能"));
+  skillChip.setItems([{ value: "", label: t("无技能") }]);
   /** 模型胶囊（运行级覆盖）：列表从端点取；取不到只给「跟配置」与已配置那一发。 */
-  const modelChip = chipSelect({ label: t("模型"), options: [{ value: "", label: t("跟配置") }] });
-  const modelSel = modelChip.select;
+  const modelChip = agentListChip(t("模型"));
+  modelChip.setItems([{ value: "", label: t("跟配置") }]);
   /** 思考档胶囊（运行级推理强度）：与设置页同一份名单；空 = 不送这一位。 */
-  const reasoningChip = chipSelect({ label: t("思考"), options: LLM_REASONING_OPTIONS });
-  const reasoningSel = reasoningChip.select;
+  const reasoningChip = agentListChip(t("思考"));
+  reasoningChip.setItems(LLM_REASONING_OPTIONS.map((o) => ({ value: o.value, label: o.label })));
   /** 绑定槽胶囊：当前运行带绑定就显示「绑定技能: 标题」；未绑定收掉。 */
   const skillBound = el("span", { class: "ns-agent-chip ns-agent-skill-chip", attrs: { hidden: "" } });
   /** 单一转录流（kilo 式）：对话历史与运行步骤同一条流，历史不再另铺只读小盒。 */
@@ -289,9 +331,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   function setRunning(running: boolean): void {
     runActive = running;
     goalBox.disabled = running;
-    skillSel.disabled = running;
-    modelSel.disabled = running;
-    reasoningSel.disabled = running;
+    skillChip.setDisabled(running);
+    modelChip.setDisabled(running);
+    reasoningChip.setDisabled(running);
     setIconLabel(runBtn, running ? "stop" : "send", running ? t("停止") : t("发起"));
   }
 
@@ -318,37 +360,29 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       rows = (await studio.llmModels()).models;
     } catch { /* 端点列表取不到：只给已配置那一发 */ }
     renderModelOptions(cfgModel, rows);
-    reasoningSel.value = cfgReasoning;
-    fitSelectWidth(reasoningSel);
+    reasoningChip.setValue(cfgReasoning);
   }
 
   /** 技能胶囊重铺：头一项「无技能」（value 空 = 不绑定），其余走 skillOptions 同一份分组形
    *  （隐藏三类不进；分组标题锁住选不中）。 */
   function renderSkillOptions(): void {
-    const kept = skillSel.value;
-    const nodes = [el("option", { text: t("无技能"), attrs: { value: "" } })];
+    const items: { value: string; label: string; disabled?: boolean }[] = [{ value: "", label: t("无技能") }];
     for (const option of skillOptions(skillRows)) {
-      const node = el("option", { text: option.label, attrs: { value: option.value } }) as HTMLOptionElement;
-      if (option.disabled) node.disabled = true;
-      nodes.push(node);
+      items.push({ value: option.value, label: option.label, disabled: option.disabled });
     }
-    skillSel.replaceChildren(...nodes);
-    if (kept) skillSel.value = kept;
-    fitSelectWidth(skillSel);
+    skillChip.setItems(items);
   }
 
   /** 模型胶囊重铺：头一项「跟配置」（value 空 = 运行不带 model 位），其余走 llmModelOptions
    *  同一份文案（已加载排前）；缺省选中配置里那一发。 */
   function renderModelOptions(current: string, rows: LlmModelRow[]): void {
-    const kept = modelSel.value;
-    const nodes = [el("option", { text: t("跟配置"), attrs: { value: "" } })];
+    const items = [{ value: "", label: t("跟配置") }];
     for (const option of llmModelOptions(current, rows)) {
-      nodes.push(el("option", { text: option.label, attrs: { value: option.value } }));
+      items.push({ value: option.value, label: option.label });
     }
-    modelSel.replaceChildren(...nodes);
-    const pick = kept || current;
-    if (pick) modelSel.value = pick;
-    fitSelectWidth(modelSel);
+    modelChip.setItems(items);
+    const pick = modelChip.getValue() || current;
+    modelChip.setValue(pick);
   }
 
   /** 绑定技能胶囊：当前运行带绑定就显示「绑定技能: 标题」（池里认不出的 id 原样上屏）；
@@ -1002,8 +1036,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       stream.appendChild(errorBox("agent_goal_missing", t("goal 不能为空")));
       return;
     }
-    const skill = skillSel.value.trim();
-    const model = modelSel.value.trim();
+    const skill = skillChip.getValue().trim();
+    const model = modelChip.getValue().trim();
     clear(stream);
     clearLive();
     clearPendingTools();
@@ -1013,7 +1047,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         sessionId: currentSession?.id ?? "",
         skill,
         model,
-        reasoning: reasoningSel.value,
+        reasoning: reasoningChip.getValue(),
         mentions: mentionedIds.slice(),
       });
       mentionedIds.length = 0;

@@ -2020,7 +2020,8 @@ export const EN: Record<string, string> = {
 
   /* ---- 加速 adapter 适配（pi-H3 一类：角色格 + 配对预收；TAE / 放大器格已撤下面板） ---- */
   "加速 Adapter": "Acceleration adapter",
-  "VDN 档（8 步蒸馏补丁）": "VDN stage (8-step distill patch)",
+  "VDN 档": "VDN tier",
+  "VDN 档 = 8 步蒸馏补丁：stage 权重 + er_sde + beta + 8 步（与 adapter / LoRA 互斥）": "VDN tier = 8-step distillation patch: stage weights + er_sde + beta + 8 steps (mutually exclusive with adapter / LoRA)",
   "扩展（加速 Adapter）": "Extras (acceleration adapter)",
   "扩展（donor 投影）": "Extras (donor projection)",
   "扩展（可选档）": "Extras (optional)",
