@@ -66,6 +66,30 @@ def lora_entries(lora):
     return out
 
 
+def _apply_default_lora(req, spec):
+    """出厂档 LoRA 自动挂：请求不带 lora 时，照家族 `sampling.default_lora` 挂出厂配对。
+
+    API/CLI 与 UI 同口径 —— UI 照 default_lora 预填，引擎对不带 lora 的请求照同一格自动挂，
+    两条面不再各挂各的。三条同时成立才挂，缺一不挂（不静默替用户做主）：
+      1. `req.lora` 空 —— 无显式意图才代挂；显式给了就原样尊重，引擎不叠。
+      2. 家族声明了 `default_lora`（空串 = 没声明；turbo 档家族出厂即少步、无需配）。
+      3. 请求不在已加速的步数档上 —— `req.scheduler` 落在家族 `steps_by_scheduler` 表里 =
+         该调度自带步数契约（少步蒸馏档，如 adapter / VDN 一类）；蒸馏档自带步数与配对，
+         再叠出厂 LoRA 是口径外（用户口径：步数已加速则不能加）。
+    路径：`default_lora` 是模型根相对路径（含目录）→ `registry.MODEL_ROOT / dl` 绝对路径
+    （LoRA 注入按原样读文件，不做二次解析）。
+    """
+    if req.lora:
+        return
+    default_lora = str(getattr(spec.sampling, "default_lora", "") or "").strip()
+    if not default_lora:
+        return
+    if req.scheduler in spec.sampling.steps_by_scheduler:
+        return
+    from neolab.core import registry
+    req.lora = [{"path": str(registry.MODEL_ROOT / default_lora), "strength": 1.0}]
+
+
 def _from_dict(cls, d):
     """JSON -> 请求：未知字段显式失败（不静默丢字段），prompt 必填。"""
     known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
@@ -309,6 +333,7 @@ def validate(req, spec):
         for p in req.refs:
             if not str(p).strip():
                 raise EngineError("request_invalid", "reference image path is empty")
+    _apply_default_lora(req, spec)
     if req.lora and not spec.capabilities.lora:
         raise EngineError("capability_unsupported",
                           f"{spec.id} LoRA injection not certified")
@@ -433,6 +458,7 @@ def validate_video(req, spec):
                           f"{spec.id} continuation chain not certified (continue_from; capability = "
                           f"capabilities.continuation; record-store mechanism is family-neutral, tail geometry/"
                           f"pinning live on the family side)")
+    _apply_default_lora(req, spec)
     if req.lora and not spec.capabilities.lora:
         raise EngineError("capability_unsupported", f"{spec.id} LoRA injection not certified")
     if req.audio and not spec.capabilities.audio:

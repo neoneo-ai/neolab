@@ -744,13 +744,17 @@ def _scan_models(root, files, detect=True):
                         "adapter_variant": adapter_variant_val,
                         "quant": e["format_hint"],
                         "quant_form": quant_form, "size_gb": e["size_gb"]})
-    # vdn_stage 目录角色的候选 = vdn/ 直挂目录（目录名即候选，合法性由装载侧
-    # load_vdn_stage 仲裁；不做 rglob 递归找 stage——目录名即路径尾的口径与 resolve_model 一致）
+    # vdn_stage 目录角色的候选 = vdn/ 直挂目录（目录名即候选，不做 rglob 递归找 stage——
+    # 目录名即路径尾的口径与 resolve_model 一致）。**不是 stage 的目录不上清单**：官方发布
+    # 目录必带 model_spec.json（装载侧 load_vdn_stage 的第一件必需件）；误落 vdn/ 的权重
+    # bundle 一类不是 stage，上候选清单 = 把用户引向装载期显式拒（stage 目录不完整）。
     vdn_root = root / "vdn"
     if vdn_root.is_dir():
         for d in sorted(vdn_root.iterdir()):
             # 隐藏目录（.cache 一类下载缓存）不是 stage：目录角色候选只出直挂的发布目录
             if not d.is_dir() or d.name.startswith("."):
+                continue
+            if not (d / "model_spec.json").is_file():
                 continue
             total = 0
             for f in d.rglob("*"):

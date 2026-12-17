@@ -118,6 +118,11 @@ class SamplingSpec:
     # 出厂档不是一回事，写死在前端就是每个家族一张卡。`GenerateRequest.steps` 是**请求契约**的
     # 默认（不填步数时的值），UI 的出厂档是**这一族的实测值**，两份口径不混用。
     default_steps: int = 0
+    # 出厂档默认/推荐 LoRA（模型根相对路径，如 "loras/MMH3/pika_xxx.safetensors"；空串 =
+    # 家族没声明）。随 manifest 透出，UI 照它预填默认配方；引擎不自动挂 —— `req.lora` 保持
+    # 请求级（不静默替用户加权重）。用途 = 出厂少步档配 LoRA 的家族（H3 8 步 = pika fl2va）；
+    # turbo/蒸馏档家族（krea2/z_image）出厂即少步、无需配 = 空串。
+    default_lora: str = ""
     # 按 scheduler 分表的 sigma 口径（家族声明）：核心按 `req.scheduler` 取表，取不到落
     # 回 `sigmas`。用途 = 少步蒸馏格（pi-Flow 均匀 raw 格）与出厂格（simple 1000 步表）
     # 共存于一族：kernel 不变（euler），变的只是表形。scheduler 名是通用词表（家族自报），
@@ -436,11 +441,12 @@ class FamilySpec:
                 "roles": [{"role": r.role, "required": r.required, "default": r.default,
                            "quant_ok": list(r.quant_ok)} for r in self.roles],
                 "latent": {k: getattr(self.latent, k) for k in self.latent.__dataclass_fields__},
-                "sampling": {"shift": self.sampling.shift, "kernels": list(self.sampling.kernels),
-                             "schedulers": list(self.sampling.schedulers),
-                             "steps_by_scheduler": dict(self.sampling.steps_by_scheduler),
-                             "cfg_min": self.sampling.cfg_min, "cfg_max": self.sampling.cfg_max,
-                             "default_steps": self.sampling.default_steps},
+                 "sampling": {"shift": self.sampling.shift, "kernels": list(self.sampling.kernels),
+                              "schedulers": list(self.sampling.schedulers),
+                              "steps_by_scheduler": dict(self.sampling.steps_by_scheduler),
+                              "cfg_min": self.sampling.cfg_min, "cfg_max": self.sampling.cfg_max,
+                              "default_steps": self.sampling.default_steps,
+                              "default_lora": self.sampling.default_lora},
                 "video_sampling": dict(self.video_sampling),
                 "capabilities": self.capabilities.to_dict(),
                 "quant_formats": list(self.quant_formats),

@@ -27,7 +27,7 @@ const SEED_KEYS = [
   "family", "models", "loras", "width", "height", "steps", "cfg", "seed", "shift",
   "sampler", "scheduler", "attn", "quant", "negative",
   "fps", "frames", "duration", "tae", "upscale", "audio", "keyframe_noise", "plato_key",
-  "step_cache", "step_cache_threshold", "provider",
+  "step_cache", "step_cache_threshold", "provider", "preset",
 ] as const;
 
 export interface GenStore {
@@ -70,7 +70,7 @@ export function sanitizeGenSeed(raw: unknown): GenParamSeed {
   for (const key of SEED_KEYS) {
     const v = src[key];
     if (v === undefined || v === null) continue;
-    if (key === "family" || key === "sampler" || key === "scheduler" || key === "attn" || key === "quant" || key === "step_cache" || key === "provider") {
+    if (key === "family" || key === "sampler" || key === "scheduler" || key === "attn" || key === "quant" || key === "step_cache" || key === "provider" || key === "preset") {
       const s = String(v);
       if (s) (out as Record<string, unknown>)[key] = s;
       continue;

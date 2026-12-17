@@ -92,11 +92,14 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
     // 面板里任何一格动了就进档（攒一档再落盘，见 lib/gen-memory 的 coalesce）
     onChanged: () => { if (built) rememberGenMemory("image", built.values()); },
+    // 记忆 / 预设带着加速预设而清单那时没到手（候选判不出）：到手补钉一发
+    onLoaded: () => { queueMicrotask(() => { if (memorySeed?.preset) built.applyPreset(memorySeed.preset, true); }); },
   });
   chips = built;
   const model = chips.model;
   const { width, height, steps, cfg, seed } = chips.controls;
 
+  // 加速预设胶囊不出图页不铺：出图家族没有 adapter / vdn_stage 这些加速角色（词表判不出可用档）
   page.chips.append(chips.chips.model, chips.chips.size, chips.chips.param);
 
   if (preset && !presetSeed) {

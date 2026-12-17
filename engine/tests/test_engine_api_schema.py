@@ -205,6 +205,12 @@ def test_manifest_is_the_capability_matrix():
     # 写死在前端就是每个家族一张卡（Krea2 Turbo 实测 8 步，M5 b12 / M6 冒烟同一口径）
     assert m["families"]["krea2"]["sampling"]["default_steps"] == 8
     assert m["families"]["qwen21"]["sampling"]["default_steps"] == 25
+    # MiniMaxH3 出厂 8 步 = 少步档（2026-12-17）：出厂配对 LoRA = pika fl2va（default_lora 随
+    # manifest 透出，UI 预填；引擎对不带 lora 的请求也照它自动挂，见 schema._apply_default_lora）。
+    # 常规权重无 LoRA 8 步欠步是质量问题、不硬拒。
+    assert m["families"]["minimax_h3"]["sampling"]["default_steps"] == 8
+    assert m["families"]["minimax_h3"]["sampling"]["default_lora"] == \
+        "loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors"
     assert all(spec["sampling"]["default_steps"] >= 1 for spec in m["families"].values())
     # 视频契约（M7）：媒体位、作业类型、参考面上限、视频请求字段都在 manifest 里
     assert m["media"] == {"krea2": "image", "minimax_h3": "video", "moss": "image",

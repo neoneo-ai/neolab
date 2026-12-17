@@ -160,7 +160,7 @@ neolab job <job_id>
 | `negative`         | string  | `""`     | 需要家族 `negative_cfg=True`                      |
 | `width` / `height` | int     | 1024/576 | 需满足家族 latent 对齐（否则 `size_not_aligned`） |
 | `seed`             | int     | 0        |                                                   |
-| `steps`            | int     | 25       | 1..150；UI 的出厂档看家族 `sampling.default_steps`（krea2 8 / qwen21 25 / minimax_h3 20） |
+| `steps`            | int     | 25       | 1..150；UI 的出厂档看家族 `sampling.default_steps`（krea2 8 / qwen21 25 / minimax_h3 8） |
 | `cfg`              | float   | 1.0      | 家族 `cfg_min..cfg_max` 内                        |
 | `sampler`          | string  | `"euler"`| 必须在家族 `sampling.kernels` 内                  |
 | `scheduler`        | string  | `"simple"`| 必须在家族 `sampling.schedulers` 内               |
@@ -1057,10 +1057,23 @@ header 形状不吃文件名）、VAE `flux2-vae_small`（模板的 Flux2 小号
 
 **`sampling.default_steps` 是家族声明的出厂步数**（`SamplingSpec.default_steps`，随 manifest 的
 `families[].sampling` 透出）：少步蒸馏档与常规家族的出厂档不是一回事 —— Krea2 Turbo 实测 8 步出片
-（`scripts/m5_b12.py` 与 `m6_engine_smoke --family=krea2 --steps=8` 同一口径），Qwen21 走 25 步，
-出片家族 20 步（8 步只对 turbo 权重或加 LoRA 成立）。前端照这一格铺「步数」的出厂值，写死在前端就是每个家族一张卡。请求契约的
+（`scripts/m5_b12.py` 与 `m6_engine_smoke --family=krea2 --steps=8` 同一口径），Qwen21 走 25 步。
+前端照这一格铺「步数」的出厂值，写死在前端就是每个家族一张卡。请求契约的
 `steps=25` 是**不填步数时**的默认，与这一格是两份口径：前者管请求，后者管 UI 开局给什么。
 0 = 家族没声明（前端落请求契约的默认，不猜）。
+
+**`sampling.default_lora` 是出厂档默认/推荐 LoRA**（模型根相对路径，随 manifest 的
+`families[].sampling` 透出；空串 = 家族没声明）。UI 照它预填默认配方；**引擎侧也照它自动挂** ——
+不带 `lora` 的请求由引擎按 `default_lora` 自动挂上出厂配对（按模型根解析成绝对路径），API/CLI 与
+UI 同一口径。三条同时成立才挂，缺一不挂（不静默替用户做主）：① `req.lora` 空 —— 显式给了就
+原样尊重，引擎不叠；② 家族声明了 `default_lora`；③ 请求不在已加速的步数档上 ——
+`req.scheduler` 落在家族 `steps_by_scheduler` 表里 = 该调度自带步数契约（少步蒸馏档，H3 的
+pi_flow adapter {2,4} / beta VDN {8}），蒸馏档自带步数与配对，再叠出厂 LoRA 是口径外。
+MiniMaxH3 出厂 8 步 = 少步档，出厂配对 = `loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors`
+（fl2va，配本族默认 dit fl2va pruned；spike 实证 8 步 + pika ≈ 20 步质量，见
+`reports/h3/two-pass-ab.md`）。常规权重不带 LoRA 跑 8 步会欠步（画面与提示词对不上）——
+**无硬性执法**，欠步是质量问题（用户自选），UI 照 `default_lora` 预填 pika。krea2/z_image 是
+turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 
 ### 装载瞬态（`stages` 里的数怎么读）
 

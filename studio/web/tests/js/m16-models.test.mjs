@@ -360,7 +360,7 @@ ok("出厂步数吃家族声明的 sampling.default_steps：共用件跟着走�
   const chips = /export function genParamChips\([\s\S]*\n\}\n/.exec(srcOf("../../src/composer.ts").replace(/\r\n/g, "\n"))?.[0] ?? "";
   assert.ok(chips.includes("Number(s.default_steps ?? 0)"), "出厂步数 = manifest 里家族的声明，不在页面写死");
   assert.ok(chips.includes("stepsTouched"), "共用件要保住用户手改过的步数（换家族不顶用户的值）");
-  assert.ok(chips.includes('steps.title = tf("家族默认 {0} 步", defSteps)'), "共用件的格子要说清这一家的出厂档");
+  assert.ok(chips.includes('steps.title = tf("默认 {0} 步", defSteps)'), "共用件的格子要说清这一家的出厂档");
   // 编辑页那一套面板不铺共用 chip 行，家族档自己跟（同一判法）
   const edit = srcOf("../../src/views/edit.ts");
   assert.ok(edit.includes("Number(s.default_steps ?? 0)") && edit.includes("stepsTouched"),
@@ -368,6 +368,20 @@ ok("出厂步数吃家族声明的 sampling.default_steps：共用件跟着走�
   // 写死一份 25 步就是给少步蒸馏档（Krea2 Turbo 8 步）铺一个内核不会好好跑的默认
   const image = srcOf("../../src/views/image.ts");
   assert.ok(!/steps\.value = "25"/.test(image), "页面里不再写死 25 步");
+});
+
+ok("出厂默认 LoRA 预填吃家族声明的 sampling.default_lora：换家族/清单到手预填，用户动过或种子带着 LoRA 的不顶", () => {
+  const src = srcOf("../../src/composer.ts").replace(/\r\n/g, "\n");
+  assert.ok(src.includes("function syncDefaultLora"), "预填逻辑住在模型面板（LoRA 重铺的同步点）");
+  assert.ok(src.includes('String(s.default_lora ?? "")'), "默认 LoRA = manifest 里家族的声明，不在页面写死");
+  assert.ok(src.includes("loraTouched"), "用户手改/手删 LoRA 就不预填（尊重用户意图）");
+  // 种子只在带着 LoRA 时才钉 loraTouched：没带 LoRA 的存稿（gen-memory 上一发 / 画布节点没钉 LoRA）
+  // 不顶掉出厂默认预填 —— 与引擎侧自动挂同一口径（请求无 lora 引擎照 default_lora 挂）。
+  assert.ok(src.includes(".loras?.length"), "种子带 LoRA 才钉 loraTouched；没带 LoRA 的存稿照预填");
+  assert.ok(src.includes("syncDefaultLora();"), "重铺 LoRA 行（fillLoraRows）时同步出厂默认预填");
+  assert.ok(src.includes('.endsWith("/" + want)'), "相对默认路径按后缀匹配绝对候选（default_lora 模型根相对、候选绝对）");
+  // H3 出厂 8 步配 pika fl2va：引擎侧 default_lora 已落 manifest 且对无 lora 请求自动挂
+  // （engine/tests/test_engine_api_schema.py + test_default_lora_autofill.py 执法），UI 预填与之同口径。
 });
 
 /* ---------- 6. LoRA 家族过滤（引擎 header 键签名那一发） ---------- */
@@ -537,9 +551,7 @@ ok("模型面板：「自动」那栏要点名出厂那一发，候选里给它�
   const composer = srcOf("../../src/composer.ts");
   assert.ok(composer.includes("autoLabel("), "「自动」那栏走 autoLabel（吃 manifest 的 RoleSpec.default，不在前端写死文件名）");
   assert.ok(composer.includes('find((r) => r.role === role)?.default'), "出厂那一发读 manifest，不嗅文件名");
-  assert.ok(composer.includes('t("家族默认")'), "候选列表里出厂那一发要认得出来（核对「自动」吃的就是它）");
-  assert.ok(composer.includes('tf("「自动」= 家族出厂权重（{0}）；只发你改过的那几格，其余由内核决定", ditModel)'),
-    "底部提示写明主模型默认文件名，换家族跟着改");
+  assert.ok(composer.includes('t("默认")'), "候选列表里出厂那一发要认得出来（核对「自动」吃的就是它）");
 });
 
 ok("模型面板：「显示全部模型」整条撤掉（家族候选对别家恒空，开关纯干扰）", () => {

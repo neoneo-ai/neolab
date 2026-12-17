@@ -779,6 +779,10 @@ ok("内核自定义：六行角色下拉不铺成一堵墙 —— VAE 两格并�
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.ok(/\.ns-model-pair \{[^}]*grid-template-columns: 1fr 1fr/.test(plain), "VAE 那一行不是两格");
   assert.ok(/\.ns-model-adv\[hidden\] \{[^}]*display: none/.test(plain), "扩展区 hidden 没真收起来");
+  // 作者层 display 盖得过 UA 层 [hidden]：预设显隐走的 hidden 属性在这三类上要有显式规则
+  assert.ok(/\.ns-model-row\[hidden\][^,{]*,/.test(plain), "角色行 hidden 没真收起来（display 盖过 [hidden]）");
+  assert.ok(/\.ns-lora-block\[hidden\]/.test(plain), "LoRA 块 hidden 没真收起来");
+  assert.ok(/\.ns-model-adv-toggle\[hidden\]/.test(plain), "扩展入口 hidden 没真收起来");
 });
 
 ok("时长档只列秒数：帧数按家族网格算出来，档位就是 5 / 8 / 10 / 12 / 15 秒", () => {

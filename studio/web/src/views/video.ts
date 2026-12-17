@@ -16,6 +16,7 @@ import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
 import { takeVideoReverseHandoff } from "../lib/reverse-view";
 import { setCanvasHandoff } from "../lib/canvas-handoff";
 import { presetSeedFits, readPreset } from "../lib/home-preset";
+import { GEN_PRESETS } from "../lib/gen-presets";
 import { flushGenMemory, readGenMemory, rememberGenMemory } from "../lib/gen-memory";
 import { takeGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { planMaterialRestore, type MaterialItem } from "../lib/reuse-materials";
@@ -173,12 +174,16 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
      （「引擎提供方」一格），chip 壳上带非缺省后缀；外部家不可用 = 弹窗内提示 + 状态行明说，
      生成时后端按显式失败码拒（provider_unavailable / provider_busy），界面不装成功。 */
   let providersState: { id: string; available: boolean; mode: string }[] = [];
-  const providerNote = el("p", { class: "ns-panel-hint", text: t("读取中…") });
+  const providerNote = el("p", { class: "ns-panel-hint", text: "", attrs: { hidden: "" } });
+  /* 提示只在「选了不可用那家」之后才摆（没选它就说不可用是噪音）：选中值与探测态
+     两头都重 paint 一次 */
   const paintProviderNote = (): void => {
-    const bad = providersState.filter((p) => !p.available && p.id !== "neolab");
-    providerNote.textContent = bad.length
-      ? tf("{0} 当前不可用：{1}", bad.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细"))
-      : t("三家探测正常");
+    const sel = built?.model.provider() ?? "neolab";
+    const hit = providersState.find((p) => p.id === sel);
+    providerNote.textContent = hit && !hit.available
+      ? tf("「{0}」当前不可用：{1}", sel, t("看设置「外部提供方」一栏的探测明细"))
+      : "";
+    providerNote.hidden = providerNote.textContent === "";
   };
   const chips = genParamChips({
     kind: "video",
@@ -188,7 +193,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
     provider: {
       options: [
-        { value: "neolab", label: t("neolab（缺省）") },
+        { value: "neolab", label: t("neolab · 默认引擎") },
         { value: "tela", label: "tela" },
         { value: "comfyui", label: "ComfyUI" },
       ],
@@ -199,6 +204,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         if (hit && !hit.available) {
           page.setStatus(tf("「{0}」当前不可用：{1}", sel, t("看设置「外部提供方」一栏的探测明细")));
         }
+        paintProviderNote();
       },
     },
     // 面板里任何一格动了就进档（攒一档再落盘）；adapter 进出还要重铺模式档
@@ -223,7 +229,29 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     /* 共用件在家族落定那一下会回灌一次（构造末尾就铺家族出厂档）。那一会儿这一发的工厂还没建完
        —— chips / modeChip 都还没落位，直接铺就是摸未初始化的位。挪到微任务里，工厂建完再铺。 */
     onFamily: (host) => { queueMicrotask(() => applyMode(host)); },
-    onLoaded: () => { queueMicrotask(() => applyMode(chips)); },
+    onLoaded: () => {
+      queueMicrotask(() => {
+        // 记忆 / 预设带着加速预设而清单那时没到手（候选判不出）：到手补钉一发
+        if (memorySeed?.preset) chips.applyPreset(memorySeed.preset, true);
+        applyMode(chips);
+      });
+    },
+    /* 加速预设落定：t2va 风格那一套（VDN）的验收面只覆盖文生视频 —— 锚点 / 参考是
+       引擎显式拒的（vdn_pairing_violation），模式切回文生视频并把没进验收面的素材清掉。 */
+    onPreset: (id) => {
+      const def = GEN_PRESETS.find((x) => x.id === id);
+      if (!def?.t2vaOnly) return;
+      if (modeChip.select.value === "t2va") return;
+      if (!Array.from(modeChip.select.options).some((op) => op.value === "t2va")) return;
+      modeChip.select.value = "t2va";
+      firstSlot.clear();
+      lastSlot.clear();
+      refImages.clear();
+      refVideos.clear();
+      refAudios.clear();
+      applyMode();
+      toast(t("VDN 加速只走文生视频：锚点与参考素材已清掉"));
+    },
   });
   built = chips;
   const model = chips.model;
@@ -242,18 +270,16 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   void engine.providers().then((res) => {
     providersState = res.providers.map((p) => ({ id: p.id, available: p.available, mode: p.mode }));
     paintProviderNote();
-    const unavailable = providersState.filter((p) => !p.available && p.id !== "neolab");
-    if (unavailable.length) {
-      page.setStatus(tf("{0} 当前不可用：{1}",
-        unavailable.map((p) => p.id).join(" / "), t("看设置「外部提供方」一栏的探测明细")));
-    }
   }).catch(() => {
-    providerNote.textContent = t("探测失败：生成时后端按显式失败码拒");
-    /* 探测失败不拦页面 */
+    /* 探测失败不拦页面；选了外部家才说破（neolab 缺省照旧能跑） */
+    if (built?.model.provider() !== "neolab") {
+      providerNote.textContent = t("探测失败：生成时后端按显式失败码拒");
+      providerNote.hidden = false;
+    }
   });
 
   page.chips.append(
-    chips.chips.model, modeChip.el, chips.chips.size,
+    chips.chips.model, chips.chips.preset, modeChip.el, chips.chips.size,
     ...[chips.chips.duration, chips.chips.param].filter((c): c is HTMLElement => c !== null),
   );
 
@@ -271,6 +297,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     applyStoredValues({ chips, seed: memorySeed });
     toast(tf("已接上次的出片参数 · {0}", seedSummary(memorySeed) || chips.family()));
   }
+  // provider 可能由预设 / 记忆钉回：提示位按现值重 paint 一次（探测态到手时再 paint 一次）
+  paintProviderNote();
   // 素材库灯箱那发「复用参数」：显式意图压过记忆种子 —— 坐标进槽、跳页，这里自己拉出处填
   const reuseHandoff = takeGenReuseHandoff("video");
   if (reuseHandoff) {

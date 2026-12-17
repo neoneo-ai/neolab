@@ -473,7 +473,7 @@ export async function renderEdit(host: HTMLElement, ctx: PageContext): Promise<v
        钉到谁就落谁的出厂档。用户手改过就不顶。 */
     const defSteps = Number(s.default_steps ?? 0);
     if (defSteps >= 1) {
-      steps.title = tf("家族默认 {0} 步", defSteps);
+      steps.title = tf("默认 {0} 步", defSteps);
       if (!stepsTouched) steps.value = String(defSteps);
     }
     negativeRow.hidden = !fc.negative_cfg;

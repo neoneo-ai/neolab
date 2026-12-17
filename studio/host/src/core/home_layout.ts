@@ -53,10 +53,10 @@ const GEN_ROLE_MAX = 32
 const GEN_PATH_MAX = 300
 // 参数键白名单与前端 `GenParamSeed`（web/src/lib/gen-params.ts）逐字一致：
 // 多收一键就是往请求体里塞一颗内核不认的键。范围照引擎契约给。
-const GEN_TEXT_KEYS = ['family', 'sampler', 'scheduler', 'attn', 'quant', 'negative', 'plato_key', 'step_cache']
+const GEN_TEXT_KEYS = ['family', 'sampler', 'scheduler', 'attn', 'quant', 'negative', 'plato_key', 'step_cache', 'preset']
 const GEN_TEXT_MAX: Record<string, number> = {
   negative: 800, family: 64, sampler: 32, scheduler: 32, attn: 16,
-  quant: 16, plato_key: GEN_PATH_MAX, step_cache: 8,
+  quant: 16, plato_key: GEN_PATH_MAX, step_cache: 8, preset: 16,
 }
 const GEN_NUM_KEYS: Record<string, [number, number, number]> = {
   width: [64, 2048, 0], height: [64, 2048, 0],

@@ -177,6 +177,8 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     return [el("div", { class: "ns-canvas-gen-ctl" }, [
       el("div", { class: "ns-canvas-gen-skill" }, [kept.chips.chips.model]),
       el("div", { class: "ns-canvas-gen-params" }, [
+        // 加速预设只出片链铺（出图家族没有这些加速角色，胶囊铺了也永远只剩默认档）
+        ...(kind === "video" ? [kept.chips.chips.preset] : []),
         kept.chips.chips.size,
         ...(kept.chips.chips.duration ? [kept.chips.chips.duration] : []),
         kept.chips.chips.param,
@@ -257,7 +259,7 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         ...(kind === "video" ? {
           provider: {
             options: [
-              { value: "neolab", label: t("neolab（缺省）") },
+              { value: "neolab", label: t("neolab · 默认引擎") },
               { value: "tela", label: "tela" },
               { value: "comfyui", label: "ComfyUI" },
             ],
@@ -277,6 +279,8 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         } : {}),
         // 改一格参数 = 写回节点 + 整层重画（签名没变，接回的是同一块控件与同一副面板）
         onChanged: () => { writeParams(node); ctx.renderNodes(); },
+        // 节点存着加速预设而清单那时没到手（候选判不出）：到手补钉一发（钉上就随 writeParams 落盘）
+        onLoaded: () => { queueMicrotask(() => { if (saved?.preset) made.chips.applyPreset(saved.preset, true); }); },
       }),
     };
     // 家族出厂档在构造末尾按家族重铺过 shift / 采样核 / 调度器 / DiT 档 / fps：

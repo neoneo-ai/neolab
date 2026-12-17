@@ -3,6 +3,52 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-17 · 生成参数加「加速预设」（一键设置，VDN / Pi / TeaCache）
+
+- **背景**：出图 / 出片页与画布生成节点的加速档（VDN stage、pi-Flow adapter、TeaCache）
+  此前要在模型面板与参数面板里逐格点；用户要求照 Strata 的模型预设加几套一键预设。
+- **做了什么**：
+  - 新件 `web/src/lib/gen-presets.ts`：预设词表（VDN 加速 / Pi 加速 / TeaCache 加速）+
+    可用性判定（manifest 角色 / kernels / schedulers / steps_by_scheduler / step_cache_modes
+    × 本机清单候选，清单没到手禁用说「扫描中」）+ 角色候选解析（adapter 过引擎签名闸、
+    vdn_stage 目录行直取）+ 步数窗口（窗口内取最大一档）。家族中立：不写家族名与文件名。
+  - `composer.ts`：「加速预设」住胶囊行（只出片链铺：出片页 + 画布视频生成节点，不打开
+    模型面板就换得到；出图家族没有这些加速角色，出图页 / 画布出图节点不铺；默认 /
+    四套预设 VDN / Pi / Pika 出厂配对（默认 LoRA + 出厂步数 + euler）/ TeaCache，
+    不可用的禁用并在悬浮里说破原因）；模型面板只留家族 + 预设拥有的行。
+    `applyPreset` 一键钉好：互斥角色先清（VDN 清 adapter + 全部 LoRA 并标记手接，防出厂
+    默认 LoRA 预填回填）、角色候选钉回、采样核 / 调度器 / 步数 / shift 落预设档（shift 回
+    家族出厂 —— 蒸馏轨迹只在这张格上校准）；ref2va DiT + t2va-only 预设落回自动。
+    `syncAdapterPairing` 的配对收窄改为「加速角色在场」（adapter 或 vdn_stage）才摆
+    steps_by_scheduler 词表（beta 归 vdn）。
+  - 面板简化（2026-12-17 用户口径「选对应方案的时候，才出现对应的选项，其他都不显示」
+    —— 比如选了 VDN，adapter 摆出来也是引擎显式拒的组合）：预设拥有哪几行只摆哪几行
+    （词表 `lib/gen-presets.presetPanelShows`：VDN 只摆 VDN 档、Pi 只摆加速 Adapter、
+    Pika 只摆 LoRA 块、TeaCache 模型面板不摆扩展行），其余整块不显示；**LoRA 块只有
+    VDN 收**（LoRA 不只有加速 LoRA，Pi / Tea / Pika 照旧可加）；**加速扩展（扩展档整块，
+    含 donor 投影）不加速时干脆不显示**（2026-12-17 用户口径「否则干扰」，摆着是干扰）；
+    文本编码器 + VAE 收进「更多参数」默认收起档（2026-12-17 用户口径「简单点」）。落回默认档照旧全摆。
+    TeaCache 预设钉 tea 档、换别的预设取消回 off；**缓存阈值不给用户选**（UI 撤掉阈值格、
+    请求不发 step_cache_threshold，引擎先落家族 step_cache_default_threshold）。
+    新判据并进 `gen-presets.test.mjs`。
+  - `modelPanel` 加 `setRole`（程序侧钉角色格，候选认不出补「已存」一格）与 `clearLoras`。
+  - 选择随 `GenParamSeed.preset` 落盘（gen-memory / 画布节点 metadata / 首页预设卡同一条
+    白名单；host `home_layout.ts` GEN_TEXT_KEYS 同步 +1）；清单晚到时页面 `onLoaded` 补钉。
+  - 出片页 `onPreset`：t2va-only 预设（VDN）切回文生视频并清锚点 / 参考素材
+    （引擎 `vdn_pairing_violation` 显式拒，不发引擎要拒的组合）。
+  - 引擎侧（`core/registry.py`）：`vdn/` 直挂目录带 `model_spec.json`（装载侧第一件必需件）
+    才上 `vdn_stage` 候选清单 —— 误落的权重 bundle（真机 `edge-int8-convrot` 21GB）不是
+    stage，上清单 = 把用户引向装载期显式拒；新判据 `test_registry_list_models_memo.py::
+    test_list_models_vdn_dirs_gated_on_model_spec`（真机清单复核 = 只剩 6.16GB 的
+    `stage-dmd-step-250`）。常驻服务要重启才吃到新清单（进程内 memo）。
+- **判据结果**：web `tsc --noEmit` 零错；`npm run test:js` 全绿（新 `gen-presets.test.mjs`
+  18 项判据；host `vitest` 495/496
+  （唯一 FAIL = `llm_window.test.ts` elastic deferred，与本改动无关的存量失败）、
+  `home_layout.test.ts` 8/8、host `tsc --noEmit` 零错。
+- **产物文件**：`web/src/lib/gen-presets.ts`、`web/tests/js/gen-presets.test.mjs`。
+- **下一步**：预设只此四套；家族加了新加速档（如 DWD 精修）时在 `GEN_PRESETS` 补一条即可。
+
+---
 ## 2026-12-17 · 技能融入 agent（Kilo 式渐进披露）+ 运行级绑定技能
 
 - **背景**：`studio/skills` 的 15 条预设此前只走 UI 链（`/studio/llm/stream` 带 `skill`

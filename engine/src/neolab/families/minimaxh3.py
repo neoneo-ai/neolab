@@ -2040,10 +2040,17 @@ MINIMAXH3 = register(FamilySpec(
                            # 步数格与调度器选项
                            steps_by_scheduler={"pi_flow": list(PI_FLOW_STEPS),
                                                "beta": list(VDN_STEPS)},
-                           cfg_min=1.0, cfg_max=1.0,
-                           # 出厂 20 步：H3 不是少步蒸馏档，8 步只对 turbo 权重或加 LoRA 成立；
-                           # 常规权重的出片口径 = 20 步（krea2 是 turbo，仍 8 步）
-                           default_steps=20),
+                            cfg_min=1.0, cfg_max=1.0,
+                             # 出厂 8 步 = 少步档（2026-12-17 用户决策）：常规权重 8 步欠步（画面
+                             # 与提示词对不上，schema 出厂档口径），须配 LoRA —— 出厂配对 = pika
+                             # fl2va（spike 实证 8 步 + pika ≈ 20 步质量，且配本族默认 dit fl2va
+                             # pruned）。引擎请求契约默认仍 20 步（schema.py:144）；这一格只管 UI
+                             # 出厂档。**无硬性执法**：steps≤8 无 LoRA 不拒（欠步是质量问题、用户
+                             # 自选），UI 照 default_lora 预填 pika；引擎对不带 lora 的请求也照这一格
+                             # 自动挂（schema._apply_default_lora；加速档 pi_flow/beta 不挂）。
+                             # krea2/z_image 是 turbo 档，无 LoRA 仍 8 步，default_lora 空串。
+                            default_steps=8,
+                            default_lora="loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors"),
     video_sampling={"shift_video": 12.0, "shift_audio": 3.0, "fps": 24,
                     # 帧网格 = 出厂视频 VAE 的 encode/decode 几何（`clip_length=17`, `tokens_chunk_size=5`,
                     # `token_drop=3`）：17n+5 像素帧 <-> 5n+2 latent 帧。n=0（latent 2）在 `_decode`

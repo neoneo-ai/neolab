@@ -161,6 +161,9 @@ export interface GenParamSeed {
   /** 引擎提供方选择（neolab / tela / comfyui）：随 gen-memory / 节点存档落盘，重开不重选；
    *  空 = 缺省 neolab。只有铺了 provider 档的面板才落这一格（出图页不占档）。 */
   provider?: string;
+  /** 加速预设（一键设置）：空 / 缺省 = 默认档（不挂加速权重，基座直跑）；
+   *  词表住 lib/gen-presets.ts（可用性由 manifest 角色 / steps_by_scheduler 判），这一格只存 id。 */
+  preset?: string;
 }
 
 /** 首页自建卡里的一枚**参数预设**（版式 data/configs/home_layout.json 的 `custom[].preset`，

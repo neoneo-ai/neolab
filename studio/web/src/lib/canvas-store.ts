@@ -429,11 +429,9 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
   if (loras && loras.length) out.loras = loras;
   // 注意力档出图出片都认（VideoRequest 也有 attn 键）：没存过落契约默认 flex
   out.attn = str("attn", "flex");
-  // TeaCache 步间缓存（出图出片请求都带）：档没存过落 off；阈值 0 = 家族默认档，不占格
+  // TeaCache 步间缓存（出图出片请求都带）：档没存过落 off；阈值不发（引擎先落家族默认档）
   const sc = str("step_cache", "");
   if (sc) out.step_cache = sc;
-  const sct = num("step_cache_threshold", 0);
-  if (sct) out.step_cache_threshold = sct;
   if (video) {
     const fv = pos("fps");
     if (fv) out.fps = fv;

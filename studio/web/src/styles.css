@@ -1923,6 +1923,51 @@ body.shell-native #win-controls {
   text-overflow: ellipsis;
 }
 
+/* 单家族不摆下拉：顶行摆一行名字（值照旧走隐藏的那枚 select） */
+.ns-model-static {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ns-fg);
+}
+
+/* 引擎提供方住顶行右端：固定窄宽（不跟家族下拉抢宽度） */
+.ns-model-row > select.ns-provider {
+  flex: none;
+  width: 148px;
+}
+
+/* 模型面板里的下拉弱化：填充与边框撤到透明（悬浮 / 聚焦才浮出一档）——
+   面板里的下拉是「现值」不是输入框，填充抢的是值本身的注意力 */
+.ns-model-panel .ns-model-row > select,
+.ns-model-panel .ns-lora-row > select {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ns-model-panel .ns-model-row > select:hover,
+.ns-model-panel .ns-model-row > select:focus,
+.ns-model-panel .ns-lora-row > select:hover,
+.ns-model-panel .ns-lora-row > select:focus {
+  background: var(--ns-field);
+  border-color: var(--ns-field-bd);
+}
+
+/* 参数面板同一档弱化：输入框 / 下拉填充与边框撤到透明，悬浮 / 聚焦才浮出一档 */
+.ns-param-panel .input,
+.ns-param-panel .textarea {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ns-param-panel .input:hover,
+.ns-param-panel .input:focus,
+.ns-param-panel .textarea:hover,
+.ns-param-panel .textarea:focus {
+  background: var(--ns-field);
+  border-color: var(--ns-field-bd);
+}
+
 .ns-model-hint {
   flex: none;
   max-width: 92px;
@@ -1980,10 +2025,31 @@ body.shell-native #win-controls {
   display: none;
 }
 
+/* 作者层的 display 规则盖得过 UA 层的 [hidden]：预设显隐（setRowHidden / setLoraHidden /
+   setAdvVisibility）走的 hidden 属性在这里补回 display:none —— 不补 = 行照样摆着 */
+.ns-model-row[hidden],
+.ns-lora-block[hidden],
+.ns-model-adv-toggle[hidden] {
+  display: none;
+}
+
 .ns-lora-block {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* 标题行 = LoRA 入口行：标题 + 一枚「+」并排（添加钮不再单占一行） */
+.ns-lora-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ns-lora-head .ns-lora-add {
+  align-self: auto;
+  height: 20px;
+  padding: 0 8px;
 }
 
 .ns-lora-block[hidden] {
@@ -2016,6 +2082,17 @@ body.shell-native #win-controls {
   border-color: var(--ns-orange);
 }
 
+/* 删除钮 hover 才露（行是「选哪发 + 强度」，✕ 是偶发动作，不默认占注意力）；
+   键盘走到行里（focus-within）也露 */
+.ns-lora-row > .ns-lora-del {
+  opacity: 0;
+}
+
+.ns-lora-row:hover > .ns-lora-del,
+.ns-lora-row:focus-within > .ns-lora-del {
+  opacity: 1;
+}
+
 .ns-lora-add {
   align-self: flex-start;
   height: 24px;
@@ -2023,9 +2100,10 @@ body.shell-native #win-controls {
   font-family: inherit;
   font-size: 12px;
   line-height: 1;
-  color: var(--ns-fg);
-  background: var(--ns-fill-1a);
-  border: 1px solid var(--ns-fill-6);
+  /* 弱化（2026-12-17 用户口径「有点突出」）：透明底 + 暗字，悬浮才浮出一档 */
+  color: var(--ns-dim);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 999px;
   cursor: pointer;
   transition: border-color .15s, color .15s, background .15s;
@@ -2033,8 +2111,8 @@ body.shell-native #win-controls {
 
 .ns-lora-add:hover {
   color: var(--ns-fg-strong);
-  border-color: var(--ns-orange);
-  background: var(--ns-fill-orange-12);
+  border-color: var(--ns-field-bd);
+  background: var(--ns-field);
 }
 
 .ns-panel-hint {

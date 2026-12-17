@@ -217,6 +217,27 @@ def test_list_models_detect_flag_not_shared(tmp_path, monkeypatch):
     assert registry.list_models(root, detect=False)[0]["engine_family"] == "n/a"
 
 
+def test_list_models_vdn_dirs_gated_on_model_spec(tmp_path, monkeypatch):
+    """vdn/ 直挂目录只认带 model_spec.json 的 stage：误落的权重 bundle 不是 stage
+    （真机 edge-int8-convrot 是 21GB bundle，上清单 = 把用户引向装载期显式拒；
+    真 stage-dmd-step-250 才是唯一候选）。隐藏目录照旧不进。"""
+    _fresh_cache(tmp_path)
+    root = tmp_path / "models"
+    a = _weight(root, "diffusion_models/a.safetensors")
+    monkeypatch.setattr(registry, "scan", _fake_scan(_rows([a])))
+    _instrument(monkeypatch)
+    good = root / "vdn" / "stage-dmd-step-250"
+    good.mkdir(parents=True)
+    (good / "model_spec.json").write_text("{}")
+    stray = root / "vdn" / "edge-int8-convrot"
+    stray.mkdir(parents=True)
+    (stray / "bundle.json").write_text("{}")
+    hidden = root / "vdn" / ".cache"
+    hidden.mkdir(parents=True)
+    stages = [r["name"] for r in registry.list_models(root) if r["role"] == "vdn_stage"]
+    assert stages == ["stage-dmd-step-250"]
+
+
 def test_scan_helpers_do_not_raise(tmp_path):
     """指纹函数不许抛：文件消失（stat 失败）与缓存不存在都要给出确定指纹。"""
     root = tmp_path / "models"
