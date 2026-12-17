@@ -20,7 +20,7 @@ import { fmtMib, jobStatusLabel, memFreedText, seedJobs } from "../lib/tasks-vie
 import {
   GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, jobRows, jobSpeed, numberOf,
   pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf, snapshotText,
-  sourceLabel, sparkPaths, stageBars, stepSeries, tempLevel, timingLogPath, timingSpans,
+  sourceLabel, sparkPaths, stageBars, stepSeries, tempLevel, timingLogPath, timingSpans, vramLevel,
   type EnginePhase, type JobRow, type MonitorSample, type Telemetry, type TimingWindow,
 } from "../lib/monitor-view";
 
@@ -59,11 +59,13 @@ interface MonitorState {
   logs: StudioLogLine[];
   /** 日志落盘路径（面板脚注显示；读侧失败时留着上一发的）。 */
   logPath: string;
+  /** 日志搜索过滤词（空 = 不过滤）。 */
+  logFilter: string;
   at: number;
 }
 
-/** 日志面板一次取的条数（环上限 500，面板只铺最近这一截）。 */
-const LOG_TAIL = 80;
+/** 日志面板一次取的条数（环上限 500，面板铺最近这一截；滚动可见更早的）。 */
+const LOG_TAIL = 500;
 
 /** 一张读数卡的把手：值 / 单位 / 副读数 / spark 只更新文本与路径，不重建骨架。 */
 interface CardRefs {
@@ -97,7 +99,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   clear(host);
   const state: MonitorState = {
     telemetry: null, health: null, healthError: null,
-    jobs: [], history: [], samples: [], caps: null, logs: [], logPath: "", at: 0,
+    jobs: [], history: [], samples: [], caps: null, logs: [], logPath: "", logFilter: "", at: 0,
   };
   let stopped = false;
   let timer: number | null = null;
@@ -128,6 +130,10 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   });
   const logDirBtn = el("button", {
     class: "btn btn-ghost", attrs: { type: "button", title: t("在资源管理器里打开日志目录") }, text: t("打开日志目录"),
+  });
+  const logSearch = el("input", {
+    class: "ns-monitor-log-search",
+    attrs: { type: "text", placeholder: t("搜索日志…") },
   });
 
   /** 日志面板的滚动粘性：用户往上翻旧行时不把他拽回底部；贴着底就随新线跟进。 */
@@ -167,7 +173,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
       el("div", { class: "ns-monitor-panel-head" }, [
         el("h2", { class: "ns-monitor-panel-title", text: t("日志") }),
-        logDirBtn,
+        el("div", { class: "ns-monitor-log-actions" }, [logSearch, logDirBtn]),
       ]),
       el("p", { class: "ns-monitor-panel-note", text: t("主机与引擎的诊断日志（引擎 stderr / 外部 provider 错误 / 生命周期）；错误自带引擎标识，一眼认得出是哪家") }),
       logView,
@@ -183,9 +189,10 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     { id: "temp", label: t("GPU 温度"), iconName: "thermometer" },
     { id: "power", label: t("GPU 功耗"), iconName: "bolt" },
     { id: "clock", label: t("风扇 / 时钟"), iconName: "clock" },
+    { id: "ram", label: t("内存"), iconName: "cube" },
     { id: "pcie", label: t("PCIe 链路"), iconName: "plug" },
     { id: "cpu", label: t("CPU"), iconName: "cpu" },
-    { id: "ram", label: t("内存"), iconName: "cube" },
+    { id: "disk", label: t("磁盘"), iconName: "save" },
     { id: "speed", label: t("作业步速"), iconName: "play" },
   ];
   const cards = new Map<string, CardRefs>();
@@ -198,6 +205,26 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     spark.setAttribute("preserveAspectRatio", "none");
     spark.setAttribute("class", "ns-monitor-spark");
     spark.setAttribute("role", "img");
+    // 渐变定义：从 ok 色（绿）到透明，用于 spark 区域填充（通用 ID，所有卡共用）。
+    const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+    const gradient = document.createElementNS("http://www.w3.org/2000/svg", "linearGradient");
+    gradient.setAttribute("id", "sparkGradient");
+    gradient.setAttribute("x1", "0");
+    gradient.setAttribute("y1", "0");
+    gradient.setAttribute("x2", "0");
+    gradient.setAttribute("y2", "1");
+    const stop1 = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+    stop1.setAttribute("offset", "0%");
+    stop1.setAttribute("stop-color", "var(--ns-ok)");
+    stop1.setAttribute("stop-opacity", "0.6");
+    const stop2 = document.createElementNS("http://www.w3.org/2000/svg", "stop");
+    stop2.setAttribute("offset", "100%");
+    stop2.setAttribute("stop-color", "var(--ns-ok)");
+    stop2.setAttribute("stop-opacity", "0");
+    gradient.appendChild(stop1);
+    gradient.appendChild(stop2);
+    defs.appendChild(gradient);
+    spark.appendChild(defs);
     const root = el("section", { class: `ns-monitor-card ns-monitor-card-${spec.id}`, attrs: { "data-level": "" } }, [
       el("div", { class: "ns-monitor-card-head" }, [
         el("span", { class: "ns-monitor-card-icon" }, [icon(spec.iconName, 16)]),
@@ -211,13 +238,22 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     cards.set(spec.id, { root, value, unit, sub, spark });
   }
 
-  /** spark 一次重画：缺口断开是几何层算好的（`sparkPaths`），这里只落两条路径。 */
+  /** spark 一次重画：缺口断开是几何层算好的（`sparkPaths`），这里只落两条路径（保留 defs）。 */
   function setSpark(card: CardRefs | undefined, values: (number | null)[], maximum?: number, tone = ""): void {
     if (!card) return;
     const geometry = sparkPaths(values, maximum);
-    card.spark.innerHTML = geometry.segments.map((segment) =>
+    // 只更新路径元素，保留 defs（渐变定义）。
+    const paths = geometry.segments.map((segment) =>
       `<path d="${segment.area}" class="ns-monitor-spark-area"${tone ? ` style="fill:${tone}"` : ""}/>`
       + `<path d="${segment.line}" class="ns-monitor-spark-line"${tone ? ` style="stroke:${tone}"` : ""}/>`).join("");
+    // 移除旧路径，插入新路径（在 defs 之后）。
+    const defs = card.spark.querySelector("defs");
+    card.spark.querySelectorAll("path").forEach((p) => p.remove());
+    const temp = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    temp.innerHTML = paths;
+    while (temp.firstChild) {
+      card.spark.appendChild(temp.firstChild);
+    }
   }
 
   function setCard(id: string, reading: { value: string; unit?: string; sub?: string; level?: string }): void {
@@ -333,7 +369,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       value: vramUsed === null ? "—" : fmtMib(vramUsed),
       unit: vramTotal === null ? "" : `/ ${fmtMib(vramTotal)}`,
       sub: vramSub || sourceLabel(tele?.source),
-      level: ratioLevel(vramUsed, vramTotal),
+      level: vramLevel(vramUsed, vramTotal),
     });
     setSpark(cards.get("vram"), seriesOf(state.samples, "vram_used_mb"), vramTotal ?? undefined);
 
@@ -377,13 +413,20 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const width = aggregate(gpusNow, "pcie_width", "max");
     const genMax = aggregate(gpusNow, "pcie_gen_max", "max");
     const widthMax = aggregate(gpusNow, "pcie_width_max", "max");
+    const rxKbps = aggregate(gpusNow, "pcie_rx_kbps", "sum");
+    const txKbps = aggregate(gpusNow, "pcie_tx_kbps", "sum");
     const pcieValue = gen === null || width === null ? "—" : `Gen${gen}×${width}`;
+    const speedText = rxKbps === null && txKbps === null ? "" : 
+      tf(" · rx {0} tx {1} MB/s",
+        rxKbps === null ? "—" : (rxKbps / 1024).toFixed(1),
+        txKbps === null ? "—" : (txKbps / 1024).toFixed(1));
     const pcieSub = genMax === null || widthMax === null
       ? (gen === null || width === null ? sourceLabel(tele?.source) : t("上限读不到"))
       : (gen !== null && gen < genMax
-        ? tf("上限 Gen{0}×{1} · 空闲会降档", genMax, widthMax)
-        : tf("上限 Gen{0}×{1}", genMax, widthMax));
+        ? tf("上限 Gen{0}×{1} · 空闲会降档", genMax, widthMax) + speedText
+        : tf("上限 Gen{0}×{1}", genMax, widthMax) + speedText);
     setCard("pcie", { value: pcieValue, sub: pcieSub });
+    setSpark(cards.get("pcie"), seriesOf(state.samples, "pcie_rx_mbs"));
 
     const cpuUtil = numberOf(tele?.cpu_util_pct);
     const cpuCores = numberOf(tele?.cpu_cores);
@@ -406,6 +449,16 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       level: ratioLevel(ramUsed, ramTotal),
     });
     setSpark(cards.get("ram"), seriesOf(state.samples, "ram_used_mb"), ramTotal ?? undefined);
+
+    // 磁盘读写速率（MB/s）。
+    const diskRead = numberOf(tele?.disk_read_mbs);
+    const diskWrite = numberOf(tele?.disk_write_mbs);
+    setCard("disk", {
+      value: diskRead === null ? "—" : diskRead.toFixed(1),
+      unit: diskRead === null ? "" : "MB/s",
+      sub: diskWrite === null ? t("读不出") : tf("写 {0} MB/s", diskWrite.toFixed(1)),
+    });
+    setSpark(cards.get("disk"), seriesOf(state.samples, "disk_read_mbs"));
 
     const speed = jobSpeed(last, last ? speedWindow(last.id) : null);
     setCard("speed", {
@@ -548,16 +601,24 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     ));
   }
 
-  /** 日志面板：时间序铺（新的在底），档位着色吃 `data-level`；脚注给落盘路径。 */
+  /** 日志面板：时间序铺（新的在底），档位着色吃 `data-level`；脚注给落盘路径。
+   *  搜索过滤：logFilter 非空时只铺匹配的条目（大小写不敏感，匹配 text / source / level）。 */
   function paintLogs(): void {
     clear(logView);
-    if (!state.logs.length) {
+    const filter = state.logFilter.trim().toLowerCase();
+    const filtered = filter
+      ? state.logs.filter((line) =>
+          line.text.toLowerCase().includes(filter)
+          || line.source.toLowerCase().includes(filter)
+          || line.level.toLowerCase().includes(filter))
+      : state.logs;
+    if (!filtered.length) {
       logView.appendChild(el("p", {
         class: "ns-monitor-empty",
-        text: t("还没有日志：提交一发作业或出错时这里会出现记录"),
+        text: filter ? t("没有匹配的日志") : t("还没有日志：提交一发作业或出错时这里会出现记录"),
       }));
     } else {
-      for (const line of state.logs) {
+      for (const line of filtered) {
         logView.appendChild(el("div", {
           class: "ns-monitor-logline", attrs: { "data-level": line.level },
         }, [
@@ -679,6 +740,10 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
         toast(errText(exc));
       }
     })();
+  });
+  logSearch.addEventListener("input", () => {
+    state.logFilter = logSearch.value;
+    paintLogs();
   });
 
   /* ---------- 生命周期：不可见不采，离开页面停表 ---------- */

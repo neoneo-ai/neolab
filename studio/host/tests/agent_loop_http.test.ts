@@ -16,12 +16,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as paths from '../src/core/paths.ts'
 import * as agentRuns from '../src/core/agent/runs.ts'
+import * as sessions from '../src/core/agent/sessions.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
 interface FakeReply {
   text: string
   delayMs?: number
+  /** ≥400：直接回这个状态码（不进 SSE / JSON 形状）—— 瞬态重试判据用。 */
+  status?: number
 }
 
 interface FakeLlm {
@@ -31,7 +34,8 @@ interface FakeLlm {
   close(): Promise<void>
 }
 
-/** 本地 OpenAI 兼容 mock：按脚本回 SSE 流式帧（`delta.content` + `[DONE]`）。 */
+/** 本地 OpenAI 兼容 mock：流式请求回 SSE 帧；非流式请求回 JSON 完成形；
+ *  `status` 档直接回状态码（重试判据）；请求逐发计数。 */
 async function startFakeLlm(replies: FakeReply[]): Promise<FakeLlm> {
   const queue = [...replies]
   const requests: Array<Record<string, unknown>> = []
@@ -46,6 +50,20 @@ async function startFakeLlm(replies: FakeReply[]): Promise<FakeLlm> {
       requests.push(parsed)
       const reply = queue.shift() ?? { text: '{"action":"finish","summary":"done"}' }
       const send = (): void => {
+        if (reply.status !== undefined && reply.status >= 400) {
+          res.writeHead(reply.status, { 'content-type': 'text/plain' })
+          res.end('service unavailable')
+          return
+        }
+        if (parsed.stream === false) {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({
+            model: 'fake-model',
+            choices: [{ message: { content: reply.text } }],
+            usage: {},
+          }))
+          return
+        }
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text } }] })}\n\n`)
         res.write('data: [DONE]\n\n')
@@ -255,5 +273,109 @@ describe('agent 循环全链路（假 LLM 端点）', () => {
     const request = fake!.requests[0] as Record<string, unknown>
     expect(request.model).toBe('override-model')
     expect(request.reasoning_effort).toBe('high')
+  })
+
+  it('streamChat 腿瞬态重试：首请求 503 → 循环退避重试 → 成功', async () => {
+    const llm = await pointLlmAtFake([
+      { status: 503, text: '' },
+      { text: '{"action":"finish","summary":"retry ok"}' },
+    ])
+    const started = await inject('POST', '/studio/agent/run', { goal: '瞬态重试' })
+    expect(started.statusCode).toBe(201)
+    const { run_id } = started.json() as { run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    expect(record.summary).toBe('retry ok')
+    expect(llm.requests.length).toBe(2)
+    const notes = agentRuns.readSteps(run_id).filter((step) => step.kind === 'note')
+    expect(notes.some((step) => step.text.includes('LLM 瞬态错误（llm_http_error）'))).toBe(true)
+  })
+
+  it('request() 腿瞬态重试：摘要请求 503→200 → marker 落盘', async () => {
+    const record = sessions.newSession()
+    for (let i = 0; i < sessions.CONTEXT_MESSAGES_MAX + 5; i += 1) {
+      sessions.appendLog(record.id, 'old-run', 'user', 'note', `历史消息 ${i}`)
+    }
+    const llm = await pointLlmAtFake([
+      { status: 503, text: '' },
+      { text: '压缩摘要 HTTP MARKER' },
+      { text: '{"action":"finish","summary":"done"}' },
+    ])
+    const started = await inject('POST', '/studio/agent/run', {
+      goal: '压缩链路', session_id: record.id,
+    })
+    expect(started.statusCode).toBe(201)
+    const { run_id } = started.json() as { run_id: string }
+    const done = await awaitTerminal(run_id)
+    expect(done.status).toBe('succeeded')
+    expect(done.context_compacted).toBe(true)
+    const marker = sessions.readLog(record.id).find((entry) => entry.kind === 'context_summary')
+    expect(marker?.text).toBe('压缩摘要 HTTP MARKER')
+    // 三发：摘要（503 重试后 200）+ 决策流式 ×2（首发即成功）。
+    expect(llm.requests.length).toBe(3)
+    expect(llm.requests[0].stream).toBe(false)
+    expect(llm.requests[1].stream).toBe(false)
+    expect(llm.requests[2].stream).toBe(true)
+  })
+
+  // ---------------- 计划模式全链路判据 ----------------
+
+  it('全链路 plan → awaiting → approve → 执行相成功', async () => {
+    const planAction = JSON.stringify({ action: 'plan', steps: [{ id: 's1', title: '步骤', detail: '' }] })
+    await pointLlmAtFake([
+      { text: planAction },
+      { text: '{"action":"finish","summary":"执行完成"}' },
+    ])
+    const started = await inject('POST', '/studio/agent/run', { goal: '出计划并批准', plan_mode: true })
+    expect(started.statusCode).toBe(201)
+    const { run_id } = started.json() as { run_id: string }
+    // 等 awaiting_approval。
+    const pollStarted = Date.now()
+    for (;;) {
+      const record = agentRuns.getRun(run_id)
+      if (record && record.status === 'awaiting_approval') break
+      if (Date.now() - pollStarted > 4000) throw new Error('awaiting_approval 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    // approve → 进执行相 → finish。
+    const approved = await inject('POST', `/studio/agent/runs/${run_id}/approve`, { decision: 'approve' })
+    expect(approved.statusCode).toBe(200)
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    expect(record.summary).toBe('执行完成')
+  })
+
+  it('approve 非 awaiting 409 agent_run_not_awaiting', async () => {
+    await pointLlmAtFake([{ text: '{"action":"finish","summary":"done"}' }])
+    const started = await inject('POST', '/studio/agent/run', { goal: '普通运行' })
+    const { run_id } = started.json() as { run_id: string }
+    await awaitTerminal(run_id)
+    const bad = await inject('POST', `/studio/agent/runs/${run_id}/approve`, { decision: 'approve' })
+    expect(bad.statusCode).toBe(409)
+    expect((bad.json() as { error?: { code?: string } }).error?.code).toBe('agent_run_not_awaiting')
+  })
+
+  it('reject → 重规划步骤可见：plan_replans +1，反馈进对话', async () => {
+    const planAction = JSON.stringify({ action: 'plan', steps: [{ id: 's1', title: '步骤', detail: '' }] })
+    await pointLlmAtFake([
+      { text: planAction },
+      { text: '{"action":"finish","summary":"重规划完成"}' },
+    ])
+    const started = await inject('POST', '/studio/agent/run', { goal: '出计划并拒绝', plan_mode: true })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const pollStarted = Date.now()
+    for (;;) {
+      const record = agentRuns.getRun(run_id)
+      if (record && record.status === 'awaiting_approval') break
+      if (Date.now() - pollStarted > 4000) throw new Error('awaiting_approval 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const rejected = await inject('POST', `/studio/agent/runs/${run_id}/approve`, { decision: 'reject', feedback: '不要这样' })
+    expect(rejected.statusCode).toBe(200)
+    const record = await awaitTerminal(run_id)
+    expect(record.plan_replans).toBe(1)
+    expect(record.status).toBe('succeeded')
+    const log = sessions.readLog(session_id)
+    expect(log.some((entry) => entry.text.includes('不要这样'))).toBe(true)
   })
 })

@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import {
   TERMINAL_STATUSES, artifactLeaf, formatDecision, historyLine, isTerminal, parseToolFeed,
   sessionLabel, skillChipLabel, statusClass, statusLabel, stepLine, toolFeedArtifacts,
+  planCardData,
 } from "../../.tmp-m7/lib/agent-view.js";
 
 let n = 0;
@@ -52,6 +53,13 @@ ok("历史行：goal/action/tool_result 有人话前缀，其余按角色落", (
   assert.equal(historyLine({ role: "user", kind: "tool_result", text: "c" }), "结果 · c");
   assert.equal(historyLine({ role: "assistant", kind: "note", text: "d" }), "决策 · d");
   assert.equal(historyLine({ role: "user", kind: "note", text: "e" }), "注记 · e");
+});
+
+ok("历史行：context_summary marker 渲染注记行，前缀「上下文压缩」", () => {
+  assert.equal(
+    historyLine({ role: "assistant", kind: "context_summary", text: "压缩摘要正文" }),
+    "上下文压缩 · 压缩摘要正文",
+  );
 });
 
 ok("决策位格式化：finish → 收尾/摘要；tool → 工具/名字(参数)；解不出 → null", () => {
@@ -153,6 +161,31 @@ ok("接线：agent 页带胶囊行（技能 / 模型 / 思考档）与绑定槽�
   assert.ok(engine.includes("skill: string"), "engine.ts AgentRun 缺 skill 位");
   assert.ok(engine.includes("model: opts.model"), "engine.ts startRun 缺 model 透传");
   assert.ok(engine.includes("reasoning_effort: opts.reasoning"), "engine.ts startRun 缺 reasoning 透传");
+  assert.ok(engine.includes("plan_mode"), "engine.ts startRun 缺 plan_mode 透传");
+  assert.ok(engine.includes("approveRun"), "engine.ts 缺 approveRun 客户端");
+});
+
+ok("计划卡纯逻辑：awaiting 出按钮 / 决策后出结果", () => {
+  // awaiting 态：出步骤清单 + 按钮。
+  const awaiting = planCardData({
+    run_id: "r1", status: "awaiting_approval", plan_mode: true,
+    plan: [{ id: "s1", title: "步骤一", detail: "详情" }],
+  });
+  assert.ok(awaiting !== null, "awaiting 态应出计划卡");
+  assert.equal(awaiting.awaiting, true);
+  assert.equal(awaiting.steps.length, 1);
+  assert.equal(awaiting.decision, "");
+  // 决策后（succeeded）：出结果，decision = approve。
+  const done = planCardData({
+    run_id: "r2", status: "succeeded", plan_mode: true,
+    plan: [{ id: "s1", title: "步骤", detail: "" }],
+  });
+  assert.ok(done !== null);
+  assert.equal(done.awaiting, false);
+  assert.equal(done.decision, "approve");
+  // 非计划模式：不出卡。
+  const noPlan = planCardData({ run_id: "r3", status: "running", plan_mode: false, plan: [] });
+  assert.equal(noPlan, null);
 });
 
 console.log(`agent: ${n} checks passed`);

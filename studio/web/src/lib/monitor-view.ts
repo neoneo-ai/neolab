@@ -15,7 +15,7 @@ import { fmtMib, formatElapsed, jobElapsedMs, jobFamilyLabel, jobKindLabel, jobS
 import type { Caps, JobSnapshot, StudioGpuReading, StudioTelemetry } from "../engine";
 
 /** 采样节拍与窗口：3s × 60 点 = 3 分钟（Strata `monitor.mjs` 的 `HISTORY = 60` 同口径）。 */
-export const MONITOR_POLL_MS = 3000;
+export const MONITOR_POLL_MS = 1500;
 export const MONITOR_SAMPLES = 60;
 
 /** 温度两档：80 °C 起 warn、90 °C 起 crit（Strata `monitor.mjs:116` 的 tempLimit 90）。 */
@@ -37,13 +37,16 @@ export interface MonitorSample {
   gpu_clock_mhz: number | null;
   cpu_util_pct: number | null;
   ram_used_mb: number | null;
+  pcie_rx_mbs: number | null;
+  disk_read_mbs: number | null;
 }
 
 export type SampleKey = Exclude<keyof MonitorSample, "t">;
 export type GpuNumberKey =
   | "mem_used_mb" | "mem_total_mb" | "util_pct" | "mem_util_pct" | "temp_c"
   | "power_w" | "power_limit_w" | "fan_pct" | "clock_mhz"
-  | "pcie_gen" | "pcie_gen_max" | "pcie_width" | "pcie_width_max";
+  | "pcie_gen" | "pcie_gen_max" | "pcie_width" | "pcie_width_max"
+  | "pcie_rx_kbps" | "pcie_tx_kbps";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -76,6 +79,7 @@ export function aggregate(gpus: GpuReading[], key: GpuNumberKey, mode: "sum" | "
 /** 这一拍的采样：卡表读不出时落服务端那份显存汇总（同一条口径的两个来源）。 */
 export function sampleOf(telemetry: Telemetry | null, nowMs = Date.now()): MonitorSample {
   const gpus = telemetry?.gpus ?? [];
+  const rxKbps = aggregate(gpus, "pcie_rx_kbps", "sum");
   return {
     t: nowMs,
     vram_used_mb: aggregate(gpus, "mem_used_mb", "sum") ?? numberOf(telemetry?.vram_used_mb),
@@ -85,6 +89,8 @@ export function sampleOf(telemetry: Telemetry | null, nowMs = Date.now()): Monit
     gpu_clock_mhz: aggregate(gpus, "clock_mhz", "max"),
     cpu_util_pct: numberOf(telemetry?.cpu_util_pct),
     ram_used_mb: numberOf(telemetry?.ram_used_mb),
+    pcie_rx_mbs: rxKbps === null ? null : rxKbps / 1024,
+    disk_read_mbs: numberOf(telemetry?.disk_read_mbs),
   };
 }
 
@@ -122,7 +128,15 @@ export function sparkPaths(values: (number | null | undefined)[], maximum?: numb
   let run: (readonly [number, number])[] = [];
   const flush = (): void => {
     if (run.length > 1) {
-      const line = run.map(([x, y], index) => `${index ? "L" : "M"}${x.toFixed(2)},${y.toFixed(2)}`).join("");
+      // 用 cubic bezier 曲线平滑连接点（参考 Strata 的 smooth curve）。
+      let line = `M${run[0][0].toFixed(2)},${run[0][1].toFixed(2)}`;
+      for (let i = 1; i < run.length; i++) {
+        const [x0, y0] = run[i - 1];
+        const [x1, y1] = run[i];
+        // 控制点：水平中点，保持平滑过渡。
+        const cx = (x0 + x1) / 2;
+        line += ` C${cx.toFixed(2)},${y0.toFixed(2)} ${cx.toFixed(2)},${y1.toFixed(2)} ${x1.toFixed(2)},${y1.toFixed(2)}`;
+      }
       const last = run[run.length - 1];
       const first = run[0];
       segments.push({ line, area: `${line}L${last[0].toFixed(2)},32L${first[0].toFixed(2)},32Z` });
@@ -141,6 +155,14 @@ export function sparkPaths(values: (number | null | undefined)[], maximum?: numb
 export function ratioLevel(used: number | null, total: number | null): "" | "warn" | "crit" {
   if (used === null || total === null || total <= 0) return "";
   return memLevelClass(used, total);
+}
+
+/** 显存的颜色档：AIGC / 大模型本来就占显存，弱化 crit（只 warn，不红）。 */
+export function vramLevel(used: number | null, total: number | null): "" | "warn" | "crit" {
+  if (used === null || total === null || total <= 0) return "";
+  const ratio = used / total;
+  if (ratio >= 0.6) return "warn";
+  return "";
 }
 
 /** 温度的颜色档：80 °C / 90 °C 两档，读不到不变色。 */

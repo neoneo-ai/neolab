@@ -3,6 +3,86 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-17 · Agent 计划模式（开关 + 暂停审批）
+
+- **背景**：Studio agent 循环追加借鉴 Kilo Code 的计划模式（计划真源：
+  `.kilo/plans/1797514303391-agent-reliability-trio.md`）：composer 一枚「先出计划」胶囊开关
+  （缺省关）；开启的运行进规划相（只读工具面）→ 结构化步骤清单 → 运行暂停 `awaiting_approval`
+  （释放单运行闸）→ 批准进执行相（计划进系统位）/ 拒绝带反馈重规划。Kilo 计划模式的
+  「用户批准才动手」essence 保留；可编辑计划文档与步骤实时清单不做。
+- **做了什么**：
+  - **协议与状态机**（`runs.ts` + `loop.ts`）：动作协议加第三形 `{"action":"plan","steps":[…]}`；
+    `parseAction` 校验 steps 1..`PLAN_STEPS_MAX`（12）、title ≤120 / detail ≤400 字符，坏形走
+    解析纠错重试。运行状态加 `awaiting_approval`；`plan_mode` 运行进规划相：工具面只放行只读
+    注册表工具，生成 / 写工具显式回喂 `agent_plan_phase_forbidden`（不炸运行）；规划相允许
+    `plan`（→ `awaiting_approval` + 释放闸）与 `finish`（succeeded）。执行相系统位挂已批准计划段。
+    运行记录加 `plan_mode` / `plan` / `plan_replans` 位；启动清扫只改 `running` → `interrupted`，
+    `awaiting_approval` 保留。awaiting 期间取消允许 → `cancelled`。
+  - **审批路由**（`plugins/agent_loop.ts`）：`POST /studio/agent/runs/{id}/approve`，body
+    `{decision: 'approve'|'reject', feedback?}`：未知运行 404；非 awaiting 态 409；approve →
+    重抢闸进执行相；reject → feedback 回喂对话 + 回规划相（`plan_replans` +1）。发起入参加
+    `plan_mode`（布尔，缺省 false）。
+  - **Web 面**：composer 底栏加「先出计划」胶囊开关；`engine.ts` `startRun` 透传 `plan_mode` +
+    新增 `approveRun` 客户端；运行视图 `awaiting_approval` 渲染计划卡（步骤清单 + 批准 / 拒绝
+    按钮）；纯逻辑独立可测（`lib/agent-view.ts` `planCardData`）。
+  - **判据**：host `agent_loop.test.ts` +4（plan 形解析与校验 / 规划相 forbidden 回喂 /
+    plan → awaiting + 闸释放 / reject 反馈重规划）；`agent_loop_http.test.ts` +3（全链路
+    plan → awaiting → approve → 执行相成功 / approve 非 awaiting 409 / reject → 重规划）；
+    web `agent.test.mjs` +1（计划卡纯逻辑：awaiting 出按钮 / 决策后出结果）。
+- **产物文件**：`host/src/core/agent/{runs,loop}.ts`、`host/src/plugins/agent_loop.ts`、
+  `host/tests/agent_loop{,_http}.test.ts`、`web/src/{engine.ts,lib/agent-view.ts,views/agent.ts}`、
+  `web/tests/js/agent.test.mjs`、`studio/docs/agent-loop.md`。
+
+---
+## 2026-12-17 · Agent 可靠性三件（瞬态重试 · 结果截顶 · 上下文摘要压缩）
+
+- **背景**：Studio agent 循环借鉴 Kilo Code 的剩余三件纯后端可靠性项（计划真源：
+  `.kilo/plans/1797514303391-agent-reliability-trio.md`）：LLM 瞬态错误今天一发就死、
+  工具结果原样回喂吃上下文、会话携带超限从头截断丢历史。不改动作协议、不改 MCP 面、
+  不动引擎、不新增设置键（全部代码常量）。
+- **做了什么**：
+  - **瞬态重试两缝**（`core/llm.ts` + `core/agent/loop.ts`）：`LlmError` 加 `httpStatus`
+    （端点原始状态码，今日 429 被压进 status 400 无法与永久 4xx 区分）；新导出
+    `isTransientLlmError`（timeout / unreachable / 429 / ≥500 才重试）；非流式唯一出口
+    `request()` 包退避重试（`LLM_RETRY_MAX=2`、`LLM_RETRY_BASE_MS=1000`，五条链同受益，
+    每次重试 console.warn 一行英文 ASCII）；`streamChat` 不碰（流中段重试 = 前端重复帧）。
+    循环侧 `executeRun` 包 `chatWithRetry`（捕 `deps.chat` 抛错退避重试，每次重调拿全新
+    累加正文；解析纠错循环嵌其内），每次重试 appendStep 注记「LLM 瞬态错误（<code>），
+    重试 n/2」；重数位用尽走今日失败路径（码原样）。
+  - **工具结果截顶（单缝）**：`feedText` 构建处一次截顶到 `TOOL_RESULT_MAX=4000`
+    （`fsutil.cpSlice`），尾注「…[结果截顶，原 N 字符]」；dialog / 会话 log / 步骤日志
+    共用同一份截顶文本；生成腿 compactGenResult 与视觉评估图消息不截。
+  - **上下文压缩（marker 语义）**：`sessions.ts` `takeContext` 改 marker 感知
+    （找最后 `context_summary` 条目作携带基线；marker 正文作携带前缀，头行
+    「此前对话摘要（已压缩）：」；丢条进 `pending{prior, segment}`）+ 新导出
+    `appendSummaryMarker` + `CONTEXT_SUMMARY_MAX=8000`。`loop.ts` 编排（注入缝 `summarize`，
+    缺省 = `llm.chat` 非流式、运行级 cfg，提示词保留目标演变 / 产物名与路径 / 选定参数 /
+    错误码 / 用户定夺）：丢条 → 压成摘要 → 落 marker（单调不重算）→ 本发携带
+    「摘要前缀 + 尾段原文」；**摘要失败显式回落**从头截断路径 + 注记明账（不静默降级）。
+    运行记录加 `context_compacted` 位（与 `context_truncated` 并存）。实现注记：marker 落
+    log 尾部（append-only），机械重取尾段为空 —— 本发改携带首轮尾段原文不丢尾（与计划
+    「重取 takeContext」一步的偏差已在 docs 记账）。
+  - **Web 面**：`agent-view.ts` `historyLabelOf` 认 `context_summary` → 注记行前缀
+    「上下文压缩」（与 note 同形）；`engine.ts` `AgentRun.context_compacted` + log kind 注释；
+    i18n 英文字典补一枚。
+- **判据结果**：host `vitest` 501/502（唯一 FAIL = `llm_window.test.ts` elastic deferred，
+  存量失败与本改动无关）；host `tsc --noEmit` 零错；web `tsc --noEmit` 零错；
+  web `npm run test:js` 全绿（agent 13 项含 marker 渲染新判据）。新增判据：
+  agent_loop.test.ts +5（压缩全链路 / 摘要失败回落 / 截顶单缝 / 重试与永久码不重试 /
+  退避期间取消不烧后续调用）、agent_loop_http.test.ts +2（streamChat 腿 503→200 重试成功 /
+  request() 腿摘要 503→200 marker 落盘，mock server 计请求数）。
+- **评审修订（同日 /review 后收口）**：重试每次发起前查取消位、取消后抛错落
+  `cancelled` 不落 LLM 码；目标位日志改在 marker 之后落（后续运行携带目标不冻结在
+  窗口外）；摘要进料超 `CONTEXT_CHARS_MAX` 从头丢行保最近（进料有界）；退避公式收进
+  `transientRetryDelayMs`、marker 携带消息收进 `summaryMarkerMessage`（单源不漂移）；
+  截顶快路不展码点数组。
+- **产物文件**：`host/src/core/llm.ts`、`host/src/core/agent/{loop,sessions,runs}.ts`、
+  `host/tests/agent_loop{,_http}.test.ts`、`web/src/{engine.ts,lib/agent-view.ts,lib/i18n-en.ts}`、
+  `web/tests/js/agent.test.mjs`、`studio/docs/agent-loop.md`。
+- **下一步**：`streamChat` 重试（前端重复帧问题）与批量动作 / todo-plan / ask 暂停问话
+  明确不做（计划 §明确不做）；摘要成本每次压缩事件一发 LLM 调用（单调，不随运行数重算）。
+
+---
 ## 2026-12-17 · 生成参数加「加速预设」（一键设置，VDN / Pi / TeaCache）
 
 - **背景**：出图 / 出片页与画布生成节点的加速档（VDN stage、pi-Flow adapter、TeaCache）

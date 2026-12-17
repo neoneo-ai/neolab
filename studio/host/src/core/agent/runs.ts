@@ -19,10 +19,17 @@ import * as fsutil from '../fsutil.ts'
 import { runsDir } from './sessions.ts'
 
 export const RUN_STATUSES = [
-  'running', 'succeeded', 'failed', 'cancelled', 'budget_exceeded', 'interrupted',
+  'running', 'succeeded', 'failed', 'cancelled', 'budget_exceeded', 'interrupted', 'awaiting_approval',
 ] as const
 export type RunStatus = (typeof RUN_STATUSES)[number]
 export const TERMINAL_STATUSES = new Set<string>(['succeeded', 'failed', 'cancelled', 'budget_exceeded', 'interrupted'])
+
+/** 计划模式步骤（计划模式协议：plan 动作的 steps 数组条目）。 */
+export interface PlanStep {
+  id: string
+  title: string
+  detail: string
+}
 
 export interface RunRecord {
   run_id: string
@@ -37,6 +44,14 @@ export interface RunRecord {
   max_steps: number
   /** 上下文携带有没有从头截断过（明账位，不静默）。 */
   context_truncated: boolean
+  /** 上下文有没有压缩过（可靠性借鉴 2026-12-17）：丢条压成摘要写回 marker（明账位）。 */
+  context_compacted: boolean
+  /** 计划模式开关（用户发起时选定；false = 普通运行）。 */
+  plan_mode: boolean
+  /** 已批准的计划步骤（规划相产出 → 批准后进执行相；空表 = 未批准 / 非计划模式）。 */
+  plan: PlanStep[]
+  /** 重规划次数（reject → 回规划相重出计划；每次 +1）。 */
+  plan_replans: number
   /** 产物引用（id / 路径）：生成腿终态后收集。 */
   artifacts: string[]
   /** 这一发运行提交过的引擎作业 id（任务中心两本账的关联位）。 */
@@ -102,6 +117,13 @@ export function getRun(rid: string): RunRecord | null {
     steps: Math.trunc(fsutil.num(raw.steps, 0)),
     max_steps: Math.trunc(fsutil.num(raw.max_steps, 0)),
     context_truncated: Boolean(raw.context_truncated),
+    context_compacted: Boolean(raw.context_compacted),
+    plan_mode: Boolean(raw.plan_mode),
+    plan: Array.isArray(raw.plan) ? (raw.plan as unknown[]).map((item) => {
+      const row = (item !== null && typeof item === 'object' && !Array.isArray(item)) ? item as Record<string, unknown> : {}
+      return { id: String(row.id ?? ''), title: String(row.title ?? ''), detail: String(row.detail ?? '') }
+    }) : [],
+    plan_replans: Math.trunc(fsutil.num(raw.plan_replans, 0)),
     artifacts: Array.isArray(raw.artifacts) ? (raw.artifacts as unknown[]).map(String) : [],
     jobs: Array.isArray(raw.jobs) ? (raw.jobs as unknown[]).map(String) : [],
     summary: String(raw.summary ?? ''),

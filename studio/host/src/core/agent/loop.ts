@@ -20,6 +20,12 @@
  *
  * 测试缝（计划 §三 第 3 步）：LLM 调用 / 工具执行 / 生成轮询 / 视觉探测全部以注入函数
  * 形式给出（`__setLoopDeps`），缺省实现即生产链路（llm.chat / agent_tools / engine_forward）。
+ *
+ * 可靠性三件（2026-12-17 借鉴 Kilo Code）：
+ * - 瞬态重试两缝：循环侧 `chatWithRetry`（解析纠错循环嵌其内）+ `llm.request()` 腿；
+ * - 工具结果截顶 `TOOL_RESULT_MAX`：dialog / log / step 共用同一份截顶文本；
+ * - 上下文压缩：丢条经 `summarize` 压成摘要写回 `context_summary` marker（单调不重算），
+ *   摘要失败显式回落从头截断路径（不静默降级）。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,10 +55,23 @@ export const PARSE_RETRIES = 2
 export const SUMMARY_CHARS = 2000
 /** 技能目录进系统位的字符预算：超限从尾部截，明账注明（不静默）。 */
 export const SKILL_CATALOG_MAX = 6000
+/** 工具结果回喂截顶（可靠性借鉴 2026-12-17）：dialog / log / step 共用同一份截顶文本。 */
+export const TOOL_RESULT_MAX = 4000
+/** 计划模式步骤上限（plan 动作 steps 数组长度）。 */
+export const PLAN_STEPS_MAX = 12
 
 /** 生成类工具：detach 回 job id，循环内部轮询到终态。 */
 const GEN_TOOLS = new Set(['studio_gen_image', 'studio_gen_video'])
 const JOB_TERMINAL = new Set(['succeeded', 'failed', 'cancelled'])
+
+/** 规划相禁止工具：生成 + 写工具（计划模式规划相只放行只读工具）。 */
+const PLAN_PHASE_FORBIDDEN = new Set([
+  'studio_gen_image', 'studio_gen_video',
+  'studio_prompts_save', 'studio_prompts_delete',
+  'studio_recipes_save', 'studio_recipes_delete',
+  'studio_canvas_save', 'studio_canvas_delete',
+  'studio_media_take', 'studio_media_delete', 'studio_media_upload',
+])
 
 /** 循环侧显式失败：code 原样上屏，status 由路由照抄。 */
 export class AgentLoopError extends Error {
@@ -85,6 +104,25 @@ export interface LoopDeps {
   imageDataUrl(target: string): Promise<string>
   /** 取消在飞作业：studio_job_cancel 同一条腿。 */
   cancelJob(svc: StudioService, jobId: string): Promise<void>
+  /** 上下文压缩（可靠性借鉴 2026-12-17）：把旧摘要 + 被丢段压成一段中文白描。
+   *  缺省实现走 llm.chat（非流式、运行级 cfg）；失败显式回落从头截断路径。 */
+  summarize(prior: string, segment: string, cfg?: llm.LlmConfig): Promise<string>
+}
+
+/** 摘要提示词：只输出正文一段，保留目标演变 / 产物名与路径 / 选定参数 / 错误码 / 用户定夺。 */
+const SUMMARY_SYSTEM = '你是对话压缩器：把此前的对话摘要与被丢弃的对话段压缩成一段中文白描，'
+  + '供后续运行延续上下文。要求：只输出正文一段，不用标题、编号、markdown；'
+  + '保留：目标演变、产物名与路径、选定的生成参数（家族 / 量化 / 分辨率等）、撞过的错误码、'
+  + '用户的约束与定夺；丢掉寒暄、重复与冗长的工具输出原文。'
+
+function summaryMessages(prior: string, segment: string): llm.Message[] {
+  return [
+    { role: 'system', content: SUMMARY_SYSTEM },
+    {
+      role: 'user',
+      content: `旧摘要：\n${prior.trim() || '（无）'}\n\n被丢弃的对话段：\n${segment}`,
+    },
+  ]
 }
 
 function defaultDeps(): LoopDeps {
@@ -158,6 +196,10 @@ function defaultDeps(): LoopDeps {
     async cancelJob(svc, jobId) {
       await runToolDefault(svc, 'studio_job_cancel', { job_id: jobId })
     },
+    async summarize(prior, segment, cfg) {
+      const out = await llm.chat(cfg ?? llm.loadConfig(), summaryMessages(prior, segment))
+      return out.text
+    },
   }
 }
 
@@ -182,6 +224,7 @@ function depsOf(): LoopDeps {
 type ParsedAction =
   | { kind: 'tool'; tool: string; args: Record<string, unknown> }
   | { kind: 'finish'; summary: string }
+  | { kind: 'plan'; steps: agentRuns.PlanStep[] }
 
 /** 剥 markdown 围栏、取第一个完整 `{…}`；解析不出给 null（调用方走纠错重试）。 */
 export function parseAction(text: string): ParsedAction | null {
@@ -223,6 +266,22 @@ export function parseAction(text: string): ParsedAction | null {
   if (action === 'finish') {
     return { kind: 'finish', summary: String(row.summary ?? '') }
   }
+  if (action === 'plan') {
+    const stepsRaw = row.steps
+    if (!Array.isArray(stepsRaw)) return null
+    const steps: agentRuns.PlanStep[] = []
+    for (const item of stepsRaw) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) return null
+      const step = item as Record<string, unknown>
+      const id = String(step.id ?? '').trim()
+      const title = fsutil.text(step.title, 120)
+      const detail = fsutil.text(step.detail, 400)
+      if (!id || !title) return null
+      steps.push({ id, title, detail })
+    }
+    if (steps.length < 1 || steps.length > PLAN_STEPS_MAX) return null
+    return { kind: 'plan', steps }
+  }
   return null
 }
 
@@ -263,17 +322,22 @@ function skillSnapshot(): string {
 }
 
 /** 系统位：循环契约 + 运行启动时从注册表快照的工具清单（提示词与工具面不漂移）
- *  + 技能目录快照；绑定了技能再挂技能段（正文 + 默认参数）。 */
+ *  + 技能目录快照；绑定了技能再挂技能段（正文 + 默认参数）。
+ *  计划模式：规划相挂规划规则（只读工具面 + plan 动作）；执行相挂已批准计划段。 */
 export function buildSystemPrompt(
   toolList: string,
   pinned: PinnedSkill | null = null,
   mentions: agentMentions.MentionRow[] = [],
+  phase: 'planning' | 'execution' = 'planning',
+  approvedPlan: agentRuns.PlanStep[] = [],
 ): string {
   const parts = [
     '你是 Neo Studio 内嵌的自主 agent。用户给了一个目标，你自己规划、调工具、看结果、迭代，直到完成或触顶。',
     '',
-    '每一步只输出一个 JSON 对象，二选一：',
-    '  {"action":"tool","tool":"<注册表工具名>","args":{…}}   执行一枚工具',
+    '每一步只输出一个 JSON 对象，',
+    phase === 'planning'
+      ? '  {"action":"plan","steps":[{"id":"s1","title":"…","detail":"…"}]}  产出结构化步骤清单（1..12 步，title ≤120 / detail ≤400 字符）'
+      : '  {"action":"tool","tool":"<注册表工具名>","args":{…}}   执行一枚工具',
     '  {"action":"finish","summary":"…"}                      目标已完成，收尾',
     '',
     '规则：',
@@ -289,6 +353,17 @@ export function buildSystemPrompt(
     '   组提示词照正文的构图 / 词表 / 校验 / 输出格式做；技能 defaults（family / width / height /',
     '   steps / cfg 等）并入生成工具入参，目标里显式给的参数优先于 defaults。',
   ]
+  if (phase === 'planning') {
+    parts.push(
+      '8. 本轮是规划相：只读工具面（生成 / 写工具显式回喂 agent_plan_phase_forbidden，不炸运行）；',
+      '   产出 plan 动作后运行暂停 awaiting_approval，等用户批准进执行相。',
+    )
+  } else {
+    parts.push(
+      '8. 本轮是执行相：照已批准计划执行；计划步骤如下：',
+      ...approvedPlan.map((step, i) => `   ${i + 1}. [${step.id}] ${step.title}${step.detail ? ` — ${step.detail}` : ''}`),
+    )
+  }
   if (pinned !== null) {
     parts.push(
       `8. 本轮绑定技能「${pinned.title}」（${pinned.id}）：组提示词与生成参数照此技能做；`,
@@ -365,6 +440,8 @@ export interface StartRunOptions {
   reasoning_effort?: unknown
   /** @-mentioned asset ids (media coordinates): resolved one by one into real files and put into the system ledger. */
   mentions?: unknown
+  /** Plan mode: run enters planning phase first, produces a plan, then awaits user approval. */
+  plan_mode?: unknown
 }
 
 export interface StartRunResult {
@@ -435,6 +512,7 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
       `已有一发 agent 运行在飞（${active.runId}）：全局单活跃运行，等它收掉再发`, 409)
   }
   const maxSteps = clampMaxSteps(opts.max_steps)
+  const planMode = opts.plan_mode === true
   const run: agentRuns.RunRecord = {
     run_id: agentRuns.newRunId(),
     session_id: session.id,
@@ -445,6 +523,10 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
     steps: 0,
     max_steps: maxSteps,
     context_truncated: false,
+    context_compacted: false,
+    plan_mode: planMode,
+    plan: [],
+    plan_replans: 0,
     artifacts: [],
     jobs: [],
     summary: '',
@@ -463,11 +545,13 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   }
   agentRuns.saveRun(run)
   sessions.touchSession(session.id, run.goal, true)
-  sessions.appendLog(session.id, run.run_id, 'user', 'goal', run.goal)
+  // 目标位日志由 executeRun 在压缩编排后落（marker 先于目标，见该处注记）。
   setActiveRun(run.run_id)
   active = { runId: run.run_id, cancelled: false, inFlightJob: '' }
   const current = active
-  void executeRun(svc, run, depsOf(), current, pinned, runCfg, mentionRows).finally(() => {
+  // 计划模式运行进规划相；普通运行进执行相。
+  const initialPhase = planMode ? 'planning' : 'execution'
+  void executeRun(svc, run, depsOf(), current, pinned, runCfg, mentionRows, initialPhase).finally(() => {
     if (active === current) {
       active = null
       setActiveRun('')
@@ -476,7 +560,8 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   return { session_id: session.id, run_id: run.run_id }
 }
 
-/** 取消：步间生效停循环；在飞引擎作业经 studio_job_cancel 同一条腿取消。 */
+/** 取消：步间生效停循环；在飞引擎作业经 studio_job_cancel 同一条腿取消。
+ *  awaiting_approval 态运行也允许取消（用户决定悬着时可以撤）。 */
 export function cancelAgentRun(svc: StudioService, runId: string): agentRuns.RunRecord | null {
   const record = agentRuns.getRun(runId)
   if (record === null) {
@@ -490,6 +575,14 @@ export function cancelAgentRun(svc: StudioService, runId: string): agentRuns.Run
         console.warn(`[agent] 取消在飞作业失败：${String(exc)}`)
       })
     }
+  } else if (record.status === 'awaiting_approval') {
+    // awaiting 态：闸已释放，直接落 cancelled。
+    record.status = 'cancelled'
+    record.code = 'agent_cancelled'
+    record.message = '运行已取消（审批悬着时撤销）'
+    record.updated = nowIso()
+    record.finished = nowIso()
+    agentRuns.saveRun(record)
   }
   return agentRuns.getRun(runId)
 }
@@ -546,14 +639,62 @@ async function executeRun(
   pinned: PinnedSkill | null,
   cfg: llm.LlmConfig,
   mentions: agentMentions.MentionRow[],
+  phase: 'planning' | 'execution' = 'planning',
+  approvedPlan: agentRuns.PlanStep[] = [],
+  rejectFeedback = '',
 ): Promise<void> {
   const isCancelled = (): boolean => current.cancelled
   let status: agentRuns.RunStatus = 'running'
   let code = ''
   let message = ''
   try {
-    // 上下文携带：会话既有对话按上限截断带进（明账，不静默）。
-    const window = sessions.takeContext(run.session_id)
+    // 上下文携带：marker 感知窗口；本轮丢条则压成摘要写回 marker（明账，不静默）。
+    let window = sessions.takeContext(run.session_id)
+    if (window.pending !== null) {
+      let summaryText = ''
+      try {
+        const raw = await deps.summarize(window.pending.prior, window.pending.segment, cfg)
+        summaryText = fsutil.cpSlice(String(raw ?? '').trim(), sessions.CONTEXT_SUMMARY_MAX)
+        if (!summaryText) {
+          throw new AgentLoopError('agent_summary_empty', '上下文压缩产出为空：显式回落从头截断路径')
+        }
+        sessions.appendSummaryMarker(run.session_id, run.run_id, summaryText)
+      } catch (exc) {
+        agentRuns.appendStep(run.run_id, {
+          ts: nowIso(), step: 0, kind: 'note',
+          text: `上下文压缩失败（${String((exc as { code?: unknown }).code ?? 'internal')}: `
+            + `${String((exc as Error)?.message ?? exc)}），回落从头截断携带`,
+        })
+        summaryText = ''
+      }
+      if (summaryText) {
+        run.context_compacted = true
+        agentRuns.saveRun(run)
+        agentRuns.appendStep(run.run_id, {
+          ts: nowIso(), step: 0, kind: 'note',
+          text: `上下文压缩：超限丢条已压成摘要携带（${[...summaryText].length} 字符，`
+            + `marker 已落会话日志；上限 ${sessions.CONTEXT_SUMMARY_MAX} 字符）`,
+        })
+        // 携带 = 摘要前缀 + 本轮尾段（丢条已被摘要覆盖，不再另计截断）。
+        // marker 落在 log 尾部（append-only），未来运行经 takeContext 的 marker
+        // 前缀路径携带摘要 + 其后新条目；本发对话保留尾段原文，不重算不丢尾。
+        window = {
+          messages: [
+            sessions.summaryMarkerMessage(summaryText),
+            ...window.messages,
+          ],
+          truncated: false,
+          pending: null,
+        }
+      }
+    }
+    // 目标位落会话日志在压缩编排之后：marker 落在目标之前，后续运行以
+    // marker+1 为携带基线时目标随尾段一起被带（不会冻结在携带窗口外）。
+    // 规划相落目标位（带标签）；执行相只在非计划模式下落（计划模式执行相不重复落，避免双目标卡）。
+    if (phase === 'planning' || !run.plan_mode) {
+      const goalLabel = phase === 'planning' ? '[规划] ' : ''
+      sessions.appendLog(run.session_id, run.run_id, 'user', 'goal', goalLabel + run.goal)
+    }
     if (window.truncated) {
       run.context_truncated = true
       agentRuns.saveRun(run)
@@ -563,12 +704,46 @@ async function executeRun(
           + `${sessions.CONTEXT_CHARS_MAX} 字符）`,
       })
     }
-    const dialog: Message[] = [{ role: 'system', content: buildSystemPrompt(toolSnapshot(), pinned, mentions) }]
+    const dialog: Message[] = [{ role: 'system', content: buildSystemPrompt(toolSnapshot(), pinned, mentions, phase, approvedPlan) }]
     for (const item of window.messages) dialog.push({ role: item.role, content: item.content })
     dialog.push({ role: 'user', content: run.goal })
+    if (rejectFeedback) {
+      dialog.push({ role: 'user', content: rejectFeedback })
+    }
 
     let visionProbed = false
     let visionKnown: boolean | null = null
+
+    // 循环侧瞬态重试：捕 deps.chat 抛错，isTransientLlmError 命中则退避重试
+    // （每次重调拿全新累加正文；live 帧即看即弃，重复仅上屏一次窗口）。
+    // 每次重试前查取消位：取消后不再烧整发 LLM 调用与退避 sleeps。
+    // 用就位原样上抛走今日失败路径（码不翻译）。
+    const chatWithRetry = async (messages: Message[], step: number): Promise<string> => {
+      let attempt = 0
+      for (;;) {
+        // 每次发起前查取消位：退避期间取消的运行不再烧后续整发 LLM 调用。
+        if (isCancelled()) {
+          throw new AgentLoopError('agent_cancelled', '运行已取消（重试间生效）')
+        }
+        try {
+          return await deps.chat(messages, (chunk, kind) => {
+            agentRuns.emitFrame(run.run_id, {
+              ts: nowIso(), step, kind: 'llm_live', text: chunk,
+              data: kind === 'thinking' ? { thinking: true } : undefined,
+            })
+          }, cfg)
+        } catch (exc) {
+          if (!llm.isTransientLlmError(exc) || attempt >= llm.LLM_RETRY_MAX) throw exc
+          attempt += 1
+          agentRuns.appendStep(run.run_id, {
+            ts: nowIso(), step, kind: 'note',
+            text: `LLM 瞬态错误（${exc instanceof llm.LlmError ? exc.code : 'internal'}），`
+              + `重试 ${attempt}/${llm.LLM_RETRY_MAX}`,
+          })
+          await new Promise((resolve) => setTimeout(resolve, llm.transientRetryDelayMs(attempt)))
+        }
+      }
+    }
 
     while (!isCancelled()) {
       if (run.max_steps > 0 && run.steps >= run.max_steps) {
@@ -581,15 +756,10 @@ async function executeRun(
       const step = run.steps
 
       // 一发决策（流式：逐段 live 帧上屏，收尾整段落账）+ 解析容错重试
-      // （同一 step 内最多 PARSE_RETRIES 次纠错）。
+      // （同一 step 内最多 PARSE_RETRIES 次纠错；瞬态重试嵌在其内）。
       let action: ParsedAction | null = null
       for (let attempt = 0; attempt <= PARSE_RETRIES; attempt += 1) {
-        const text = await deps.chat(dialog, (chunk, kind) => {
-          agentRuns.emitFrame(run.run_id, {
-            ts: nowIso(), step, kind: 'llm_live', text: chunk,
-            data: kind === 'thinking' ? { thinking: true } : undefined,
-          })
-        }, cfg)
+        const text = await chatWithRetry(dialog, step)
         agentRuns.appendStep(run.run_id, { ts: nowIso(), step, kind: 'llm', text })
         sessions.appendLog(run.session_id, run.run_id, 'assistant', 'action', text)
         action = parseAction(text)
@@ -615,6 +785,28 @@ async function executeRun(
         break
       }
 
+      if (action.kind === 'plan') {
+        // 规划相产出 plan：落计划、状态落 awaiting_approval、释放闸、退出循环。
+        run.plan = action.steps
+        run.status = 'awaiting_approval'
+        run.code = ''
+        run.message = ''
+        run.updated = nowIso()
+        // finished 不落（awaiting 不是终态；批准后进执行相再落）。
+        agentRuns.saveRun(run)
+        agentRuns.appendStep(run.run_id, {
+          ts: nowIso(), step, kind: 'note',
+          text: `计划产出：${action.steps.length} 步，运行暂停 awaiting_approval，等用户批准`,
+        })
+        agentRuns.emitFinal(run.run_id, run)
+        // 释放单运行闸（awaiting 态不算在飞）。
+        if (active === current) {
+          active = null
+          setActiveRun('')
+        }
+        return
+      }
+
       // 动作 = tool：查注册表执行；未知工具显式回喂，不炸运行。
       const name = action.tool
       agentRuns.appendStep(run.run_id, {
@@ -623,6 +815,10 @@ async function executeRun(
         data: { tool: name, args: action.args },
       })
       let result: Record<string, unknown>
+      // 规划相工具闸：生成 / 写工具显式回喂 agent_plan_phase_forbidden（不炸运行，同 agent_tool_unknown 纪律）。
+      if (phase === 'planning' && PLAN_PHASE_FORBIDDEN.has(name)) {
+        result = { code: 'agent_plan_phase_forbidden', error: `规划相禁止调用 ${name}：只读工具面（生成 / 写工具等批准后进执行相）` }
+      } else {
       const tool = AGENT_TOOLS.find((candidate) => candidate.name === name)
       if (tool === undefined) {
         result = { code: 'agent_tool_unknown', error: `没有这个工具：${name}` }
@@ -699,8 +895,17 @@ async function executeRun(
           }
         }
       }
+      }
 
-      const feedText = `tool result [${name}]: ${JSON.stringify(result)}`
+      // 回喂截顶（单缝）：dialog / log / step 共用同一份截顶文本，尾注明账原长度。
+      const rawFeed = `tool result [${name}]: ${JSON.stringify(result)}`
+      let feedText = rawFeed
+      if (rawFeed.length > TOOL_RESULT_MAX) {
+        const rawLen = [...rawFeed].length
+        if (rawLen > TOOL_RESULT_MAX) {
+          feedText = `${fsutil.cpSlice(rawFeed, TOOL_RESULT_MAX)}…[结果截顶，原 ${rawLen} 字符]`
+        }
+      }
       dialog.push({ role: 'user', content: feedText })
       sessions.appendLog(run.session_id, run.run_id, 'user', 'tool_result', feedText)
       agentRuns.appendStep(run.run_id, {
@@ -715,9 +920,16 @@ async function executeRun(
       message = '运行已取消（步间生效）'
     }
   } catch (exc) {
-    status = 'failed'
-    code = String((exc as { code?: unknown }).code ?? 'internal')
-    message = String((exc as Error)?.message ?? exc)
+    // 取消位在飞时生效：抛错也落 cancelled（不把已取消的运行记成 LLM 失败）。
+    if (isCancelled()) {
+      status = 'cancelled'
+      code = 'agent_cancelled'
+      message = '运行已取消（步间生效）'
+    } else {
+      status = 'failed'
+      code = String((exc as { code?: unknown }).code ?? 'internal')
+      message = String((exc as Error)?.message ?? exc)
+    }
   }
 
   // finalize：终态落记录 + 推 SSE + 任务中心一条（provider = neolab-agent 明账）。
@@ -746,4 +958,82 @@ async function executeRun(
   } catch {
     /* 任务中心写库失败只 warn（recordSnapshot 内部已兜） */
   }
+}
+
+/** 审批路由（计划模式）：approve → 重抢闸进执行相；reject → 回规划相带反馈。
+ *  未知运行 404；非 awaiting 态 409；approve 闸占用 409。 */
+export function approveRun(
+  svc: StudioService,
+  runId: string,
+  decision: 'approve' | 'reject',
+  feedback = '',
+): agentRuns.RunRecord {
+  const record = agentRuns.getRun(runId)
+  if (record === null) {
+    throw new AgentLoopError('agent_run_not_found', `运行不存在：${runId}`, 404)
+  }
+  if (record.status !== 'awaiting_approval') {
+    throw new AgentLoopError('agent_run_not_awaiting',
+      `运行不在 awaiting_approval 态：${record.status}（只有 awaiting 态可审批）`, 409)
+  }
+  if (decision === 'approve') {
+    // 重抢单运行闸：占用 409 agent_run_busy（不排队不偷抢）。
+    if (active !== null) {
+      throw new AgentLoopError('agent_run_busy',
+        `已有一发 agent 运行在飞（${active.runId}）：全局单活跃运行，等它收掉再批`, 409)
+    }
+    record.status = 'running'
+    record.updated = nowIso()
+    agentRuns.saveRun(record)
+    agentRuns.appendStep(runId, {
+      ts: nowIso(), step: record.steps, kind: 'note',
+      text: '计划已批准，运行进执行相',
+    })
+    // 进执行相：重抢闸、起新 executeRun（execution 相位，带已批准计划）。
+    const cfg = llm.loadConfig()
+    const runCfg: llm.LlmConfig = {
+      ...cfg,
+      model: String(record.config.model ?? cfg.model),
+      reasoning_effort: String(record.config.reasoning_effort ?? cfg.reasoning_effort),
+    }
+    setActiveRun(runId)
+    active = { runId, cancelled: false, inFlightJob: '' }
+    const current = active
+    void executeRun(svc, record, depsOf(), current, null, runCfg, [], 'execution', record.plan).finally(() => {
+      if (active === current) {
+        active = null
+        setActiveRun('')
+      }
+    })
+    return agentRuns.getRun(runId)!
+  }
+  // reject：feedback 回喂对话 + 回规划相（plan_replans +1）。
+  if (feedback.trim()) {
+    sessions.appendLog(record.session_id, runId, 'user', 'note', feedback.trim())
+  }
+  record.status = 'running'
+  record.plan_replans += 1
+  record.updated = nowIso()
+  agentRuns.saveRun(record)
+  agentRuns.appendStep(runId, {
+    ts: nowIso(), step: record.steps, kind: 'note',
+    text: `计划被拒绝（第 ${record.plan_replans} 次重规划）${feedback.trim() ? `，反馈：${feedback.trim()}` : ''}`,
+  })
+  // 回规划相：重抢闸、起新 executeRun（planning 相位，带反馈）。
+  const cfg = llm.loadConfig()
+  const runCfg: llm.LlmConfig = {
+    ...cfg,
+    model: String(record.config.model ?? cfg.model),
+    reasoning_effort: String(record.config.reasoning_effort ?? cfg.reasoning_effort),
+  }
+  setActiveRun(runId)
+  active = { runId, cancelled: false, inFlightJob: '' }
+  const current = active
+  void executeRun(svc, record, depsOf(), current, null, runCfg, [], 'planning', [], feedback.trim()).finally(() => {
+    if (active === current) {
+      active = null
+      setActiveRun('')
+    }
+  })
+  return agentRuns.getRun(runId)!
 }

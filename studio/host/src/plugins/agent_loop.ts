@@ -13,7 +13,7 @@ import { studioOf } from '../kernel/seam.ts'
 import { sendErr, sendJson, rawText } from '../kernel/http.ts'
 import * as sessions from '../core/agent/sessions.ts'
 import * as agentRuns from '../core/agent/runs.ts'
-import { AgentLoopError, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
+import { AgentLoopError, approveRun, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
 import { LlmError } from '../core/llm.ts'
 import type { StudioService } from '../kernel/studio.ts'
 
@@ -124,6 +124,7 @@ export const agentLoopPlugin = {
           model: body.model,
           reasoning_effort: body.reasoning_effort,
           mentions: body.mentions,
+          plan_mode: body.plan_mode === true,
         })
         sendJson(reply, result, 201)
       } catch (exc) {
@@ -220,6 +221,24 @@ export const agentLoopPlugin = {
       try {
         const record = cancelAgentRun(svc, id)
         sendJson(reply, { run: record, cancelled: record !== null })
+      } catch (exc) {
+        respondError(reply, exc)
+      }
+    })
+
+    // 审批（计划模式）：approve → 进执行相；reject → 回规划相带反馈。
+    svc.http.post('/studio/agent/runs/:id/approve', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      try {
+        const body = bodyJson(req)
+        const decision = String(body.decision ?? '')
+        if (decision !== 'approve' && decision !== 'reject') {
+          throw new AgentLoopError('agent_approve_decision_invalid',
+            `decision 只认 approve / reject：${decision || '(空)'}`)
+        }
+        const feedback = String(body.feedback ?? '')
+        const record = approveRun(svc, id, decision, feedback)
+        sendJson(reply, { run: record, decision })
       } catch (exc) {
         respondError(reply, exc)
       }

@@ -492,9 +492,11 @@ export interface StudioGpuReading {
   fan_pct: number | null;
   clock_mhz: number | null;
   pcie_gen: number | null;
-  pcie_gen_max: number | null;
   pcie_width: number | null;
+  pcie_gen_max: number | null;
   pcie_width_max: number | null;
+  pcie_tx_kbps: number | null;
+  pcie_rx_kbps: number | null;
 }
 
 /** 监控页的逐卡遥测：`source` = nvml / nvidia-smi / unavailable —— 页面上标出来，
@@ -511,6 +513,9 @@ export interface StudioTelemetry {
   ram_total_mb: number | null;
   vram_used_mb: number | null;
   vram_total_mb: number | null;
+  /** 磁盘读写速率（MB/s；Windows PowerShell 读，读不出给 null）。 */
+  disk_read_mbs: number | null;
+  disk_write_mbs: number | null;
 }
 
 /** 诊断日志的一行（host `diag_log` 环）：引擎 stderr / 外部 provider 错误 / 链接生命周期。
@@ -829,7 +834,8 @@ export interface AgentSession {
   run_count: number;
 }
 
-/** 对话历史的一条（`sessions/<sid>.log.jsonl`）：role = user/assistant，kind = goal/action/tool_result/note。 */
+/** 对话历史的一条（`sessions/<sid>.log.jsonl`）：role = user/assistant，
+ *  kind = goal/action/tool_result/note/context_summary（context_summary = 压缩摘要 marker）。 */
 export interface AgentLogEntry {
   ts: string;
   run_id: string;
@@ -852,6 +858,8 @@ export interface AgentRun {
   max_steps: number;
   /** 上下文携带超上限从头截断过（明账位）。 */
   context_truncated: boolean;
+  /** 上下文压缩过（丢条压成摘要写回 marker；明账位）。 */
+  context_compacted: boolean;
   artifacts: string[];
   summary: string;
   code: string;
@@ -889,7 +897,8 @@ export const agent = {
   deleteSession: (id: string) =>
     call<{ id: string; removed_runs: number }>(`/studio/agent/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** 发起运行：goal 空 400 agent_goal_missing；LLM 未就绪 409；全局在飞 409 agent_run_busy；skill 点名不存在 404 skills_not_found。
-   *  `model` / `reasoning` 是运行级覆盖（空 = 跟配置走；reasoning 空串 = 不送这一位）。 */
+   *  `model` / `reasoning` 是运行级覆盖（空 = 跟配置走；reasoning 空串 = 不送这一位）。
+   *  `plan_mode` = true 时运行进规划相（只读工具面 → plan 动作 → awaiting_approval）。 */
   startRun: (opts: {
     goal: string;
     sessionId?: string;
@@ -898,6 +907,7 @@ export const agent = {
     model?: string;
     reasoning?: string;
     mentions?: string[];
+    planMode?: boolean;
   }) =>
     studioPost<{ session_id: string; run_id: string }>("/studio/agent/run", {
       goal: opts.goal,
@@ -907,6 +917,7 @@ export const agent = {
       ...(opts.model ? { model: opts.model } : {}),
       ...(opts.reasoning === undefined ? {} : { reasoning_effort: opts.reasoning }),
       ...(opts.mentions && opts.mentions.length ? { mentions: opts.mentions } : {}),
+      ...(opts.planMode ? { plan_mode: true } : {}),
     }),
   runs: (limit = 50, offset = 0) =>
     call<{ runs: AgentRun[]; limit: number; offset: number }>(`/studio/agent/runs${q({ limit, offset })}`),
@@ -919,6 +930,9 @@ export const agent = {
   /** 取消：步间生效；在飞引擎作业同一条腿取消。 */
   cancelRun: (id: string) =>
     studioPost<{ run: AgentRun | null; cancelled: boolean }>(`/studio/agent/runs/${encodeURIComponent(id)}/cancel`),
+  /** 审批（计划模式）：approve → 进执行相；reject → 回规划相带反馈。 */
+  approveRun: (id: string, decision: 'approve' | 'reject', feedback = '') =>
+    studioPost<{ run: AgentRun; decision: string }>(`/studio/agent/runs/${encodeURIComponent(id)}/approve`, { decision, feedback }),
 };
 
 /** Agent 步骤流：先补发落盘历史再接 live tail；终态推 final 后收流（与作业事件流同口径）。 */

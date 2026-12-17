@@ -57,6 +57,7 @@ export function historyLabelOf(entry: { role: string; kind: string }): string {
   return entry.kind === "goal" ? t("目标")
     : entry.kind === "action" ? t("决策")
     : entry.kind === "tool_result" ? t("结果")
+    : entry.kind === "context_summary" ? t("上下文压缩")
     : entry.role === "assistant" ? t("决策") : t("注记");
 }
 
@@ -211,4 +212,53 @@ export function skillChipLabel(skillId: string, rows: { id: string; title: strin
   const hit = rows.find((row) => row.id === id);
   const title = hit ? String(hit.title ?? "").trim() : "";
   return `${t("绑定技能")}: ${title || id}`;
+}
+
+/** 计划模式步骤（与后端 runs.ts PlanStep 同形）。 */
+export interface PlanStep {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+/** 检测 LLM 输出中的函数调用语法（非 JSON 动作协议）：返回干净提示或 null。 */
+export function detectFunctionCallSyntax(text: string): string | null {
+  const raw = String(text ?? "");
+  // 检测常见函数调用格式：<tool_call><function=...>、<tool_call>...
+  if (raw.includes("<tool_call>") || raw.includes("<function=") || /<function=[^>]+>/.test(raw)) {
+    return t("LLM 输出了函数调用格式（不符合 JSON 动作协议）");
+  }
+  return null;
+}
+
+/** 计划卡渲染数据：awaiting 态出步骤清单 + 批准/拒绝按钮；决策后出结果明账。 */
+export interface PlanCardData {
+  /** 运行 id（批准/拒绝路由用）。 */
+  runId: string;
+  /** 计划步骤清单。 */
+  steps: PlanStep[];
+  /** 是否 awaiting 态（出按钮）；false = 已决策（出结果）。 */
+  awaiting: boolean;
+  /** 决策结果（approve / reject；awaiting 态为空）。 */
+  decision: string;
+  /** 拒绝反馈（reject 时有值）。 */
+  feedback: string;
+}
+
+/** 从运行记录提取计划卡数据（纯逻辑，判据在 agent.test）。 */
+export function planCardData(run: {
+  run_id: string;
+  status: string;
+  plan: PlanStep[];
+  plan_mode: boolean;
+}): PlanCardData | null {
+  if (!run.plan_mode || run.plan.length === 0) return null;
+  const awaiting = run.status === "awaiting_approval";
+  return {
+    runId: run.run_id,
+    steps: run.plan,
+    awaiting,
+    decision: awaiting ? "" : run.status === "succeeded" ? "approve" : "reject",
+    feedback: "",
+  };
 }

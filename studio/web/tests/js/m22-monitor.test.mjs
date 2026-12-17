@@ -109,14 +109,16 @@ async function main() {
     const { segments, top } = sparkPaths([0, 50], 100);
     assert.equal(top, 100);
     assert.equal(segments.length, 1);
-    assert.match(segments[0].line, /^M0\.00,30\.00L100\.00,17\.00$/);
+    // cubic bezier: M x0,y0 C cx,y0 cx,y1 x1,y1
+    assert.match(segments[0].line, /^M0\.00,30\.00 C50\.00,30\.00 50\.00,17\.00 100\.00,17\.00$/);
     assert.match(segments[0].area, /L100\.00,32L0\.00,32Z$/);
   });
 
   ok("sparkPaths：null 缺口断开；单点与全空不画；top 有下限", () => {
     const broken = sparkPaths([1, null, 2, 3], 10);
     assert.equal(broken.segments.length, 1, "前一段只有一个点：不画");
-    assert.match(broken.segments[0].line, /^M66\.67,24\.80L100\.00,22\.20$/);
+    // cubic bezier for segment [2,3]: x=66.67→100, y=24.8→22.2, cx=(66.67+100)/2=83.335→83.33
+    assert.match(broken.segments[0].line, /^M66\.67,24\.80 C83\.33,24\.80 83\.33,22\.20 100\.00,22\.20$/);
     assert.equal(sparkPaths([5], 10).segments.length, 0, "单点没有折线");
     assert.deepEqual(sparkPaths([null, null]).segments, []);
     assert.ok(sparkPaths([0, 0]).top > 0, "全 0 也要有个正的 top，不能除零");
@@ -124,7 +126,8 @@ async function main() {
 
   ok("sparkPaths：超过 maximum 的值被压在顶线上", () => {
     const { segments } = sparkPaths([0, 150], 100);
-    assert.match(segments[0].line, /L100\.00,4\.00$/, "150% 压在 top 上（y=4）");
+    // cubic bezier: 150% clamped to 100% (y=4)
+    assert.match(segments[0].line, /C50\.00,30\.00 50\.00,4\.00 100\.00,4\.00$/, "150% 压在 top 上（y=4）");
   });
 
   /* ---------- 4. 阈值与分阶段 ---------- */

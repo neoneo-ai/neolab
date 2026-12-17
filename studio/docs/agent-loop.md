@@ -118,6 +118,53 @@
 
 **取消**：每运行一枚取消位；步间生效停循环；在飞引擎作业经 `studio_job_cancel` 同一条腿取消。
 
+## 可靠性三件（借鉴 Kilo Code，2026-12-17 落地）
+
+计划真源：`.kilo/plans/1797514303391-agent-reliability-trio.md`。不改动作协议、不改 MCP 面、
+不动引擎、不新增设置键。三件全为代码常量：
+
+| 常量 | 值 | 落点 |
+| --- | --- | --- |
+| `LLM_RETRY_MAX` | 2（首试外重试次数） | `llm.ts` |
+| `LLM_RETRY_BASE_MS` | 1000（退避 1s / 2s） | `llm.ts` |
+| `TOOL_RESULT_MAX` | 4000 字符 | `loop.ts` |
+| `CONTEXT_SUMMARY_MAX` | 8000 字符 | `sessions.ts` |
+
+- **瞬态重试落两缝**：
+  - `llm.ts`：`LlmError` 加 `httpStatus`（端点原始状态码；今日 429 被压进 status 400，
+    无法与永久 4xx 区分）；新增导出 `isTransientLlmError`（`llm_timeout` / `llm_unreachable` /
+    `llm_http_error` 且 httpStatus 为 429 或 ≥500；密钥缺失、永久 4xx、坏 JSON 不重试）；
+    非流式唯一出口 `request()` 包退避重试循环（每条链同受益），每次重试 `console.warn`
+    一行英文 ASCII。**`streamChat` 不碰**（流中段重试会给前端 SSE 消费者重复帧）。
+  - `loop.ts`：`executeRun` 包 `chatWithRetry`（捕 `deps.chat` 抛错，瞬态命中退避重试，
+    每次重调拿全新累加正文；解析纠错循环嵌在其内）。**每次发起前查取消位**：退避期间
+    取消的运行不再烧后续整发调用，抛错也落 `cancelled`（外层 catch 对取消位明账）。
+    每次重试 `appendStep` 注记「LLM 瞬态错误（<code>），重试 n/2」（数据文件中文口径）。
+    重数位用尽仍失败 → 走今日失败路径（码原样）。live 帧即看即弃，重复仅上屏一次窗口，
+    注记明账可解释。退避公式 `transientRetryDelayMs` 与 `request()` 缝共用一份（llm.ts 导出）。
+- **工具结果截顶（单缝）**：`feedText`（`tool result [name]: …`）构建处一次截顶到
+  `TOOL_RESULT_MAX`（`fsutil.cpSlice`），尾注 `…[结果截顶，原 N 字符]`；dialog /
+  `sessions.appendLog` / `agentRuns.appendStep` 共用同一份截顶文本，三处不分叉。
+  生成腿 `compactGenResult` 与视觉评估图消息不截。
+- **上下文压缩（marker 语义）**：`takeContext` 改 marker 感知（同步纯函数）——找最后一条
+  `context_summary` 条目（下标 m），携带基线 = m+1，marker 正文作携带前缀（首条 user 消息，
+  固定头行「此前对话摘要（已压缩）：」）；尾段按既有 40 条 / 60000 字符自尾封顶；
+  丢条进 `pending: {prior, segment}`（prior = 旧 marker 正文，无 marker 为空串）。
+  编排（`loop.ts executeRun`，注入缝 `summarize`，缺省 = `llm.chat` 非流式、运行级 cfg）：
+  有 `pending` → 压成摘要（提示词要求保留目标演变 / 产物名与路径 / 选定参数 / 错误码 /
+  用户约束与定夺，丢寒暄与冗长工具输出）→ 截 `CONTEXT_SUMMARY_MAX`（超限明账）→
+  `appendSummaryMarker`（append-only 兼容，单调不重算）→ 本发对话 = 摘要前缀 + 尾段原文
+  （丢条已被摘要覆盖，不再另计截断）。**摘要失败显式回落**：不写 marker、保留今日
+  从头截断路径 + 注记明账（不静默降级）。运行记录加 `context_compacted` 位
+  （与 `context_truncated` 并存，各自明账）。UI 回放把 `context_summary` 条目渲染为
+  注记行（前缀「上下文压缩」，与 `note` 同形）。
+  - 实现注记（与计划的偏差）：marker 落 log 尾部（append-only），机械重取 `takeContext`
+    的尾段为空 —— 本发对话改为携带「摘要前缀 + 首轮尾段原文」，不丢尾；未来运行经
+    marker 前缀路径携带摘要 + 其后新条目。配套三件：目标位日志在 marker 之后落
+    （后续运行携带基线 m+1 时目标随尾段被带，不冻结在窗口外）；丢条进料超
+    `CONTEXT_CHARS_MAX` 从头丢行保最近（进料有界）；marker 携带消息由
+    `summaryMarkerMessage` 单一构建（takeContext 与循环侧共用，格式不漂移）。
+
 ## 路由（`plugins/agent_loop.ts`）
 
 | 路由 | 语义 |
@@ -138,9 +185,10 @@
 
 ```
 sessions/<sid>.json        会话记录：标题（首个 goal 截断）、created/updated、run 数
-sessions/<sid>.log.jsonl   对话历史 append-only（各条带 run_id 归属）
+sessions/<sid>.log.jsonl   对话历史 append-only（各条带 run_id 归属；kind 含
+                           goal/action/tool_result/note/context_summary —— 末者为压缩摘要 marker）
 runs/<rid>.json            运行记录：session_id / goal / 状态 / 步数 / 配置快照（不含密钥）/
-                           产物引用 / 终态摘要 / 耗时 / context_truncated 位
+                           产物引用 / 终态摘要 / 耗时 / context_truncated 与 context_compacted 位
 runs/<rid>.steps.jsonl     步骤日志逐步追加（ts / step / kind / 内容或摘要）
 ```
 
@@ -169,21 +217,29 @@ LLM 腿错误码原样透传（`llm_*` 不翻译）。
 
 ## 判据
 
-- `host/tests/agent_loop.test.ts`（vitest，19 条）：finish / 解析重试 / 触顶 / 取消 /
-  未知工具 / 写闸透传 / 生成腿轮询 / 全局单运行 409 / 会话增删查与级联 / 上下文截断明账 /
-  启动清扫 / **契约判据（循环内工具输出与注册表 handler 输出逐字同源）** / 路由闸 /
+- `host/tests/agent_loop.test.ts`（vitest，24 条）：finish / 解析重试 / 触顶 / 取消 /
+  未知工具 / 写闸透传 / 生成腿轮询 / 全局单运行 409 / 会话增删查与级联 /
+  **上下文压缩全链路（marker 落盘 + 携带带摘要前缀 + 丢条不进摘要 + 目标位落 marker 后）/
+  摘要失败回落（不写 marker + 截断明账）/ 工具结果截顶单缝（dialog / log / step 同一份）/
+  瞬态重试（首抛 429 注记重试后成功；永久 401 不重试码原样；退避期间取消不再烧后续调用）** /
+  启动清扫 /
+  **契约判据（循环内工具输出与注册表 handler 输出逐字同源）** / 路由闸 /
   **绑定技能正文 + 标题 + defaults 进系统位（运行记录带 `skill` 位）/ 未知技能 404 不建运行 /
   技能目录快照进系统位与超预算明账截断 / 运行级模型与推理强度覆盖进决策腿、坏强度显式拒 /
   @ 提及素材解析成真文件进系统位明账、认不出的 id 显式拒 / 全局目标历史扫全部会话日志、
   新在前、相邻重复折叠**。
-- `host/tests/agent_loop_http.test.ts`（vitest，7 条，**全链路层**）：本地 OpenAI 兼容
-  mock server（`node:http`，SSE 流式帧）钉进 `llm_config.json` —— `streamChat` 真实接线进判据：
-  请求体 `stream:true` 与 messages 形状 / 决策累积成动作 / 步骤落盘 / 取消 / 全局单运行 409 /
-  解析重试用尽显式码 / SSE 补发（含「live 碎片不落盘」）/ 任务中心 `neolab-agent` 行 / 审计 jsonl /
-  **带技能全链路（真实 `streamChat` 接线下系统位带技能正文与 defaults；点名不存在显式 404）/
+- `host/tests/agent_loop_http.test.ts`（vitest，9 条，**全链路层**）：本地 OpenAI 兼容
+  mock server（`node:http`，SSE 流式帧 + 状态码档 + 非流式 JSON 档）钉进 `llm_config.json` ——
+  `streamChat` 真实接线进判据：请求体 `stream:true` 与 messages 形状 / 决策累积成动作 /
+  步骤落盘 / 取消 / 全局单运行 409 / 解析重试用尽显式码 / SSE 补发（含「live 碎片不落盘」）/
+  任务中心 `neolab-agent` 行 / 审计 jsonl /
+  **streamChat 腿瞬态重试（首请求 503 → 循环退避重试后成功）/
+  request() 腿瞬态重试（摘要请求 503→200 → marker 落盘，mock 计请求数）/
+  带技能全链路（真实 `streamChat` 接线下系统位带技能正文与 defaults；点名不存在显式 404）/
   带模型与推理强度覆盖全链路（请求体带覆盖位）**。
   无密钥、无 GPU、无外网 —— CI 默认可跑。
 - `web/tests/js/agent.test.mjs`：终态集同口径 / 状态人话 / 步骤行与历史行 /
+  **context_summary marker 渲染注记行（前缀「上下文压缩」）** /
   产物名取末段 / 会话标题 / 接线护栏 / **绑定技能位纯逻辑（空 → 空串、命中 → 标题、
   认不出的 id 原样上屏）+ 底栏胶囊行（技能 / 模型 / 思考档）与绑定槽接线 + 单枚发起停止钮 +
   会话行 hover 删除 + 初始页最近清单居中与旧侧栏收掉 + engine 客户端 skill / model / reasoning 透传**。
@@ -197,3 +253,45 @@ LLM 腿错误码原样透传（`llm_*` 不翻译）。
 引擎零改动；MCP 面不动；不做断点续跑；不做多运行并行；不新增设置键
 （`max_steps` 走请求入参）；会话不做改名 / 归档 / 搜索；不做跨会话上下文共享；
 上下文上限为代码常量，不进设置页。
+
+## 计划模式（2026-12-17 追加借鉴：开关 + 暂停审批）
+
+### 相划分与状态机
+
+计划模式运行进**规划相**（只读工具面）→ 产出结构化步骤清单（`plan` 动作）→ 运行暂停
+`awaiting_approval`（释放单运行闸）→ 用户批准进执行相（计划进系统位）/ 拒绝带反馈重规划。
+
+- **规划相**：工具面只放行只读注册表工具，生成 / 写工具显式回喂 `agent_plan_phase_forbidden`
+  （不炸运行，同 `agent_tool_unknown` 纪律）；允许 `plan`（→ `awaiting_approval` + 释放闸）与
+  `finish`（succeeded，明账无生成）。
+- **执行相**：系统位挂已批准计划段（步骤清单）；两相规则各自明账进系统位（提示词与相位不漂移）。
+
+### 审批路由
+
+`POST /studio/agent/runs/{id}/approve`，body `{decision: 'approve'|'reject', feedback?}`：
+- 未知运行 404 `agent_run_not_found`；
+- 非 awaiting 态 409 `agent_run_not_awaiting`；
+- approve → 重抢单运行闸（占用 409 `agent_run_busy`）→ 回 `running` 进执行相；
+- reject → feedback 回喂对话 + 回规划相（`plan_replans` +1）。
+
+### 运行记录新位
+
+- `plan_mode: boolean`（用户发起时选定）；
+- `plan: PlanStep[]`（已批准的计划步骤）；
+- `plan_replans: number`（重规划次数）。
+
+启动清扫只改 `running` → `interrupted`；`awaiting_approval` 保留（用户决定悬着，无在飞）。
+awaiting 期间取消允许 → `cancelled`；会话级联删除允许（awaiting 不算在飞）。
+
+### 常量
+
+| 常量 | 值 | 落点 |
+| --- | --- | --- |
+| `PLAN_STEPS_MAX` | 12（title ≤120 / detail ≤400 字符） | `loop.ts` |
+
+### Web 面
+
+- composer 底栏加一枚胶囊开关「先出计划」（`chipSelect` 同形，缺省关）；`engine.ts` `startRun`
+  透传 `plan_mode`。
+- 运行视图：`awaiting_approval` 渲染计划卡（步骤清单 + 批准 / 拒绝带反馈按钮）；决策后卡上
+  明账决策结果与反馈；纯逻辑独立可测（`lib/agent-view.ts`）。

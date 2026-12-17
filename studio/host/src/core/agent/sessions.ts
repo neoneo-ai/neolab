@@ -10,6 +10,8 @@
  * 上下文携带（计划 §2.1 第 1 步的进料）：发起 run 时读会话 log，取最近
  * `CONTEXT_MESSAGES_MAX` 条且总字符不超 `CONTEXT_CHARS_MAX`；超限**从头截断**
  * （截断与否由调用方在运行记录与步骤流里明账，这里只如实报 `truncated` 位）。
+ * 丢条同时进 `pending`（可靠性借鉴 2026-12-17）：调用方压成摘要写回
+ * `context_summary` marker，下一发起以 marker 为携带基线（单调不重算）。
  * 工具结果位按文本携带，不重放执行。
  */
 import fs from 'node:fs'
@@ -25,6 +27,8 @@ export const RUNS_DIRNAME = 'runs'
 /** 携带上限：两条各自封顶，任一条超限即从头截断（代码常量，不进设置页 —— 计划 §六）。 */
 export const CONTEXT_MESSAGES_MAX = 40
 export const CONTEXT_CHARS_MAX = 60000
+/** 压缩摘要上限（可靠性借鉴 2026-12-17）：marker 正文超限截断并明账（代码常量）。 */
+export const CONTEXT_SUMMARY_MAX = 8000
 
 /** 会话标题 = 首个 goal 截断生成（不做改名，计划 §六）。 */
 export const TITLE_CHARS = 40
@@ -37,7 +41,7 @@ export interface SessionRecord {
   run_count: number
 }
 
-export type LogKind = 'goal' | 'action' | 'tool_result' | 'note'
+export type LogKind = 'goal' | 'action' | 'tool_result' | 'note' | 'context_summary'
 
 export interface LogEntry {
   ts: string
@@ -193,7 +197,7 @@ export function readLog(sid: string): LogEntry[] {
         ts: String(row.ts ?? ''),
         run_id: String(row.run_id ?? ''),
         role: row.role === 'assistant' ? 'assistant' : 'user',
-        kind: ['goal', 'action', 'tool_result', 'note'].includes(String(row.kind))
+        kind: ['goal', 'action', 'tool_result', 'note', 'context_summary'].includes(String(row.kind))
           ? (row.kind as LogKind) : 'note',
         text: String(row.text ?? ''),
       })
@@ -209,16 +213,54 @@ export interface ContextWindow {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>
   /** 有没有从头截掉过（调用方据此在运行记录与步骤流里明账）。 */
   truncated: boolean
+  /** 本轮被尾段封顶丢掉的条目（压缩摘要的进料）：`prior` = 旧 marker 正文
+   *  （无 marker 为空串），`segment` = 被丢条目拼成的文本。无丢条时为 null。 */
+  pending: { prior: string; segment: string } | null
+}
+
+/** 携带前缀的固定头行：marker 正文以 user 角色进对话（计划定夺：摘要消息以 user 角色进 dialog）。 */
+export const SUMMARY_PREFIX = '此前对话摘要（已压缩）：'
+
+/** marker 携带消息的唯一构建处（takeContext 与循环侧压缩编排共用 —— 两处格式必须一致）。 */
+export function summaryMarkerMessage(text: string): { role: 'user'; content: string } {
+  return { role: 'user', content: `${SUMMARY_PREFIX}\n${text}` }
+}
+
+/** 被丢条目的压缩进料文本：每条一行 `role(kind): text`，交给摘要腿压成白描。
+ *  超 `CONTEXT_CHARS_MAX` 从头丢行（与携带上限同口径），头注明细 —— 进料有界。 */
+function segmentTextOf(entries: LogEntry[]): string {
+  const lines = entries.map((entry) => `${entry.role}(${entry.kind}): ${entry.text}`)
+  const joined = lines.join('\n')
+  if ([...joined].length <= CONTEXT_CHARS_MAX) return joined
+  const kept: string[] = []
+  let used = 0
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    used += [...lines[i]].length + 1
+    if (used > CONTEXT_CHARS_MAX) break
+    kept.unshift(lines[i])
+  }
+  return `…[进料截顶，仅保留最近 ${kept.length} 条]\n${kept.join('\n')}`
 }
 
 /**
- * 上下文携带：取最近 `CONTEXT_MESSAGES_MAX` 条、总字符不超 `CONTEXT_CHARS_MAX`，
- * 超限从头截断。工具结果位（tool_result）以「tool <name> result: …」文本进对话。
+ * 上下文携带（marker 感知）：找最后一条 `context_summary` 条目（下标 m），
+ * 携带基线 = m+1；marker 正文作携带前缀（首条 user 消息，带头行）；
+ * 尾段按既有 40 条 / 60000 字符自尾封顶。超限丢条进 `pending`
+ * （调用方压成摘要写回 marker，单调不重算）。无 marker 且丢条时 `truncated` 照旧。
  */
 export function takeContext(sid: string): ContextWindow {
   const entries = readLog(sid)
-  const kept = entries.slice(-CONTEXT_MESSAGES_MAX)
-  let truncated = kept.length < entries.length
+  let markerIndex = -1
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (entries[i].kind === 'context_summary') {
+      markerIndex = i
+      break
+    }
+  }
+  const prior = markerIndex >= 0 ? entries[markerIndex].text : ''
+  const base = entries.slice(markerIndex + 1)
+  const kept = base.slice(-CONTEXT_MESSAGES_MAX)
+  let truncated = kept.length < base.length
   let total = 0
   let dropFrom = 0
   for (let i = kept.length - 1; i >= 0; i -= 1) {
@@ -229,11 +271,22 @@ export function takeContext(sid: string): ContextWindow {
       break
     }
   }
-  const messages = kept.slice(dropFrom).map((entry) => ({
-    role: entry.role,
-    content: entry.kind === 'tool_result' ? entry.text : entry.text,
-  }))
-  return { messages, truncated }
+  const messages: Array<{ role: 'user' | 'assistant'; content: string }> = []
+  if (markerIndex >= 0) messages.push(summaryMarkerMessage(prior))
+  for (const entry of kept.slice(dropFrom)) {
+    messages.push({ role: entry.role, content: entry.text })
+  }
+  let pending: { prior: string; segment: string } | null = null
+  if (truncated) {
+    const dropped = [...base.slice(0, base.length - kept.length), ...kept.slice(0, dropFrom)]
+    if (dropped.length) pending = { prior, segment: segmentTextOf(dropped) }
+  }
+  return { messages, truncated, pending }
+}
+
+/** 追加一条压缩摘要 marker（append-only 兼容）：下一发 takeContext 以此为携带基线。 */
+export function appendSummaryMarker(sid: string, runId: string, text: string): void {
+  appendLog(sid, runId, 'assistant', 'context_summary', text)
 }
 
 export interface DeleteOutcome {

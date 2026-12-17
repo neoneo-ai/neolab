@@ -58,6 +58,16 @@ export const VIDEO_FRAME_EDGE = 512
 
 export const REASONING_EFFORTS = ['', 'low', 'medium', 'high'] as const
 
+// 非流式瞬态重试（可靠性借鉴 · 2026-12-17）：429 / 5xx / 超时 / 连不上退避重试，
+// 其余（密钥缺失、永久 4xx、坏 JSON）不重试。退避 1s / 2s（LLM_RETRY_BASE_MS × 2^n）。
+export const LLM_RETRY_MAX = 2
+export const LLM_RETRY_BASE_MS = 1000
+
+/** 瞬态重试退避时长（attempt 从 1 起）：两缝（request() 与循环侧 chatWithRetry）共用一份公式。 */
+export function transientRetryDelayMs(attempt: number): number {
+  return LLM_RETRY_BASE_MS * 2 ** (attempt - 1)
+}
+
 // 取模型列表这一发的超时：不吃配置里的 timeout —— 那一枚是给推理请求定的。
 export const MODELS_TIMEOUT = 12
 
@@ -183,16 +193,30 @@ export const DEFAULTS: LlmConfig = {
   custom_providers: [],
 }
 
-/** LLM 这一发的显式失败：code 原样上屏，status 由路由照抄。 */
+/** LLM 这一发的显式失败：code 原样上屏，status 由路由照抄。
+ *  `httpStatus` 是端点回的原始状态码（缺省 null）—— 429 与永久 4xx 的区分靠它，
+ *  `status` 是被压过的路由档（429 落 400），两者不可互推。 */
 export class LlmError extends Error {
   readonly code: string
   readonly status: number
-  constructor(code: string, message: string, status = 400) {
+  readonly httpStatus: number | null
+  constructor(code: string, message: string, status = 400, httpStatus: number | null = null) {
     super(message)
     this.code = code
     this.name = 'LlmError'
     this.status = status
+    this.httpStatus = httpStatus
   }
+}
+
+/** 瞬态错误判定（重试分类的唯一口径）：超时 / 连不上 / 429 / 5xx 才重试；
+ *  密钥缺失、永久 4xx（401 / 403 / 404 等）、坏 JSON、模型名缺失一律不重试。 */
+export function isTransientLlmError(exc: unknown): boolean {
+  if (!(exc instanceof LlmError)) return false
+  if (exc.code === 'llm_timeout' || exc.code === 'llm_unreachable') return true
+  if (exc.code !== 'llm_http_error') return false
+  const status = exc.httpStatus
+  return status !== null && (status === 429 || status >= 500)
 }
 
 export function configPath(): string {
@@ -537,7 +561,7 @@ function httpError(status: number, raw: unknown, hasImages = false): LlmError {
   if (hasImages && IMAGE_REJECT_RE.test(String(raw ?? ''))) {
     text += '（这一发模型可能不吃图片输入：换一发支持视觉的模型）'
   }
-  return new LlmError('llm_http_error', text, status >= 500 ? 502 : 400)
+  return new LlmError('llm_http_error', text, status >= 500 ? 502 : 400, status)
 }
 
 function textOf(data: Record<string, unknown>): string {
@@ -581,8 +605,29 @@ async function readTextBody(res: Response): Promise<string> {
   return res.text()
 }
 
-/** 一发非流式请求：状态码与响应体尾巴原样进错误消息，不粉饰成「调用失败」。 */
+/** 一发非流式请求：状态码与响应体尾巴原样进错误消息，不粉饰成「调用失败」。
+ *  瞬态错误（isTransientLlmError）退避重试 ≤ LLM_RETRY_MAX 次；每次重试 console.warn
+ *  一行英文 ASCII（host 诊断日志口径）。非瞬态与用尽位原样上抛，不静默降级。 */
 async function request(
+  cfg: LlmConfig, pathSuffix: string, payload: Record<string, unknown> | null,
+  method = 'POST', hasImages = false, timeoutSec?: number,
+): Promise<Record<string, unknown>> {
+  let attempt = 0
+  for (;;) {
+    try {
+      return await requestOnce(cfg, pathSuffix, payload, method, hasImages, timeoutSec)
+    } catch (exc) {
+      if (!isTransientLlmError(exc) || attempt >= LLM_RETRY_MAX) throw exc
+      attempt += 1
+      const delay = transientRetryDelayMs(attempt)
+      console.warn(`[llm] transient error ${exc instanceof LlmError ? exc.code : 'unknown'}, `
+        + `retry ${attempt}/${LLM_RETRY_MAX} in ${delay}ms`)
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
+async function requestOnce(
   cfg: LlmConfig, pathSuffix: string, payload: Record<string, unknown> | null,
   method = 'POST', hasImages = false, timeoutSec?: number,
 ): Promise<Record<string, unknown>> {
@@ -792,7 +837,7 @@ async function getJson(url: string, cfg: LlmConfig, timeoutSec = MODELS_TIMEOUT)
   const raw = await res.text()
   if (res.status >= 400) {
     throw new LlmError('llm_http_error', `接口返回 ${res.status}：${brief(raw)}`,
-      res.status >= 500 ? 502 : 400)
+      res.status >= 500 ? 502 : 400, res.status)
   }
   try {
     const data: unknown = JSON.parse(raw)

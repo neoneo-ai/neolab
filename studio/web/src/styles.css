@@ -6243,24 +6243,26 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-monitor-fact-label { color: var(--ns-dim); }
 .ns-monitor-fact-value { color: var(--ns-fg-3); font-variant-numeric: tabular-nums; }
 
-/* 读数卡：主值 + 单位 + 副读数 + 一条 spark（几何在 lib/monitor-view.ts） */
-.ns-monitor-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+/* 读数卡：紧凑布局（参考 Strata）：icon + label → 大值 → 副读数 → spark */
+.ns-monitor-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .ns-monitor-card {
-  display: flex; flex-direction: column; gap: 6px; min-height: 112px;
-  padding: 10px 12px 8px; border: 1px solid var(--ns-border-3); border-radius: 9px;
+  display: flex; flex-direction: column; gap: 4px; min-height: 96px;
+  padding: 10px 12px 8px; border: 1px solid var(--ns-border-3); border-radius: 10px;
   background: var(--ns-panel);
 }
 .ns-monitor-card[data-level="warn"] { border-color: var(--ns-warn-bd); }
 .ns-monitor-card[data-level="crit"] { border-color: var(--ns-err-bd); }
-.ns-monitor-card-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ns-dim); }
-.ns-monitor-card-icon { display: inline-flex; color: var(--ns-accent); }
-.ns-monitor-card-reading { display: flex; align-items: baseline; gap: 6px; min-height: 30px; }
-.ns-monitor-card-value { font-size: 22px; font-weight: 600; color: var(--ns-fg-strong); font-variant-numeric: tabular-nums; }
-.ns-monitor-card-unit { font-size: 12px; color: var(--ns-muted); }
-.ns-monitor-card-sub { font-size: 11px; color: var(--ns-muted); min-height: 16px; font-variant-numeric: tabular-nums; }
-.ns-monitor-spark { display: block; width: 100%; height: 34px; margin-top: auto; overflow: visible; }
-.ns-monitor-spark-line { fill: none; stroke: var(--ns-accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
-.ns-monitor-spark-area { fill: var(--ns-fill-1); stroke: none; }
+.ns-monitor-card-head { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ns-dim); text-transform: uppercase; letter-spacing: 0.5px; }
+.ns-monitor-card-icon { display: inline-flex; color: var(--ns-accent); opacity: 0.8; }
+.ns-monitor-card-reading { display: flex; align-items: baseline; gap: 4px; min-height: 32px; }
+.ns-monitor-card-value { font-size: 26px; font-weight: 700; color: var(--ns-fg-strong); font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+.ns-monitor-card-unit { font-size: 13px; color: var(--ns-muted); font-weight: 500; }
+.ns-monitor-card-sub { font-size: 11px; color: var(--ns-muted); min-height: 14px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.ns-monitor-spark { display: block; width: 100%; height: 36px; margin-top: auto; overflow: visible; }
+.ns-monitor-spark-line { fill: none; stroke: var(--ns-ok); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; }
+.ns-monitor-spark-area { fill: url(#sparkGradient); stroke: none; opacity: 0.7; }
+/* Spark 渐变定义（在 SVG 里引用） */
+.ns-monitor-spark defs { pointer-events: none; }
 
 /* 三块表：驻留账 / 分阶段 / 近期作业 */
 .ns-monitor-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
@@ -6288,6 +6290,15 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-monitor-empty { margin: 0; padding: 10px 0; font-size: 12px; color: var(--ns-muted); }
 .ns-monitor-foot { margin: 2px 0 0; font-size: 11px; color: var(--ns-dim); font-variant-numeric: tabular-nums; }
 .ns-monitor-log { color: var(--ns-faint); word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* 日志面板搜索框与动作区。 */
+.ns-monitor-log-actions { display: flex; gap: 8px; align-items: center; }
+.ns-monitor-log-search {
+  font-size: 12px; padding: 4px 8px; border: 1px solid var(--ns-border-soft);
+  border-radius: 6px; background: var(--ns-sunken); color: var(--ns-fg-2);
+  width: 180px; outline: none;
+}
+.ns-monitor-log-search:focus { border-color: var(--ns-accent); }
+.ns-monitor-log-search::placeholder { color: var(--ns-faint); }
 
 /* 日志面板：标题行带「打开日志目录」钮；等宽字体、按档位着色（error 红 / warn 黄）。
    时间序铺（新的在底），滚动粘性在 views/monitor.ts —— 用户翻旧行时不把他拽回去。 */
@@ -6367,7 +6378,7 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-agent-step-note { color: var(--ns-faint); }
 .ns-agent-step-finish { color: var(--ns-fg-strong); }
 .ns-agent-artifacts { display: flex; flex-wrap: wrap; gap: 6px; }
-.ns-agent-artifact { max-height: 96px; border-radius: 6px; border: 1px solid var(--ns-border); cursor: zoom-in; }
+.ns-agent-artifact { max-height: 320px; border-radius: 6px; border: 1px solid var(--ns-border); cursor: zoom-in; }
 .ns-agent-artifact-link { font-size: 12px; color: var(--ns-link-blue); }
 .ns-agent-composer { display: flex; flex-direction: column; gap: 8px; flex: none; margin-top: auto; }
 /* kilo 式输入框：盒吃边框与焦点环；里面 textarea 无边框透明。 */
@@ -6404,6 +6415,21 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 .ns-agent-mention-foot-desc { margin-left: auto; font-size: 11px; color: var(--ns-faint); }
 .ns-agent-runbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ns-agent-chip { font-size: 12px; color: var(--ns-fg-6); padding: 4px 10px; border: 1px solid var(--ns-border-soft); border-radius: 999px; }
+/* 计划模式开关胶囊：可点、有开态高亮。 */
+.ns-agent-plan-toggle { cursor: pointer; background: none; font: inherit; color: var(--ns-fg-6); }
+.ns-agent-plan-toggle:hover { border-color: var(--ns-fg-4); color: var(--ns-fg-4); }
+.ns-agent-plan-toggle.is-on { color: var(--ns-cyan); border-color: var(--ns-cyan); background: color-mix(in srgb, var(--ns-cyan) 12%, transparent); }
+/* 计划卡：步骤清单 + 批准/拒绝按钮。 */
+.ns-agent-plan-card { border: 1px solid var(--ns-border-soft); border-radius: 8px; padding: 12px; margin: 8px 0; background: var(--ns-sunken); }
+.ns-agent-plan-title { font-weight: 600; margin-bottom: 8px; color: var(--ns-fg-2); }
+.ns-agent-plan-steps { display: flex; flex-direction: column; gap: 8px; }
+.ns-agent-plan-step { display: flex; align-items: flex-start; gap: 8px; }
+.ns-agent-plan-step-id { flex: none; font-size: 11px; font-weight: 600; color: var(--ns-cyan); background: color-mix(in srgb, var(--ns-cyan) 15%, transparent); padding: 2px 6px; border-radius: 4px; }
+.ns-agent-plan-step-content { flex: 1; min-width: 0; }
+.ns-agent-plan-step-title { color: var(--ns-fg-3); line-height: 1.4; }
+.ns-agent-plan-step-detail { font-size: 12px; color: var(--ns-fg-6); margin-top: 4px; line-height: 1.4; }
+.ns-agent-plan-actions { display: flex; gap: 8px; margin-top: 12px; }
+.ns-agent-plan-result { margin-top: 12px; font-size: 12px; color: var(--ns-fg-6); }
 /* 底栏单枚发起 / 停止钮：钉右下角（kilo 式 send→stop 同一枚槽）。 */
 .ns-agent-runbar .btn { margin-left: auto; }
 .ns-agent-runbar .ns-chip { flex: none; max-width: none; }

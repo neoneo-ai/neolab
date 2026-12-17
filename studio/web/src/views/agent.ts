@@ -37,6 +37,7 @@ import {
 import {
   artifactLeaf, formatDecision, historyLabelOf, parseToolFeed,
   sessionLabel, skillChipLabel, statusClass, statusLabel, stepLabelOf, toolFeedArtifacts,
+  planCardData, detectFunctionCallSyntax, type PlanStep,
 } from "../lib/agent-view";
 import type { PageContext } from "../lib/registry";
 
@@ -121,6 +122,17 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   reasoningChip.setItems(LLM_REASONING_OPTIONS.map((o) => ({ value: o.value, label: o.label })));
   /** 绑定槽胶囊：当前运行带绑定就显示「绑定技能: 标题」；未绑定收掉。 */
   const skillBound = el("span", { class: "ns-agent-chip ns-agent-skill-chip", attrs: { hidden: "" } });
+  /** 计划模式开关（composer 底栏胶囊）：缺省关；开启的运行进规划相。 */
+  let planModeOn = false;
+  const planToggle = el("button", {
+    class: "ns-agent-chip ns-agent-plan-toggle",
+    attrs: { type: "button", title: t("先出计划：运行进规划相，产出步骤清单后暂停等批准") },
+    text: t("先出计划"),
+  });
+  planToggle.addEventListener("click", () => {
+    planModeOn = !planModeOn;
+    planToggle.classList.toggle("is-on", planModeOn);
+  });
   /** 单一转录流（kilo 式）：对话历史与运行步骤同一条流，历史不再另铺只读小盒。 */
   const stream = el("div", { class: "ns-agent-steps" });
   const statusChip = el("span", { class: "ns-agent-chip", text: t("空闲") });
@@ -136,7 +148,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   const newBtn = el("button", { class: "btn btn-ghost", text: t("新建会话") });
   newBtn.addEventListener("click", goInitial);
   const runBar = el("div", { class: "ns-agent-runbar" }, [
-    newBtn, statusChip, skillChip.el, modelChip.el, reasoningChip.el, skillBound,
+    newBtn, statusChip, skillChip.el, modelChip.el, reasoningChip.el, skillBound, planToggle,
   ]);
   runBar.append(runBtn);
   /** @ 提及浮层：自输入盒上缘向上弹（kilo 式菜单浮层，不占流）；开时铺行、关时收掉。 */
@@ -275,6 +287,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     currentRun = null;
     stopStream?.();
     stopStream = null;
+    // 清除记住的会话：用户主动回初始页，下次不再自动恢复。
+    try { localStorage.removeItem("neo-agent-last-session"); } catch { /* 清不了就算了 */ }
     clear(stream);
     clearLive();
     showSkill("");
@@ -334,6 +348,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     skillChip.setDisabled(running);
     modelChip.setDisabled(running);
     reasoningChip.setDisabled(running);
+    planToggle.disabled = running;
     setIconLabel(runBtn, running ? "stop" : "send", running ? t("停止") : t("发起"));
   }
 
@@ -795,6 +810,65 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     return toolCard(t("结果"), feed ? `${feed.name} · ${feed.summary}` : clip(text), text, toolFeedArtifacts(text));
   }
 
+  /** 计划卡：awaiting 态出步骤清单 + 批准/拒绝按钮；决策后出结果明账。 */
+  function planCard(data: { runId: string; steps: PlanStep[]; awaiting: boolean; decision: string; feedback: string }): HTMLElement {
+    const box = el("div", { class: "ns-agent-plan-card" });
+    box.appendChild(el("div", { class: "ns-agent-plan-title", text: t("计划") }));
+    const list = el("div", { class: "ns-agent-plan-steps" });
+    for (const step of data.steps) {
+      const stepRow = el("div", { class: "ns-agent-plan-step" });
+      stepRow.appendChild(el("span", { class: "ns-agent-plan-step-id", text: step.id }));
+      const content = el("div", { class: "ns-agent-plan-step-content" });
+      content.appendChild(el("div", { class: "ns-agent-plan-step-title", text: step.title }));
+      if (step.detail) {
+        content.appendChild(el("div", { class: "ns-agent-plan-step-detail", text: step.detail }));
+      }
+      stepRow.appendChild(content);
+      list.appendChild(stepRow);
+    }
+    box.appendChild(list);
+    if (data.awaiting) {
+      const actions = el("div", { class: "ns-agent-plan-actions" });
+      const approveBtn = el("button", { class: "btn btn-primary ns-agent-plan-approve", text: t("批准") });
+      approveBtn.addEventListener("click", () => void handleApprove(data.runId, "approve", ""));
+      const rejectBtn = el("button", { class: "btn btn-ghost ns-agent-plan-reject", text: t("拒绝") });
+      rejectBtn.addEventListener("click", () => void handleApprove(data.runId, "reject", ""));
+      actions.appendChild(approveBtn);
+      actions.appendChild(rejectBtn);
+      box.appendChild(actions);
+    } else {
+      box.appendChild(el("div", {
+        class: "ns-agent-plan-result",
+        text: data.decision === "approve" ? t("已批准，进执行相") : t("已拒绝，回规划相"),
+      }));
+    }
+    return box;
+  }
+
+  /** 审批动作：approve / reject → 路由 → 刷新运行状态。 */
+  async function handleApprove(runId: string, decision: "approve" | "reject", feedback: string): Promise<void> {
+    try {
+      const result = await agent.approveRun(runId, decision, feedback);
+      currentRun = result.run;
+      setStatus(statusLabel(result.run.status), result.run.status);
+      // 刷新计划卡：移除旧卡，铺新卡。
+      const oldCard = stream.querySelector(".ns-agent-plan-card");
+      if (oldCard) oldCard.remove();
+      const newData = planCardData(result.run as unknown as { run_id: string; status: string; plan: PlanStep[]; plan_mode: boolean });
+      if (newData !== null) stream.appendChild(planCard(newData));
+      // 进执行相：重新订阅（SSE 补发历史 + live tail）。
+      if (result.run.status === "running") {
+        setRunning(true);
+        subscribe(runId);
+      }
+      syncEmptyState();
+      stream.scrollTop = stream.scrollHeight;
+    } catch (exc) {
+      const err = exc instanceof EngineError ? exc : null;
+      stream.appendChild(errorBox(err?.code ?? "unknown", err?.message ?? String(exc)));
+    }
+  }
+
   /** 工具调用与它的结果合进同一个小盒（用户口径：不需要隔离开）：调用时落盒（头部 =
    *  名字 + 参数摘要）；结果到达原位换头部摘要、原文与缩略图条塞进同一盒；
    *  没有对应调用的结果（补发缺口等）回退独立结果盒。 */
@@ -855,8 +929,14 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     if (step.kind === "llm") {
       // 决策位只铺散文形态：工具形态由合并小盒承载（调用 + 结果同一盒），
       // 收尾形态由完成卡承载 —— 同一段内容不双显。
-      const formatted = formatDecision(step.text);
-      if (formatted === null) stream.appendChild(decisionCard(step.text));
+      // 检测函数调用语法：显示干净提示而不是原始语法。
+      const fnCallMsg = detectFunctionCallSyntax(step.text);
+      if (fnCallMsg !== null) {
+        stream.appendChild(card(t("决策"), fnCallMsg, el("span", { text: fnCallMsg }), true));
+      } else {
+        const formatted = formatDecision(step.text);
+        if (formatted === null) stream.appendChild(decisionCard(step.text));
+      }
     } else if (step.kind === "tool_result") {
       pushToolUnit("result", step.text);
     } else if (step.kind === "tool_call") {
@@ -919,6 +999,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     setRunning(false);
     // 绑定槽以运行记录为准（SSE final 与回看同一口径）。
     showSkill(run.skill ?? "");
+    // 计划卡由 appendHistory 在历史中渲染（正确位置），这里不重复渲染。
     if (run.summary) {
       stream.appendChild(clampedCard(t("完成"), clip(run.summary),
         el("span", { class: "ns-md", html: mdToHtml(run.summary) })));
@@ -968,6 +1049,24 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         continue;
       }
       if (entry.kind === "action") {
+        // 计划动作：解析步骤并渲染计划卡（不是决策卡）。
+        const planMatch = /"action"\s*:\s*"plan"\s*,\s*"steps"\s*:\s*(\[[^]]*\])/.exec(entry.text);
+        if (planMatch !== null) {
+          try {
+            const steps = JSON.parse(planMatch[1]) as PlanStep[];
+            if (Array.isArray(steps) && steps.length > 0) {
+              // 历史计划卡：决策结果从运行记录推断（简化：显示为已批准）。
+              stream.appendChild(planCard({
+                runId: entry.run_id,
+                steps,
+                awaiting: false,
+                decision: "approve",
+                feedback: "",
+              }));
+              continue;
+            }
+          } catch { /* 解析失败就跳过 */ }
+        }
         const formatted = formatDecision(entry.text);
         if (formatted !== null && !formatted.md) {
           pushToolUnit("call", formatted.body);
@@ -992,6 +1091,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     try {
       const payload = await agent.session(id);
       currentSession = payload.session;
+      // 记住当前会话：存 localStorage，下次打开自动恢复。
+      try { localStorage.setItem("neo-agent-last-session", id); } catch { /* 存不了就算了 */ }
       renderRecent();
       clear(stream);
       clearLive();
@@ -1049,6 +1150,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         model,
         reasoning: reasoningChip.getValue(),
         mentions: mentionedIds.slice(),
+        planMode: planModeOn,
       });
       mentionedIds.length = 0;
       currentRun = null;
@@ -1092,9 +1194,16 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   if (deep) {
     await selectSession(deep);
   } else {
-    // 初始页：最近清单居中（kilo 式），不自动选旧会话。
-    setStatus(t("空闲"));
-    syncEmptyState();
+    // 恢复上次会话：localStorage 里有就自动选回来。
+    let lastSession = "";
+    try { lastSession = localStorage.getItem("neo-agent-last-session") ?? ""; } catch { /* 读不了就算了 */ }
+    if (lastSession && sessions.some((s) => s.id === lastSession)) {
+      await selectSession(lastSession);
+    } else {
+      // 初始页：最近清单居中（kilo 式），不自动选旧会话。
+      setStatus(t("空闲"));
+      syncEmptyState();
+    }
   }
 
   window.addEventListener("neo:page-leave", () => { stopStream?.(); }, { once: true });

@@ -159,6 +159,8 @@ export interface GpuReading {
   pcie_gen_max: number | null
   pcie_width: number | null
   pcie_width_max: number | null
+  pcie_tx_kbps: number | null
+  pcie_rx_kbps: number | null
 }
 
 export interface GpuReadings {
@@ -174,6 +176,7 @@ export function reading(fields: Partial<GpuReading> = {}): GpuReading {
     power_limit_w: null, fan_pct: null, clock_mhz: null,
     pcie_gen: null, pcie_gen_max: null,
     pcie_width: null, pcie_width_max: null,
+    pcie_tx_kbps: null, pcie_rx_kbps: null,
     ...fields,
   }
 }
@@ -270,9 +273,46 @@ export async function smiReadings(): Promise<GpuReadings | null> {
       windowsHide: true,
       maxBuffer: 1024 * 1024,
     })
-    return parseSmiStdout(String(done.stdout || ''))
+    const parsed = parseSmiStdout(String(done.stdout || ''))
+    if (!parsed) return null
+    // PCIe 吞吐量：单独跑 nvidia-smi dmon -s t -c 1（参考 Strata）。
+    const pcieRates = await smiPcieThroughput(exe)
+    if (pcieRates.length) {
+      for (let i = 0; i < parsed.devices.length && i < pcieRates.length; i++) {
+        const [rx, tx] = pcieRates[i]
+        parsed.devices[i].pcie_rx_kbps = rx
+        parsed.devices[i].pcie_tx_kbps = tx
+      }
+    }
+    return parsed
   } catch {
     return null
+  }
+}
+
+/** `nvidia-smi dmon -s t -c 1` 解析 PCIe 吞吐量（MB/s → kbps）。返回每卡的 [rx, tx] kbps，读不出给 [null, null]。 */
+async function smiPcieThroughput(exe: string): Promise<[number | null, number | null][]> {
+  try {
+    const done = await execFileAsync(exe, ['dmon', '-s', 't', '-c', '1'], {
+      timeout: 1500,
+      windowsHide: true,
+      maxBuffer: 64 * 1024,
+    })
+    const lines = String(done.stdout || '').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'))
+    const rates: [number | null, number | null][] = []
+    for (const line of lines) {
+      const fields = line.trim().split(/\s+/)
+      // dmon -s t 输出：gpu rxpci txpci（rxpci 是第 2 列 index 1，txpci 是第 3 列 index 2）
+      const rxMb = fields.length >= 2 ? Number(fields[1]) : null
+      const txMb = fields.length >= 3 ? Number(fields[2]) : null
+      rates.push([
+        rxMb !== null && Number.isFinite(rxMb) && rxMb >= 0 ? rxMb * 1024 : null,
+        txMb !== null && Number.isFinite(txMb) && txMb >= 0 ? txMb * 1024 : null,
+      ])
+    }
+    return rates
+  } catch {
+    return []
   }
 }
 
@@ -318,11 +358,20 @@ export function cpuUtilBetween(prev: [number, number] | null, cur: [number, numb
 }
 
 /**
- * 平台累计计数 (idle, total)：Windows GetSystemTimes / Linux /proc/stat 都要原生读，
- * Node 无内置 API —— 恒 null（见文件头口径 3，记账差异）。
+ * 平台累计计数 (idle, total)：用 `os.cpus()` 的 times 字段计算（Strata 同方案）。
+ * 返回 [idle, total] 的毫秒数，用于计算利用率。
  */
 export function cpuTimes(): [number, number] | null {
-  return null
+  const cpus = os.cpus()
+  if (!cpus.length) return null
+  let idle = 0
+  let total = 0
+  for (const cpu of cpus) {
+    const t = cpu.times
+    idle += t.idle
+    total += t.user + t.nice + t.sys + t.idle + t.irq
+  }
+  return total > 0 ? [idle, total] : null
 }
 
 function cpuPayload(util: number | null): { util_pct: number | null; cores: number } | null {
@@ -380,9 +429,49 @@ export interface TelemetryPayload {
   ram_total_mb: number | null
   vram_used_mb: number | null
   vram_total_mb: number | null
+  disk_read_mbs: number | null
+  disk_write_mbs: number | null
 }
 
-/** `/studio/telemetry` 的响应体：逐卡读数 + 内存 / 显存两条汇总。 */
+/** 磁盘速率（MB/s）：Windows 用 PowerShell 读 Win32_PerfRawData_PerfDisk_PhysicalDisk 累计计数器，
+ *  采样两次算差值得到速率；读不出给 null。 */
+let diskPrev: { read: number; write: number; at: number } | null = null
+async function diskRates(): Promise<[number, number] | null> {
+  if (process.platform !== 'win32') return null
+  try {
+    const script = 'Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk -Filter "Name=\'_Total\'" | ForEach-Object { "$($_.DiskReadBytesPersec) $($_.DiskWriteBytesPersec)" }'
+    const done = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', script], {
+      timeout: 2000,
+      windowsHide: true,
+      maxBuffer: 64 * 1024,
+    })
+    const line = String(done.stdout || '').trim()
+    const m = /^(\d+)\s+(\d+)$/.exec(line)
+    if (!m) return null
+    const read = Number(m[1])
+    const write = Number(m[2])
+    if (!Number.isFinite(read) || !Number.isFinite(write)) return null
+    const now = Date.now()
+    // 第一次采样：存基线，返回 null（没差值算不出速率）。
+    if (diskPrev === null) {
+      diskPrev = { read, write, at: now }
+      return null
+    }
+    // 算差值速率（MB/s）。
+    const dt = (now - diskPrev.at) / 1000
+    diskPrev = { read, write, at: now }
+    if (dt <= 0) return null
+    const readMbs = (read - diskPrev.read) / 1024 / 1024 / dt
+    const writeMbs = (write - diskPrev.write) / 1024 / 1024 / dt
+    // 计数器重置（负差值）：给 null。
+    if (readMbs < 0 || writeMbs < 0) return null
+    return [readMbs, writeMbs]
+  } catch {
+    return null
+  }
+}
+
+/** `/studio/telemetry` 的响应体：逐卡读数 + 内存 / 显存 / 磁盘速率汇总。 */
 export async function telemetryPayload(): Promise<TelemetryPayload> {
   const found = await gpuReadings()
   const payload: TelemetryPayload = {
@@ -390,6 +479,7 @@ export async function telemetryPayload(): Promise<TelemetryPayload> {
     cpu_util_pct: null, cpu_cores: null,
     ram_used_mb: null, ram_total_mb: null,
     vram_used_mb: null, vram_total_mb: null,
+    disk_read_mbs: null, disk_write_mbs: null,
   }
   const cpu = cpuSample()
   if (cpu !== null) {
@@ -400,6 +490,12 @@ export async function telemetryPayload(): Promise<TelemetryPayload> {
   if (pair !== null) {
     payload.ram_used_mb = pair[0]
     payload.ram_total_mb = pair[1]
+  }
+  // 磁盘速率（Windows PowerShell；读不出给 null）。
+  const disk = await diskRates()
+  if (disk !== null) {
+    payload.disk_read_mbs = disk[0]
+    payload.disk_write_mbs = disk[1]
   }
   let used = 0
   let total = 0
