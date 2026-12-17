@@ -111,6 +111,62 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     }
   })
 
+  it('custom providers：加档 / 切档 / 三格落档内，空密钥保留', () => {
+    llm.saveConfig({
+      custom_providers: [
+        { id: 'vllm', label: 'My vLLM', base_url: 'http://127.0.0.1:9000/v1/', api_key: 'sk-key-1234567890', model: 'qwen' },
+      ],
+    })
+    llm.saveConfig({ provider: 'custom:vllm' })
+    // 当前档是自定义：base_url / model / 空密钥都落进档内，顶层不动
+    llm.saveConfig({ base_url: 'http://127.0.0.1:9100/v1', model: 'llama', api_key: '   ' })
+    const cfg = llm.loadConfig()
+    expect(cfg.provider).toBe('custom:vllm')
+    expect(cfg.base_url).toBe('http://127.0.0.1:9100/v1')
+    expect(cfg.model).toBe('llama')
+    expect(cfg.api_key).toBe('sk-key-1234567890')
+    // 写盘档不摊镜像：顶层还是出厂那发，自定义档住 custom_providers
+    const raw = JSON.parse(fs.readFileSync(path.join(paths.configsDir(), llm.CONFIG_NAME), 'utf8')) as Record<string, unknown>
+    expect(raw.base_url).toBe('https://api.deepseek.com/v1')
+    expect((raw.custom_providers as Array<Record<string, unknown>>)[0]).toMatchObject({ id: 'vllm', base_url: 'http://127.0.0.1:9100/v1' })
+    const pub = llm.publicConfig() as Record<string, unknown>
+    expect((pub.providers as unknown[]).length).toBe(10) // 出厂九枚 + 自定义一枚
+    const view = (pub.custom_providers as Array<Record<string, unknown>>)[0]
+    expect(view).toMatchObject({ id: 'vllm', api_key_masked: 'sk-…7890', api_key_set: true })
+    expect('api_key' in view).toBe(false)
+  })
+
+  it('custom providers：删掉生效档落回出厂档；坏输入显式拒', () => {
+    llm.saveConfig({ custom_providers: [{ id: 'a', base_url: 'http://127.0.0.1:9000/v1' }] })
+    llm.saveConfig({ provider: 'custom:a' })
+    expect(llm.loadConfig().provider).toBe('custom:a')
+    llm.saveConfig({ custom_providers: [] })
+    expect(llm.loadConfig().provider).toBe('deepseek')
+    for (const [patch, code] of [
+      [{ custom_providers: [{ id: 'Bad Id' }] }, 'llm_config_custom_invalid'],
+      [{ custom_providers: [{ id: 'a' }, { id: 'a' }] }, 'llm_config_custom_invalid'],
+      [{ custom_providers: [{ id: 'a' }].concat(Array.from({ length: 8 }, (_, i) => ({ id: `b${i}` }))) }, 'llm_config_custom_too_many'],
+      [{ provider: 'custom:nope' }, 'llm_config_provider_unknown'],
+    ] as Array<[Record<string, unknown>, string]>) {
+      try {
+        llm.saveConfig(patch)
+        expect.unreachable(`${code} 应被拒`)
+      } catch (exc) {
+        expect((exc as llm.LlmError).code).toBe(code)
+      }
+    }
+  })
+
+  it('custom providers：文件里档坏了读侧不炸，认不出的 id 落回出厂档', () => {
+    fs.writeFileSync(path.join(paths.configsDir(), llm.CONFIG_NAME), JSON.stringify({
+      provider: 'custom:ghost',
+      custom_providers: [{ id: 'x', label: 'X', base_url: 'http://127.0.0.1:1/v1' }, 'not-an-object'],
+    }), 'utf8')
+    const cfg = llm.loadConfig()
+    expect(cfg.provider).toBe('deepseek')
+    expect(cfg.custom_providers).toHaveLength(1)
+  })
+
   it('publicConfig：掩码 + api_key_set + 供应商表 + 上限表', () => {
     llm.saveConfig({ api_key: 'sk-test1234567890abcd' })
     const pub = llm.publicConfig() as Record<string, unknown>

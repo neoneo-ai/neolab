@@ -131,6 +131,28 @@ export const PROVIDERS: ProviderSpec[] = [
 ]
 export const PROVIDER_IDS = PROVIDERS.map((row) => row.id)
 
+/** 自定义提供商（参考 Kilo 的具名 provider 表）：`provider: "custom:<id>"` 指到表里那一枚，
+ *  一枚自带 base_url / api_key / model，与出厂档并存、互不顶掉。 */
+export const CUSTOM_PREFIX = 'custom:'
+export const CUSTOM_ID_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/
+export const CUSTOM_PROVIDERS_MAX = 8
+
+export interface CustomProvider {
+  id: string
+  label: string
+  base_url: string
+  api_key: string
+  model: string
+}
+
+export function isCustomProviderId(id: unknown): boolean {
+  return String(id ?? '').startsWith(CUSTOM_PREFIX)
+}
+
+export function customIdOf(id: unknown): string {
+  return String(id ?? '').slice(CUSTOM_PREFIX.length)
+}
+
 export interface LlmConfig {
   provider: string
   base_url: string
@@ -143,6 +165,7 @@ export interface LlmConfig {
   timeout: number
   proxy: string
   title: string
+  custom_providers: CustomProvider[]
 }
 
 export const DEFAULTS: LlmConfig = {
@@ -157,6 +180,7 @@ export const DEFAULTS: LlmConfig = {
   timeout: TIMEOUT_DEFAULT,
   proxy: '',
   title: '',
+  custom_providers: [],
 }
 
 /** LLM 这一发的显式失败：code 原样上屏，status 由路由照抄。 */
@@ -182,14 +206,76 @@ export function maskKey(key: string): string {
   return `${item.slice(0, 3)}…${item.slice(-4)}`
 }
 
-/** 一份配置：白名单键逐条归一，越界夹进区间，认不出的键整份忽略（读侧不炸）。 */
-export function cleanConfig(raw: Record<string, unknown> | null): LlmConfig {
-  const source = raw ?? {}
-  const cfg = { ...DEFAULTS }
-  for (const [key, value] of Object.entries(source)) {
-    if (key in cfg) (cfg as Record<string, unknown>)[key] = value
+/** 自定义提供商表归一：白名单键逐条校验，认不出的条目丢掉（读侧不炸）；
+ *  `write` 档把坏输入显式拒（id 形状 / 重复 / 越限 / 地址打头）。 */
+function sanitizeCustomProviders(raw: unknown, write: boolean): CustomProvider[] {
+  const rows = Array.isArray(raw) ? raw : []
+  const out: CustomProvider[] = []
+  const seen = new Set<string>()
+  for (const item of rows) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      if (write) throw new LlmError('llm_config_custom_invalid', '自定义提供商的每一条都要是对象')
+      continue
+    }
+    const row = item as Record<string, unknown>
+    const id = String(row.id ?? '').trim()
+    if (!CUSTOM_ID_RE.test(id)) {
+      if (write) {
+        throw new LlmError('llm_config_custom_invalid',
+          `自定义提供商 id 不认：${id || '(空)'}（要 ${CUSTOM_ID_RE.source}）`)
+      }
+      continue
+    }
+    if (seen.has(id)) {
+      if (write) throw new LlmError('llm_config_custom_invalid', `自定义提供商 id 重复：${id}`)
+      continue
+    }
+    seen.add(id)
+    const base_url = String(row.base_url ?? '').trim().replace(/\/+$/, '')
+    if (write && base_url && !base_url.startsWith('http://') && !base_url.startsWith('https://')) {
+      throw new LlmError('llm_config_base_url_invalid', `接口地址要 http:// 或 https:// 打头：${base_url}`)
+    }
+    out.push({
+      id,
+      label: fsutil.text(row.label, 60) || id,
+      base_url,
+      api_key: String(row.api_key ?? '').trim(),
+      model: fsutil.text(row.model, 120),
+    })
   }
-  cfg.provider = PROVIDER_IDS.includes(String(cfg.provider)) ? String(cfg.provider) : DEFAULTS.provider
+  if (write && rows.length > CUSTOM_PROVIDERS_MAX) {
+    throw new LlmError('llm_config_custom_too_many', `自定义提供商至多 ${CUSTOM_PROVIDERS_MAX} 枚`)
+  }
+  return write ? out : out.slice(0, CUSTOM_PROVIDERS_MAX)
+}
+
+/** 生效解析：`custom:<id>` 把那一枚的 base_url / api_key / model 摊进顶层 ——
+ *  下游（chat / stream / listModels / 闸门）只认顶层三格，不各认各的档。 */
+function applyCustomProvider(cfg: LlmConfig): void {
+  if (!isCustomProviderId(cfg.provider)) return
+  const entry = cfg.custom_providers.find((row) => row.id === customIdOf(cfg.provider))
+  if (!entry) {
+    cfg.provider = DEFAULTS.provider
+    return
+  }
+  cfg.base_url = entry.base_url
+  cfg.api_key = entry.api_key
+  cfg.model = entry.model
+}
+
+/** 一份配置：白名单键逐条归一，越界夹进区间，认不出的键整份忽略（读侧不炸）。
+ *  `resolveCustom=false` 是写盘档：顶层不摊自定义档的值（自定义档住 custom_providers，顶层是出厂/手改档）。 */
+export function cleanConfig(raw: Record<string, unknown> | null, resolveCustom = true): LlmConfig {
+  const source = raw ?? {}
+  const cfg = { ...DEFAULTS, custom_providers: [] } as LlmConfig
+  for (const [key, value] of Object.entries(source)) {
+    if (key in cfg) (cfg as unknown as Record<string, unknown>)[key] = value
+  }
+  cfg.custom_providers = sanitizeCustomProviders(cfg.custom_providers, false)
+  const providerRaw = String(cfg.provider)
+  cfg.provider = PROVIDER_IDS.includes(providerRaw) || isCustomProviderId(providerRaw)
+    ? providerRaw
+    : DEFAULTS.provider
   cfg.base_url = String(cfg.base_url ?? '').trim().replace(/\/+$/, '')
   cfg.api_key = String(cfg.api_key ?? '').trim()
   cfg.model = fsutil.text(cfg.model, 120)
@@ -203,6 +289,7 @@ export function cleanConfig(raw: Record<string, unknown> | null): LlmConfig {
   if (!(REASONING_EFFORTS as readonly string[]).includes(cfg.reasoning_effort)) {
     cfg.reasoning_effort = ''
   }
+  if (resolveCustom) applyCustomProvider(cfg)
   return cfg
 }
 
@@ -211,14 +298,27 @@ export function loadConfig(): LlmConfig {
   return cleanConfig(fsutil.readJson(configPath(), 'llm config'))
 }
 
-/** 交回前端的配置：密钥换成掩码，另给一枚 api_key_set 让表单知道该不该留空。 */
+/** 交回前端的配置：密钥换成掩码，另给一枚 api_key_set 让表单知道该不该留空。
+ *  自定义提供商跟着 `providers` 表下发（id 带 `custom:` 前缀），密钥同样只给掩码。 */
 export function publicConfig(cfg?: LlmConfig | null): Record<string, unknown> {
   const row = { ...(cfg ?? loadConfig()) } as Record<string, unknown>
   const key = String(row.api_key ?? '')
   delete row.api_key
   row.api_key_masked = maskKey(key)
   row.api_key_set = Boolean(key)
-  row.providers = PROVIDERS
+  const customs = (cfg ?? loadConfig()).custom_providers
+  row.custom_providers = customs.map((entry) => ({
+    id: entry.id, label: entry.label, base_url: entry.base_url, model: entry.model,
+    api_key_masked: maskKey(entry.api_key), api_key_set: Boolean(entry.api_key),
+  }))
+  row.providers = [
+    ...PROVIDERS,
+    ...customs.map((entry) => ({
+      id: `${CUSTOM_PREFIX}${entry.id}`, label: entry.label,
+      base_url: entry.base_url, model: entry.model, note: '',
+      show_api_key: true, model_mode: 'hybrid', custom: true,
+    })),
+  ]
   row.limits = {
     temperature_max: TEMPERATURE_MAX, max_tokens_max: MAX_TOKENS_MAX,
     timeout_max: TIMEOUT_MAX, prompt_chars: PROMPT_CHARS_MAX,
@@ -226,7 +326,9 @@ export function publicConfig(cfg?: LlmConfig | null): Record<string, unknown> {
   return row
 }
 
-/** 写侧：白名单键逐条校验，空密钥 = 保留原值（表单整份交回时不会把密钥抹空）。 */
+/** 写侧：白名单键逐条校验，空密钥 = 保留原值（表单整份交回时不会把密钥抹空）。
+ *  当前档是 `custom:<id>` 时，base_url / api_key / model 三格落进那一枚自定义档，顶层不动；
+ *  `custom_providers` 是整份替换（表单一次交回全表），坏输入显式拒。 */
 export function saveConfig(patch: unknown): LlmConfig {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new LlmError('llm_config_body_invalid', '配置请求体必须是对象')
@@ -237,29 +339,43 @@ export function saveConfig(patch: unknown): LlmConfig {
     // 与引擎「未知字段显式拒绝」同口径，不静默吞掉（settings.py 同一做法）。
     throw new LlmError('llm_config_field_unknown', `不支持的配置项：${unknown.join(', ')}`)
   }
-  const cfg = loadConfig() as unknown as Record<string, unknown>
+  const cfg = cleanConfig(fsutil.readJson(configPath(), 'llm config'), false)
+  if ('custom_providers' in body) {
+    cfg.custom_providers = sanitizeCustomProviders(body.custom_providers, true)
+  }
+  if ('provider' in body) {
+    const want = String(body.provider)
+    if (!PROVIDER_IDS.includes(want) && !(isCustomProviderId(want)
+      && cfg.custom_providers.some((row) => row.id === customIdOf(want)))) {
+      throw new LlmError('llm_config_provider_unknown',
+        `供应商不认识：${want}（要 ${PROVIDER_IDS.join(' / ')} 或 custom:<id>）`)
+    }
+    cfg.provider = want
+  }
+  const entry = isCustomProviderId(cfg.provider)
+    ? cfg.custom_providers.find((row) => row.id === customIdOf(cfg.provider)) ?? undefined
+    : undefined
   for (const [key, value] of Object.entries(body)) {
     if (value === null || value === undefined) continue
     if (key === 'api_key') {
       const text = String(value).trim()
-      if (text) cfg.api_key = text
+      if (!text) continue // 空串 = 保留原值
+      if (entry) entry.api_key = text
+      else cfg.api_key = text
       continue
     }
-    if (key === 'provider') {
-      if (!PROVIDER_IDS.includes(String(value))) {
-        throw new LlmError('llm_config_provider_unknown',
-          `供应商不认识：${String(value)}（要 ${PROVIDER_IDS.join(' / ')}）`)
-      }
-      cfg.provider = String(value)
-    } else if (key === 'base_url') {
+    if (key === 'provider' || key === 'custom_providers') continue
+    if (key === 'base_url') {
       const text = String(value ?? '').trim().replace(/\/+$/, '')
       if (text && !text.startsWith('http://') && !text.startsWith('https://')) {
         throw new LlmError('llm_config_base_url_invalid',
           `接口地址要 http:// 或 https:// 打头：${text || '(空)'}`)
       }
-      cfg.base_url = text
+      if (entry) entry.base_url = text
+      else cfg.base_url = text
     } else if (key === 'model') {
-      cfg.model = fsutil.text(value, 120)
+      if (entry) entry.model = fsutil.text(value, 120)
+      else cfg.model = fsutil.text(value, 120)
     } else if (key === 'temperature') {
       cfg.temperature = fsutil.clamp(fsutil.num(value, cfg.temperature as number), 0, TEMPERATURE_MAX)
     } else if (key === 'max_tokens') {
@@ -288,7 +404,11 @@ export function saveConfig(patch: unknown): LlmConfig {
       throw new LlmError('llm_config_field_unhandled', `配置项未实现校验：${key}`)
     }
   }
-  fsutil.writeJsonAtomic(configPath(), cleanConfig(cfg as unknown as Record<string, unknown>))
+  // 当前档的自定义提供商被这一发删掉 / 改 id：落回出厂档，不把悬空的 `custom:<id>` 写进盘。
+  if (isCustomProviderId(cfg.provider) && !entry) {
+    cfg.provider = DEFAULTS.provider
+  }
+  fsutil.writeJsonAtomic(configPath(), cleanConfig(cfg as unknown as Record<string, unknown>, false))
   return loadConfig()
 }
 

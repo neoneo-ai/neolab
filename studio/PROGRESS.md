@@ -27,6 +27,9 @@
     删除会话移到会话行上、hover 才出现；绑定槽胶囊明账 `绑定技能: <标题>`（只摆标签）；
     绑定时目标盒摘要挂技能位；`engine.ts` `startRun` 带 skill / model / reasoning；
     i18n 字典 +3 项。
+  - 会话历史去侧栏（2026-12-17 用户口径）：左侧会话列表整列去掉，会话历史进初始页居中的最近
+    清单（默认 3 行 + 「显示更多 / 收起」全开内部滚；行点开创该会话、hover 删、行带「N run · 多久前」）；
+    新建会话钮移到底栏（回初始页）；初始页不再自动选旧会话。
   - 运行级模型与推理强度覆盖：运行入参 `model` / `reasoning_effort`（kilo 式 composer 选择档），
     `startAgentRun` 折进运行配置档（`config.model` / `config.reasoning_effort` 明账，决策腿
     `streamChat` 收覆盖档）；坏强度显式拒 `llm_config_reasoning_invalid`（与配置写侧同源）。

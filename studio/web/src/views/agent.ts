@@ -18,7 +18,7 @@ import {
   type AgentLogEntry, type AgentRun, type AgentSession, type AgentStep,
   type LlmModelRow, type MediaAsset, type SkillRow,
 } from "../engine";
-import { clear, el, errorBox, toast } from "../ui";
+import { clear, el, errorBox, fitSelectWidth, toast } from "../ui";
 import { shellInvoke, tauriCore } from "../lib/shell";
 import { icon, setIconLabel } from "../lib/icons";
 import { chipSelect } from "../composer";
@@ -27,6 +27,7 @@ import { mediaKindOf } from "../lib/media-kind";
 import { mdToHtml } from "../lib/md";
 import { Lightbox } from "../lib/lightbox";
 import { LLM_REASONING_OPTIONS, llmModelOptions, skillOptions } from "../lib/llm-view";
+import { agoText } from "../lib/prompts-view";
 import { openMaterialPicker } from "./assets";
 import {
   MENTION_DIR_MAX, MENTION_PICK_KINDS, MENTION_ROWS_CAP, MENTION_ROWS_MAX, MENTION_TYPE_FILTERS,
@@ -46,22 +47,20 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   let currentRun: AgentRun | null = null;
   let stopStream: (() => void) | null = null;
   let skillRows: SkillRow[] = [];
-  /** 运行中位：底栏那枚钮据此在 发起 / 停止 两形之间切。 */
+  /** Run-in-progress bit: the button in the bottom bar switches between start / stop shapes based on this. */
   let runActive = false;
+  /** Recent list state: whether expanded to all + the list and "show more" button (both built inside the empty state). */
+  let recentAll = false;
+  let recentList: HTMLElement | null = null;
+  let recentMore: HTMLElement | null = null;
+  /** The initial-page recent list shows this many rows by default; "show more" expands all. */
+  const RECENT_SHOW = 3;
 
-  /* ---------- 骨架 ---------- */
+  /* ---------- Skeleton: single column (session history moved to the initial-page center recent list) ---------- */
   const root = el("div", { class: "ns-agent" });
-  const side = el("div", { class: "ns-agent-side" });
   const main = el("div", { class: "ns-agent-main" });
-  root.append(side, main);
+  root.append(main);
   host.appendChild(root);
-
-  const sideHead = el("div", { class: "ns-agent-side-head" });
-  const newBtn = el("button", { class: "btn btn-ghost", text: t("新建会话") });
-  newBtn.addEventListener("click", () => void createSession());
-  sideHead.append(el("span", { class: "ns-agent-side-title", text: t("会话历史") }), newBtn);
-  const sessionList = el("div", { class: "ns-agent-sessions" });
-  side.append(sideHead, sessionList);
 
   const goalBox = el("textarea", {
     class: "input textarea",
@@ -91,8 +90,11 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     if (runActive) void cancelRun();
     else void startRun();
   });
+  /** New-session button: return to the initial page (drop the current session, back to empty state + recent list); moved out of the old sidebar. */
+  const newBtn = el("button", { class: "btn btn-ghost", text: t("新建会话") });
+  newBtn.addEventListener("click", goInitial);
   const runBar = el("div", { class: "ns-agent-runbar" }, [
-    statusChip, skillChip.el, modelChip.el, reasoningChip.el, skillBound,
+    newBtn, statusChip, skillChip.el, modelChip.el, reasoningChip.el, skillBound,
   ]);
   runBar.append(runBtn);
   /** @ 提及浮层：自输入盒上缘向上弹（kilo 式菜单浮层，不占流）；开时铺行、关时收掉。 */
@@ -118,8 +120,11 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
 
   function buildEmptyState(): void {
     clear(emptyState);
-    emptyState.appendChild(el("div", { class: "ns-agent-empty-title", text: t("Agent 循环") }));
-    emptyState.appendChild(el("div", {
+    // 初始页内容整体居中（一块居中、块内各自左对齐）：内容收进一个内块，内块自居中。
+    const inner = el("div", { class: "ns-agent-empty-inner" });
+    emptyState.appendChild(inner);
+    inner.appendChild(el("div", { class: "ns-agent-empty-title", text: t("Agent 循环") }));
+    inner.appendChild(el("div", {
       class: "ns-agent-empty-sub",
       text: t("目标驱动自主循环：LLM 规划 · 引擎出图出片 · 看结果迭代"),
     }));
@@ -129,10 +134,21 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       chip.addEventListener("click", () => { goalBox.value = goal; goalBox.focus(); });
       chips.appendChild(chip);
     }
-    emptyState.appendChild(chips);
+    inner.appendChild(chips);
     const status = el("div", { class: "ns-agent-empty-status" });
-    emptyState.appendChild(status);
+    inner.appendChild(status);
     void loadEmptyStatus(status);
+    // Recent list (kilo-style centered entry point): a few rows by default, "show more" expands all;
+    // clicking a row opens that session, hover to delete.
+    inner.appendChild(el("div", { class: "ns-agent-recent-head" }, [
+      el("span", { class: "ns-agent-recent-title", text: t("最近") }),
+    ]));
+    recentList = el("div", { class: "ns-agent-recent" });
+    inner.appendChild(recentList);
+    recentMore = el("button", { class: "btn btn-ghost ns-agent-recent-more", text: t("显示更多") });
+    recentMore.addEventListener("click", () => { recentAll = !recentAll; renderRecent(); });
+    inner.appendChild(recentMore);
+    renderRecent();
   }
 
   /** 空态读数行：引擎 / LLM / 窗口档 —— 读不到哪条就哪条明说不装。 */
@@ -163,20 +179,23 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     status.textContent = parts.join(" · ");
   }
 
-  /* ---------- 侧栏 ---------- */
-  function renderSessions(): void {
-    clear(sessionList);
-    if (!sessions.length) {
-      sessionList.appendChild(el("div", { class: "ns-agent-empty", text: t("还没有会话") }));
-      return;
+  /* ---------- 最近清单（初始页居中） ---------- */
+
+  /** 最近会话清单：默认几条，「显示更多」全开并把钮翻成「收起」。 */
+  function renderRecent(): void {
+    if (recentList === null || recentMore === null) return;
+    clear(recentList);
+    const shown = recentAll ? sessions : sessions.slice(0, RECENT_SHOW);
+    if (shown.length === 0) {
+      recentList.appendChild(el("div", { class: "ns-agent-empty", text: t("还没有会话") }));
     }
-    for (const session of sessions) {
+    for (const session of shown) {
       const row = el("button", {
         class: `ns-agent-session${currentSession?.id === session.id ? " is-on" : ""}`,
         attrs: { type: "button" },
       }, [
         el("span", { class: "ns-agent-session-title", text: sessionLabel(session.title) }),
-        el("span", { class: "ns-agent-session-meta", text: `${session.run_count} run` }),
+        el("span", { class: "ns-agent-session-meta", text: `${session.run_count} run · ${agoOf(session)}` }),
       ]);
       row.addEventListener("click", () => void selectSession(session.id));
       /** 会话行上的删除钮：hover 才出现（kilo 式列表行动作）；点击吞掉传播不触选中。 */
@@ -196,8 +215,31 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         void deleteSession(session.id);
       });
       row.appendChild(del);
-      sessionList.appendChild(row);
+      recentList.appendChild(row);
     }
+    recentMore.hidden = sessions.length <= RECENT_SHOW;
+    recentMore.textContent = recentAll ? t("收起") : t("显示更多");
+  }
+
+  /** 会话行上那句「多久前」：吃记录自带的 updated 时间（与词表页 agoText 同口径）。 */
+  function agoOf(session: AgentSession): string {
+    const ms = Date.parse(String(session.updated ?? ""));
+    return Number.isFinite(ms) ? agoText(Math.floor(ms / 1000)) : "";
+  }
+
+  /** 回初始页：丢当前会话，回空态 + 最近清单（新建会话入口）。 */
+  function goInitial(): void {
+    currentSession = null;
+    currentRun = null;
+    stopStream?.();
+    stopStream = null;
+    clear(stream);
+    clearLive();
+    showSkill("");
+    setRunning(false);
+    setStatus(t("空闲"));
+    syncEmptyState();
+    renderRecent();
   }
 
   async function refreshSessions(keepSelection = true): Promise<void> {
@@ -208,21 +250,10 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         const hit = sessions.find((row) => row.id === currentSession!.id);
         currentSession = hit ?? currentSession;
       }
-      renderSessions();
+      renderRecent();
     } catch (exc) {
       const err = exc instanceof EngineError ? exc : null;
       toast(tf("会话清单读不到：{0}", err?.message ?? String(exc)));
-    }
-  }
-
-  async function createSession(): Promise<void> {
-    try {
-      const created = await agent.createSession();
-      await refreshSessions(false);
-      await selectSession(created.session_id);
-    } catch (exc) {
-      const err = exc instanceof EngineError ? exc : null;
-      toast(tf("新建会话失败：{0}", err?.message ?? String(exc)));
     }
   }
 
@@ -288,6 +319,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     } catch { /* 端点列表取不到：只给已配置那一发 */ }
     renderModelOptions(cfgModel, rows);
     reasoningSel.value = cfgReasoning;
+    fitSelectWidth(reasoningSel);
   }
 
   /** 技能胶囊重铺：头一项「无技能」（value 空 = 不绑定），其余走 skillOptions 同一份分组形
@@ -302,6 +334,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     }
     skillSel.replaceChildren(...nodes);
     if (kept) skillSel.value = kept;
+    fitSelectWidth(skillSel);
   }
 
   /** 模型胶囊重铺：头一项「跟配置」（value 空 = 运行不带 model 位），其余走 llmModelOptions
@@ -315,6 +348,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     modelSel.replaceChildren(...nodes);
     const pick = kept || current;
     if (pick) modelSel.value = pick;
+    fitSelectWidth(modelSel);
   }
 
   /** 绑定技能胶囊：当前运行带绑定就显示「绑定技能: 标题」（池里认不出的 id 原样上屏）；
@@ -924,7 +958,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     try {
       const payload = await agent.session(id);
       currentSession = payload.session;
-      renderSessions();
+      renderRecent();
       clear(stream);
       clearLive();
       clearPendingTools();
@@ -995,7 +1029,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         await refreshSessions(false);
         const hit = sessions.find((row) => row.id === started.session_id);
         currentSession = hit ?? null;
-        renderSessions();
+        renderRecent();
       }
       subscribe(started.run_id);
       void refreshSessions(true);
@@ -1023,9 +1057,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   const deep = (ctx as { query?: Record<string, string> })?.query?.session ?? "";
   if (deep) {
     await selectSession(deep);
-  } else if (sessions.length) {
-    await selectSession(sessions[0].id);
   } else {
+    // 初始页：最近清单居中（kilo 式），不自动选旧会话。
     setStatus(t("空闲"));
     syncEmptyState();
   }

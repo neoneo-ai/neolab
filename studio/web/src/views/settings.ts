@@ -851,6 +851,8 @@ async function renderLlm(mount: MountPanel): Promise<void> {
 
   const gate = el("div", { class: "ns-llm-gate" });
   const providerSel = select(llmProviderOptions(cfg), cfg.provider);
+  // 自定义提供商一排（参考 Kilo 的具名 provider 表）：增 / 改名 / 删 / 切，写侧整份一次交回。
+  const customBox = el("div", { class: "ns-llm-custom" });
   const urlIn = textInput(cfg.base_url, { placeholder: "https://api.openai.com/v1" });
   const keyIn = textInput("", { type: "password", autocomplete: "new-password" });
   // 模型名两枚控件（参考端 model_input + model_select）：下拉以列表为准、手填是拉不通时的回退，
@@ -896,6 +898,7 @@ async function renderLlm(mount: MountPanel): Promise<void> {
   box.body.append(gate, el("div", { class: "ns-llm-form" }, [
     group(t("服务商与模型"), [
       row([field(t("供应商"), providerSel), field(t("模型名"), modelBox)]),
+      field(t("自定义提供商"), customBox),
       providerNote,
       visionNote,
     ]),
@@ -937,18 +940,87 @@ async function renderLlm(mount: MountPanel): Promise<void> {
     modelIn.style.display = dropdown ? "none" : "";
   }
   applyProviderShape();
+  paintCustom();
 
-  // 换档就是换接口：两格跟着供应商档走，能力说明跟着换，铺好新档的形态再去新端点取一发列表
-  providerSel.addEventListener("change", () => {
-    const preset = llmProviderDefaults(cfg, providerSel.value);
+  // 换档就是换接口：两格跟着供应商档走（自定义档跟档里存着的值），能力说明跟着换，
+  // 铺好新档的形态再去新端点取一发列表
+  providerSel.addEventListener("change", () => pickProvider(providerSel.value));
+
+  /** 换档：表单三格跟着新档走，自定义行的选中态跟着亮。 */
+  function pickProvider(id: string): void {
+    providerSel.value = id;
+    const preset = llmProviderDefaults(cfg, id);
     urlIn.value = preset.base_url;
     modelIn.value = preset.model;
     modelSel.value = preset.model;
     providerNote.textContent = preset.note;
     paintVisionNote();
     applyProviderShape();
+    paintCustom();
     scheduleModels();
-  });
+  }
+
+  /** 供应商下拉重铺：自定义档跟后端下发走（增 / 改名 / 删之后重铺选项）。 */
+  function repaintProviderOptions(): void {
+    const options = llmProviderOptions(cfg);
+    clear(providerSel);
+    for (const opt of options) {
+      providerSel.appendChild(el("option", { text: opt.label, attrs: { value: opt.value } }));
+    }
+    if (!options.some((opt) => opt.value === providerSel.value)) providerSel.value = cfg.provider;
+  }
+
+  /** 自定义提供商一排：名称 / 用这枚 / 删（按两次）+ 一枚添加。
+   *  base_url / api_key / model 三格走上面主表单（后端落进生效那一枚），这里只管名单。 */
+  function paintCustom(): void {
+    clear(customBox);
+    const list = cfg.custom_providers || [];
+    for (const entry of list) {
+      const id = `custom:${entry.id}`;
+      const nameIn = textInput(entry.label, { placeholder: t("名称") });
+      nameIn.addEventListener("change", () => {
+        void saveCustom(list.map((r) => (r.id === entry.id ? { ...r, label: nameIn.value.trim() || r.id } : r)), id);
+      });
+      const useBtn = button(t("用"), () => pickProvider(id), id === cfg.provider ? "primary" : "ghost");
+      let armed = false;
+      const delBtn = button("✕", () => {
+        if (!armed) {
+          armed = true;
+          delBtn.textContent = t("确认删除");
+          return;
+        }
+        void saveCustom(list.filter((r) => r.id !== entry.id));
+      }, "danger");
+      customBox.appendChild(el("div", { class: "ns-llm-custom-row" }, [nameIn, useBtn, delBtn]));
+    }
+    customBox.appendChild(button(t("添加自定义提供商"), () => {
+      const used = new Set(list.map((r) => r.id));
+      let n = 1;
+      while (used.has(`p${n}`)) n += 1;
+      void saveCustom(
+        [...list, { id: `p${n}`, label: tf("自定义 {0}", n), base_url: "", model: "", api_key: "" }],
+        `custom:p${n}`,
+      );
+    }, "ghost"));
+  }
+
+  /** 名单写侧：整份一次交回；删掉生效那枚后端会落回出厂档，表单跟着换。 */
+  async function saveCustom(list: unknown[], selectId = ""): Promise<void> {
+    try {
+      const res = await studio.llmSaveConfig({ custom_providers: list });
+      cfg = res.config;
+      repaintProviderOptions();
+      if (selectId || !llmProviderOptions(cfg).some((opt) => opt.value === providerSel.value)) {
+        pickProvider(selectId || cfg.provider);
+      } else {
+        paintCustom();
+      }
+      status.textContent = t("已保存自定义提供商");
+    } catch (exc) {
+      const err = exc instanceof EngineError ? exc : null;
+      status.textContent = `${err?.code ?? "unknown"} · ${err?.message ?? String(exc)}`;
+    }
+  }
 
   const save = button(t("保存"), () => void doSave(), "primary") as HTMLButtonElement;
   const test = button(t("测通一发"), () => void doTest()) as HTMLButtonElement;
@@ -1003,6 +1075,7 @@ async function renderLlm(mount: MountPanel): Promise<void> {
       cfg = res.config;
       keyIn.value = "";
       applyProviderShape();
+      paintCustom();
       toast(t("已保存 LLM 配置"));
       // 云厂商必填密钥、表单没填、服务端也没存过才说（参考端 saveForm 末尾那句黄字）：
       // 留空 = 沿用已存，两处都没有才是真缺，不能误报

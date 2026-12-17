@@ -95,9 +95,17 @@ export function llmShowApiKey(cfg: LlmConfigView, id = cfg.provider): boolean {
   return llmProviderOf(cfg, id).show_api_key !== false;
 }
 
-/** 这一档必填密钥吗（参考端 requires_api_key）：云厂商留空必 401。 */
+/** 这一档必填密钥吗（参考端 requires_api_key）：云厂商留空必 401。
+ *  自定义档没有出厂声明：按端点地址走本机 / 远程启发式（与后端同一口径）。 */
 export function llmRequiresKey(cfg: LlmConfigView, id = cfg.provider): boolean {
-  return llmProviderOf(cfg, id).requires_api_key === true;
+  const row = llmProviderOf(cfg, id);
+  if (isCustomProviderId(id)) return !isLocalEndpointUrl(row.base_url);
+  return row.requires_api_key === true;
+}
+
+/** 自定义提供商 id 前缀（与后端 `custom:` 同口径）。 */
+export function isCustomProviderId(id: string): boolean {
+  return id.startsWith("custom:");
 }
 
 /** 「自定义端点」那一栏怎么摆（参考端 applyAdvancedSection）：
@@ -129,7 +137,7 @@ export function llmKeyWarn(cfg: LlmConfigView, typedKey: string): string {
 
 /** 推理强度档（与后端 REASONING_EFFORTS 同名单）：空 = 不送这一位。 */
 export const LLM_REASONING_OPTIONS: { value: string; label: string }[] = [
-  { value: "", label: t("出厂默认（不送这一位）") },
+  { value: "", label: t("默认") },
   { value: "low", label: t("低") },
   { value: "medium", label: t("中") },
   { value: "high", label: t("高") },

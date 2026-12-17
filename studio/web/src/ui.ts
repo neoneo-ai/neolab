@@ -331,6 +331,37 @@ export function buildListBody(o: {
   };
 }
 
+/** 原生 select 的固有宽度吃最宽的那枚选项（Chromium 口径），不是选中值 ——
+ *  拿画布量选中那行的文字宽度回写 select 宽度：胶囊读的是选中值整值，宽度跟值走。
+ *  没挂进文档时计算样式不可信（字体回落画布默认），等挂上再量。 */
+const measureCtx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+export function fitSelectWidth(select: HTMLSelectElement): void {
+  const apply = (): void => {
+    const text = select.selectedOptions?.[0]?.textContent ?? "";
+    if (!measureCtx || !text) {
+      select.style.width = "";
+      return;
+    }
+    const style = getComputedStyle(select);
+    measureCtx.font = `${style.fontSize} ${style.fontFamily}`;
+    select.style.width = `${Math.ceil(measureCtx.measureText(text).width) + 2}px`;
+  };
+  if (select.isConnected) {
+    apply();
+    return;
+  }
+  let frames = 0;
+  const wait = (): void => {
+    if (select.isConnected) {
+      apply();
+      return;
+    }
+    frames += 1;
+    if (frames < 60) requestAnimationFrame(wait);
+  };
+  requestAnimationFrame(wait);
+}
+
 /** 原生弹出层换成可滚列表层：系统下拉一次铺满整档、没有行距也没有高度上限 ——
  *  模型文件那类二十几枚的清单弹开就是半屏密铺。select 本身仍是状态容器（取值 / change /
  *  候选重铺全走原路），这里只拦「打开」那一发手势，换上钉住高度、内部滚、行有行距的层

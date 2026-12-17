@@ -137,6 +137,8 @@ ok("接线：agent 页带胶囊行（技能 / 模型 / 思考档）与绑定槽�
   assert.ok(view.includes("ns-agent-input-shell"), "views/agent.ts 缺输入框壳（底栏融入输入框内部）");
   assert.ok(view.includes("goalHistory"), "views/agent.ts 缺历史召回接线");
   assert.ok(view.includes("ns-agent-mention"), "views/agent.ts 缺 @ 提及浮层");
+  assert.ok(view.includes("ns-agent-recent"), "views/agent.ts 缺最近清单（初始页居中）");
+  assert.ok(!view.includes("ns-agent-side"), "views/agent.ts 还留着旧会话侧栏");
   assert.ok(view.includes("ArrowUp"), "views/agent.ts 缺箭头键位");
   assert.ok(view.includes("mentionedIds"), "views/agent.ts 缺提及素材 id 表");
   assert.ok(view.includes("ns-agent-mention-thumb"), "views/agent.ts 缺预览位（缩略图）");

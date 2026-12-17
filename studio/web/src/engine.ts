@@ -1532,6 +1532,18 @@ export interface LlmProviderSpec {
   requires_api_key?: boolean;
   /** dropdown：模型名只能从端点列表选；hybrid：列表拉不通回退手填（参考端 model_mode）。 */
   model_mode?: "dropdown" | "hybrid";
+  /** 自定义提供商行（id 带 `custom:` 前缀）：base_url / model 是档里存着的值。 */
+  custom?: boolean;
+}
+
+/** 一枚自定义提供商（读侧：密钥只有掩码，明文出不了后端）。 */
+export interface LlmCustomProviderView {
+  id: string;
+  label: string;
+  base_url: string;
+  model: string;
+  api_key_masked: string;
+  api_key_set: boolean;
 }
 
 /** 后端交回的 LLM 配置（GET /studio/llm/config 整份）：密钥只有掩码，明文出不了后端。 */
@@ -1570,6 +1582,8 @@ export interface LlmConfigView {
   /** 配置文件里存过密钥没有：表单靠这一位决定「留空是保留」还是「本来就没填」。 */
   api_key_set: boolean;
   providers: LlmProviderSpec[];
+  /** 自定义提供商表：写侧整份一次交回（增 / 改名 / 删）。 */
+  custom_providers?: LlmCustomProviderView[];
   limits: { temperature_max: number; max_tokens_max: number; timeout_max: number; prompt_chars: number };
 }
 

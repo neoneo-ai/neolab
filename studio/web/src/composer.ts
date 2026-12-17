@@ -8,7 +8,7 @@
 import { EngineError, studio, type Caps, type Manifest, type ModelLibraryRow, type ModelRow, type RoleSpecInfo } from "./engine";
 import { libraryRows } from "./lib/model-cache";
 import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates, quantStageOfRow, sizeText } from "./lib/models-view";
-import { button, buildListBody, clear, el, enhanceSelectPopover, modal, numberInput, select, textarea, toast } from "./ui";
+import { button, buildListBody, clear, el, enhanceSelectPopover, fitSelectWidth, modal, numberInput, select, textarea, toast } from "./ui";
 import {
   GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, ATTN_LABEL, STEP_CACHE_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
   frameGridOf, framesForSeconds, rollSeed, secondsOfFrames, type GenParamSeed,
@@ -478,9 +478,14 @@ export function chipSelect(o: {
     attrs: { title: o.title ?? o.label },
   }, o.options.map((op) => el("option", { text: op.label, attrs: { value: op.value } }))) as HTMLSelectElement;
   if (o.value) select.value = o.value;
+  // 宽度跟选中值走：原生 select 吃最宽选项的固有宽度不认选中值（画布量回写）。
+  fitSelectWidth(select);
   // 胶囊里的原生弹出也换可滚列表层（模式 / 时长那几枚同样吃行距与高度上限）
   enhanceSelectPopover(select);
-  select.addEventListener("change", () => o.onChange?.(select.value, select));
+  select.addEventListener("change", () => {
+    fitSelectWidth(select);
+    o.onChange?.(select.value, select);
+  });
   const node = el("label", {
     class: "ns-chip",
     attrs: { title: o.title ?? o.label, "aria-label": o.label },

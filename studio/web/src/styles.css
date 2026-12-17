@@ -1311,8 +1311,10 @@ body.shell-native #win-controls {
   font-size: 12px;
   line-height: 1;
   color: var(--ns-fg);
-  background: var(--ns-fill-1a);
-  border: 1px solid var(--ns-fill-6);
+  /* 弱化形（全页统一）：默认透明底透明边、读起来是白文；
+     胶囊边只在 hover / 焦点时显出来 —— 形弱化、信息不丢。 */
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
@@ -1321,10 +1323,12 @@ body.shell-native #win-controls {
 
 .ns-chip:hover,
 .ns-chip-btn:hover,
-.ns-chip-open {
+.ns-chip-open,
+.ns-chip:focus-within,
+.ns-chip-btn:focus-within {
   color: var(--ns-fg-strong);
-  border-color: var(--ns-orange);
-  background: var(--ns-fill-orange-12);
+  border-color: var(--ns-fill-6);
+  background: var(--ns-fill-1a);
 }
 
 /* 一体胶囊：一副壳里一颗文字入口 + 若干枚图标小钮（「提示词 / 抽一条 / 存为提示词」原本三颗并排，
@@ -1348,10 +1352,16 @@ body.shell-native #win-controls {
   line-height: 1;
   /* 壳一副自己铺齐（不吃 .ns-chip 的继承，省得日后基档一改这颗就散）；
      overflow 只为把悬浮那层底色裁进胶囊圆角，宽度由 flex: none 钉住，不会被挤扁 */
-  border: 1px solid var(--ns-fill-6);
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--ns-fill-1a);
+  background: transparent;
   overflow: hidden;
+}
+
+/* 一体胶囊壳同一条弱化口径：hover 才显出胶囊边。 */
+.ns-chip-group:hover {
+  border-color: var(--ns-fill-6);
+  background: var(--ns-fill-1a);
 }
 
 .ns-chip-part {
@@ -1410,12 +1420,16 @@ body.shell-native #win-controls {
 
 .ns-chip-part:disabled { opacity: .5; cursor: not-allowed; }
 
-/* 单独摆在 chip 行里的图标小钮（出片页那枚保存）：没有壳要自己补一副胶囊 */
+/* 单独摆在 chip 行里的图标小钮（出片页那枚保存）：没有壳要自己补一副胶囊 —— 同一条弱化口径。 */
 .ns-gen-chips > .ns-chip-part-icon {
   height: 26px;
   padding: 0 7px;
-  border: 1px solid var(--ns-fill-6);
+  border: 1px solid transparent;
   border-radius: 999px;
+  background: transparent;
+}
+.ns-gen-chips > .ns-chip-part-icon:hover {
+  border-color: var(--ns-fill-6);
   background: var(--ns-fill-1a);
 }
 
@@ -4463,6 +4477,10 @@ body.shell-native #win-controls {
 /* 供应商能力说明 + 视觉能力那一行（只上报不校验）：压在「服务商与模型」组里，跟着换档与选模型刷新 */
 .ns-llm-note { margin: 0; font-size: 12px; color: var(--ns-muted); }
 .ns-llm-vision { margin: 0; font-size: 12px; color: var(--ns-faint); }
+/* 自定义提供商一排：名称 / 用这枚 / 删（按两次）+ 一枚添加，一行一枚、名称格撑满余宽 */
+.ns-llm-custom { display: flex; flex-direction: column; gap: 6px; }
+.ns-llm-custom-row { display: flex; align-items: center; gap: 6px; }
+.ns-llm-custom-row .input { flex: 1; min-width: 0; }
 
 /* ================= 提示词库 · 写侧（M11） ================= */
 .ns-pl-editor { display: flex; flex-direction: column; gap: 10px; }
@@ -6236,11 +6254,8 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
   .ns-monitor-stage { grid-template-columns: 70px 1fr 54px; }
 }
 
-/* ---------- Agent 页（程序内自主循环）：会话侧栏 + 会话视图 ---------- */
-.ns-agent { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; padding: 12px; height: calc(100dvh - 76px); box-sizing: border-box; }
-.ns-agent-side { background: var(--ns-panel); border: 1px solid var(--ns-border-3); border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; }
-.ns-agent-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--ns-border-3); }
-.ns-agent-side-title { font-size: 12px; color: var(--ns-fg-6); }
+/* ---------- Agent 页（程序内自主循环）：单列 + 初始页居中最近清单 ---------- */
+.ns-agent { display: flex; flex-direction: column; gap: 10px; padding: 12px; height: calc(100dvh - 76px); box-sizing: border-box; }
 .ns-agent-sessions { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
 .ns-agent-session { position: relative; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 26px 8px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ns-fg); cursor: pointer; font: inherit; }
 /* 会话行删除钮：hover 才出现（kilo 式列表行动作）；键盘焦点也露出。 */
@@ -6253,7 +6268,12 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-agent-session-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-agent-session-meta { font-size: 11px; color: var(--ns-faint); }
 .ns-agent-empty { padding: 12px; font-size: 12px; color: var(--ns-faint); }
-.ns-agent-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.ns-agent-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; flex: 1; }
+/* 初始页最近清单（kilo 式居中）：默认几行，「显示更多」全开内部滚。 */
+.ns-agent-recent-head { display: flex; align-items: center; justify-content: center; margin-top: 20px; }
+.ns-agent-recent-title { font-size: 12px; color: var(--ns-fg-6); }
+.ns-agent-recent { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; margin-top: 8px; }
+.ns-agent-recent-more { align-self: center; margin-top: 8px; }
 .ns-agent-history-line { font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
 .ns-agent-history-goal { color: var(--ns-fg-strong); }
 .ns-agent-steps { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; background: var(--ns-code); border: 1px solid var(--ns-border-3); border-radius: 8px; }
@@ -6305,7 +6325,9 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 .ns-agent-chip { font-size: 12px; color: var(--ns-fg-6); padding: 4px 10px; border: 1px solid var(--ns-border-soft); border-radius: 999px; }
 /* 底栏单枚发起 / 停止钮：钉右下角（kilo 式 send→stop 同一枚槽）。 */
 .ns-agent-runbar .btn { margin-left: auto; }
-.ns-agent-runbar .ns-chip { flex: none; }
+.ns-agent-runbar .ns-chip { flex: none; max-width: none; }
+/* 底栏胶囊宽度跟实际内容走：不夹上限、整值读得全；挤不下由 runbar 自己换行（flex-wrap），不靠省略号。 */
+.ns-agent-runbar .ns-chip-select { max-width: none; }
 .ns-agent-skill-chip { flex: none; color: var(--ns-cyan); }
 @media (max-width: 720px) {
   .ns-agent { grid-template-columns: minmax(0, 1fr); }
@@ -6353,8 +6375,9 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 /* 关联角标：agent 循环提交的那一发作业行（request.agent_run）挂一枚，与 agent 运行行成对读出。 */
 .ns-queue-kind-agent { color: var(--ns-cyan); border-color: var(--ns-cyan); }
 
-/* Agent 空态面板：引导 + 候选目标 chips + 当前读数行。 */
-.ns-agent-empty-state { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; padding: 24px; }
+/* Agent 空态面板：引导 + 候选目标 chips + 当前读数行。初始页内容整体居中（一块居中、块内各自左对齐）；底栏 composer 自钉底部、不随它居中。 */
+.ns-agent-empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; }
+.ns-agent-empty-inner { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 100%; }
 .ns-agent-empty-state[hidden] { display: none; }
 .ns-agent-empty-title { font-size: 18px; color: var(--ns-fg-strong); }
 .ns-agent-empty-sub { font-size: 13px; color: var(--ns-fg-3); }

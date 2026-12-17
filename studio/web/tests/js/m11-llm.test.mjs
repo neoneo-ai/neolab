@@ -19,8 +19,9 @@ import {
   LLM_REASONING_OPTIONS, LLM_TASK_LABEL, applyLlmFrame, createLlmAccumulator, formatModelSize,
   llmAdvancedState, llmConfigPatch, llmEnabled, llmGateNote, llmKeyPlaceholder, llmKeyWarn,
   llmModelMode, llmModelOptions, llmModelsAutoNote, llmModelsSkipNote, llmModelsStatus,
-  llmProviderDefaults, llmProviderNote, llmProviderOf, llmProviderOptions, llmShowApiKey, llmStreamStatus,
-  llmThinkingVisible, llmVisionNote, isLocalEndpointUrl, pickModelName, shouldFetchModels,
+  llmProviderDefaults, llmProviderNote, llmProviderOf, llmProviderOptions, llmRequiresKey,
+  llmShowApiKey, llmStreamStatus, llmThinkingVisible, llmVisionNote, isCustomProviderId,
+  isLocalEndpointUrl, pickModelName, shouldFetchModels,
   skillOptions, skillSystemNote,
 } from "../../.tmp-m7/lib/llm-view.js";
 
@@ -262,6 +263,29 @@ ok("设置页自动那一发：进页就取、地址改过就取、只认最后�
 ok("推理强度第一档是「不送这一位」：空串 = 请求体不带这一字段", () => {
   assert.equal(LLM_REASONING_OPTIONS[0].value, "");
   assert.deepEqual(LLM_REASONING_OPTIONS.map((o) => o.value), ["", "low", "medium", "high"]);
+});
+
+/* ---------- 多个自定义提供商（参考 Kilo 的具名 provider 表） ---------- */
+
+const CUSTOM_ROW_SPEC = { id: "custom:vllm", label: "My vLLM", base_url: "http://127.0.0.1:9000/v1",
+  model: "qwen", note: "", show_api_key: true, model_mode: "hybrid", custom: true };
+
+ok("自定义档进供应商下拉：选项带 custom: 前缀，切档跟着档里存着的值", () => {
+  const cfg = { ...CFG, providers: [...PROVIDERS, CUSTOM_ROW_SPEC], provider: "custom:vllm" };
+  assert.ok(llmProviderOptions(cfg).some((o) => o.value === "custom:vllm"));
+  assert.equal(llmProviderDefaults(cfg, "custom:vllm").base_url, "http://127.0.0.1:9000/v1");
+  assert.equal(llmProviderDefaults(cfg, "custom:vllm").model, "qwen");
+  assert.ok(isCustomProviderId("custom:vllm"));
+  assert.ok(!isCustomProviderId("deepseek"));
+});
+
+ok("自定义档必填密钥按本机 / 远程启发式：本机不要、远程要；出厂档不受影响", () => {
+  const local = { ...CFG, providers: [CUSTOM_ROW_SPEC], provider: "custom:vllm" };
+  const remote = { ...CFG, providers: [{ ...CUSTOM_ROW_SPEC, base_url: "https://gw.example/v1" }], provider: "custom:vllm" };
+  assert.equal(llmRequiresKey(local, "custom:vllm"), false);
+  assert.equal(llmRequiresKey(remote, "custom:vllm"), true);
+  assert.equal(llmRequiresKey(CFG, "openai"), true);
+  assert.equal(llmRequiresKey(CFG, "lmstudio"), false);
 });
 
 /* ---------------- 流式帧累计 ---------------- */
