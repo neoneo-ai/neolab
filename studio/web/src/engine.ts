@@ -662,6 +662,8 @@ export const studio = {
     call<MediaKindResponse>(`/studio/media/kind${q({ ...opts })}`),
   mediaText: (id: string) =>
     call<{ id: string; text: string }>(`/studio/media/asset${q({ id, mode: "text" })}`),
+  /** 单行元数据（含 token 化直链）：chip / 浮层按 id 认行用，不翻整棵根目录。 */
+  mediaRow: (id: string) => call<MediaAsset>(`/studio/media/row${q({ id })}`),
   mediaDelete: (id: string) => studioPost<{ id: string }>(`/studio/media/delete`, { id }),
   /** 产物内嵌出处（request）：结果卡「复用参数 / 查看 request」的读侧。
    *  sidecar `.json` 已退役 —— request 就嵌在 png/mp4 自己的元数据里。 */
@@ -1298,6 +1300,8 @@ export interface PromptEntry {
     h?: number;
     src?: string;
     url?: string;
+    /** 没缓存那发的原图按需下载链（local=0，路由吃云端流）：灯箱一律原图，不落 512 充数。 */
+    src_cloud?: string;
     /** 视频封面对应那条成片的预览小片直链（M9j）：480p 静音片，卡片自动播吃这一条。
      *  只有云端来路且发布侧压过预览时才有；原片那条（`src`）只交给灯箱，且要本机缓存过。 */
     preview_src?: string;

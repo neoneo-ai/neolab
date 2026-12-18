@@ -241,7 +241,10 @@ ok("灯箱那一张与卡片一一相对：只把缩着的那一份换成本体"
     "/raw/c.png", "本机缓存了原文件就走本体");
   const uncached = cardOriginalSrc(row("人物/武士", { cover: "x.jpg", cover_v: 7, cover_media: { ...pointer, cached: false } }));
   assert.ok(uncached.startsWith("/studio/prompts/cover?") && uncached.includes("v=7"),
-    "云端原文件没缓存：`local=1` 那条直链显式 404，灯箱退回 sidecar 那张，不铺破图");
+    "云端原文件没缓存且没有按需链：落 sidecar，不铺破图");
+  assert.equal(cardOriginalSrc(row("人物/武士", {
+    cover: "x.jpg", cover_v: 7, cover_media: { ...pointer, cached: false, src_cloud: "/raw-cloud/c.png" },
+  })), "/raw-cloud/c.png", "没缓存但有按需下载链：灯箱吃原图，不落 512 充数");
   const sidecar = cardOriginalSrc(row("人物/武士", { cover: "x.jpg", cover_v: 7 }));
   assert.ok(sidecar.startsWith("/studio/prompts/cover?") && sidecar.includes("v=7"), sidecar);
   assert.equal(cardOriginalSrc(row("人物/武士", { dir_cover: { filename: "c.jpg", src: "/raw/c.jpg", cover_url: "/dc.jpg" } })),

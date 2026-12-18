@@ -19,6 +19,7 @@ import {
   HttpEngineProvider, pickEnginePort, resolvePython, startEngineLink,
 } from './core/engine_link.ts'
 import { invalidateListing } from './core/model_families.ts'
+import { startModelWatch } from './core/model_watch.ts'
 import * as paths from './core/paths.ts'
 import { bootSnapshot } from './core/settings.ts'
 import { APP_VERSION } from './core/version.ts'
@@ -144,6 +145,8 @@ async function main(): Promise<void> {
   const app = await createStudioHost({ boot, host, port, token })
   app.studio.engineHandle = engine.handle
   app.studio.engineLink = engine
+  // 模型根加删改监听：挪完立刻作废清单（防抖合并），hub / 重扫写侧作废照旧
+  startModelWatch()
   // 每次落定（boot / 监控页重启）都接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。
   engine.onSettled(() => {
     const handle = app.studio.engineHandle

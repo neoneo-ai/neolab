@@ -557,7 +557,7 @@ describe('程序内 agent 循环', () => {
     const record = await awaitTerminal(run_id)
     expect(record.status).toBe('succeeded')
     expect(record.mentions).toEqual(['gallery/probe.png'])
-    expect(systemText).toContain('附带素材')
+    expect(systemText).toContain('附带提及')
     expect(systemText).toContain('gallery/probe.png · probe.png · image ·')
     // 不存在的 id：显式拒（与素材路由同码 file_not_found · 404），不建运行。
     const bad = await inject('POST', '/studio/agent/run', { goal: '试一个不存在的素材', mentions: ['gallery/missing.png'] })

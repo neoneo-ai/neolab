@@ -30,7 +30,7 @@ const TOOL_NAMES = [
   // 3.3 写操作（agent_writes 总闸）
   'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete',   'studio_media_take', 'studio_media_delete', 'studio_media_upload',
-  'studio_models_scan', 'studio_engine_restart',
+  'studio_models_scan', 'studio_engine_restart', 'studio_shell', 'studio_shell_bg',
 ]
 
 describe('agent 工具（MCP 3.1 只读批）', () => {
@@ -329,7 +329,109 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     host!.studio.config.update({ agent_writes: false })
     await client.close()
   })
+
+  it('studio_shell：写闸 + agent_shell 双闸、cwd 逃根显式拒、真跑闭环带审计', async () => {
+    const client = await connectClient()
+    // 写闸关：先吃 agent_writes_disabled（子闸在前也不放行）。
+    const closed = toolFailure(await client.callTool({
+      name: 'studio_shell', arguments: { command: process.execPath, args: ['-e', 'process.exit(0)'] },
+    }))
+    expect(closed.isError).toBe(true)
+    expect(closed.code).toBe('agent_writes_disabled')
+
+    host!.studio.config.update({ agent_writes: true })
+    // 写闸开、终端子闸关：显式拒。
+    const shellClosed = toolFailure(await client.callTool({ name: 'studio_shell', arguments: { command: process.execPath } }))
+    expect(shellClosed.isError).toBe(true)
+    expect(shellClosed.code).toBe('agent_shell_disabled')
+
+    host!.studio.config.update({ agent_shell: true })
+    // cwd 逃出项目根：显式拒。
+    const escaped = toolFailure(await client.callTool({
+      name: 'studio_shell', arguments: { command: process.execPath, args: ['-e', '0'], cwd: '..' },
+    }))
+    expect(escaped.isError).toBe(true)
+    expect(escaped.code).toBe('shell_cwd_outside_root')
+
+    // 真跑闭环：node 自身跑一行脚本（直 spawn 不过 shell）。
+    const ran = await client.callTool({
+      name: 'studio_shell', arguments: { command: process.execPath, args: ['-e', 'console.log(6*7)'] },
+    })
+    const row = ran.structuredContent as Record<string, unknown>
+    expect(ran.isError ?? false).toBe(false)
+    expect(row.ok).toBe(true)
+    expect(row.exit_code).toBe(0)
+    expect(String(row.stdout)).toContain('42')
+
+    // shell 模式：命令串即整段脚本（win32 pwsh/powershell，POSIX /bin/sh）。
+    // pwsh 语义：带空格路径要 & call operator（裸引号串是表达式不是命令）。
+    const shellCmd = process.platform === 'win32'
+      ? `& "${process.execPath}" -e "console.log('SH-OK')"`
+      : `'${process.execPath}' -e "console.log('SH-OK')"`
+    const shellRun = await client.callTool({
+      name: 'studio_shell',
+      arguments: { command: shellCmd, shell: true },
+    })
+    const shellRow = shellRun.structuredContent as Record<string, unknown>
+    expect(shellRun.isError ?? false).toBe(false)
+    expect(shellRow.ok).toBe(true)
+    expect(String(shellRow.stdout)).toContain('SH-OK')
+    // shell 开时 args 不收：显式拒，不静默丢。
+    const withArgs = toolFailure(await client.callTool({
+      name: 'studio_shell', arguments: { command: 'x', shell: true, args: ['-v'] },
+    }))
+    expect(withArgs.isError).toBe(true)
+    expect(withArgs.code).toBe('shell_args_with_shell')
+
+    host!.studio.config.update({ agent_writes: false, agent_shell: false })
+    const lines = fs.readFileSync(path.join(paths.logsDir(), 'agent-audit.jsonl'), 'utf8').trim().split('\n')
+    const shellLine = lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((lineRow) => lineRow.tool === 'studio_shell' && lineRow.ok === true)
+    expect(shellLine?.detail).toBeTruthy()
+    expect((shellLine?.detail as Record<string, unknown>).exit_code).toBe(0)
+    await client.close()
+  })
+
+  it('studio_shell_bg：同闸、ready 探测、logs/status/stop 闭环、未知 id 显式拒', async () => {
+    const client = await connectClient()
+    // 闸未开：显式拒（与 studio_shell 同闸）。
+    const closed = toolFailure(await client.callTool({ name: 'studio_shell_bg', arguments: { action: 'status', id: 'bg1' } }))
+    expect(closed.isError).toBe(true)
+    expect(closed.code).toBe('agent_writes_disabled')
+
+    host!.studio.config.update({ agent_writes: true, agent_shell: true })
+    // ready_pattern：等脚本把标记打进输出才算 ready。
+    const started = await client.callTool({
+      name: 'studio_shell_bg',
+      arguments: {
+        action: 'start', command: process.execPath,
+        args: ['-e', 'console.log("BG-READY"); setInterval(() => {}, 1000)'],
+        ready_pattern: 'BG-READY', ready_timeout_ms: 5000,
+      },
+    })
+    const startRow = started.structuredContent as Record<string, unknown>
+    expect(started.isError ?? false).toBe(false)
+    expect(startRow.ok).toBe(true)
+    expect(startRow.ready).toBe(true)
+    const id = String(startRow.id)
+
+    const status = await client.callTool({ name: 'studio_shell_bg', arguments: { action: 'status', id } })
+    expect((status.structuredContent as Record<string, unknown>).running).toBe(true)
+    const logs = await client.callTool({ name: 'studio_shell_bg', arguments: { action: 'logs', id } })
+    const logsRow = logs.structuredContent as Record<string, unknown>
+    expect(String(logsRow.stdout)).toContain('BG-READY')
+
+    const stopped = await client.callTool({ name: 'studio_shell_bg', arguments: { action: 'stop', id } })
+    expect((stopped.structuredContent as Record<string, unknown>).already_exited).toBe(false)
+    const unknown = toolFailure(await client.callTool({ name: 'studio_shell_bg', arguments: { action: 'status', id: 'bg4096' } }))
+    expect(unknown.isError).toBe(true)
+    expect(unknown.code).toBe('shell_bg_unknown')
+
+    host!.studio.config.update({ agent_writes: false, agent_shell: false })
+    await client.close()
+  })
 })
+
 describe('size 便利位（CLI 同口径换算，引擎契约只认 width/height）', () => {
   it('size 换算 width/height；显式 width/height 优先；坏形状显式拒 size_invalid', () => {
     expect(withSizeFields({ prompt: 'p', size: '1024x576' })).toEqual({ prompt: 'p', width: 1024, height: 576 })

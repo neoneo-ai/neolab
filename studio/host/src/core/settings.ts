@@ -10,7 +10,7 @@ import * as paths from './paths.ts'
 import { MODES as LLM_WINDOW_MODES_LIST } from './llm_window.ts'
 
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
-  'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes',
+  'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes', 'agent_shell',
   'comfyui_base_url', 'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
 // LLM 显存窗口的档（llm_window.ts 的 MODES 同源）：off = 不协调；auto = 全卸载（缺省语义）；
@@ -102,6 +102,8 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     frameless: Boolean(cfg.frameless ?? true),
     // Agent 写闸（阶段 3.3）：缺省 false —— 写工具一律显式拒；热生效（每请求读，不进重启族）。
     agent_writes: Boolean(cfg.agent_writes ?? false),
+    // Agent 终端开关（写闸的子闸）：缺省 false —— studio_shell 显式拒；热生效，不进重启族。
+    agent_shell: Boolean(cfg.agent_shell ?? false),
     // 外部 provider（P2 双家）：ComfyUI 用户实例地址 / tela 形态与路径 / tela serve 端口。
     // 全部热生效（provider 缝每请求读设置），不进重启族。
     comfyui_base_url: String(cfg.comfyui_base_url ?? '').trim(),
@@ -161,6 +163,12 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
       // 只认布尔：agent 写闸是安全开关，字符串 "true" 在那边不算开。
       if (typeof value !== 'boolean') {
         throw new SettingError('settings_agent_writes_invalid', `Agent 写闸必须是布尔：${String(value)}`)
+      }
+      clean[key] = value
+    } else if (key === 'agent_shell') {
+      // 只认布尔：终端是安全开关，字符串 "true" 在那边不算开。
+      if (typeof value !== 'boolean') {
+        throw new SettingError('settings_agent_shell_invalid', `Agent 终端开关必须是布尔：${String(value)}`)
       }
       clean[key] = value
     } else if ((DIR_KEYS as readonly string[]).includes(key)) {

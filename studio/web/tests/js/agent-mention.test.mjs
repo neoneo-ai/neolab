@@ -59,7 +59,7 @@ ok("选中替换：@ 词元换 `@<basename> `，光标落在新词元后", () =>
 });
 
 ok("常量口径：拾取三档（text 不进）、名单上限", () => {
-  assert.deepEqual([...MENTION_PICK_KINDS], ["image", "video", "audio"]);
+  assert.deepEqual([...MENTION_PICK_KINDS], ["image", "video", "audio", "prompt", "model"]);
   assert.equal(MENTION_ROWS_CAP, 100);
 });
 
@@ -91,7 +91,7 @@ ok("三档叠筛：needle × 类型档 × 目录档", () => {
 });
 
 ok("常量口径：类型档头一项是全部 + 目录行上限", () => {
-  assert.deepEqual([...MENTION_TYPE_FILTERS], ["", "image", "video", "audio"]);
+  assert.deepEqual([...MENTION_TYPE_FILTERS], ["", "image", "video", "audio", "prompt", "model"]);
   assert.equal(MENTION_DIR_MAX, 4);
 });
 
@@ -106,6 +106,9 @@ ok("预览位二选一：图/视频静封面按图铺，都铺不了落字母占
   assert.deepEqual(vidBare, { tag: "video", src: "", letter: "v" });
   const vidSrc = mentionPreview({ id: "output/v3.mp4", basename: "v3.mp4", kind: "video", url: "", src: "F:/o/v3.mp4" });
   assert.deepEqual(vidSrc, { tag: "video", src: "F:/o/v3.mp4", letter: "v" });
+  // 有预览位先铺它（即见缩略图），不落在抓帧路上
+  const vidPv = mentionPreview({ id: "output/v4.mp4", basename: "v4.mp4", kind: "video", url: "", preview_url: "P480" });
+  assert.deepEqual(vidPv, { tag: "img", src: "P480", letter: "" });
   const none = mentionPreview({ id: "output/a.bin", basename: "a.bin", kind: "other", url: "" });
   assert.deepEqual(none, { tag: "kind", src: "", letter: "o" });
 });

@@ -10,8 +10,8 @@ import type { MediaAsset } from "../engine";
 
 /** 浮层一次铺的目录行上限（再多的目录靠类型档与搜索收窄）。 */
 export const MENTION_DIR_MAX = 4;
-/** 拾取器取的档：image / video / audio（text 档不进 —— 提及的是真实文件）。 */
-export const MENTION_PICK_KINDS = ["image", "video", "audio"] as const;
+/** 拾取器取的档：媒体三档 + 提示词库 / 模型库联动（提及的提示词进账本体、提及的模型进生成模型位）。 */
+export const MENTION_PICK_KINDS = ["image", "video", "audio", "prompt", "model"] as const;
 /** 合并名单封顶（新在前，超了截断）。 */
 export const MENTION_ROWS_CAP = 100;
 
@@ -29,7 +29,12 @@ export function mentionPreview(row: MediaAsset): { tag: "img" | "video" | "kind"
   const kind = String(row.kind ?? "");
   const url = String(row.url ?? "");
   if (url !== "" && (row.thumb_ok === true || kind === "video")) return { tag: "img", src: url, letter: "" };
-  if (kind === "video") return { tag: "video", src: String(row.src ?? ""), letter: "v" };
+  if (kind === "video") {
+    // 有静封面/预览位先铺它（即见），没有才落原文件抓帧
+    const pv = String(row.preview_url ?? "");
+    if (pv !== "") return { tag: "img", src: pv, letter: "" };
+    return { tag: "video", src: String(row.src ?? ""), letter: "v" };
+  }
   return { tag: "kind", src: "", letter: kind.slice(0, 1) || "?" };
 }
 
@@ -87,7 +92,7 @@ export function applyMention(value: string, range: [number, number], row: MediaA
 }
 
 /** 类型档：空 = 全部。浮层顶排的类型浏览用这一份。 */
-export const MENTION_TYPE_FILTERS = ["", "image", "video", "audio"] as const;
+export const MENTION_TYPE_FILTERS = ["", "image", "video", "audio", "prompt", "model"] as const;
 
 /** 一条素材的目录段：id 去掉末段（`output/sub/a.png` → `output/sub`）；无斜杠给空串。 */
 export function directoryOf(row: MediaAsset): string {

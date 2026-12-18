@@ -39,6 +39,7 @@ import { mediaArtifacts, recordSnapshot } from '../task_center.ts'
 import * as fsutil from '../fsutil.ts'
 import * as paths from '../paths.ts'
 import * as skills from '../skills.ts'
+import * as modelFamilies from '../model_families.ts'
 import * as agentMentions from './mentions.ts'
 import * as sessions from './sessions.ts'
 import * as agentRuns from './runs.ts'
@@ -71,6 +72,7 @@ const PLAN_PHASE_FORBIDDEN = new Set([
   'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete',
   'studio_media_take', 'studio_media_delete', 'studio_media_upload',
+  'studio_shell', 'studio_shell_bg',
 ])
 
 /** 循环侧显式失败：code 原样上屏，status 由路由照抄。 */
@@ -375,9 +377,10 @@ export function buildSystemPrompt(
   if (mentions.length > 0) {
     const no = pinned !== null ? '9' : '8'
     parts.push(
-      `${no}. 目标里有 @ 提及的本机素材（账目见下，类型 · 路径看得见）：生视频腿把提及图的路径`,
-      '   进 studio_gen_video 素材位（参考 / 首尾帧锚点照目标意图）；',
-      '   生图腿把提及素材内容写进提示词；文本正文用 studio_media_text(id) 读。',
+      `${no}. 目标里有 @ 提及（账目见下，类型看得见）：素材提及生视频腿把路径进`,
+      '   studio_gen_video 素材位、生图腿把内容写进提示词；prompt 提及的正文就在账里、',
+      '   照它生成别重写；model 提及是具体权重坐标，role / 家族已补进账：',
+      '   role=lora 进生成工具 lora 位，其余认 role 进 models 位；目标显式另指除外。',
     )
   }
   parts.push(
@@ -389,7 +392,7 @@ export function buildSystemPrompt(
     skillSnapshot(),
   )
   if (mentions.length > 0) {
-    parts.push('', '附带素材（目标里 @ 提及、已解析成真文件）：')
+    parts.push('', '附带提及（目标里 @ 提及：素材已解析成真文件；提示词带正文；模型钉生成模型位）：')
     parts.push(...agentMentions.mentionLedgerLines(mentions))
   }
   if (pinned !== null) {
@@ -507,6 +510,7 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   if (resolvedMentions.failure !== null) {
     throw new AgentLoopError(resolvedMentions.failure.code, resolvedMentions.failure.message, resolvedMentions.failure.status)
   }
+
   const mentionIds = resolvedMentions.rows.map((row) => row.id)
   const mentionRows: agentMentions.MentionRow[] = resolvedMentions.rows
   if (active !== null) {
@@ -646,6 +650,22 @@ async function executeRun(
   rejectFeedback = '',
 ): Promise<void> {
   const isCancelled = (): boolean => current.cancelled
+  // model 提及自动认模型还是 lora：角色 / 家族从宿主清单补（清单侧签名认出来的），
+  // 账里认 role 进槽位；清单读不到 role 留空（账里摆 ?，不编）。
+  if (mentions.some((row) => row.kind === 'model')) {
+    try {
+      const listing = await modelFamilies.listingCached(svc.engine, true)
+      const listed = (listing.models ?? []) as Array<Record<string, unknown>>
+      for (const row of mentions) {
+        if (row.kind !== 'model') continue
+        const hit = listed.find((m) => String(m.rel ?? '') === row.name)
+        if (hit !== undefined) {
+          row.role = String(hit.role ?? '')
+          row.family = String(hit.family ?? '')
+        }
+      }
+    } catch { /* 清单读不到 role 留空 */ }
+  }
   let status: agentRuns.RunStatus = 'running'
   let code = ''
   let message = ''

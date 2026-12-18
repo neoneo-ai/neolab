@@ -152,6 +152,9 @@ export function coverMediaOf(cover: string, token = ''): Record<string, unknown>
     const rel = `${name}/${filename}`
     mediaRow.src = media.assetUrl('cloud', rel, 'file', token, 0, true)
     mediaRow.url = media.assetUrl('cloud', rel, 'thumb', token, 0, true)
+    // 没缓存那发：灯箱要原图就走按需下载那条链（local=0，路由吃云端流），
+    // 不落 512 sidecar 充数 —— 同一扇灯箱里来路不一是最眼的歧义。
+    mediaRow.src_cloud = media.assetUrl('cloud', rel, 'file', token, 0, false)
     mediaRow.cached = cloud.cachedFile(name, filename) !== null
     if (mediaRow.kind === 'video') {
       // 卡片自动播吃发布侧压好的那一片：这一条**不**走 local=1（预览小片按需下载才铺得开）。
@@ -165,6 +168,19 @@ export function coverMediaOf(cover: string, token = ''): Record<string, unknown>
       if (hasPreview) {
         mediaRow.preview_src = media.assetUrl('cloud', rel, 'preview', token)
       }
+    }
+  } else if (subfolder !== '') {
+    // 本地素材那发封面：指针记的是完整坐标（`<根>/<相对路径>`），翻成本机直链 ——
+    // 灯箱要的是原图，不是 512 sidecar；根认不出就空着（前端落 sidecar 兜底）。
+    const at = subfolder.indexOf('/')
+    const rootId = at < 0 ? subfolder : subfolder.slice(0, at)
+    const relInRoot = [at < 0 ? '' : subfolder.slice(at + 1), filename].filter(Boolean).join('/')
+    try {
+      mediaRow.src = media.assetUrl(rootId, relInRoot, 'file', token, 0, true)
+      mediaRow.url = media.assetUrl(rootId, relInRoot, 'thumb', token, 0, true)
+      mediaRow.cached = true
+    } catch {
+      /* 根认不出：指针留着，前端落 sidecar 兜底 */
     }
   }
   return mediaRow

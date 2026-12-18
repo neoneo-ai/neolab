@@ -24,7 +24,7 @@ import * as share from '../core/share-package.ts'
 import * as uploads from '../core/uploads.ts'
 import {
   KIND_KEYS, KIND_MAX_ITEMS, KIND_TAB_ROOTS, LIST_LIMIT_MAX, MODES, ROOTS, ROOT_LABELS,
-  THUMB_SIZE, THUMB_SIZE_MAX, TEXT_BYTES_MAX, assetRow, cloudItemCached, kindScan,
+  THUMB_SIZE, THUMB_SIZE_MAX, TEXT_BYTES_MAX,   assetRow, cloudItemCached, kindRow, kindScan,
   listDir, makeThumb, materialRootCards, parseId, resolveId, rootDirStrict,
   splitCloud, thumbOk, tree, withUrls,
 } from '../core/media.ts'
@@ -258,6 +258,34 @@ export const mediaPlugin = {
         truncated: offset + limit < items.length,
         capped: scanned > KIND_MAX_ITEMS,
       })
+    })
+
+    // 单行元数据（含 token 化直链）：chip / 浮层按 id 认行用 —— id 已知，缺的只是
+    // 直链与排版位；翻整棵根目录找一行是浪费（前端不拼 token 化址）。
+    svc.http.get('/studio/media/row', async (req, reply) => {
+      const query = q(req)
+      const id = String(query.id ?? '')
+      const parsed = parseId(id)
+      if (parsed === null) {
+        fail(reply, `id 形状不认识：${id}`, 400, 'media_id_invalid')
+        return
+      }
+      const [rootId, rel] = parsed
+      try {
+        if (rootId === 'cloud') {
+          sendJson(reply, await kindRow('cloud', { name: rel }, token()))
+          return
+        }
+        // 本地根：assetRow 吃绝对路径（kindScan 同口径），resolveId 认坐标并挡越界
+        const resolved = resolveId(id)
+        if (!resolved.ok) {
+          fail(reply, resolved.message, resolved.status, resolved.code)
+          return
+        }
+        sendJson(reply, await assetRow(resolved.rootId, resolved.target, token()))
+      } catch (exc) {
+        respondError(reply, exc)
+      }
     })
 
     // 固定四棵根 + 自定义根的落点与在不在。

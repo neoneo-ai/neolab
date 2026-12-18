@@ -225,8 +225,13 @@ export function cardOriginalSrc(item: PromptEntry): string {
   // 指针那条直链只在本机缓存了那一发原文件时才算图：`local=1` 对没缓存的云端坐标是显式 404
   // （`media.py:_cloud_local`），灯箱照着铺就是一张破图。退回正文旁边那张 sidecar ——
   // 镜像写下的 512px 长边一直在盘，卡片图位铺的本来就是它，灯箱不能比卡片那一格更挑
-  if (item?.cover && pointer?.filename && pointer.kind === "image" && pointer.cached !== false) {
-    return pointer.src || pointer.url || "";
+  // 指针有 image 来路：缓存了吃本机那份，没缓存吃按需下载那条 —— 灯箱一律原图，
+  // 512 sidecar 只在指针根本没有 image 来路时兜底。
+  if (item?.cover && pointer?.filename && pointer.kind === "image") {
+    const original = pointer.cached !== false
+      ? (pointer.src || pointer.url || "")
+      : (pointer.src_cloud || "");
+    if (original) return original;
   }
   if (item?.cover) return promptCoverUrl(String(item.name), Number(item.cover_v || 0));
   const dirCover = item?.dir_cover;

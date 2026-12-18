@@ -27,7 +27,7 @@ import { mediaKindOf } from "../lib/media-kind";
 import { mdToHtml } from "../lib/md";
 import { Lightbox } from "../lib/lightbox";
 import { LLM_REASONING_OPTIONS, llmModelOptions, skillOptions } from "../lib/llm-view";
-import { agoText } from "../lib/prompts-view";
+import { agoText, cardCoverSrc } from "../lib/prompts-view";
 import { openMaterialPicker } from "./assets";
 import {
   MENTION_PICK_KINDS, MENTION_ROWS_CAP, MENTION_TYPE_FILTERS,
@@ -40,6 +40,16 @@ import {
   planCardData, detectFunctionCallSyntax, type PlanStep,
 } from "../lib/agent-view";
 import type { PageContext } from "../lib/registry";
+
+/** 浮层名单重读窗口（与两端清单 TTL 同口气）：过窗口再开浮层重读一次。 */
+const MENTION_REFRESH_MS = 30_000;
+
+/** 模型路径的固定首段（diffusion_models / loras 每条都带）：摆路径时去掉，不重复占位。 */
+function stripFixedHead(rel: string): string {
+  const at = rel.indexOf('/');
+  const head = at < 0 ? rel : rel.slice(0, at);
+  return head === 'diffusion_models' || head === 'loras' ? rel.slice(at + 1) : rel;
+}
 
 export async function renderAgent(host: HTMLElement, ctx: PageContext = { query: {} }): Promise<void> {
   clear(host);
@@ -148,8 +158,14 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   atBtn.addEventListener("click", () => {
     goalBox.focus();
     const caret = goalBox.selectionStart ?? goalBox.value.length;
-    goalBox.value = `${goalBox.value.slice(0, caret)}@${goalBox.value.slice(caret)}`;
-    goalBox.setSelectionRange(caret + 1, caret + 1);
+    // 光标处已经是 @ 词元（连点不叠 @@）：光标摆到词元尾就够，浮层照开
+    const token = mentionTokenAt(goalBox.value, caret);
+    if (token === null) {
+      goalBox.value = `${goalBox.value.slice(0, caret)}@${goalBox.value.slice(caret)}`;
+      goalBox.setSelectionRange(caret + 1, caret + 1);
+    } else {
+      goalBox.setSelectionRange(token[1], token[1]);
+    }
     goalBox.dispatchEvent(new Event("input", { bubbles: true }));
   });
   /** 单枚发起 / 停止钮（kilo 式 send→stop）：同一枚槽 —— 空闲 = 发起（send 形），
@@ -564,24 +580,63 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   let mentionRendered: MediaAsset[] = [];
   let mentionIndex = 0;
   let mentionLoading = false;
+  /** 名单上次加载时刻：过 30 秒窗口（与两端清单 TTL 同口气）重读一次。 */
+  let mentionLoadedAt = 0;
   let mentionRange: [number, number] | null = null;
   /** 这一发运行带上的 @ 提及素材 id 表（去重；发起成功后清空）。 */
   const mentionedIds: string[] = [];
 
-  /** 名单：本机磁盘根（云端坐标不算本机）；只取 image / video / audio 三档 —— text 档不进。 */
+  /** 名单：媒体三档吃交错封顶（一屏前排每类都有）；提示词库 / 模型库联动位全量进 ——
+   *  组默认收着，行不铺就不渲染，全量不贵；交错封顶会把联动位挤得「明显不全」。 */
   async function loadMentionRows(): Promise<void> {
     const merged: MediaAsset[] = [];
     for (const tab of ["material", "output"] as const) {
       for (const kind of MENTION_PICK_KINDS) {
+        if (kind === "prompt" || kind === "model") continue;   // 联动位不走媒体口
         try {
-          const items = (await studio.mediaKind({ tab, kind, limit: 40 })).items;
+          // 400 = 宿主归类扫描上限：limit 摆小名单漏后排条目（chip 找不到行只摆名字）
+          const items = (await studio.mediaKind({ tab, kind, limit: 400 })).items;
           merged.push(...items.filter(isLocalAsset));
         } catch { /* 一档读不到就空那一档 */ }
       }
     }
+    // Prompt library / model library linkage slots: full-volume进账 (groups default to collapsed, rows aren't rendered unless expanded,
+    // full volume isn't expensive; interleaved capping would squeeze the linkage slots into "obviously incomplete").
+    const promptRows: MediaAsset[] = [];
+    try {
+      const res = await studio.promptsList();
+      for (const entry of res.prompts ?? []) {
+        // If there's a cover, lay out a thumbnail (same source caliber as the vocabulary page card); if not, fall back to the type-letter placeholder
+        const cover = cardCoverSrc(entry);
+        promptRows.push({
+          id: `prompt/${entry.name}`, basename: entry.name, kind: "prompt", name: entry.name,
+          ...(cover !== "" ? { url: cover, thumb_ok: true } : {}),
+        } as MediaAsset);
+      }
+    } catch { /* If the prompt library can't be read, leave that section empty */ }
+    const modelRows: MediaAsset[] = [];
+    try {
+      // The model-library linkage slot consumes specific weights from the host manifest (pick down to the model, not the family): only accept those whose signature is recognized and supported
+      // (family_source=engine); unrecognized ones fall to uncategorized, and mentioning them can't pin the generation model slot.
+      const res = await engine.modelsLibrary(true);
+      for (const row of res.models ?? []) {
+        if (row.family_source !== "engine" || !row.supported) continue;
+        const rel = String(row.rel ?? "");
+        if (rel === "") continue;
+        modelRows.push({
+          id: `model/${rel}`, basename: String(row.name ?? rel), kind: "model", name: rel,
+          role: String(row.role ?? ""), family: String(row.family ?? ""),
+        } as unknown as MediaAsset);
+      }
+    } catch { /* If the model library can't be read, leave that section empty */ }
     merged.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
-    // 按类型交错再封顶：默认视图每类都有前排，不让一类吃满。
-    mentionRows = interleaveByKind(merged, MENTION_PICK_KINDS).slice(0, MENTION_ROWS_CAP);
+    // Interleave by type then cap: the default view has front rows for every kind, so one kind can't eat it all; linkage slots are appended in full after that.
+    mentionRows = [
+      ...interleaveByKind(merged, MENTION_PICK_KINDS).slice(0, MENTION_ROWS_CAP),
+      ...promptRows,
+      ...modelRows,
+    ];
+    mentionLoadedAt = Date.now();
     renderMentionStrip();
   }
 
@@ -612,6 +667,13 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     }
     mentionRange = [token[0], token[1]];
     if (mentionRows.length === 0 && !mentionLoading) {
+      mentionLoading = true;
+      void loadMentionRows().then(() => {
+        mentionLoading = false;
+        updateMention();
+      });
+    } else if (!mentionLoading && Date.now() - mentionLoadedAt > MENTION_REFRESH_MS) {
+      // 名单过窗口就重读（挪文件 / 新下载后浮层照见新的）：读失败落回旧名单不炸
       mentionLoading = true;
       void loadMentionRows().then(() => {
         mentionLoading = false;
@@ -657,11 +719,11 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     mentionFramePending.set(url, p);
     return p;
   }
-  function videoThumbEl(url: string, letter: string): HTMLElement {
+  function videoThumbEl(url: string): HTMLElement {
     const cached = url !== "" ? mentionFrameCache.get(url) : undefined;
+    // 取回前空格子（同尺寸对齐用，不摆假字母 clip）；失败保持空格子不摆碎图。
     const box = el("span", { class: "ns-agent-mention-thumb" }, cached !== undefined
-      ? [el("img", { attrs: { src: cached, alt: "" } })]
-      : [el("span", { class: "ns-agent-mention-thumb-kind", text: letter })]);
+      ? [el("img", { attrs: { src: cached, alt: "" } })] : []);
     if (url !== "" && cached === undefined) {
       grabVideoFrame(url).then((data) => {
         mentionFrameCache.set(url, data);
@@ -681,8 +743,10 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     for (const type of MENTION_TYPE_FILTERS) {
       const label = type === "" ? t("全部")
         : type === "image" ? t("图像")
-        : type === "video" ? t("视频")
-        : t("音频");
+          : type === "video" ? t("视频")
+            : type === "prompt" ? t("提示词")
+              : type === "model" ? t("模型")
+                : t("音频");
       const chip = el("button", {
         class: `ns-agent-mention-filter-chip${type === mentionType ? " is-on" : ""}`,
         attrs: { type: "button", "data-type": type },
@@ -692,46 +756,90 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     }
     mentionBox.appendChild(filterRow);
 
-    // 文件行：按目录分组；组默认收着（跟其他 agent 一样点组头才展开），
-    // 组头 = 目录名 + 计数，展开的那组把行铺在组头底下。
+    // 文件行分组跟模型库页同逻辑：模型行按家族聚（组头 = 家族名 + 计数），
+    // 提示词行聚成一档（提示词库），媒体行照目录段；组默认收着，点组头才展开。
     if (mentionFiltered.length === 0) {
       mentionBox.appendChild(el("div", { class: "ns-agent-mention-empty", text: t("没有可用文件") }));
     }
     mentionRendered = [];
+    const groupKeyOf = (row: MediaAsset): string => {
+      if (row.kind === "model") return String((row as unknown as Record<string, unknown>).family ?? "") || directoryOf(row) || "/";
+      if (row.kind === "prompt") return "prompt";
+      return directoryOf(row) || "/";
+    };
     const groups = new Map<string, MediaAsset[]>();
+    const ranks = new Map<string, number>();
     for (const row of mentionFiltered) {
-      const dir = directoryOf(row) || "/";
+      const dir = groupKeyOf(row);
       const list = groups.get(dir);
       if (list !== undefined) list.push(row);
-      else groups.set(dir, [row]);
+      else {
+        groups.set(dir, [row]);
+        // 阅读顺序：素材库 → 提示词库 → 模型库（家族组）→ 其余保持首现顺序
+        ranks.set(dir, dir === "gallery" ? 0 : dir === "prompt" ? 1 : row.kind === "model" ? 2 : 3);
+      }
     }
-    // 素材库排最上（用户定的阅读顺序），其余组保持首现顺序
-    const groupOrder = [...groups.keys()].sort((a, b) => (a === "gallery" ? -1 : b === "gallery" ? 1 : 0));
+    const groupLabel = (dir: string): string =>
+      dir === "gallery" ? t("素材库") : dir === "prompt" ? t("提示词库") : dir;
+    const groupOrder = [...groups.keys()].sort((a, b) => (ranks.get(a) ?? 3) - (ranks.get(b) ?? 3));
     for (const dir of groupOrder) {
       const rows = groups.get(dir) ?? [];
+      // 组头图标跟内容走：模型家族 cube、提示词 list、素材库 image、其余目录 folder
+      const icon0 = rows[0] === undefined ? "folder"
+        : rows[0].kind === "model" ? "cube"
+          : rows[0].kind === "prompt" ? "list"
+            : dir === "gallery" ? "image" : "folder";
       mentionBox.appendChild(el("div", { class: "ns-agent-mention-dir", attrs: { "data-dir": dir } }, [
         el("span", { class: "ns-agent-mention-dir-name" }, [
-          icon("folder", 12),
-          document.createTextNode(` ${dir === "gallery" ? t("素材库") : dir}`),
+          icon(icon0, 12),
+          document.createTextNode(` ${groupLabel(dir)}`),
         ]),
         el("span", { class: "ns-agent-mention-dir-count", text: String(rows.length) }),
       ]));
       if (mentionDir !== dir) continue;
+      // 同角色一般聚在同一个子目录里（自动判断，不保证每个用户都这么做；不同角色
+      // 不会混在一起，所以按角色各判各的首段，不跨角色混判）。
+      const roleOf = (r: MediaAsset): string => String((r as unknown as Record<string, unknown>).role ?? "");
+      const headsByRole = new Map<string, string>();
+      for (const role of [...new Set(rows.map(roleOf))]) {
+        const rels = rows.filter((r) => roleOf(r) === role).map((r) => stripFixedHead(String(r.name ?? "")));
+        const heads = [...new Set(rels.map((s) => s.split("/")[0] ?? ""))];
+        headsByRole.set(role, heads.length === 1 && heads[0] !== "" && rels.every((s) => s.includes("/"))
+          ? heads[0] : "");
+      }
       for (const row of rows) {
         const index = mentionRendered.length;
         mentionRendered.push(row);
         const preview = mentionPreview(row);
+        // 预览位：图铺缩略图、视频抓首帧；铺不了就不铺（假字母 clip 没意义）。
+        const thumb = preview.tag === "img"
+          ? thumbImgEl(preview.src, String(row.src ?? preview.src))
+          : preview.tag === "video"
+            ? videoThumbEl(preview.src)
+            : null;
         const item = el("div", {
           class: `ns-agent-mention-row${index === mentionIndex ? " is-on" : ""}`,
           attrs: { role: "button", "data-index": String(index) },
         }, [
-          // 预览位：图铺缩略图；视频无静封面抓首帧；都铺不了落类型字母占位。
-          preview.tag === "img"
-            ? el("img", { class: "ns-agent-mention-thumb", attrs: { src: preview.src, alt: "" } })
-            : preview.tag === "video"
-              ? videoThumbEl(preview.src, preview.letter)
-              : el("span", { class: "ns-agent-mention-thumb ns-agent-mention-thumb-kind", text: preview.letter }),
-          el("span", { class: "ns-agent-mention-name", text: row.basename }),
+          ...(thumb === null ? [] : [thumb]),
+          // 来路跟名字放左边一起摆：模型行去固定首段（diffusion_models / loras 每条都带，
+          // 重复摆没信息），媒体行目录段+名字
+          el("span", {
+            class: "ns-agent-mention-name",
+            text: row.kind === "model"
+              ? (() => {
+                const rel = stripFixedHead(String(row.name ?? ""));
+                const head = headsByRole.get(roleOf(row)) ?? "";
+                return head === "" ? rel : rel.slice(head.length + 1);
+              })()
+              : `${directoryOf(row)}/${row.basename}`,
+          }),
+          // 角色位：lora / dit / te 一类一眼分得出（提及进哪个槽位靠它）
+          ...(row.kind === "model" && String((row as unknown as Record<string, unknown>).role ?? "") !== ""
+            ? [el("span", {
+              class: "ns-agent-mention-role",
+              text: String((row as unknown as Record<string, unknown>).role ?? ""),
+            })] : []),
         ]);
         item.addEventListener("mouseenter", () => {
           mentionIndex = index;
@@ -774,6 +882,41 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     renderMentionStrip();
   }
 
+  /** 缩略图 img：thumb 链失败落原文件再试一次，再失败收起 img（名字位照摆，不摆破图）。 */
+  function thumbImgEl(src: string, fallback: string): HTMLImageElement {
+    const img = el("img", { class: "ns-agent-mention-thumb", attrs: { src, alt: "" } }) as HTMLImageElement;
+    img.addEventListener("error", () => {
+      if (img.dataset.probed === undefined) {
+        img.dataset.probed = "1";
+        img.src = fallback;
+        return;
+      }
+      img.style.display = "none";
+    }, { once: false });
+    return img;
+  }
+
+  /** chip 行解析缓存：名单外（cap 排不进）的提及按 id 现查单行元数据 —— id 已知，
+   *  缺的只是 token 化直链与排版位；翻整棵根目录找一行是浪费。 */
+  const stripResolved = new Map<string, MediaAsset>();
+  let stripResolving = false;
+
+  function resolveStripRows(): void {
+    const missing = mentionedIds.filter((id) =>
+      !stripResolved.has(id) && !mentionRows.some((item) => item.id === id));
+    if (missing.length === 0 || stripResolving) return;
+    stripResolving = true;
+    void Promise.all(missing.map(async (id) => {
+      try {
+        const hit = await studio.mediaRow(id);
+        if (hit !== null && typeof hit === 'object') stripResolved.set(id, hit);
+      } catch { /* 解析不出就只摆名字 */ }
+    })).then(() => {
+      stripResolving = false;
+      renderMentionStrip();
+    });
+  }
+
   /** 提及缩略图条：mentionedIds 摆缩略图不摆名字（名字进 title）；× 摘掉 id 连词元一起收。 */
   function renderMentionStrip(): void {
     clear(mentionStrip);
@@ -782,18 +925,29 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       return;
     }
     mentionStrip.hidden = false;
+    resolveStripRows();
     for (const id of mentionedIds) {
-      const row = mentionRows.find((item) => item.id === id);
+      const row = mentionRows.find((item) => item.id === id) ?? stripResolved.get(id);
       const preview = row === undefined ? null : mentionPreview(row);
-      const chip = el("span", { class: "ns-agent-mention-chip" }, [
-        preview === null
-          ? el("span", { class: "ns-agent-mention-thumb ns-agent-mention-thumb-kind", text: "?" })
-          : preview.tag === "img"
-            ? el("img", { class: "ns-agent-mention-thumb", attrs: { src: preview.src, alt: "" } })
-            : preview.tag === "video"
-              ? videoThumbEl(preview.src, preview.letter)
-              : el("span", { class: "ns-agent-mention-thumb ns-agent-mention-thumb-kind", text: preview.letter }),
-      ]);
+      // chip = 缩略图一枚；名字不重复摆（目标盒里 @ 词就是名字），进 title。
+      // 铺不了缩略图的提及（模型 / 提示词位）不摆 chip：名字在目标盒里看得见。
+      if (preview === null || preview.tag === "kind") continue;
+      const thumbNode = preview.tag === "img"
+        ? thumbImgEl(preview.src, String(row?.src ?? preview.src))
+        : videoThumbEl(preview.src);
+      // 缩略图点开放大看（灯箱同一条路：图 / 视频本体）
+      thumbNode.addEventListener("click", (event) => {
+        event.stopPropagation();
+        Lightbox.open({
+          items: [{
+            kind: row?.kind === "video" ? "video" : "image",
+            url: String(row?.src ?? preview.src),
+            title: row?.basename ?? id,
+          }],
+          index: 0,
+        });
+      });
+      const chip = el("span", { class: "ns-agent-mention-chip" }, [thumbNode]);
       chip.title = row?.basename ?? id;
       const drop = el("button", {
         class: "ns-agent-mention-chip-x", attrs: { type: "button", title: t("移除") }, text: "×",
