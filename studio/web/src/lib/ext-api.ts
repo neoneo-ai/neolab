@@ -5,7 +5,7 @@
  * 宿主侧 manifest.api 不匹配的扩展在加载层就显式拒，页这边不再二验）。
  * 类型声明在扩展仓库 vendored 一份（ext-api.d.ts），两边按同一份契约走。
  */
-import { engine } from "../engine";
+import { assetUrl, engine } from "../engine";
 import { el, toast } from "../ui";
 import { addI18n, t, tf } from "./i18n";
 import { icon, setIconLabel } from "./icons";
@@ -22,6 +22,8 @@ export interface NeoExtApi {
   t: typeof t;
   tf: typeof tf;
   engine: typeof engine;
+  /** 素材直链（与内置图位同一口径）：坐标先归一成媒体 id 再走这一口。 */
+  assetUrl: typeof assetUrl;
   onPageLeave: typeof onPageLeave;
   icon: typeof icon;
   setIconLabel: typeof setIconLabel;
@@ -45,6 +47,7 @@ export function installExtApi(): NeoExtApi {
     t,
     tf,
     engine,
+    assetUrl,
     onPageLeave,
     icon,
     setIconLabel,
