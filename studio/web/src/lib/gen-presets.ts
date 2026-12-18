@@ -45,6 +45,8 @@ export interface GenPresetDef {
   donorKey?: boolean;
   /** 只吃得下出片（donor 投影住出片模型面板扩展档） */
   videoOnly?: boolean;
+  /** two-pass 精修（首遍半画布 -> 2x 上采样 -> 重噪 -> N 步精修）：出片专属 + 能力位门控 */
+  twoPass?: boolean;
 }
 
 /** 出厂预设表：可用性判不出来的一律不摆（见 presetOptionOf），这里只是定义层。 */
@@ -94,6 +96,18 @@ export const GEN_PRESETS: GenPresetDef[] = [
     roles: [],
     clears: [],
     donorKey: true,
+    videoOnly: true,
+  },
+  {
+    id: "two_pass",
+    label: "Two Pass",
+    title: t("Two Pass：首遍半画布 -> 2x latent 上采样 -> 重噪 -> N 步精修 @目标画布（提速 + 省显存；v1 路线 simple / 8 步 / %64 画布）；8 步配出厂 pika LoRA"),
+    roles: [],
+    clears: ["adapter", "vdn_stage", "lora"],
+    samplerFirst: true,
+    factorySteps: true,
+    defaultLora: true,
+    twoPass: true,
     videoOnly: true,
   },
 ];
@@ -205,6 +219,10 @@ export function presetOptionOf(def: GenPresetDef, fam: PresetFamilyInfo | undefi
     const caps = (fam?.capabilities ?? {}) as Record<string, unknown>;
     if (!caps.plato_keys) return { id: def.id, disabled: true, reason: t("这一家没有验收 donor 投影能力位") };
     if (loaded && !platoCandidate(rows)) return { id: def.id, disabled: true, reason: t("本机没有 donor 投影 key 候选") };
+  }
+  if (def.twoPass) {
+    const caps = (fam?.capabilities ?? {}) as Record<string, unknown>;
+    if (!caps.two_pass) return { id: def.id, disabled: true, reason: t("这一家没有验收 Two Pass 能力位") };
   }
   if (!loaded && (def.roles.length || def.defaultLora)) {
     return { id: def.id, disabled: true, reason: t("模型列表扫描中…") };

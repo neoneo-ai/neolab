@@ -402,6 +402,14 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         return true;
       })
       : null);
+    // 全参考默认 = 引擎验过的官方 pruned（minimax_h3_ref2va_pruned_int8_convrot 19.5G）：
+    // 整档 31.7G 上不了 24G 卡；社区合并档（Singularity 一类）不作默认。切模式/换家族
+    // 那一拍落默认；用户手选档在模式不动时不受影响
+    if (mode === "ref2va" && !withAdapter) {
+      const names = model.roleNames("dit").filter((n) => variantOf(n) === "ref2va");
+      const canonical = names.find((n) => /minimax_h3_ref2va_pruned_int8_convrot/i.test(n));
+      if (canonical && model.dit() !== canonical) model.setRole("dit", canonical);
+    }
     const after = model.dit();
     const variant = variantOf(after);
     /* 状态下优先级：adapter 在场先说「候选为甚变少」（下拉里 ref2va / 非 pruned 那几发

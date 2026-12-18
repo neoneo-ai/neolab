@@ -288,8 +288,11 @@ export function timingSpans(metrics: unknown): TimingRow[] {
   const rows = raw
     .filter((item): item is Record<string, unknown> => isRecord(item))
     .map((item) => ({ name: String(item.name ?? ""), seconds: numberOf(item.seconds) }))
+    // family.* 那几条是引擎内部 span（装载/条件子段），与 load/condition 大段重复，
+    // 面板不摆；账本里还在，要看去 timings.jsonl
     .filter((row): row is { name: string; seconds: number } =>
-      row.name !== "" && row.seconds !== null && row.seconds > 0);
+      row.name !== "" && row.seconds !== null && row.seconds > 0
+      && !row.name.startsWith("family."));
   const total = rows.reduce((sum, row) => sum + row.seconds, 0);
   return rows.map((row) => ({ ...row, share: total > 0 ? row.seconds / total : 0 }));
 }

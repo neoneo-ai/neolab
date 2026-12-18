@@ -26,7 +26,7 @@ export const GEN_MEMORY_COALESCE_MS = 400;
 const SEED_KEYS = [
   "family", "models", "loras", "width", "height", "steps", "cfg", "seed", "shift",
   "sampler", "scheduler", "attn", "quant", "negative",
-  "fps", "frames", "duration", "tae", "upscale", "audio", "keyframe_noise", "plato_key",
+  "fps", "frames", "duration", "tae", "upscale", "audio", "keyframe_noise", "two_pass", "plato_key",
   "step_cache", "step_cache_threshold", "provider", "preset",
 ] as const;
 

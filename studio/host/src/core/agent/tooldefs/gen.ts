@@ -232,7 +232,9 @@ async function applyTurboArg(
   const { fam, rows, loaded } = await turboContext(svc, family)
   const option = turboOptionOf(def, fam, rows, loaded, family)
   if (option.disabled) throw new AgentToolError('turbo_unavailable', `${def.label}：${option.reason}`)
-  const patch = expandTurbo(def, fam, rows, family)
+  const patch = expandTurbo(def, fam, rows, family,
+    String((args.models !== null && typeof args.models === 'object'
+      ? (args.models as Record<string, unknown>).dit : '') ?? ''))
   const out: Record<string, unknown> = { ...args }
   delete out.turbo
   const existing = out.models !== null && typeof out.models === 'object' && !Array.isArray(out.models)
@@ -244,7 +246,7 @@ async function applyTurboArg(
   }
   if (Object.keys(existing).length > 0) out.models = existing
   if (patch.lora !== null) out.lora = patch.lora
-  for (const key of ['sampler', 'scheduler', 'steps', 'shift', 'step_cache', 'plato_key'] as const) {
+  for (const key of ['sampler', 'scheduler', 'steps', 'shift', 'step_cache', 'plato_key', 'two_pass'] as const) {
     if (patch[key] !== undefined) out[key] = patch[key]
   }
   return out

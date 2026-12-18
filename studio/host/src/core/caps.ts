@@ -52,7 +52,7 @@ export const FEATURES: Features = {
 // 引擎能力位里前端要读的那几项：缺项按 false 处理（旧版 manifest 少字段也不崩）。
 export const IMAGE_CAP_KEYS = ['t2i', 'edit_multi_ref', 'negative_cfg', 'lora', 'tae_preview']
 export const VIDEO_CAP_KEYS = ['video', 't2va', 'keyframe_anchors', 'references', 'ref_images',
-  'ref_videos', 'ref_audios', 'lora', 'latent_upscale', 'tae_preview']
+  'ref_videos', 'ref_audios', 'lora', 'latent_upscale', 'tae_preview', 'two_pass']
 
 export const DEFAULT_REF_LIMITS: Record<string, number> = { images: 9, videos: 3, audios: 3 }
 

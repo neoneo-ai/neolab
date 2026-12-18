@@ -151,6 +151,8 @@ export interface GenParamSeed {
   upscale?: number;
   audio?: boolean;
   keyframe_noise?: number;
+  /** 出片专属：two-pass 精修（能力位 = capabilities.two_pass，H3 唯一）；v1 路线细则引擎执法 */
+  two_pass?: boolean;
   /** 出片专属：Plato Keys donor 投影 key（空 = 生产目标塔；key 名或路径，解析口径见
    *  engine/docs/engine_api.md「Plato Keys donor 投影」；能力位 = capabilities.plato_keys） */
   plato_key?: string;

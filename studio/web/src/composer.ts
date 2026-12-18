@@ -921,6 +921,8 @@ export interface ModelPanelHandle {
   setFamily: (fam: string) => void;
   setRoleFilter: (role: string, fn: ((r: ModelRow) => boolean) | null) => void;
   refresh: () => void;
+  /** 这一格候选文件名（过滤后；不含「自动」空项）：模式默认挑档用（ref2va 默认 pruned） */
+  roleNames: (role: string) => string[];
   /** 当前选中的 donor 投影 key（空 = 完整条件塔）：请求体 / 存档都读这一位；
    *  这一家没能力位（capabilities.plato_keys）或出图家族时格不存在，恒空 */
   platoKey: () => string;
@@ -1172,6 +1174,9 @@ export function modelPanel(o: {
               ? t("本机没有这一家的加速 adapter（loras/ 目录 · 引擎按 header 键判族）· 空着 = 基座直跑")
               : role === "dit" && sel.value ? variantOf(sel.value) : "";
     }
+    // 程序侧重铺（模式过滤 / 清单到手 / 家族重铺）也走变体换配对：出厂预填态的
+    // LoRA 行跟到当前 DiT 变体（手接过不动）
+    if (role === "dit") syncVariantLora();
     updateBadge();
   }
 
@@ -1217,6 +1222,7 @@ export function modelPanel(o: {
     sel.addEventListener("change", () => {
       // 加速角色手选：住着的扩展档自动展开（收起行里藏着像凭空没了）
       if ((r.role === "adapter" || r.role === "vdn_stage") && sel.value) expandAdv();
+      if (r.role === "dit") syncVariantLora();
       o.onRoleChange?.(r.role, sel.value);
       o.onChanged?.();
     });
@@ -1449,16 +1455,49 @@ export function modelPanel(o: {
      default_lora 自动挂（core/schema.py 的 _apply_default_lora），UI 预填只把这一发摆到脸上、
      用户可删可换（删掉引擎也照挂）。H3 出厂 8 步配 pika fl2va 即走这条；turbo 档家族
      default_lora 空串 = 不预填。 */
+  /* 出厂默认 LoRA 的配对跟 DiT 变体走：切到全参考（ref2va）LoRA 也要换配对的（fl2va 的
+     pika 不配 ref2va）。推导 = 文件名里的变体词替换（pika_h3_flex_<变体>_v1_bf16）；
+     推导出的候选没命中就回落家族声明那一发。 */
+  function pickDefaultLora(): { path: string } | null {
+    const s = (o.manifest.families[fam]?.sampling ?? {}) as Record<string, unknown>;
+    const dl0 = String(s.default_lora ?? "").trim();
+    if (!dl0) return null;
+    const cands = loraCandidates(rows, fam);
+    const norm = (w: string) => w.replace(/\\/g, "/").toLowerCase();
+    const hitOf = (w: string) => cands.find((r) => norm(String(r.path ?? "")).endsWith("/" + w));
+    const v = variantOf(String(roleSelect["dit"]?.value ?? ""));
+    const dlV = v === "ref2va" ? dl0.replace(/fl2va/i, "ref2va") : dl0;
+    return hitOf(norm(dlV)) ?? hitOf(norm(dl0)) ?? null;
+  }
+
   function syncDefaultLora(): void {
     if (loraTouched || loraBlock.hidden || !loaded) return;
     if (loraList.querySelector(".ns-lora-row")) return;
-    const s = (o.manifest.families[fam]?.sampling ?? {}) as Record<string, unknown>;
-    const dl = String(s.default_lora ?? "").trim();
-    if (!dl) return;
-    const want = dl.replace(/\\/g, "/").toLowerCase();
-    const hit = loraCandidates(rows, fam).find((r) =>
-      String(r.path ?? "").replace(/\\/g, "/").toLowerCase().endsWith("/" + want));
-    if (hit) addLoraRow(hit.path, 1);
+    const hit = pickDefaultLora();
+    if (hit) addLoraRow(hit.path, 1, true);
+  }
+
+  /* DiT 变体与出厂 pika 配对跟随（双向）：只动**自动钉扎标记**的行（出厂预填 / 预设
+     ensure / 换配对自己钉的），pika 变体词与当前 DiT 变体不一致就换成配对那一发
+     （强度保留）。用户手改/手删/手加（onLoraChange 摘标记）= 手接过，不动。 */
+  function syncVariantLora(): void {
+    if (loraBlock.hidden || !loaded) return;
+    const v = variantOf(String(roleSelect["dit"]?.value ?? ""));
+    if (v !== "ref2va" && v !== "fl2va") return;
+    for (const row of Array.from(loraList.querySelectorAll(".ns-lora-row"))) {
+      if ((row as HTMLElement).dataset.auto !== "1") continue;
+      const sel = row.querySelector("select") as HTMLSelectElement | null;
+      if (!sel) continue;
+      const rv = variantOf(String(sel.value ?? ""));
+      if (rv === "unknown" || rv === "hybrid" || rv === v) continue;
+      const strength = Number((row.querySelector("input")?.value) || 1);
+      const hit = pickDefaultLora();
+      if (!hit) return;
+      clear(loraList);
+      addLoraRow(hit.path, strength, true);
+      loraHint.textContent = loraHintText();
+      return;
+    }
   }
 
   function applyFamily(next: string): void {
@@ -1472,6 +1511,10 @@ export function modelPanel(o: {
    *  切家族走的是 famSel 同一条线（buildRoles + onFamily），不额外铺第二套状态。 */
   function onLoraChange(): void {
     loraTouched = true;   // 用户改/删 LoRA = 手接过，不再预填出厂默认
+    // 手接过 = 摘掉自动钉扎标记：变体换配对只动带标记的行，用户的选择不碰
+    for (const row of Array.from(loraList.querySelectorAll(".ns-lora-row"))) {
+      delete (row as HTMLElement).dataset.auto;
+    }
     const scope = loraScope();
     if (scope.length === 1 && scope[0] !== fam && o.families.includes(scope[0])) {
       applyFamily(scope[0]);
@@ -1483,8 +1526,9 @@ export function modelPanel(o: {
     o.onChanged?.();
   }
 
-  function addLoraRow(seedPath = "", strength = 1): void {
+  function addLoraRow(seedPath = "", strength = 1, auto = false): void {
     const line = el("div", { class: "ns-lora-row" });
+    if (auto) line.dataset.auto = "1";   // 出厂/预设自动钉扎的行：变体换配对只动带标记的
     const sel = select(loraCandidates(rows, fam).map(loraOption));
     if (seedPath) sel.value = seedPath;
     const strengthInput = numberInput(strength, { min: "-10", max: "10", step: "0.05" });
@@ -1609,6 +1653,11 @@ export function modelPanel(o: {
       fillRole(role);
     },
     refresh: () => { for (const role of Object.keys(roleSelect)) fillRole(role); },
+    roleNames: (role: string) => {
+      const sel = roleSelect[role];
+      if (!sel) return [];
+      return Array.from(sel.options).map((op) => op.value).filter((v) => v !== "");
+    },
     applySeed,
     provider: () => providerSel?.value ?? "",
     setProvider: (v: string) => {
@@ -1624,6 +1673,9 @@ export function modelPanel(o: {
         sel.appendChild(el("option", { text: `${t("已存 · 不在候选")} · ${name}`, attrs: { value: name } }));
       }
       sel.value = name;
+      // 程序侧钉 DiT（模式切换 / 预设那一发）也走变体换配对：出厂预填态的 LoRA 行
+      // 跟到 ref2va 配对（手接过不动）；change 事件只覆盖手选那一拍
+      if (role === "dit") syncVariantLora();
       // 程序侧钉（加速预设那一发）不自动展开扩展档：预设 chip 上已经写着选了哪套，
       // 钉住的行收在「扩展」里才不占这一屏；用户手选那一格才展开（见 roleRow 的 change）
       updateBadge();
@@ -1654,15 +1706,10 @@ export function modelPanel(o: {
       updateBadge();
     },
     ensureDefaultLora: () => {
-      const s = (o.manifest.families[fam]?.sampling ?? {}) as Record<string, unknown>;
-      const dl = String(s.default_lora ?? "").trim();
-      if (!dl) return false;
-      const want = dl.replace(/\\/g, "/").toLowerCase();
-      const hit = loraCandidates(rows, fam).find((r) =>
-        String(r.path ?? "").replace(/\\/g, "/").toLowerCase().endsWith("/" + want));
+      const hit = pickDefaultLora();
       if (!hit) return false;
       if (loraPaths().includes(hit.path)) return true;
-      addLoraRow(hit.path, 1);
+      addLoraRow(hit.path, 1, true);
       return true;
     },
     dispose: () => { disposed = true; host.dispose(); },
@@ -1689,6 +1736,8 @@ export interface GenParamRows {
   /** TeaCache 步间缓存：档位行按家族词表 step_cache_modes 显隐（只有一档收掉）。
    *  阈值不给用户选（引擎先落家族 step_cache_default_threshold） */
   stepCache: HTMLElement;
+  /** two-pass 精修（出片专属）：按家族能力位 capabilities.two_pass 显隐（H3 唯一） */
+  twoPass: HTMLElement;
 }
 
 /** 面板里的控件本体（页面的 metaText 与显隐逻辑都读这一份现值） */
@@ -1712,6 +1761,8 @@ export interface GenParamControls {
   stepCache: HTMLSelectElement;
   /** 时长 chip 的现值就是帧数（秒数只上壳，帧数进请求） */
   duration: HTMLSelectElement;
+  /** two-pass 精修档（出片专属，能力位门控显隐） */
+  twoPass: HTMLSelectElement;
 }
 
 /** 递给页面 onFamily 的那一份（工厂还在建，页面拿不到返回值 —— 显隐重铺要的东西由这里交） */
@@ -1743,6 +1794,8 @@ export interface GenParamChips extends GenParamHost {
   syncStepCachePlacement: () => void;
   /** 步间缓存整档联动：摆处 + 预设 chip 双向同步（手选 tea / 回 off 都跟 chip 对账） */
   syncStepCacheRow: () => void;
+  /** Two Pass 行摆处联动：开档选中时从「更多参数」提出来摆进采样组（关档放回收起档） */
+  syncTwoPassPlacement: () => void;
   /** 应用一套加速预设（一键设置）：id = "" / 缺省 = 默认档（清掉加速权重、
    *  采样档回家族出厂）；预设不适用（没声明 / 没候选 / 还在扫描）返 false 并静默回退 */
   applyPreset: (id: string, silent?: boolean) => boolean;
@@ -1859,6 +1912,11 @@ export function applyStoredValues(o: { chips: GenParamChips; seed?: GenParamSeed
     pinned.push("frames");
   }
   if (!rows.audio.hidden && pinSelect(c.audio, s.audio === undefined ? "" : s.audio ? "true" : "false")) pinned.push("audio");
+  if (!rows.twoPass.hidden && s.two_pass !== undefined) {
+    c.twoPass.value = s.two_pass ? "true" : "false";
+    o.chips.syncTwoPassPlacement();
+    pinned.push("two_pass");
+  }
   if (!rows.keyframeNoise.hidden && pinNumber(c.keyframeNoise, s.keyframe_noise, 0.001, 1)) {
     pinned.push("keyframe_noise");
   }
@@ -1970,6 +2028,15 @@ export function genParamChips(o: {
   const audioRow = paramRow(t("音轨"), audio);
   const keyframeNoise = numberInput(seedIn.keyframe_noise ?? 0.999, { step: "0.001" });
   const keyframeNoiseRow = paramRow(t("锚点噪声"), keyframeNoise);
+  /* two-pass 精修（出片专属）：能力位 capabilities.two_pass 门控显隐（applyFamily 里收），
+     选项关/开；v1 路线细则（simple / 8 步 / %64 画布）引擎侧执法，UI 只发意图。 */
+  const twoPass = select([
+    { value: "false", label: t("关") },
+    { value: "true", label: "Two Pass" },
+  ]);
+  twoPass.value = seedIn.two_pass ? "true" : "false";
+  twoPass.title = t("首遍半画布 -> 2x latent 上采样 -> 重噪 -> N 步精修 @目标画布");
+  const twoPassRow = paramRow("Two Pass", twoPass);
   /* 家族声明的默认锚点噪声（manifest.families[].video_sampling.keyframe_noise，H3 = 0.999）：
      这一发要留的就是「锚点那一帧的加噪强度」，默认值不该由前端猜 —— 清空了这一格就落回出厂那发。 */
   keyframeNoise.addEventListener("input", () => { if (!(Number(keyframeNoise.value) > 0)) keyframeNoise.value = "0.999"; });
@@ -1999,10 +2066,10 @@ export function genParamChips(o: {
     body: presetListBody,
     onPanelOpen: () => fillPresetList(),
   });
-  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, audio: audioRow, stepCache: stepCacheRow };
+  const rows: GenParamRows = { quant: quantRow, attn: attnRow, negative: negativeRow, keyframeNoise: keyframeNoiseRow, audio: audioRow, stepCache: stepCacheRow, twoPass: twoPassRow };
   const controls: GenParamControls = {
     width, height, steps, cfg, seed, shift, sampler, scheduler, attn, quant, negative, fps, audio, keyframeNoise,
-    stepCache,
+    stepCache, twoPass,
     duration: null as unknown as HTMLSelectElement,
   };
   /* 步间缓存档位行显隐只跟家族词表走（applyFamily）；阈值不给用户选，无联动可收 */
@@ -2201,6 +2268,7 @@ export function genParamChips(o: {
     ...(isVideo ? [
       el("div", { class: "ns-param-pair" }, [paramRow("fps", fps), audioRow]),
       keyframeNoiseRow,
+      twoPassRow,
     ] : []),
     negativeRow,
   ]);
@@ -2209,7 +2277,7 @@ export function genParamChips(o: {
     attrs: {
       type: "button",
       "aria-expanded": "false",
-      title: t("CFG / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 步间缓存 / fps / 音轨 / 锚点噪声 / 负向提示：默认收起，点开才摆"),
+      title: t("CFG / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 步间缓存 / fps / 音轨 / 锚点噪声 / Two Pass / 负向提示：默认收起，点开才摆"),
     },
   }, [
     el("span", { class: "ns-model-adv-label", text: t("更多参数") }),
@@ -2232,6 +2300,25 @@ export function genParamChips(o: {
     const target = stepCache.value === "tea" ? samplingGroup : moreBox;
     if (stepCacheRow.parentElement !== target) target.appendChild(stepCacheRow);
   }
+  /* Two Pass 行同 tea 口径：开档选中提出来摆进采样组（收着看不到），关档放回「更多参数」 */
+  function syncTwoPassPlacement(): void {
+    const target = twoPass.value === "true" ? samplingGroup : moreBox;
+    if (twoPassRow.parentElement !== target) target.appendChild(twoPassRow);
+  }
+  /* Two Pass ↔ 预设 chip 双向同步（同 tea 口径）：手开 = 预设 chip 跟上 two_pass；
+     手关 / 换档 = 取消回默认（chip 与行两边关闭互相同步）。 */
+  function syncTwoPassPresetChip(): void {
+    const want = twoPass.value === "true" ? "two_pass" : "";
+    if (want === presetCur) return;
+    presetCur = want;
+    presetChip.setValue(presetLabel(want));
+    syncPresetVisibility();
+  }
+  twoPass.addEventListener("change", () => {
+    syncTwoPassPlacement();
+    syncTwoPassPresetChip();
+    o.onChanged?.();
+  });
   /* 步间缓存 ↔ 预设 chip 双向同步：手选 tea = TeaCache 加速生效（chip 跟上）；回 off = 预设取消 */
   function syncTeaPresetChip(): void {
     const want = stepCache.value === "tea" ? "tea" : "";
@@ -2367,6 +2454,8 @@ export function genParamChips(o: {
       keyframeNoise.value = String(v.keyframe_noise ?? 0.999);
       // 音轨档位只列这一家吃得下的：双流家族（H3）恒定出声，静音是内核显式拒的
       audio.value = caps.audio ? "true" : "false";
+      // two-pass 精修格按能力位显隐（H3 唯一 True；他族收掉、请求恒不发）
+      twoPassRow.hidden = !caps.two_pass;
       fillDuration();
     }
     syncAdapterPairing();
@@ -2577,6 +2666,8 @@ export function genParamChips(o: {
     shift.value = String(isVideo ? (v.shift_video ?? s.shift ?? 1) : (s.shift ?? 1));
     stepCache.value = "off";
     syncStepCachePlacement();
+    twoPass.value = "false";
+    syncTwoPassPlacement();
   }
 
   /* 反向切换：手改加速角色跟在场预设打架（清了它钉的角色 / 加了它清的角色 / 加了它清的 LoRA）
@@ -2677,6 +2768,10 @@ export function genParamChips(o: {
     if (def.stepCache) pinSelect(stepCache, def.stepCache);
     else stepCache.value = "off";
     syncStepCachePlacement();
+    // two-pass 精修同归预设整套配置：two_pass 那套钉开；换别的预设取消回关
+    if (def.twoPass) twoPass.value = "true";
+    else twoPass.value = "false";
+    syncTwoPassPlacement();
     shift.value = String(isVideo ? (v.shift_video ?? s.shift ?? 1) : (s.shift ?? 1));
     presetCur = def.id;
     presetChip.setValue(presetLabel(def.id));
@@ -2711,6 +2806,7 @@ export function genParamChips(o: {
       v.duration = host.seconds();
       v.audio = rows.audio.hidden ? false : audio.value === "true";
       v.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+      v.two_pass = !rows.twoPass.hidden && twoPass.value === "true";
       // 投影 key 读模型面板扩展档（能力位没验收那格不存在，恒空）：空 = 生产目标塔，
       // 不落盘（存一颗空键与「没存过」是同一回事，档里不占格）
       const pk = model.platoKey().trim();
@@ -2760,6 +2856,7 @@ export function genParamChips(o: {
       out.quant = quant.value;
       out.audio = caps.audio ? true : audio.value === "true";
       out.keyframe_noise = rows.keyframeNoise.hidden ? 0.999 : Number(keyframeNoise.value);
+      out.two_pass = !rows.twoPass.hidden && twoPass.value === "true";
       // Plato Keys：模型面板扩展档没那格（家族没验收能力位）或空着 = 不发这颗键，走生产目标塔
       const pk = model.platoKey().trim();
       if (pk) out.plato_key = pk;
@@ -2816,6 +2913,7 @@ export function genParamChips(o: {
     applyFamily,
     syncStepCachePlacement,
     syncStepCacheRow,
+    syncTwoPassPlacement,
     applyPreset,
     preset: () => presetCur,
     dispose: () => {

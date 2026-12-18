@@ -86,6 +86,16 @@ function spanLabel(name: string): string {
   return SPAN_LABEL[name] ?? name;
 }
 
+/** 采样行 hover 明细：首遍 / 精修两阶段拆开（精修是 sampling 的子段，账本单列）。 */
+function samplingTitle(spans: { name: string; seconds: number }[]): string | undefined {
+  const row = spans.find((s) => s.name === "sampling");
+  if (!row) return undefined;
+  const refine = spans.find((s) => s.name === "two_pass.refine")?.seconds ?? 0;
+  return refine > 0
+    ? `${row.seconds.toFixed(2)}s = first pass ${(row.seconds - refine).toFixed(2)}s + refine ${refine.toFixed(2)}s`
+    : `${row.seconds.toFixed(2)}s`;
+}
+
 /** 本地时:分:秒（作业表与状态条那一行）。 */
 function clockOf(epochSec: number): string {
   const d = new Date(epochSec * 1000);
@@ -585,6 +595,8 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const metrics = last?.metrics;
     const spans = timingSpans(metrics);
     const bars = stageBars(metrics);
+    // 采样行 hover 给首遍/精修两阶段拆开；其余行不摆冗余明细
+    const detail = samplingTitle(spans);
     clear(stagesHost);
     if (!spans.length && !bars.length) {
       stagesHost.appendChild(el("p", {
@@ -599,14 +611,16 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
         class: "ns-monitor-foot", text: t("逐段（阶段机 span，含释放 / 清池）"),
       }));
       for (const row of spans) {
-        stagesHost.appendChild(stageRow(row.name, spanLabel(row.name), row.seconds, row.share));
+        stagesHost.appendChild(stageRow(row.name, spanLabel(row.name), row.seconds, row.share,
+          row.name === "sampling" ? detail : undefined));
       }
       const total = spans.reduce((sum, row) => sum + row.seconds, 0);
       stagesHost.appendChild(el("p", { class: "ns-monitor-foot", text: tf("逐段合计 {0} 秒", total.toFixed(2)) }));
     } else {
       // 逐 step 刻度并成一条采样线（明细进 title）：面板只数阶段，不数刻度
       for (const bar of mergeStepBars(bars)) {
-        stagesHost.appendChild(stageRow(bar.stage, stageLabel(bar.stage), bar.seconds, bar.share, bar.title));
+        stagesHost.appendChild(stageRow(bar.stage, stageLabel(bar.stage), bar.seconds, bar.share,
+          bar.title ?? detail));
       }
       const total = bars.reduce((sum, bar) => sum + bar.seconds, 0);
       stagesHost.appendChild(el("p", { class: "ns-monitor-foot", text: tf("合计 {0} 秒", total.toFixed(2)) }));

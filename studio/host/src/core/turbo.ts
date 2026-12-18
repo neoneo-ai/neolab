@@ -34,6 +34,8 @@ export interface TurboDef {
   donorKey?: boolean
   /** 只吃得下出片（donor 投影住出片模型面板扩展档） */
   videoOnly?: boolean
+  /** two-pass 精修（首遍半画布 -> 2x 上采样 -> 重噪 -> N 步精修）：出片专属 + 能力位门控 */
+  twoPass?: boolean
 }
 
 /** 加速档定义表：可用性判不出来的一律不摆（见 turboOptionOf），这里只是定义层。 */
@@ -85,6 +87,18 @@ export const TURBO_TABLE: TurboDef[] = [
     donorKey: true,
     videoOnly: true,
   },
+  {
+    id: 'two_pass',
+    label: 'Two Pass',
+    title: 'Two Pass：首遍半画布 -> 2x latent 上采样 -> 重噪 -> N 步精修 @目标画布（提速 + 省显存；v1 路线 simple / 8 步 / %64 画布）；8 步配出厂 pika LoRA',
+    roles: [],
+    clears: ['adapter', 'vdn_stage', 'lora'],
+    samplerFirst: true,
+    factorySteps: true,
+    defaultLora: true,
+    twoPass: true,
+    videoOnly: true,
+  },
 ]
 
 export function turboById(id: string): TurboDef | null {
@@ -122,15 +136,16 @@ export function roleCandidate(role: string, fam: string, rows: TurboRow[]): Turb
   return null
 }
 
-/** 出厂默认 LoRA 候选（sampling.default_lora 模型根相对路径，尾段匹配）。 */
-export function defaultLoraCandidate(dl: string, rows: TurboRow[]): TurboRow | null {
-  const want = dl.replace(/\\/g, '/').toLowerCase()
-  if (!want) return null
-  for (const row of rows) {
-    if (row.role !== 'lora') continue
-    if (row.path.replace(/\\/g, '/').toLowerCase().endsWith('/' + want)) return row
+/** 出厂默认 LoRA 候选（sampling.default_lora 模型根相对路径，尾段匹配）。
+ *  DiT 是 ref2va 变体时先试配对换名（fl2va -> ref2va），没命中回落声明那一发。 */
+export function defaultLoraCandidate(dl: string, rows: TurboRow[], ditName = ''): TurboRow | null {
+  const norm = (w: string) => w.replace(/\\/g, '/').toLowerCase()
+  const find = (w: string) => rows.find((r) => r.role === 'lora' && norm(r.path).endsWith('/' + w))
+  if (ditName.toLowerCase().includes('ref2va')) {
+    const hit = find(norm(dl.replace(/fl2va/i, 'ref2va')))
+    if (hit !== null && hit !== undefined) return hit
   }
-  return null
+  return find(norm(dl)) ?? null
 }
 
 export interface TurboOption {
@@ -179,6 +194,10 @@ export function turboOptionOf(
       return { id: def.id, disabled: true, reason: '本机没有 donor 投影 key 候选' }
     }
   }
+  if (def.twoPass) {
+    const caps = (fam?.capabilities ?? {}) as Record<string, unknown>
+    if (!caps.two_pass) return { id: def.id, disabled: true, reason: '这一家没有验收 Two Pass 能力位' }
+  }
   if (!loaded && (def.roles.length || def.defaultLora)) {
     return { id: def.id, disabled: true, reason: '模型列表扫描中…' }
   }
@@ -195,11 +214,13 @@ export interface TurboPatch {
   shift?: number
   step_cache?: string
   plato_key?: string
+  two_pass?: boolean
 }
 
 /** 加速档展开成引擎契约字段：先清互斥格再钉角色候选与采样档（与页面一键设置同序）。 */
 export function expandTurbo(
   def: TurboDef, fam: Record<string, unknown> | null, rows: TurboRow[], famId = '',
+  ditName = '',
 ): TurboPatch {
   const sampling = (fam?.sampling ?? {}) as Record<string, unknown>
   const kernels = (sampling.kernels as string[] | undefined) ?? []
@@ -213,7 +234,7 @@ export function expandTurbo(
   }
   if (def.clears.includes('lora')) patch.lora = []
   if (def.defaultLora) {
-    const hit = defaultLoraCandidate(String(sampling.default_lora ?? '').trim(), rows)
+    const hit = defaultLoraCandidate(String(sampling.default_lora ?? '').trim(), rows, ditName)
     if (hit !== null) patch.lora = [{ path: hit.path, strength: 1.0 }]
   }
   if (def.sampler) patch.sampler = def.sampler
@@ -230,6 +251,7 @@ export function expandTurbo(
   const shift = sampling.shift
   if (shift !== undefined && shift !== null) patch.shift = Number(shift)
   if (def.stepCache) patch.step_cache = def.stepCache
+  if (def.twoPass) patch.two_pass = true
   if (def.donorKey) {
     const hit = platoCandidate(rows)
     if (hit !== null) patch.plato_key = hit.name

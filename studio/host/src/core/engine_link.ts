@@ -281,12 +281,17 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
   const run = async (): Promise<void> => {
     const gen = generation
     try {
+      // 闲置让卡窗口透传：NEO_YIELD_IDLE_S 显式给才传 --yield-idle-s（引擎侧旋钮校验；
+      // 连跑场景调大 = 权重多驻留一会、会话复用省装载；缺省不传 = 引擎缺省 60s）
+      const idleS = String(process.env.NEO_YIELD_IDLE_S ?? '').trim()
+      const extra = idleS !== '' ? ['--yield-idle-s', idleS] : []
       child = spawn(opts.python, [
         '-m', 'neolab.core.server',
         '--host', '127.0.0.1',
         '--port', String(opts.enginePort),
         '--device', opts.device,
         '--out', opts.outRoot,
+        ...extra,
       ], {
         cwd: opts.labRoot,
         env: { ...process.env, PYTHONPATH: src },

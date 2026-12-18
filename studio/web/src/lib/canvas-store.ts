@@ -551,6 +551,7 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
     out.upscale = num("upscale", 0);
     out.audio = bool("audio", true);
     out.keyframe_noise = num("keyframe_noise", 0.999);
+    out.two_pass = bool("two_pass", false);
     // Plato Keys donor 投影（出片专属，能力位门控在 composer/页面）：空 = 生产目标塔，不落盘
     const pk = str("plato_key", "");
     if (pk) out.plato_key = pk;
