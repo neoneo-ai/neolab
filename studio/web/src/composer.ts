@@ -8,7 +8,7 @@
 import { EngineError, studio, type Caps, type Manifest, type ModelLibraryRow, type ModelRow, type RoleSpecInfo } from "./engine";
 import { libraryRows } from "./lib/model-cache";
 import { defaultQuantOf, familyMatch, inLoraScope, loraCandidates, loraFamilySet, componentCandidates, quantStageOfRow, sizeText } from "./lib/models-view";
-import { GEN_PRESETS, presetPanelShows, resolveRoleModel, presetOptionOf, presetSteps, type PresetFamilyInfo } from "./lib/gen-presets";
+import { GEN_PRESETS, presetPanelShows, resolveRoleModel, presetOptionOf, presetSteps, platoCandidate, type PresetFamilyInfo } from "./lib/gen-presets";
 import { button, buildListBody, clear, el, enhanceSelectPopover, fitSelectWidth, modal, numberInput, select, textarea, toast } from "./ui";
 import {
   GEN_KIND_DEFAULTS, IMAGE_SIZE_CHOICES, QUANT_LABEL, ATTN_LABEL, STEP_CACHE_LABEL, SECOND_CHOICES, VIDEO_SIZE_CHOICES, defaultDurationSec,
@@ -2517,7 +2517,7 @@ export function genParamChips(o: {
     const list = presetListBody.querySelector(".ns-chip-list") as HTMLElement;
     const opts = [
       { value: "", label: t("默认（不加速）"), title: t("不挂加速权重：基座直跑，采样档跟家族出厂"), disabled: false },
-      ...GEN_PRESETS.map((def) => {
+      ...GEN_PRESETS.filter((def) => !def.videoOnly || isVideo).map((def) => {
         const av = presetOptionOf(def, fam, ditRows, libLoaded, model.family());
         return {
           value: def.id, label: def.label,
@@ -2542,6 +2542,7 @@ export function genParamChips(o: {
     const fam = o.manifest.families[model.family()] as PresetFamilyInfo | undefined;
     const keep = presetCur;
     const hit = ["" as string, ...GEN_PRESETS
+      .filter((def) => !def.videoOnly || isVideo)
       .filter((def) => !presetOptionOf(def, fam, ditRows, libLoaded, model.family()).disabled)
       .map((def) => def.id)].includes(keep);
     if (!hit) presetCur = "";
@@ -2588,7 +2589,8 @@ export function genParamChips(o: {
     const clash = def.roles.some((role) => !models[role])
       || def.clears.some((role) => role === "lora"
         ? (!!def.defaultLora ? false : model.loras().length > 0)
-        : !!models[role]);
+        : !!models[role])
+      || (def.donorKey && libLoaded && model.platoKey() !== platoCandidate(ditRows));
     if (!clash) return;
     presetCur = "";
     presetChip.setValue(presetLabel(""));
@@ -2612,6 +2614,11 @@ export function genParamChips(o: {
       o.onChanged?.();
       return true;
     }
+    if (def.videoOnly && !isVideo) {
+      if (!silent) toast(tf("加速预设不适用：{0}", t("出片专属")));
+      presetChip.setValue(presetLabel(presetCur));
+      return false;
+    }
     const av = presetOptionOf(def, fam as PresetFamilyInfo | undefined, ditRows, libLoaded, model.family());
     if (av.disabled) {
       if (!silent) toast(tf("加速预设不适用：{0}", av.reason));
@@ -2630,6 +2637,18 @@ export function genParamChips(o: {
         return false;
       }
       model.setRole(role, name);
+    }
+    // donor 投影：候选裸名钉进扩展档那一格；预设不拥有这格就清掉（不带着上一家的 key 走）
+    if (def.donorKey) {
+      const pk = platoCandidate(ditRows);
+      if (!pk) {
+        if (!silent) toast(tf("加速预设不适用：{0}", t("本机没有 donor 投影 key 候选")));
+        presetChip.setValue(presetLabel(presetCur));
+        return false;
+      }
+      model.setPlatoKey(pk);
+    } else if (def.id !== "") {
+      model.setPlatoKey("");
     }
     // 出厂默认 LoRA 那一套（pika）：清完互斥行再钉回来（ensureDefaultLora 认不出候选就回退）
     if (def.defaultLora && !model.ensureDefaultLora()) {

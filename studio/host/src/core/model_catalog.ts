@@ -111,6 +111,8 @@ export interface CatalogItem {
   vram_gb: number
   note: string
   sources: CatalogSource[]
+  /** 本地/标定产物（扫描合成条目，非下载源）：清单报在缺，取件面不碰它。 */
+  local_only?: boolean
 }
 
 function cleanItem(raw: unknown, index: number, warnings: string[]): CatalogItem | null {
@@ -285,27 +287,67 @@ export interface ScanPayload {
   family_of_item: Record<string, string>
 }
 
+/** 加速依赖里的无源件（Plato donor key）：标定产物、没有公开下载源，扫描按 manifest
+ *  能力位合成进清单 —— 清单报在缺，取件面不碰（local_only）。出厂默认 LoRA 有上游源
+ *  （HF Pika-Labs 发布件），走目录真条目（files/alt_files 两发名），不再合成。 */
+function syntheticDeps(
+  families: Record<string, unknown> | null | undefined, rows: Array<Record<string, unknown>>,
+): ScanEntry[] {
+  if (families === null || families === undefined) return []
+  const out: ScanEntry[] = []
+  for (const [family, raw] of Object.entries(families)) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const fam = raw as Record<string, unknown>
+    const caps = (fam.capabilities ?? {}) as Record<string, unknown>
+    if (caps.plato_keys) {
+      const hits = rows.filter((r) => String(r.role ?? '') === 'plato_keys' && String(r.dir ?? '') === 'plato_keys'
+        && /\.safetensors$/i.test(String(r.name ?? '')))
+      out.push({
+        id: `${family}/plato_key`, family, role: 'plato_keys', kind: 'key', group: 'extra',
+        required: false, category: 'plato_keys', files: [], alt_files: [], size_gb: 0, vram_gb: 0,
+        note: 'Plato Keys donor key（标定产物 tools/calibrate_plato_key.py、非下载源）：缺了本机没有 donor 投影',
+        sources: [], local_only: true,
+        present: hits.length > 0,
+        found: hits.length === 0 ? null : {
+          rel: String(hits[0].rel ?? ''), path: String(hits[0].path ?? ''), name: String(hits[0].name ?? ''),
+          size_gb: Number(hits[0].size_gb ?? 0), matched: 'exact',
+          quant_form: text(hits[0].quant_form, 24), family_source: text(hits[0].family_source, 24),
+        },
+        engine_family_ready: false,
+      })
+    }
+  }
+  return out
+}
+
 /**
  * 缺口扫描：逐条在本机清单里找文件，按家族汇总缺几项 / 缺多少 GB / 必需项缺不缺。
  * `engine_family_ready` 是这一家在引擎家族表里有没有 —— 清单里有文件而内核不认这一家，
  * 缺口面板要说「内核不认这一家」，不能让用户去下载跑不起来的东西。
+ * `families` 是 manifest 家族表（加速依赖合成要它）；没给就不合成（目录条目照旧）。
  */
-export function scan(listing: Record<string, unknown> | null, catalog?: CatalogPayload | null): ScanPayload {
+export function scan(
+  listing: Record<string, unknown> | null, catalog?: CatalogPayload | null,
+  familySpecs?: Record<string, unknown> | null,
+): ScanPayload {
   const cat = catalog ?? loadCatalog()
   const rows = (Array.isArray((listing ?? {}).models) ? (listing as Record<string, unknown>).models : []) as Array<Record<string, unknown>>
   const engineFamilies = new Set(
     (Array.isArray((listing ?? {}).engine_families) ? (listing as Record<string, unknown>).engine_families as unknown[] : [])
       .map((f) => String(f).toLowerCase()),
   )
-  const outItems: ScanEntry[] = cat.items.map((item) => {
-    const found = matchItem(item, rows)
-    return {
-      ...item,
-      present: found !== null,
-      found,
-      engine_family_ready: engineFamilies.has(item.family),
-    }
-  })
+  const outItems: ScanEntry[] = [
+    ...cat.items.map((item) => {
+      const found = matchItem(item, rows)
+      return {
+        ...item,
+        present: found !== null,
+        found,
+        engine_family_ready: engineFamilies.has(item.family),
+      }
+    }),
+    ...syntheticDeps(familySpecs, rows),
+  ]
   const byFamily = new Map<string, ScanEntry[]>()
   for (const entry of outItems) {
     const list = byFamily.get(entry.family) ?? []

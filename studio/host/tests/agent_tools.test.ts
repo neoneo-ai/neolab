@@ -13,6 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
 import { AGENT_TOOLS, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields } from '../src/core/agent/tools.ts'
+import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../src/core/turbo.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
@@ -21,13 +22,15 @@ const TOOL_NAMES = [
   'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list',
   'studio_skills_list', 'studio_skills_load',
   'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
-  'studio_models_list', 'studio_settings_get',
+  'studio_models_list', 'studio_settings_get', 'studio_logs', 'studio_telemetry', 'studio_memory',
   // 3.2 生成与作业
   'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
-  'studio_session_unload',
+  'studio_session_unload', 'studio_turbo',
+  'studio_models_gaps', 'studio_model_hub_state', 'studio_model_fetch', 'studio_continuation_record', 'studio_artifact_request',
   // 3.3 写操作（agent_writes 总闸）
   'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
-  'studio_canvas_save', 'studio_canvas_delete', 'studio_media_take', 'studio_media_delete', 'studio_media_upload',
+  'studio_canvas_save', 'studio_canvas_delete',   'studio_media_take', 'studio_media_delete', 'studio_media_upload',
+  'studio_models_scan', 'studio_engine_restart',
 ]
 
 describe('agent 工具（MCP 3.1 只读批）', () => {
@@ -88,6 +91,56 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
       expect(tool.inputSchema.type, tool.name).toBe('object')
       expect(tool.description.length, tool.name).toBeGreaterThan(0)
     }
+  })
+
+  it('生成工具参数面补齐页面契约键：采样/注意力/缓存/参考/donor 都在 schema 里', () => {
+    const image = AGENT_TOOLS.find((tool) => tool.name === 'studio_gen_image')
+    const video = AGENT_TOOLS.find((tool) => tool.name === 'studio_gen_video')
+    const shared = ['cfg', 'sampler', 'scheduler', 'shift', 'attn', 'step_cache', 'quant', 'lora', 'steps', 'seed']
+    for (const key of shared) {
+      expect(Object.keys((image!.inputSchema.properties ?? {}) as object), `image.${key}`).toContain(key)
+      expect(Object.keys((video!.inputSchema.properties ?? {}) as object), `video.${key}`).toContain(key)
+    }
+    expect(Object.keys((image!.inputSchema.properties ?? {}) as object)).toContain('refs')
+    expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('plato_key')
+    expect(Object.keys((image!.inputSchema.properties ?? {}) as object)).toContain('models')
+    expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('models')
+    expect(Object.keys((image!.inputSchema.properties ?? {}) as object)).toContain('turbo')
+    expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('turbo')
+  })
+
+  it('加速档：vdn 钉角色候选、清 LoRA、步数取窗口最大；摆不出显式说原因', () => {
+    const rows: TurboRow[] = [
+      { name: 'vdn_stage_8step.safetensors', path: 'F:\\models\\vdn\\vdn_stage_8step.safetensors', dir: 'vdn', role: 'vdn_stage', engine_family: 'n/a', family: '未分类' },
+    ]
+    const fam = {
+      roles: [{ role: 'vdn_stage' }],
+      sampling: { kernels: ['er_sde'], schedulers: ['beta'], steps_by_scheduler: { beta: [4, 8] }, shift: 3 },
+    }
+    const def = turboById('vdn')
+    expect(def).not.toBeNull()
+    expect(turboOptionOf(def!, fam, rows, true, 'h3').disabled).toBe(false)
+    const patch = expandTurbo(def!, fam, rows, 'h3')
+    expect(patch.models.vdn_stage).toBe('vdn_stage_8step.safetensors')
+    expect(patch.models.adapter).toBe('') // 互斥角色格清回自动
+    expect(patch.lora).toEqual([])
+    expect(patch.scheduler).toBe('beta')
+    expect(patch.steps).toBe(8) // 窗口里取最大档
+    expect(patch.shift).toBe(3)
+    expect(turboOptionOf(def!, null, rows, true, 'h3').reason).toBe('这一家没有声明这个角色')
+  })
+
+  it('加速档 plato：donor 投影候选裸名进请求；能力位没验收显式拒', () => {
+    const rows: TurboRow[] = [
+      { name: 'donor.safetensors', path: 'F:\\models\\plato_keys\\donor.safetensors', dir: 'plato_keys', role: 'plato_keys', engine_family: 'n/a', family: '未分类' },
+      { name: 'snapshot.hiddens.pt', path: 'F:\\models\\plato_keys\\snapshot.hiddens.pt', dir: 'plato_keys', role: 'plato_keys', engine_family: 'n/a', family: '未分类' },
+    ]
+    const def = turboById('plato')
+    expect(def).not.toBeNull()
+    expect(turboOptionOf(def!, null, rows, true, 'h3').reason).toBe('这一家没有验收 donor 投影能力位')
+    const fam = { capabilities: { plato_keys: true } }
+    expect(turboOptionOf(def!, fam, rows, true, 'h3').disabled).toBe(false)
+    expect(expandTurbo(def!, fam, rows, 'h3').plato_key).toBe('donor.safetensors')
   })
 
   it('tools/list 与注册表逐字一致；studio_info 与 /studio/info 同构', async () => {

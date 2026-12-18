@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note": "模型缺口清单·唯一真源在引擎侧（v2 从 Neo-Studio 随包副本迁入，桌面端经 engine_link 解析读这份，不再各存一份）。家族 id 必须与内核 families.base.FAMILIES 逐位一致；category 是模型根（registry.MODEL_ROOT）下的相对目录（不是 ComfyUI folder_paths），且落在该角色的 registry.ROLE_DIRS 解析目录里。双源口径：同一 repo/path 在 ModelScope 与 HuggingFace 各解析一次（MS 走 resolve/master，HF 走 resolve/main，HF 端点可换镜像、失败不自动换源）。repo/path 逐条扫过线上仓库文件树（2026-08 实测：MS repo/files + HF model API）；path 为空 = 公开双源没有这一发（引擎专属重打包件 / 只认到仓库），UI 落「整仓浏览」、CLI 落「无直链」，不编造文件直链。v2 新增可选字段：source 条目可带 sha256（64 位小写十六进制，实测回填）与 size_bytes（字节数）——有 sha256 下载完成即校验，没有则按字节数对账。",
   "items": [
     {
@@ -748,6 +748,66 @@
           "path": "stage-dmd-step-250/metadata.json",
           "sha256": "54054ceb1c91b3fdf7fa0278e4a8841c127e8cf666b5e240d69613661f9d3e9e",
           "size_bytes": 463
+        }
+      ]
+    },
+    {
+      "id": "minimax_h3/lora_pika_fl2va",
+      "family": "minimax_h3",
+      "role": "lora",
+      "kind": "lora",
+      "group": "extra",
+      "required": false,
+      "category": "loras/MMH3",
+      "files": [
+        "pika_h3_flex_fl2va_comfy_bf16.safetensors"
+      ],
+      "alt_files": [
+        "pika_h3_flex_fl2va_v1_bf16.safetensors"
+      ],
+      "size_gb": 1.82,
+      "vram_gb": 0,
+      "note": "出厂配对 LoRA（pika fl2va，配 8 步出厂步；sampling.default_lora 那一发）。上游 HF 发布名 *_comfy_bf16，本机 v1 名走 alt（同一发 release）。",
+      "sources": [
+        {
+          "source": [
+            "modelscope",
+            "huggingface"
+          ],
+          "repo": "Pika-Labs/Pika-H3-Flex",
+          "size_bytes": 1956172176,
+          "path": "comfy/loras/pika_h3_flex_fl2va_comfy_bf16.safetensors",
+          "sha256": "68783e6447696ec365d13c0554941e070bee4cfea13c37da52498ec4f9a53f89"
+        }
+      ]
+    },
+    {
+      "id": "minimax_h3/lora_pika_ref2va",
+      "family": "minimax_h3",
+      "role": "lora",
+      "kind": "lora",
+      "group": "extra",
+      "required": false,
+      "category": "loras/MMH3",
+      "files": [
+        "pika_h3_flex_ref2va_comfy_bf16.safetensors"
+      ],
+      "alt_files": [
+        "pika_h3_flex_ref2va_v1_bf16.safetensors"
+      ],
+      "size_gb": 1.82,
+      "vram_gb": 0,
+      "note": "参考图检查点（ref2va，出片日常推荐那发）。上游 HF 发布名 *_comfy_bf16，本机 v1 名走 alt（同一发 release）。",
+      "sources": [
+        {
+          "source": [
+            "modelscope",
+            "huggingface"
+          ],
+          "repo": "Pika-Labs/Pika-H3-Flex",
+          "size_bytes": 1956172176,
+          "path": "comfy/loras/pika_h3_flex_ref2va_comfy_bf16.safetensors",
+          "sha256": "e4d058fbd027377b925a0ee607b514ddd9037873fee3afa05d73b302e6f7f8e1"
         }
       ]
     }

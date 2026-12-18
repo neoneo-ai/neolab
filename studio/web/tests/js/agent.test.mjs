@@ -135,13 +135,15 @@ ok("绑定技能位：空 → 空串；命中 → 「绑定技能: 标题」；�
 ok("接线：agent 页带胶囊行（技能 / 模型 / 思考档）与绑定槽；单枚发起停止钮；会话行 hover 删除", () => {
   const view = srcOf("../../src/views/agent.ts");
   assert.ok(view.includes("chipPanel"), "views/agent.ts 缺 chipPanel 胶囊接线（底栏浮层与生成页同一副）");
-  assert.ok(view.includes('t("无技能")'), "views/agent.ts 缺「无技能」头一项");
+  assert.ok(!view.includes('t("无技能")'), "views/agent.ts 技能头一项不该叫「无技能」（歧义）");
   assert.ok(view.includes("llmModelOptions"), "views/agent.ts 缺模型胶囊接线");
   assert.ok(view.includes("LLM_REASONING_OPTIONS"), "views/agent.ts 缺思考档胶囊接线");
   assert.ok(view.includes("skillChipLabel"), "views/agent.ts 缺绑定槽显示");
   assert.ok(view.includes("showSkill"), "views/agent.ts 缺绑定槽胶囊");
   assert.ok(view.includes('t("停止")'), "views/agent.ts 缺停止态（send→stop 同一枚钮）");
   assert.ok(view.includes("ns-agent-session-del"), "views/agent.ts 缺会话行删除钮");
+  assert.ok(view.includes("ns-agent-tabs"), "views/agent.ts 缺会话页签条");
+  assert.ok(view.includes("openBlankTab"), "views/agent.ts 缺空页签（新建会话）入口");
   assert.ok(view.includes("ns-agent-input-shell"), "views/agent.ts 缺输入框壳（底栏融入输入框内部）");
   assert.ok(view.includes("goalHistory"), "views/agent.ts 缺历史召回接线");
   assert.ok(view.includes("ns-agent-mention"), "views/agent.ts 缺 @ 提及浮层");
@@ -150,9 +152,10 @@ ok("接线：agent 页带胶囊行（技能 / 模型 / 思考档）与绑定槽�
   assert.ok(view.includes("ArrowUp"), "views/agent.ts 缺箭头键位");
   assert.ok(view.includes("mentionedIds"), "views/agent.ts 缺提及素材 id 表");
   assert.ok(view.includes("ns-agent-mention-thumb"), "views/agent.ts 缺预览位（缩略图）");
+  assert.ok(view.includes("job_progress"), "views/agent.ts 缺生成在飞进度行接线");
   assert.ok(view.includes("lib/agent-mention"), "views/agent.ts 缺 agent-mention 纯逻辑接线");
   assert.ok(view.includes("scopeRows"), "views/agent.ts 缺三档叠筛接线");
-  assert.ok(view.includes("listDirectories"), "views/agent.ts 缺目录行接线");
+  assert.ok(view.includes("ns-agent-mention-dir"), "views/agent.ts 缺目录分组组头接线");
   assert.ok(view.includes("ns-agent-mention-foot"), "views/agent.ts 缺底浏览文件入口");
   assert.ok(view.includes("openMaterialPicker"), "views/agent.ts 浏览文件入口缺挑素材浮层接线（不跳页）");
   assert.ok(view.includes("openLocalPicker"), "views/agent.ts 缺桌面端本地文件入口");

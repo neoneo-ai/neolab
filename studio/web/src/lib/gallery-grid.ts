@@ -312,7 +312,7 @@ function dirCard(dir: MediaDir, hooks: GalleryGridHooks, px: number): HTMLElemen
 
 
 /** 素材库网格：`render` 吃一页清单，卡片直接铺进容器 —— 装箱由调用方 `attachMasonry` 接管。 */
-export function createGalleryGrid(hooks: GalleryGridHooks): {
+export function createGalleryGrid(hooks: GalleryGridHooks, columnWidth: number = MASONRY_COLUMN_W): {
   el: HTMLElement;
   render: (payload: MediaList, query?: string) => void;
   append: (payload: MediaList) => void;
@@ -330,7 +330,7 @@ export function createGalleryGrid(hooks: GalleryGridHooks): {
   // 卡面缩略图的尺寸档（M9k）：装箱器按容器实宽排卡片，缩略图就得跟着实宽取 ——
   // 400 卡宽在 150%~175% 缩放的屏幕上要 580~680 设备像素，后端默认那发 320 是放大铺的（糊）。
   const dpr = typeof devicePixelRatio === "number" ? devicePixelRatio : 1;
-  const thumbPx = () => thumbPxOf(grid.clientWidth || MASONRY_COLUMN_W, dpr);
+  const thumbPx = () => thumbPxOf(grid.clientWidth || columnWidth, dpr, columnWidth);
 
   function paint(): void {
     const px = thumbPx();

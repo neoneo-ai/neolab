@@ -16,7 +16,7 @@
  * 标签 / 进度 / 耗时 / 筛选 / 读数阈值口径全在 lib/tasks-view.ts —— 这一层只管 DOM 与进出，不写第二份算法。
  */
 import { assetUrl, artifactMediaId, artifactName, artifactUrl, engine, openDir, openJobEvents, studio,
-  type Caps, type JobSnapshot, type StudioTaskRow } from "../engine";
+  type Caps, type HubDownload, type HubState, type JobSnapshot, type StudioTaskRow } from "../engine";
 import { clear, el, toast } from "../ui";
 import { errText } from "../composer";
 import { icon } from "./icons";
@@ -106,6 +106,8 @@ export function initQueuePanel(opts: {
   /** 最近一次读到的驱动级显存已用量：「清理」要报的是清理前后的差值。 */
   let vramUsedMiB: number | null = null;
   let filter: JobFilter = { ...EMPTY_JOB_FILTER };
+  /** 取件 hub 快照（宿主路由，引擎停着也读得到）：在跑一条 + 队列进面板同列。 */
+  let hub: HubState | null = null;
 
   /** 能力位说这条腿做了才读历史：`caps.features.task_history`（task_center.py 落地开关）。 */
   function historyReadable(): boolean {
@@ -193,9 +195,81 @@ export function initQueuePanel(opts: {
   }
 
   function renderBadge(): void {
-    const n = activeJobs().length;
+    const n = activeJobs().length + hubRows().length;
     badge.textContent = n > 99 ? "99+" : String(n);
     badge.hidden = n === 0;
+  }
+
+  /* ---------- 取件行（宿主 hub 账：在跑一条 + 队列；引擎停着也摆） ---------- */
+
+  function hubRows(): HubDownload[] {
+    if (hub === null) return [];
+    const out: HubDownload[] = [];
+    if (hub.active !== null && hub.active.state !== "done") out.push(hub.active);
+    for (const d of hub.queue ?? []) out.push(d);
+    return out;
+  }
+
+  const gib = (n: number): string => `${(n / 2 ** 30).toFixed(1)}G`;
+
+  async function hubAct(queue: boolean): Promise<void> {
+    try {
+      hub = await engine.modelHubCancel(queue);
+      paint();
+    } catch (exc) {
+      toast(errText(exc));
+    }
+  }
+
+  function hubRowEl(d: HubDownload, firstQueued: boolean): HTMLElement {
+    const pct = Math.max(0, Math.min(100, Math.round(d.pct ?? 0)));
+    const statusText = d.state === "running" ? tf("取件中 {0}/{1}", gib(d.done), gib(d.total))
+      : d.state === "verifying" ? t("校验中")
+        : d.state === "paused" ? t("暂停")
+          : d.state === "error" ? (d.code || t("失败"))
+            : t("排队中");
+    const bar = el("div", { class: "ns-queue-bar" }, [
+      el("div", { attrs: { style: `width:${pct}%` } }),
+    ]);
+    bar.hidden = !(d.state === "running" || d.state === "verifying");
+    const actions = el("span", { class: "ns-queue-actions" });
+    if (d.state === "running" || d.state === "verifying" || d.state === "paused") {
+      actions.appendChild(el("button", {
+        class: "ns-queue-act", attrs: { type: "button", title: t("取消这一条") }, text: t("取消这一条"),
+        on: { click: () => void hubAct(false) },
+      }));
+    }
+    if (firstQueued) {
+      actions.appendChild(el("button", {
+        class: "ns-queue-act", attrs: { type: "button", title: t("清队列") }, text: t("清队列"),
+        on: { click: () => void hubAct(true) },
+      }));
+    }
+    return el("div", { class: "ns-queue-row" }, [
+      el("div", { class: "ns-queue-thumb ns-queue-thumb-fetch", text: t("取件") }),
+      el("div", { class: "ns-queue-main" }, [
+        el("div", { class: "ns-queue-top" }, [
+          el("span", { class: "ns-queue-kind", text: t("取件") }),
+          el("span", { class: "ns-queue-label", attrs: { title: d.dest_rel }, text: d.filename }),
+        ]),
+        el("div", { class: "ns-queue-meta" }, [
+          el("span", { class: "ns-queue-time", text: d.source }),
+          d.eta_s !== null
+            ? el("span", { class: "ns-queue-dur", text: tf("剩余 {0}", formatElapsed(d.eta_s * 1000)), attrs: { title: t("预计剩余时间") } })
+            : el("span", { class: "ns-queue-dur", text: "—" }),
+        ]),
+        bar,
+      ]),
+      el("div", { class: "ns-queue-side" }, [
+        el("span", {
+          class: "ns-queue-status"
+            + (d.state === "done" ? " ns-queue-status-done" : "")
+            + (d.state === "error" ? " ns-queue-status-failed" : ""),
+          text: statusText,
+        }),
+        actions,
+      ]),
+    ]);
   }
 
   /* ---------- 进度流：展开才订阅，收起全关 ---------- */
@@ -470,9 +544,11 @@ export function initQueuePanel(opts: {
   /** 重铺签名：行内容没动就不重铺 DOM —— 每 tick 整列重建 + 视频首帧重解码 = 肉眼可见的
    *  闪动（2026-12-14 用户报「这页不断在刷新 / 图标间歇闪动」）。签名吃状态 / 步数 / 产物数 / 错误。 */
   function sigNow(): string {
+    const hubSig = hub === null ? ""
+      : `${hub.active?.item_id ?? ""}:${hub.active?.state ?? ""}:${hub.active?.pct ?? 0}:${hub.queue.length}`;
     return [...jobs.values()]
       .map((j) => `${j.id}:${j.status}:${j.step}:${(j.artifacts ?? []).length}:${j.error ?? ""}`)
-      .join("|");
+      .join("|") + `#${hubSig}`;
   }
   let lastPaintSig = "";
 
@@ -482,6 +558,9 @@ export function initQueuePanel(opts: {
     const active = shown.filter((j) => ACTIVE.includes(j.status));
     const done = shown.filter((j) => !ACTIVE.includes(j.status));
     clear(list);
+    // 取件行置顶：在跑一条 + 队列（hub 账不走引擎队列，引擎离线也摆）
+    const hubRowsNow = hubRows();
+    hubRowsNow.forEach((d, i) => list.appendChild(hubRowEl(d, i === 0 && (hub?.queue?.length ?? 0) > 0)));
     let day = "";
     for (const job of [...active, ...done]) {
       const label = dayOf(job.created);
@@ -502,11 +581,13 @@ export function initQueuePanel(opts: {
 
   /* ---------- 进出：展开才轮询与订阅进度流，收起全停表 ---------- */
 
-  /** 展开那一发：历史一条 + 实时一条（实时覆盖同 id 的历史行）。离线只剩历史这条腿。 */
+  /** 展开那一发：历史一条 + 实时一条（实时覆盖同 id 的历史行）。离线只剩历史这条腿。
+   *  取件 hub 另有一条腿（宿主路由，引擎停着也读得到）：在跑一条 + 队列进面板同列。 */
   async function pull(): Promise<void> {
     const rows = await loadHistoryRows();
     seedHistory(rows);
     applyEntry();
+    hub = await engine.modelHubState().catch(() => null);
     if (online) await pullLive();
     paint();
     lastPaintSig = sigNow();
@@ -516,29 +597,32 @@ export function initQueuePanel(opts: {
    *  但外部 provider 作业不在引擎实时腿里（/engine/jobs 没有它、也没有 SSE），
    *  这一发顺带逐条补 /studio/providers/jobs/{id}，否则行永远冻在 queued/running。 */
   async function pullLive(): Promise<void> {
-    if (!online) return;
-    try {
-      const res = await engine.jobs();
-      // 外部作业的历史行：宿主巡检把终态落库，本面板历史是展开那一发读的 ——
-      // 外部作业在途时每 tick 重读历史按 id 并进来（实时腿随后覆盖同 id），行不冻在 queued。
-      if (activeJobs().some((j) => j.provider && j.provider !== "neolab")) {
-        try {
-          const rows = await loadHistoryRows();
-          for (const job of seedJobs(rows, [])) jobs.set(job.id, job);
-        } catch { /* 瞬态失败：等下一 tick */ }
+    // 取件腿不吃引擎在线位：宿主路由独立于引擎进程，离线也读得到在跑/队列
+    hub = await engine.modelHubState().catch(() => hub);
+    if (online) {
+      try {
+        const res = await engine.jobs();
+        // 外部作业的历史行：宿主巡检把终态落库，本面板历史是展开那一发读的 ——
+        // 外部作业在途时每 tick 重读历史按 id 并进来（实时腿随后覆盖同 id），行不冻在 queued。
+        if (activeJobs().some((j) => j.provider && j.provider !== "neolab")) {
+          try {
+            const rows = await loadHistoryRows();
+            for (const job of seedJobs(rows, [])) jobs.set(job.id, job);
+          } catch { /* 瞬态失败：等下一 tick */ }
+        }
+        merge(res.jobs);
+        await pullExternal();
+      } catch (exc) {
+        // 面板里不弹错误框：顶栏那颗灯已经说了在线 / 已停止，这里只把话留在空态那一行
+        if ((exc as { code?: string }).code === "service_unreachable") setOnline(false);
       }
-      merge(res.jobs);
-      await pullExternal();
-      const sig = sigNow();
-      if (sig !== lastPaintSig) {
-        lastPaintSig = sig;
-        paint();
-      }
-      for (const job of activeJobs()) subscribe(job.id);
-    } catch (exc) {
-      // 面板里不弹错误框：顶栏那颗灯已经说了在线 / 已停止，这里只把话留在空态那一行
-      if ((exc as { code?: string }).code === "service_unreachable") setOnline(false);
     }
+    const sig = sigNow();
+    if (sig !== lastPaintSig) {
+      lastPaintSig = sig;
+      paint();
+    }
+    if (online) for (const job of activeJobs()) subscribe(job.id);
   }
 
   /** 外部作业轨（与 video 页同口径）：逐条轮在途的外部作业，终态把行收口（含产物与耗时收口用的 finished）。 */

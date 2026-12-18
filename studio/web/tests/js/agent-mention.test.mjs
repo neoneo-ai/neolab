@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {
-  MENTION_DIR_MAX, MENTION_PICK_KINDS, MENTION_ROWS_CAP, MENTION_ROWS_MAX, MENTION_TYPE_FILTERS,
+  MENTION_DIR_MAX, MENTION_PICK_KINDS, MENTION_ROWS_CAP, MENTION_TYPE_FILTERS,
   applyMention, directoryOf, filterMentionRows, interleaveByKind, isLocalAsset,
   listDirectories, mentionPreview, mentionTokenAt, scopeRows,
 } from "../../.tmp-m7/lib/agent-mention.js";
@@ -58,9 +58,8 @@ ok("选中替换：@ 词元换 `@<basename> `，光标落在新词元后", () =>
   assert.equal(mid.caret, 13);
 });
 
-ok("常量口径：拾取三档（text 不进）、浮层与名单上限", () => {
+ok("常量口径：拾取三档（text 不进）、名单上限", () => {
   assert.deepEqual([...MENTION_PICK_KINDS], ["image", "video", "audio"]);
-  assert.equal(MENTION_ROWS_MAX, 12);
   assert.equal(MENTION_ROWS_CAP, 100);
 });
 
@@ -96,11 +95,17 @@ ok("常量口径：类型档头一项是全部 + 目录行上限", () => {
   assert.equal(MENTION_DIR_MAX, 4);
 });
 
-ok("预览位三选一：图铺缩略图、视频铺首帧、都铺不了落字母占位", () => {
+ok("预览位二选一：图/视频静封面按图铺，都铺不了落字母占位（jpg 不喂 <video>）", () => {
   const img = mentionPreview({ id: "output/a.png", basename: "a.png", kind: "image", url: "u1", thumb_ok: true });
   assert.deepEqual(img, { tag: "img", src: "u1", letter: "" });
+  // 视频的 url 是静封面（本机首帧 / 云端缩略图）：按图铺，不摆播不了的视频格
   const vid = mentionPreview({ id: "output/v.mp4", basename: "v.mp4", kind: "video", url: "u2" });
-  assert.deepEqual(vid, { tag: "video", src: "u2", letter: "" });
+  assert.deepEqual(vid, { tag: "img", src: "u2", letter: "" });
+  // 没封面：落原文件位（视图侧抓首帧，取回前字母占位）
+  const vidBare = mentionPreview({ id: "output/v2.mp4", basename: "v2.mp4", kind: "video", url: "" });
+  assert.deepEqual(vidBare, { tag: "video", src: "", letter: "v" });
+  const vidSrc = mentionPreview({ id: "output/v3.mp4", basename: "v3.mp4", kind: "video", url: "", src: "F:/o/v3.mp4" });
+  assert.deepEqual(vidSrc, { tag: "video", src: "F:/o/v3.mp4", letter: "v" });
   const none = mentionPreview({ id: "output/a.bin", basename: "a.bin", kind: "other", url: "" });
   assert.deepEqual(none, { tag: "kind", src: "", letter: "o" });
 });

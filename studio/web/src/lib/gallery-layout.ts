@@ -54,9 +54,10 @@ export function cardWidthOf(containerWidth: number,
  *  一发一个数 = 同一张图缓存一堆份，档位表就是「缓存份数」与「清晰度」之间的那一夹。 */
 export const THUMB_LADDER = [320, 448, 576, 704, 832, 1024];
 
-/** 这一副网格要多大的缩略图（设备像素）：卡面 CSS 宽 × 屏幕放大比，向上取档。 */
-export function thumbPxOf(containerWidth: number, devicePixelRatio: number = 1): number {
-  const css = Math.max(0, cardWidthOf(containerWidth) - CARD_CHROME_PX);
+/** 这一副网格要多大的缩略图（设备像素）：卡面 CSS 宽 × 屏幕放大比，向上取档。
+ *  `columnWidth` 跟装箱器同一档（挑素材浮层那种小卡网格传小列宽，缩略图别按 400 取）。 */
+export function thumbPxOf(containerWidth: number, devicePixelRatio: number = 1, columnWidth: number = MASONRY_COLUMN_W): number {
+  const css = Math.max(0, cardWidthOf(containerWidth, columnWidth) - CARD_CHROME_PX);
   const need = css * Math.max(1, Number(devicePixelRatio) || 1);
   return THUMB_LADDER.find((step) => step >= need) || THUMB_LADDER[THUMB_LADDER.length - 1];
 }

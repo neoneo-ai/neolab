@@ -7,8 +7,7 @@
  */
 import type { MediaAsset } from "../engine";
 
-/** 浮层一次铺的行数上限。 */
-export const MENTION_ROWS_MAX = 12;
+
 /** 浮层一次铺的目录行上限（再多的目录靠类型档与搜索收窄）。 */
 export const MENTION_DIR_MAX = 4;
 /** 拾取器取的档：image / video / audio（text 档不进 —— 提及的是真实文件）。 */
@@ -24,13 +23,13 @@ export function mentionTokenAt(value: string, caret: number): [number, number, s
   return [upto.length - matched[2].length - 1, caret, matched[2]];
 }
 
-/** 预览位三选一：图铺那张（缩略图直链）；视频铺首帧（`preload=metadata` 浏览器自取第一帧）；
- *  都铺不了落类型字母占位 —— 不看名字也认得出是什么。 */
+/** 预览位三选一：图铺缩略图直链；视频有静封面（url）按图铺、没封面落原文件位
+ *  （视图侧抓首帧，取回前字母占位）；都铺不了落类型字母占位 —— 不看名字也认得出是什么。 */
 export function mentionPreview(row: MediaAsset): { tag: "img" | "video" | "kind"; src: string; letter: string } {
   const kind = String(row.kind ?? "");
   const url = String(row.url ?? "");
-  if (url !== "" && row.thumb_ok === true) return { tag: "img", src: url, letter: "" };
-  if (url !== "" && kind === "video") return { tag: "video", src: url, letter: "" };
+  if (url !== "" && (row.thumb_ok === true || kind === "video")) return { tag: "img", src: url, letter: "" };
+  if (kind === "video") return { tag: "video", src: String(row.src ?? ""), letter: "v" };
   return { tag: "kind", src: "", letter: kind.slice(0, 1) || "?" };
 }
 

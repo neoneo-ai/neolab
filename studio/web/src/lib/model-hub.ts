@@ -85,7 +85,7 @@ export function downloadOf(st: HubState | null, itemId: string): HubDownload | n
   return (st.queue ?? []).find((d) => d.item_id === itemId) ?? null;
 }
 
-export type FetchKind = "fetch" | "resume" | "browse" | "running" | "queued" | "installed";
+export type FetchKind = "fetch" | "resume" | "browse" | "running" | "queued" | "installed" | "local";
 
 export interface FetchPlan {
   kind: FetchKind;
@@ -110,6 +110,8 @@ export function fetchPlan(item: ModelGapItem, st: HubState | null): FetchPlan {
     if (d.state === "done") return { kind: "installed", actionable: false, label: t("已就位") };
     if (d.state === "paused" || d.state === "error") return { kind: "resume", actionable: true, label: t("续传") };
   }
+  // 本地/标定产物（出厂默认 LoRA / Plato key）：没有下载源，只报在缺不摆取件动作。
+  if (item.local_only) return { kind: "local", actionable: false, label: t("本地产物") };
   if (isBrowseOnly(item)) return { kind: "browse", actionable: true, label: t("挑文件") };
   return { kind: "fetch", actionable: true, label: t("取件") };
 }

@@ -119,6 +119,8 @@ export interface ModelGapItem {
   required: boolean; category: string; files: string[]; alt_files: string[];
   size_gb: number; vram_gb: number; note: string; sources: ModelGapSource[];
   present: boolean; found: ModelGapFound | null; engine_family_ready: boolean;
+  /** 本地/标定产物（出厂默认 LoRA / Plato donor key）：扫描合成条目，取件面不碰。 */
+  local_only?: boolean;
 }
 export interface ModelGapFamily {
   family: string; total: number; missing: number; required_missing: number;

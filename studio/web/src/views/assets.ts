@@ -122,6 +122,8 @@ export interface AssetsPanelOptions {
   deletable?: boolean;
   /** 可切的 tab，默认两个都给。 */
   tabs?: LibraryTabId[];
+  /** 瀑布流列宽（挑素材浮层传小档：弹窗里缩略图别按整页 400 摆）。 */
+  columnWidth?: number;
   /** 取用回调：单点与「取用已选」都从这一条出。 */
   onPick?: (rows: MediaAsset[]) => void;
   /** 勾选数变化：喂给弹窗外壳的取用条。 */
@@ -207,6 +209,7 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
   const cloudChip = el("span", { class: "ns-g-cloud-chip" });
   const syncBtn = iconBtn("refresh", t("同步这一层"), () => void syncCloud()) as HTMLButtonElement;
 
+  const columnWidth = o.columnWidth ?? MASONRY_COLUMN_W;
   const grid = createGalleryGrid({
     onOpen: (it) => openLightbox(it),
     onEnter: (dir) => enterDir(dir),
@@ -219,7 +222,7 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
       else picked.delete(it.id);
       if (o.onCount) o.onCount(picked.size);
     },
-  });
+  }, columnWidth);
 
   const curId = (): string => assetId(root, rel);
   const viewKey = (): string => viewKeyOf(root, rel, kind);
@@ -840,7 +843,7 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
   // 瀑布流装箱（M9g）：列宽 400（M9k 加宽）、最多 7 列，卡片按真实高度落进最短列 —— 装箱器与词库页同一份，
   // 词库页那一档自己管（`prompts-view.CARD_COLUMN_WIDTH` = 280）。
   // 卡里的媒体到位会变高（视频探测出尺寸、svg 出自然宽），装箱器观察到卡片尺寸自己重排。
-  attachMasonry(grid.el, MASONRY_COLUMN_W, MASONRY_MAX_COLUMNS);
+  attachMasonry(grid.el, columnWidth, MASONRY_MAX_COLUMNS);
 
   // 滚动加载：哨兵进视野（提前 400px）就接下一页。观察器的 root 是这一页自己的滚动容器 ——
   // 页壳必须自己吃满整页（见 styles.css 的 .ns-g.ns-g-page），容器才真在滚；
@@ -915,6 +918,8 @@ export function openMaterialPicker(o: {
       pickable: true,
       accept: o.accept ?? null,
       deletable: false,
+      // 弹窗里缩略图小一档：整页那副 400 列宽在窗里是一排巨卡
+      columnWidth: 200,
       tabs: o.tabs,
       initialQuery: o.query,
       initialKind: o.accept ?? "",   // 开窗直接铺全库这一类：accept 收什么就铺那一类的全部

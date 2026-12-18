@@ -41,6 +41,10 @@ export interface GenPresetDef {
   factorySteps?: boolean;
   /** 挂上家族出厂默认 LoRA（sampling.default_lora，H3 = pika fl2va）：本机要有候选才可用 */
   defaultLora?: boolean;
+  /** Plato Keys donor 投影（条件塔换 donor 塔 = TE 侧加速）：出片专属 + 能力位门控 */
+  donorKey?: boolean;
+  /** 只吃得下出片（donor 投影住出片模型面板扩展档） */
+  videoOnly?: boolean;
 }
 
 /** 出厂预设表：可用性判不出来的一律不摆（见 presetOptionOf），这里只是定义层。 */
@@ -83,13 +87,33 @@ export const GEN_PRESETS: GenPresetDef[] = [
     clears: [],
     stepCache: "tea",
   },
+  {
+    id: "plato",
+    label: t("Plato donor 投影"),
+    title: t("条件塔换 donor 投影塔（plato_key）：TE 侧加速；出片专属，家族要验收 capabilities.plato_keys"),
+    roles: [],
+    clears: [],
+    donorKey: true,
+    videoOnly: true,
+  },
 ];
+
+/** donor 投影候选裸名（模型根 plato_keys/ 直挂 *.safetensors；与 fillPlatoKeys 同口径）。 */
+export function platoCandidate(rows: ModelLibraryRow[]): string {
+  for (const r of rows ?? []) {
+    if ((r.role ?? "") !== "plato_keys") continue;
+    if (String(r.dir ?? "") !== "plato_keys") continue;
+    if (/\.safetensors$/i.test(String(r.name ?? ""))) return String(r.name);
+  }
+  return "";
+}
 
 /** 可用性判定要吃的家族声明形状（manifest.families[] 的子集，结构兼容直接传） */
 export interface PresetFamilyInfo {
   roles?: Array<{ role: string }>;
   sampling?: Record<string, unknown>;
   step_cache_modes?: string[];
+  capabilities?: Record<string, unknown>;
 }
 
 export interface PresetOption {
@@ -109,7 +133,7 @@ export function presetPanelShows(def: GenPresetDef | undefined): {
   return {
     adapter: def.roles.includes("adapter"),
     vdn: def.roles.includes("vdn_stage"),
-    plato: false,
+    plato: !!def.donorKey,
     // LoRA 不只有加速 LoRA：只有「清了 LoRA 且不钉回来」的预设（VDN / Pi）才隐藏 LoRA 块；
     // 钉出厂默认 LoRA 的（Pika）要摆着那行，其余预设（Tea）LoRA 照旧可加
     lora: !def.clears.includes("lora") || !!def.defaultLora,
@@ -176,6 +200,11 @@ export function presetOptionOf(def: GenPresetDef, fam: PresetFamilyInfo | undefi
   }
   if (def.id === "tea" && !(fam?.step_cache_modes ?? []).includes("tea")) {
     return { id: def.id, disabled: true, reason: t("这一家不支持步间缓存") };
+  }
+  if (def.donorKey) {
+    const caps = (fam?.capabilities ?? {}) as Record<string, unknown>;
+    if (!caps.plato_keys) return { id: def.id, disabled: true, reason: t("这一家没有验收 donor 投影能力位") };
+    if (loaded && !platoCandidate(rows)) return { id: def.id, disabled: true, reason: t("本机没有 donor 投影 key 候选") };
   }
   if (!loaded && (def.roles.length || def.defaultLora)) {
     return { id: def.id, disabled: true, reason: t("模型列表扫描中…") };

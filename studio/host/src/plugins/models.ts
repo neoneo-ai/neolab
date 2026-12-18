@@ -29,7 +29,11 @@ export const modelsPlugin = {
     // 缺口清单：引擎侧 catalog × 本机清单。引擎没就绪也回 —— 缺口扫描吃的是文件清单。
     svc.http.get('/studio/models/gaps', async (_req, reply) => {
       const listingPayload = await listingCached(svc.engine, false)
-      sendJson(reply, scan(listingPayload))
+      // 加速依赖合成要 manifest 家族表（default_lora / plato_keys 能力位）；引擎没就绪 = 不合成。
+      const manifest = svc.engine === null
+        ? null
+        : await svc.engine.manifest().catch(() => null) as { families?: Record<string, unknown> } | null
+      sendJson(reply, scan(listingPayload, undefined, manifest?.families ?? null))
     })
 
     svc.http.post('/studio/models/scan', async (req, reply) => {

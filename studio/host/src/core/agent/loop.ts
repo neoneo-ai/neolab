@@ -96,8 +96,9 @@ export interface LoopDeps {
   chat(messages: Message[], onChunk: (chunk: string, kind: string) => void, cfg?: llm.LlmConfig): Promise<string>
   /** 查注册表执行一枚工具（审计同 MCP 口径）；失败抛 AgentToolError。 */
   runTool(svc: StudioService, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>
-  /** 生成作业轮询到终态：交回终态快照（取消时交回最后快照）。 */
-  pollGen(svc: StudioService, jobId: string, isCancelled: () => boolean): Promise<Record<string, unknown>>
+  /** 生成作业轮询到终态：交回终态快照（取消时交回最后快照）。
+   *  `onProgress` 逐发进度快照交回（视图侧铺在飞明账；缺省实现也调它）。 */
+  pollGen(svc: StudioService, jobId: string, isCancelled: () => boolean, onProgress?: (snap: Record<string, unknown>) => void): Promise<Record<string, unknown>>
   /** 当前 LLM 档有没有视觉：端点声明口径；未知 / 探不动给 null（不猜模型名）。 */
   probeVision(cfg: llm.LlmConfig): Promise<boolean | null>
   /** 产物 → data URL（长边 768 JPEG，llm.imageDataUrl 同口径）。 */
@@ -154,7 +155,7 @@ function defaultDeps(): LoopDeps {
         throw exc
       }
     },
-    async pollGen(svc, jobId, isCancelled) {
+    async pollGen(svc, jobId, isCancelled, onProgress) {
       const first = await fetchJobSnapshot(svc, jobId)
       if (first.kind === 'http_error') {
         const body = first.body as { error?: { code?: unknown; message?: unknown } } | null
@@ -171,6 +172,7 @@ function defaultDeps(): LoopDeps {
       await pollJobEvents(svc, jobId, first.snap, (event, payload) => {
         if (event === 'progress') {
           last = payload as Record<string, unknown>
+          onProgress?.(last)
           return true
         }
         final = payload as Record<string, unknown>
@@ -838,7 +840,15 @@ async function executeRun(
           current.inFlightJob = jobId
           let finalStatus = ''
           try {
-            const final = await deps.pollGen(svc, jobId, isCancelled)
+            const final = await deps.pollGen(svc, jobId, isCancelled, (snap) => {
+              agentRuns.emitFrame(run.run_id, {
+                ts: nowIso(),
+                step,
+                kind: 'job_progress',
+                text: `job ${jobId} · stage ${String(snap.stage ?? '')} · step ${String(snap.step ?? '')}/${String(snap.steps ?? '')}`,
+                data: { job_id: jobId, stage: snap.stage, step: snap.step, steps: snap.steps },
+              })
+            })
             finalStatus = String(final.status ?? '')
             result = compactGenResult(jobId, final)
           } catch (exc) {

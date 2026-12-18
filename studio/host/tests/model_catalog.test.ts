@@ -181,6 +181,44 @@ describe('model_catalog（参照实现 model_catalog.py 的判据镜像）', () 
     expect(payload.families[0]).toMatchObject({ missing: 0, blocking: false })
   })
 
+  it('scan 合成只留无源件（Plato key）：LoRA 走目录真条目（alt_files 认本机 v1 名）', () => {
+    writeCatalog({
+      version: 1,
+      items: [entry({
+        id: 'minimax_h3/lora_pika_fl2va', family: 'minimax_h3', role: 'lora', kind: 'lora',
+        group: 'extra', required: false, category: 'loras/MMH3',
+        files: ['pika_h3_flex_fl2va_comfy_bf16.safetensors'],
+        alt_files: ['pika_h3_flex_fl2va_v1_bf16.safetensors'],
+        sources: [{ source: 'huggingface', repo: 'Pika-Labs/Pika-H3-Flex', path: 'comfy/loras/pika_h3_flex_fl2va_comfy_bf16.safetensors' }],
+      })],
+    })
+    const cat = loadCatalog()
+    const rows = [
+      {
+        name: 'pika_h3_flex_fl2va_v1_bf16.safetensors', dir: 'loras/MMH3', family: 'minimax_h3',
+        engine_family: 'n/a', role: 'lora', size_gb: 1.82,
+        rel: 'loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors',
+        path: 'F:/models/loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors',
+      },
+    ]
+    const families = {
+      minimax_h3: {
+        sampling: { default_lora: 'loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors' },
+        capabilities: { plato_keys: true },
+      },
+    }
+    const payload = scan({ models: rows, model_root: 'F:/models' }, cat, families)
+    const lora = payload.items.find((i) => i.id === 'minimax_h3/lora_pika_fl2va')
+    const plato = payload.items.find((i) => i.id === 'minimax_h3/plato_key')
+    expect(lora?.present).toBe(true) // 本机 v1 名走 alt_files 判 present
+    expect(lora?.found?.matched).toBe('alt')
+    expect(lora?.local_only).toBe(undefined) // LoRA 有上游源：不是 local_only
+    expect(plato?.local_only).toBe(true)
+    expect(plato?.present).toBe(false) // 没 key 文件 = 缺（只报在缺，取件不碰）
+    // 不给 families 就不合成（目录条目照旧）
+    expect(scan({ models: rows }, cat).items.some((i) => i.local_only)).toBe(false)
+  })
+
   function loadCatalogFor(item: Record<string, unknown>) {
     writeCatalog({ version: 1, items: [item] })
     return loadCatalog()

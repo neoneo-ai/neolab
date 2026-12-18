@@ -252,6 +252,7 @@ export const EN: Record<string, string> = {
   "取件操作失败": "Fetch action failed",
   "一次一条接力下；有断点的从断点续": "One at a time, relayed; resumes from breakpoints",
   "取件状态读不到：先读一发再试": "Cannot read fetch state: retry first",
+  "本地产物": "local artifact",
   "探针尺寸 {0}×{1}（对齐家族潜格 {2}）": "Probe size {0}×{1} (aligned to family latent grid {2})",
   "引擎 manifest 没读到：先回第 1 步探引擎": "Engine manifest not loaded: go back to step 1 and probe the engine",
   "预装载 {0}": "Preload {0}",
@@ -1694,6 +1695,10 @@ export const EN: Record<string, string> = {
   "没有进行中的取件：缺口行上点「取件」开始（一次一条，后点的排队，断点保留可续传）":
     "No fetch in progress: press Fetch on a gap row to start (one at a time, later ones queue, resume points are kept)",
   "取消这一条": "Cancel this one",
+  "取件中 {0}/{1}": "Fetching {0}/{1}",
+  "剩余 {0}": "{0} left",
+  "预计剩余时间": "Estimated time remaining",
+  "@ 提文件": "@ Mention a file",
   "清队列": "Clear queue",
   "落点根 {0}": "Target root {0}",
   "模型根：取件只写这一根以内的路径，越界显式拒":
@@ -2089,6 +2094,12 @@ export const EN: Record<string, string> = {
   /* ---- 参数面板分组（采样 / 显存与加速 / 出片 / 提示词） ---- */
   "显存与加速": "VRAM & speed",
   "donor 投影": "Donor projection",
+  "Plato donor 投影": "Plato donor projection",
+  "条件塔换 donor 投影塔（plato_key）：TE 侧加速；出片专属，家族要验收 capabilities.plato_keys":
+    "Swap the condition tower for the donor projection tower (plato_key): TE-side speedup; video-only, family must certify capabilities.plato_keys",
+  "这一家没有验收 donor 投影能力位": "This family has not certified the donor projection capability",
+  "本机没有 donor 投影 key 候选": "No donor projection key candidate on this machine",
+  "出片专属": "video-only",
   "步数是线性的速度杆（少一步快一步）；CFG / shift / 采样核 / 调度器 管画质与收敛；种子是复现（0 = 不固定）":
     "Steps is the linear speed lever (one fewer step, one faster); CFG / shift / sampler / scheduler govern quality and convergence; seed is reproducibility (0 = not fixed)",
   "DiT 档与注意力管显存（权号码制、注意力实现）；步间缓存（TeaCache）管速度（跳步复用上一速度场）；donor 投影在「模型家族」的扩展档里":
@@ -2162,6 +2173,8 @@ export const EN: Record<string, string> = {
   "目标驱动自主循环：LLM 规划 · 引擎出图出片 · 看结果迭代":
     "Goal-driven autonomous loop: LLM plans, engine generates, agent reviews and iterates",
   "新建会话": "New session",
+  "新会话": "New session",
+  "关掉页签（会话留在最近清单）": "Close tab (the session stays in the recent list)",
   "会话历史": "Session history",
   "给 agent 一个自然语言目标…": "Give the agent a natural-language goal...",
   "给 agent 一个自然语言目标…（@ 提文件 · ↑↓ 翻历史）":
@@ -2185,7 +2198,7 @@ export const EN: Record<string, string> = {
   " · 上次运行": " · last run",
   "goal 不能为空": "goal must not be empty",
   "删除会话": "Delete session",
-  "无技能": "No skill",
+
   "绑定技能": "Bound skill",
   "跟配置": "Follow config",
   "先出计划": "Plan first",
