@@ -75,6 +75,33 @@ const PLAN_PHASE_FORBIDDEN = new Set([
   'studio_shell', 'studio_shell_bg',
 ])
 
+/** 外部 provider 作业轮询到终态：GET /studio/providers/jobs/{id} 同一条路由；
+ *  终态词表 completed / failed / cancelled（completed 映回 succeeded 再交回，循环只认引擎词表）。 */
+async function pollExternalGen(
+  svc: StudioService, jobId: string, isCancelled: () => boolean,
+  onProgress?: (snap: Record<string, unknown>) => void,
+): Promise<Record<string, unknown>> {
+  let last: Record<string, unknown> = {}
+  for (;;) {
+    if (isCancelled()) return last
+    const res = await svc.http.app.inject({ method: 'GET', url: `/studio/providers/jobs/${encodeURIComponent(jobId)}` })
+    const body = res.body ? (JSON.parse(res.body) as Record<string, unknown>) : {}
+    if (res.statusCode >= 400) {
+      const err = body.error as { code?: unknown; message?: unknown } | undefined
+      throw new AgentToolError(
+        String(err?.code ?? 'provider_error'),
+        String(err?.message ?? `provider 路由返回 HTTP ${res.statusCode}`),
+      )
+    }
+    last = body
+    onProgress?.(body)
+    const status = String(body.status ?? '')
+    if (status === 'completed') return { ...body, status: 'succeeded' }
+    if (status === 'failed' || status === 'cancelled') return { ...body, status }
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+}
+
 /** 循环侧显式失败：code 原样上屏，status 由路由照抄。 */
 export class AgentLoopError extends Error {
   readonly code: string
@@ -860,7 +887,10 @@ async function executeRun(
           current.inFlightJob = jobId
           let finalStatus = ''
           try {
-            const final = await deps.pollGen(svc, jobId, isCancelled, (snap) => {
+            // 外部 provider 作业走 providers 轮询路由（引擎 jobs 路由不认它的 id）。
+            const providerLeg = String(result.provider ?? '')
+            const poll = providerLeg !== '' && providerLeg !== 'neolab' ? pollExternalGen : deps.pollGen
+            const final = await poll(svc, jobId, isCancelled, (snap) => {
               agentRuns.emitFrame(run.run_id, {
                 ts: nowIso(),
                 step,

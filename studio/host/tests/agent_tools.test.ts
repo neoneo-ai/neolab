@@ -30,7 +30,8 @@ const TOOL_NAMES = [
   // 3.3 写操作（agent_writes 总闸）
   'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete',   'studio_media_take', 'studio_media_delete', 'studio_media_upload',
-  'studio_models_scan', 'studio_engine_restart', 'studio_shell', 'studio_shell_bg',
+  'studio_models_scan', 'studio_engine_restart', 'studio_shell', 'studio_shell_bg', 'studio_providers',
+  'studio_tela_serve', 'studio_comfyui',
 ]
 
 describe('agent 工具（MCP 3.1 只读批）', () => {
@@ -428,6 +429,98 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(unknown.code).toBe('shell_bg_unknown')
 
     host!.studio.config.update({ agent_writes: false, agent_shell: false })
+    await client.close()
+  })
+
+  it('provider 选家：状态面同构、图像位外部家显式拒、视频外部家走 providers 路由', async () => {
+    const client = await connectClient()
+    // 状态面：三家都在（可用性随环境，显式明账不猜）。
+    const status = await client.callTool({ name: 'studio_providers', arguments: {} })
+    const statusRow = status.structuredContent as { providers?: Array<{ id?: string }> }
+    expect(status.isError ?? false).toBe(false)
+    const ids = (statusRow.providers ?? []).map((row) => row.id)
+    expect(ids).toContain('neolab')
+    expect(ids).toContain('tela')
+    expect(ids).toContain('comfyui')
+
+    // 图像位给外部家：显式拒（providers 腿只视频）。
+    const image = toolFailure(await client.callTool({
+      name: 'studio_gen_image', arguments: { prompt: 'x', provider: 'tela' },
+    }))
+    expect(image.isError).toBe(true)
+    expect(image.code).toBe('provider_image_unsupported')
+
+    // 视频位给外部家：走 providers 路由（测试环境探不动 = 显式失败码，不静默）。
+    const video = toolFailure(await client.callTool({
+      name: 'studio_gen_video', arguments: { prompt: 'x', provider: 'comfyui' },
+    }))
+    expect(video.isError).toBe(true)
+    expect(video.code).not.toBe('')
+    await client.close()
+  })
+
+  it('studio_tela_serve：写闸闸、status 不装在飞、set 写 tela_*、start 拉不起显式拒', async () => {
+    const client = await connectClient()
+    const closed = toolFailure(await client.callTool({ name: 'studio_tela_serve', arguments: { action: 'status' } }))
+    expect(closed.isError).toBe(true)
+    expect(closed.code).toBe('agent_writes_disabled')
+
+    host!.studio.config.update({ agent_writes: true, tela_exe: path.join(tmp, 'no-such-tela.exe') })
+    const status = await client.callTool({ name: 'studio_tela_serve', arguments: { action: 'status' } })
+    const statusRow = status.structuredContent as Record<string, unknown>
+    expect(status.isError ?? false).toBe(false)
+    expect(statusRow.running).toBe(false)
+    expect(statusRow.ready).toBeNull()
+
+    // exe 指到不存在的文件：start 显式拒（不装起进程成功）。
+    const started = toolFailure(await client.callTool({
+      name: 'studio_tela_serve', arguments: { action: 'start', ready_timeout_ms: 3000 },
+    }))
+    expect(started.isError).toBe(true)
+    expect(started.code).toBe('tela_serve_spawn_failed')
+
+    const set = await client.callTool({
+      name: 'studio_tela_serve', arguments: { action: 'set', tela_mode: 'serve', tela_serve_port: 19991 },
+    })
+    const setRow = set.structuredContent as { set?: string[] }
+    expect(set.isError ?? false).toBe(false)
+    expect(setRow.set).toContain('tela_mode')
+    expect(setRow.set).toContain('tela_serve_port')
+
+    host!.studio.config.update({ agent_writes: false })
+    await client.close()
+  })
+
+  it('studio_comfyui：写闸闸、exe 未设显式拒、拉不起显式拒、status 不装在飞', async () => {
+    const client = await connectClient()
+    const closed = toolFailure(await client.callTool({ name: 'studio_comfyui', arguments: { action: 'status' } }))
+    expect(closed.isError).toBe(true)
+    expect(closed.code).toBe('agent_writes_disabled')
+
+    host!.studio.config.update({ agent_writes: true })
+    // exe 未设：start 显式拒（不装拉起成功）。
+    const missing = toolFailure(await client.callTool({
+      name: 'studio_comfyui', arguments: { action: 'start', ready_timeout_ms: 3000 },
+    }))
+    expect(missing.isError).toBe(true)
+    expect(missing.code).toBe('comfyui_exe_missing')
+
+    const set = await client.callTool({
+      name: 'studio_comfyui', arguments: { action: 'set', comfyui_exe: path.join(tmp, 'no-such-launcher.exe') },
+    })
+    expect(set.isError ?? false).toBe(false)
+    const started = toolFailure(await client.callTool({
+      name: 'studio_comfyui', arguments: { action: 'start', ready_timeout_ms: 3000 },
+    }))
+    expect(started.isError).toBe(true)
+    expect(started.code).toBe('comfyui_spawn_failed')
+
+    const status = await client.callTool({ name: 'studio_comfyui', arguments: { action: 'status' } })
+    const statusRow = status.structuredContent as Record<string, unknown>
+    expect(status.isError ?? false).toBe(false)
+    expect(statusRow.running).toBe(false)
+
+    host!.studio.config.update({ agent_writes: false })
     await client.close()
   })
 })

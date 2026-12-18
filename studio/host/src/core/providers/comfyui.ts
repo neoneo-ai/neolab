@@ -232,6 +232,57 @@ export function comfyYieldNeeded(freeMib: number | null, thresholdMib: number): 
   return freeMib !== null && Number.isFinite(freeMib) && freeMib < thresholdMib
 }
 
+/** 共用库模型件名解析（四角色各一格）：设置覆盖优先；否则按台架 needle 在
+ *  extra_model_paths 平面目录里递归挑 .safetensors 取首命中；挑不到落 missing
+ * （submit 侧点名显式拒，不静默挑别的件）。三家共用一个模型根，件名不再单独设置。 */
+export function resolveComfyNames(modelRoot: string, cfg: ProviderConfig): {
+  unet: string
+  clip: string
+  vae: string
+  audioVae: string
+  missing: string[]
+} {
+  const missing: string[] = []
+  const pick = (plane: string, needle: RegExp, override: string, label: string): string => {
+    if (override.trim()) return override.trim()
+    const hit = walkSafetensors(path.join(modelRoot, plane)).find((rel) => needle.test(rel))
+    if (hit === undefined) missing.push(`${label}: ${needle.source} 在 ${plane} 没找到`)
+    return hit ?? ''
+  }
+  return {
+    unet: pick('diffusion_models', /fl2va_pruned/i, cfg.comfyuiUnet, 'unet'),
+    clip: pick('text_encoders', /qwen3vl/i, cfg.comfyuiClip, 'text_encoder'),
+    vae: pick('vae', /video_vae/i, cfg.comfyuiVae, 'video vae'),
+    audioVae: pick('vae', /audio_vae/i, cfg.comfyuiAudioVae, 'audio vae'),
+    missing,
+  }
+}
+
+function walkSafetensors(dir: string): string[] {
+  const out: string[] = []
+  const walk = (current: string): void => {
+    let entries: string[]
+    try {
+      entries = fs.readdirSync(current)
+    } catch {
+      return
+    }
+    for (const name of entries) {
+      const full = path.join(current, name)
+      let isDir = false
+      try {
+        isDir = fs.statSync(full).isDirectory()
+      } catch {
+        continue
+      }
+      if (isDir) walk(full)
+      else if (/\.safetensors$/i.test(name)) out.push(path.relative(dir, full))
+    }
+  }
+  walk(dir)
+  return out
+}
+
 export class ComfyUiAdapter implements ProviderAdapter {
   readonly id = PROVIDER_COMFYUI
   /** 上一次让卡时的剩余显存（MiB）：让过且卡没更紧就不重复让（巡检 5 s 一轮，不刷屏）。 */
@@ -312,6 +363,15 @@ export class ComfyUiAdapter implements ProviderAdapter {
   async submit(params: SubmitParams): Promise<ProviderKind> {
     const unavail = await this.probe()
     if (unavail) throw new ProviderError(unavail, PROVIDER_COMFYUI)
+    // 共用库解析：设置覆盖优先，否则按台架 needle 在 extra_model_paths 平面目录里挑同件；
+    // 挑不到点名缺（不静默挑别的件 —— 与缺件显式拒同一纪律）。
+    const resolved = resolveComfyNames(this.modelRoot, this.cfg)
+    if (resolved.missing.length) {
+      throw new ProviderError({
+        code: 'provider_asset_missing',
+        message: `ComfyUI 共用库缺模型件：${resolved.missing.join('; ')}`,
+      }, PROVIDER_COMFYUI)
+    }
     // 缺省图 = 台架同源的 H3 t2v 出厂链；设置 comfyui_workflow_path 覆盖（用户自己的导出）。
     // 带占位符的模板走占位符填格，不带的走节点类型填格；保存节点缺位 = 产物落不了盘，显式拒；
     // 提交前逐节点对 object_info（缺类 / 漂移点名拒，不再给一句 400 黑箱）。
@@ -323,10 +383,10 @@ export class ComfyUiAdapter implements ProviderAdapter {
     const prefix = (params.outPrefix || 'neo_studio').replace(/[^\w.-]/g, '_')
     const graph = /\{\{[A-Z_]+\}\}/.test(JSON.stringify(template))
       ? fillComfyPlaceholders(template, {
-          MODEL: this.cfg.comfyuiUnet,
-          TEXT_ENCODER: this.cfg.comfyuiClip,
-          VAE: this.cfg.comfyuiVae,
-          AUDIO_VAE: this.cfg.comfyuiAudioVae,
+          MODEL: resolved.unet,
+          TEXT_ENCODER: resolved.clip,
+          VAE: resolved.vae,
+          AUDIO_VAE: resolved.audioVae,
           PROMPT: params.prompt,
           WIDTH: width,
           HEIGHT: height,

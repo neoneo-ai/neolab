@@ -27,7 +27,7 @@ import * as taskCenter from '../core/task_center.ts'
 import * as paths from '../core/paths.ts'
 import { logLine } from '../core/diag_log.ts'
 import * as llmWindow from '../core/llm_window.ts'
-import { gateBlocked } from '../core/engine_forward.ts'
+import { forwardEngine, gateBlocked } from '../core/engine_forward.ts'
 import {
   PROVIDERS, PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI,
   ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf, normalizeProviderId,
@@ -259,6 +259,16 @@ export const providersPlugin = {
           const err = exc instanceof llmWindow.LlmWindowError ? exc : null
           sendErr(reply, err?.code ?? 'llm_window_failed', err?.message ?? String(exc), 409, { provider: id })
           return
+        }
+      }
+      // 同卡交接：外部重作业提交前先卸引擎常驻会话 —— 权重占着显存与宿主内存，
+      // 不让位外部作业就同卡争用 OOM（显式落账；卸失败不拦提交）。
+      if (svc.engineHandle?.ready === true) {
+        try {
+          await forwardEngine(svc, 'POST', 'session/unload')
+          logLine('info', id, '外部提交前卸引擎会话（腾显存 / 内存）')
+        } catch (exc) {
+          logLine('warn', id, `外部提交前卸引擎会话失败：${String(exc)}（提交照常）`)
         }
       }
       const adapter = adapterFor(svc, id)

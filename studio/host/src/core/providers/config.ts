@@ -5,6 +5,8 @@ import path from 'node:path'
 export interface ProviderConfig {
   /** ComfyUI 用户实例地址（缺省 http://127.0.0.1:8188；永不 bind，只客户端连）。 */
   comfyuiBaseUrl: string
+  /** ComfyUI 启动入口绝对路径（python.exe / launcher）：管理腿 start 用；空/缺 = 未设（start 显式拒）。 */
+  comfyuiExe?: string
   /** ComfyUI 工作流模板（API 格式 JSON 绝对路径）：用户在界面导出、Studio 按节点类型填格提交。 */
   comfyuiWorkflowPath: string
   /** ComfyUI 模型件名（实例 extra_model_paths 平面下的相对名）：缺省 = 台架基线同件。 */
@@ -28,6 +30,7 @@ export function providerConfig(cfg: Record<string, unknown> = {}): ProviderConfi
     : (typeof portRaw === 'string' && /^[0-9]+$/.test(portRaw.trim()) ? parseInt(portRaw.trim(), 10) : 0)
   return {
     comfyuiBaseUrl: String(cfg.comfyui_base_url ?? '').trim() || 'http://127.0.0.1:8188',
+    comfyuiExe: String(cfg.comfyui_exe ?? '').trim(),
     comfyuiWorkflowPath: String(cfg.comfyui_workflow_path ?? '').trim(),
     // 模型件缺省 = 台架基线（comfyui_h3_baseline.py DEFAULT_*）同件：同件 A/B 才可比
     comfyuiUnet: String(cfg.comfyui_unet ?? '').trim() || COMFY_MODEL_DEFAULTS.comfyuiUnet,

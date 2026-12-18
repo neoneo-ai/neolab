@@ -17,10 +17,8 @@ export const SHELL_OUT_MAX = 64 * 1024
 export const SHELL_TIMEOUT_DEFAULT_MS = 120_000
 export const SHELL_TIMEOUT_MAX_MS = 600_000
 
-/** 非 ASCII 转义成 \uXXXX：诊断日志一律英文 ASCII（cp936 管道把中文变乱码）。 */
-export function asciiOnly(text: string): string {
-  return text.replace(/[^\x20-\x7E]/g, (ch) => `\\u${ch.codePointAt(0)!.toString(16).padStart(4, '0')}`)
-}
+/** 非 ASCII 转义口径住 diag_log（进环 / 落盘同一条纪律）；这里转出口保持旧 import 路径。 */
+export { asciiOnly } from '../diag_log.ts'
 
 export interface ShellRunOutcome {
   exit_code: number | null

@@ -25,6 +25,11 @@ export interface DiagLogLine {
   text: string;
 }
 
+/** 非 ASCII 转义成 \uXXXX：进环 / 落盘文案一律英文 ASCII（cp936 管道把中文变乱码）。 */
+export function asciiOnly(text: string): string {
+  return text.replace(/[^\x20-\x7E]/g, (ch) => `\\u${ch.codePointAt(0)!.toString(16).padStart(4, '0')}`)
+}
+
 /** 内存环上限：3s 一拍的监控页不会连翻几百条，500 条够复盘一程作业。 */
 export const LOG_RING = 500
 /** 落盘上限：超了就掐头留尾（保留 FILE_KEEP_BYTES），日志文件不许无限长。 */

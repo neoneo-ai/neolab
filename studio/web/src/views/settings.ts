@@ -328,17 +328,9 @@ async function buildProviders(cur: Record<string, unknown>, mount: MountPanel): 
   const comfyWf = textInput(String(cur.comfyui_workflow_path ?? ""), {
     placeholder: "D:\\...\\workflow.api.json",
   });
-  const comfyUnet = textInput(String(cur.comfyui_unet ?? ""), {
-    placeholder: "MiniMaxH3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-  });
-  const comfyClip = textInput(String(cur.comfyui_clip ?? ""), {
-    placeholder: "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-  });
-  const comfyVae = textInput(String(cur.comfyui_vae ?? ""), {
-    placeholder: "minimax_h3_video_vae_fp16.safetensors",
-  });
-  const comfyAudioVae = textInput(String(cur.comfyui_audio_vae ?? ""), {
-    placeholder: "minimax_h3_audio_vae_fp32.safetensors",
+
+  const comfyExe = textInput(String(cur.comfyui_exe ?? ""), {
+    placeholder: t("留空 = 未设（agent start 显式拒）"),
   });
   const telaExe = textInput(String(cur.tela_exe ?? ""), {
     placeholder: t("留空 = %LOCALAPPDATA%\\tela\\bin\\tela.exe"),
@@ -354,11 +346,9 @@ async function buildProviders(cur: Record<string, unknown>, mount: MountPanel): 
       t("用户自管实例（缺省 8188）；Studio 永不 bind 该端口，只作客户端连接")),
     field(t("ComfyUI 工作流模板"), comfyWf,
       t("ComfyUI 界面导出 API 格式 JSON（Workflow → Export（API））；Studio 按节点类型填格提交（latent / KSampler / 提示词文本格 / 保存格），多命中或缺命中点名拒；留空 = 缺省图（台架同源 H3 t2v 出厂链）")),
-    field(t("ComfyUI unet 名"), comfyUnet,
-      t("实例 extra_model_paths 平面下的相对名；留空 = 台架基线缺省")),
-    field(t("ComfyUI 文本编码器名"), comfyClip, t("同上；CLIPLoader 的 clip_name")),
-    field(t("ComfyUI 视频 VAE 名"), comfyVae, t("同上；VAELoader 的 vae_name")),
-    field(t("ComfyUI 音频 VAE 名"), comfyAudioVae, t("同上；音频 VAELoader 的 vae_name")),
+
+    field(t("ComfyUI 启动入口"), comfyExe,
+      t("用户实例启动入口绝对路径（python.exe / launcher）；设了之后 agent 才能 studio_comfyui 起 / 停")),
     field(t("tela 形态"), telaMode,
       t("cli = 一次性进程（简单可靠）；serve = 常驻热态（快，需自管进程）")),
     field(t("tela 路径"), telaExe, t("tela.exe 绝对路径；留空走默认安装位")),
@@ -370,10 +360,7 @@ async function buildProviders(cur: Record<string, unknown>, mount: MountPanel): 
         await engine.saveSettings({
           comfyui_base_url: comfyUrl.value,
           comfyui_workflow_path: comfyWf.value,
-          comfyui_unet: comfyUnet.value,
-          comfyui_clip: comfyClip.value,
-          comfyui_vae: comfyVae.value,
-          comfyui_audio_vae: comfyAudioVae.value,
+          comfyui_exe: comfyExe.value,
           tela_mode: telaMode.value,
           tela_exe: telaExe.value,
           tela_serve_port: telaPort.value,
@@ -384,7 +371,7 @@ async function buildProviders(cur: Record<string, unknown>, mount: MountPanel): 
         const err = exc instanceof EngineError ? exc : null;
         toast(`${err?.code ?? "unknown"} · ${err?.message ?? String(exc)}`);
       }
-    }, "primary")]),
+    }, "primary"), button(t("重新探测"), () => void renderProviderStatus(status))]),
     el("p", { class: "muted", text: t("许可红线：第三方 = 独立进程/HTTP 服务，neolab 零 import、零源码复制、零随包分发；tela BUSL-1.1（个人/非商业允许，2030 转 Apache），ComfyUI GPL-3.0（HTTP 客户端连接不构成衍生）。详见 docs/third-party-providers.md。") }),
   );
   mount(box.root, SETTINGS_PANELS.providers);

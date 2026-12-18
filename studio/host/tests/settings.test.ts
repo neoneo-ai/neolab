@@ -88,6 +88,24 @@ describe('settings（参照实现 settings.py 的判据镜像）', () => {
     expect(() => update({ language: 'fr' })).toThrow(/语言不认识/)
   })
 
+  it('update：ComfyUI 模板格校验显式；模型件名四格不再收（共用库自动解析）', () => {
+    expect(() => update({ comfyui_workflow_path: 'wf.json' })).toThrow(/绝对路径/)
+    expect(() => update({ comfyui_workflow_path: path.join(tmp, 'nope.json') })).toThrow(/workflow 模板不是存在的文件/)
+    // 件名四格退出白名单：再写显式拒（件名住共用库解析，不单独设置）。
+    for (const key of ['comfyui_unet', 'comfyui_clip', 'comfyui_vae', 'comfyui_audio_vae']) {
+      try {
+        update({ [key]: 'x.safetensors' })
+        expect.unreachable(`${key} 应被拒`)
+      } catch (exc) {
+        expect((exc as SettingError).code).toBe('settings_field_unknown')
+      }
+    }
+    const wf = path.join(tmp, 'wf.api.json')
+    fs.writeFileSync(wf, '{}', 'utf8')
+    update({ comfyui_workflow_path: wf })
+    expect(current().comfyui_workflow_path).toBe(wf)
+  })
+
   it('update：frameless 只认布尔（字符串 "false" 在那边是真）', () => {
     expect(() => update({ frameless: 'false' })).toThrow(SettingError)
     try {

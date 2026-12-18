@@ -10,7 +10,7 @@ import {
   providerConfig as cfg, resolveModelPaths, telaRolePaths, telaFailureError, DEGRADED_ITEMS,
   providerTaggedText, comfyFailureText, fillComfyWorkflow, loadComfyTemplate,
   fillComfyPlaceholders, validateComfyGraph, COMFY_H3_T2V_TEMPLATE, COMFY_MODEL_DEFAULTS,
-  buildTelaRenderArgs, comfyYieldNeeded, COMFY_YIELD_FREE_MIB,
+  buildTelaRenderArgs, comfyYieldNeeded, COMFY_YIELD_FREE_MIB, resolveComfyNames,
   type ComfyGraph,
 } from '../src/core/providers/index.ts'
 import * as taskCenter from '../src/core/task_center.ts'
@@ -74,6 +74,23 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     expect(o.comfyuiWorkflowPath).toBe('/x/wf.json')
     expect(o.telaMode).toBe('serve')
     expect(o.telaServePort).toBe(19991)
+  })
+
+  it('resolveComfyNames：共用库平面 needle 解析 / 缺的显式 / 覆盖优先', () => {
+    makeFakeModels('int8')
+    const bare = { ...providerConfig({}), comfyuiUnet: '', comfyuiClip: '', comfyuiVae: '', comfyuiAudioVae: '' }
+    const resolved = resolveComfyNames(modelRoot, bare)
+    expect(resolved.missing).toEqual([])
+    expect(resolved.unet).toBe(path.join('MiniMaxH3', 'minimax_h3_fl2va_pruned_int8_convrot.safetensors'))
+    expect(resolved.clip).toBe('qwen3vl_32b_minimax_h3_int8_convrot.safetensors')
+    expect(resolved.vae).toBe('minimax_h3_video_vae_int8_convrot.safetensors')
+    expect(resolved.audioVae).toBe('minimax_h3_audio_vae_fp32.safetensors')
+    // 覆盖优先（配置文件留的逃生口）。
+    expect(resolveComfyNames(modelRoot, { ...bare, comfyuiUnet: 'x.safetensors' }).unet).toBe('x.safetensors')
+    // 空库：四格全显式缺（submit 侧点名拒，不静默挑别的件）。
+    const empty = path.join(tmp, 'empty-root')
+    fs.mkdirSync(empty, { recursive: true })
+    expect(resolveComfyNames(empty, bare).missing.length).toBe(4)
   })
 
   it('providerOf：历史行没这枚 = neolab；认得的值原样；不认的落 neolab', () => {
@@ -384,6 +401,51 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       modelRoot, tmp,
     )
     expect(await adapter.probe()).toBeNull()
+  })
+
+  it('TelaAdapter：serve 形态 completed 取件 /content 落产物根（带出处补嵌）', async () => {
+    server = createServer((req, res) => {
+      const url = req.url ?? ''
+      if (url === '/health' || url === '/readyz') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ready: true }))
+        return
+      }
+      if (url === '/v1/videos' && req.method === 'POST') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ id: 'sv1' }))
+        return
+      }
+      if (url === '/v1/videos/sv1') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ status: 'completed', progress: 100 }))
+        return
+      }
+      if (url === '/v1/videos/sv1/content') {
+        res.writeHead(200, { 'content-type': 'video/mp4' })
+        res.end(Buffer.from('serve-mp4-bytes'))
+        return
+      }
+      res.writeHead(404)
+      res.end('{}')
+    })
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', () => resolve()))
+    const port = (server.address() as AddressInfo).port
+    const adapter = new TelaAdapter(
+      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'serve', telaExe: '', telaServePort: port },
+      modelRoot, tmp,
+    )
+    const submitted = await adapter.submit({
+      kind: 'video', prompt: 'x', mode: 't2va', width: 864, height: 480, frames: 73, steps: 20, seed: 0, cfg: 1,
+    })
+    const snap = await adapter.poll(String(submitted.id))
+    expect(snap.status).toBe('completed')
+    const arts = snap.artifacts as string[]
+    expect(arts.length).toBe(1)
+    const artifact = String(arts[0])
+    expect(fs.existsSync(artifact)).toBe(true)
+    // 出处补嵌追尾不移动既有字节：文件比原件大。
+    expect(fs.statSync(artifact).size).toBeGreaterThan('serve-mp4-bytes'.length)
   })
 
   it('TelaAdapter：cli 形态 exe 不在 = 显式不可用（不装成功）', async () => {

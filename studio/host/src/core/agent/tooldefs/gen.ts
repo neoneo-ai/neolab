@@ -1,0 +1,438 @@
+/**
+ * 生成与作业域工具定义块（studio_gen_image / studio_gen_video / studio_job_* / studio_session_unload）：
+ * 转发缝（engine_forward / llm_window）与便利位换算（size / model / lora / mode / turbo）住这里，
+ * 闸与错误形状住 ../toolkit.ts —— 注册表（../tools.ts）只挂 GEN_TOOLS 并转出口便利位。
+ */
+import { strictInt } from '../../fsutil.ts'
+import { forwardEngine, fetchJobSnapshot, pollJobEvents, gateBlocked, type ForwardOutcome } from '../../engine_forward.ts'
+import * as llmWindow from '../../llm_window.ts'
+import * as modelFamilies from '../../model_families.ts'
+import { recordSnapshot } from '../../task_center.ts'
+import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../../turbo.ts'
+import {
+  AgentToolError, type AgentTool, engineErrorOf, injectRoute, jobFirstError,
+} from '../toolkit.ts'
+import type { StudioService } from '../../../kernel/studio.ts'
+
+/**
+ * 在飞的 agent 运行 id（agent_loop 起 / 收时设与清）：生成工具提交作业落任务中心时
+ * 把运行 id 挂进行 request（``agent_run``），任务中心里引擎作业行与 agent 运行行
+ * 因此能成对读出 —— 一次生成两本账是刻意的，关联位让这对行读成一件事。
+ */
+let activeRunId = ''
+
+export function setActiveRun(id: string): void {
+  activeRunId = String(id ?? '')
+}
+
+/** 作业快照落库：有在飞 agent 运行时 request 挂 ``agent_run``；没有照旧落。 */
+function recordJobSnapshot(body: Record<string, unknown>): void {
+  const snap = body as Parameters<typeof recordSnapshot>[0]
+  if (activeRunId === '') {
+    recordSnapshot(snap)
+    return
+  }
+  const request = snap.request !== null && typeof snap.request === 'object' && !Array.isArray(snap.request)
+    ? snap.request as Record<string, unknown> : {}
+  recordSnapshot({ ...snap, request: { ...request, agent_run: activeRunId } })
+}
+
+/**
+ * LLM 窗口（agent 工具缝与生成路由同口径）：生成提交前开窗口（mode=off 或闸门拦着
+ * 不抢窗）；回执收账（有作业 id 绑窗，错误形状手动 release 不悬空）；
+ * 终态由循环在生成腿收口处 noteSnapshots 进账（机器级 sharedManager 一本账）。
+ */
+async function openWindowForGen(
+  svc: StudioService, family: string, quant?: string, ditFile?: string, lora?: string[],
+): Promise<boolean> {
+  let mode = 'auto'
+  try {
+    mode = String(svc.config.current().llm_window ?? 'auto')
+  } catch {
+    mode = 'auto'
+  }
+  if (mode === 'off' || gateBlocked(svc.engineHandle) !== null) return false
+  await llmWindow.sharedManager.open({ mode, family, familyApi: svc.engine, quant, ditFile, lora })
+  return true
+}
+
+/** 外部 provider 腿（只视频）：显式选家走 /studio/providers/video/generate，信封与错误码与真客户端逐字同源。 */
+async function submitExternalGen(
+  svc: StudioService, provider: string, body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const out = await injectRoute(svc, 'POST', '/studio/providers/video/generate', { ...body, provider })
+  if (out.status >= 400) {
+    const err = out.body.error as { code?: unknown; message?: unknown } | undefined
+    throw new AgentToolError(
+      String(err?.code ?? 'provider_error'),
+      String(err?.message ?? `provider 路由返回 HTTP ${out.status}`),
+    )
+  }
+  return out.body
+}
+
+/** Generation-leg submission: open window (family threshold) → forward → settle account; on explicit failure, release first to avoid dangling the window. */
+async function submitGen(
+  svc: StudioService, suffix: 'image/generate' | 'video/generate', payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const forwarded = withLoraField(withModelField(payload))
+  const models = forwarded.models
+  const ditFile = models !== null && typeof models === 'object' && !Array.isArray(models)
+    ? String((models as Record<string, unknown>).dit ?? '')
+    : ''
+  const lora = Array.isArray(forwarded.lora) ? llmWindow.loraPathsOf(forwarded.lora) : []
+  const opened = await openWindowForGen(
+    svc, String(forwarded.family ?? ''), String(forwarded.quant ?? ''), ditFile, lora)
+  let outcome: ForwardOutcome
+  try {
+    outcome = await forwardEngine(svc, 'POST', suffix, { bodyText: JSON.stringify(forwarded) })
+  } catch (exc) {
+    if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+    throw exc
+  }
+  const err = engineErrorOf(outcome)
+  if (err !== null) {
+    if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+    throw err
+  }
+  llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, outcome.body)
+  const body = (outcome.body ?? {}) as Record<string, unknown>
+  recordJobSnapshot(body)
+  return body
+}
+
+/**
+ * `size`（"WxH"）是 CLI 装配层口径的便利位（``neolab image --size 1024x1024``）——
+ * 引擎请求契约只认 `width` / `height`（int）。生成两枚工具发出前显式换算：
+ * 显式 width/height 优先于 size；形状不合法显式拒（``size_invalid``），不静默丢。
+ */
+export function withSizeFields(args: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...args }
+  const size = out.size
+  delete out.size
+  if (typeof size === 'string' && size.trim()) {
+    const matched = /^(\d+)\s*[x×]\s*(\d+)$/.exec(size.trim())
+    if (matched === null) {
+      throw new AgentToolError('size_invalid', `size 形状须为 WxH：${size}`)
+    }
+    if (out.width === undefined) out.width = Number(matched[1])
+    if (out.height === undefined) out.height = Number(matched[2])
+  }
+  return out
+}
+
+/** `model`（string，DiT 文件名）便利位 → models.dit（引擎契约同形：引擎只认 `models` dict，
+ *  顶层 `model` 是未知字段 = request_field_unknown）。衍生模型多、点名文件比按码制猜准；
+ *  已给 models.dit 时不覆盖。返回可直接转发的请求体（`model` 位已摘）。 */
+export function withModelField(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload }
+  const modelsIn = out.models
+  const models = modelsIn !== null && typeof modelsIn === 'object' && !Array.isArray(modelsIn)
+    ? { ...(modelsIn as Record<string, unknown>) }
+    : {}
+  const model = typeof out.model === 'string' ? out.model.trim() : ''
+  if (model !== '' && models.dit === undefined) models.dit = model
+  delete out.model
+  if (Object.keys(models).length > 0) out.models = models
+  return out
+}
+
+/** `lora` 表归一（引擎契约 `[{path, strength}]`）：也收 `["path", …]`（strength 缺省 1.0）。
+ *  只归形状 —— strength 越界 / 路径不存在等由引擎显式拒（lora_strength_invalid / lora_not_found）。 */
+export function withLoraField(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload }
+  if (out.lora === undefined || out.lora === null) return out
+  if (!Array.isArray(out.lora)) {
+    throw new AgentToolError('lora_invalid', 'lora 形状：[{path, strength}] 或 ["path", …]')
+  }
+  out.lora = (out.lora as unknown[]).map((entry) => {
+    if (typeof entry === 'string') return { path: entry.trim(), strength: 1.0 }
+    if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
+      const row = entry as Record<string, unknown>
+      return {
+        path: String(row.path ?? '').trim(),
+        strength: row.strength === undefined ? 1.0 : Number(row.strength),
+      }
+    }
+    throw new AgentToolError('lora_entry_invalid', `lora 条目形状不认识：${JSON.stringify(entry)}`)
+  })
+  return out
+}
+
+/**
+ * 视频模式位（UI 模式 chip 同口径）：t2va / fl2va / ref2va。引擎请求契约**没有 mode 字段**
+ * （模式由引擎按素材面推导）—— 本位做校验与意图声明，发出前摘除（未知字段 = request_field_unknown）：
+ * - fl2va 要首帧或尾帧、ref2va 要至少一发参考（UI buildNeolabPayload 同两条）；
+ * - 纯音频参考必须伴随图 / 视频（内核拒）；
+ * - t2va 不吃素材：带素材显式拒（不静默让引擎按素材推成别的模式 —— 声明与实发一致）。
+ */
+export function withVideoModeFields(payload: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload }
+  const mode = String(out.mode ?? '').trim().toLowerCase()
+  delete out.mode
+  if (mode === '') return out
+  if (mode !== 't2va' && mode !== 'fl2va' && mode !== 'ref2va') {
+    throw new AgentToolError('mode_invalid', `mode 只认 t2va / fl2va / ref2va：${mode}`)
+  }
+  const first = String(out.first_frame ?? '').trim()
+  const last = String(out.last_frame ?? '').trim()
+  const imgs = Array.isArray(out.ref_images) ? out.ref_images.length : 0
+  const vids = Array.isArray(out.ref_videos) ? out.ref_videos.length : 0
+  const auds = Array.isArray(out.ref_audios) ? out.ref_audios.length : 0
+  if (mode === 'fl2va' && !first && !last) {
+    throw new AgentToolError('mode_material_missing', '首尾帧模式至少要填首帧或尾帧')
+  }
+  if (mode === 'ref2va' && !imgs && !vids && !auds) {
+    throw new AgentToolError('mode_material_missing', '全参考模式至少要有一发图 / 视频 / 音频参考')
+  }
+  if (auds > 0 && !imgs && !vids) {
+    throw new AgentToolError('ref_audio_lone', '参考音频必须与图 / 视频同发（内核拒纯音频参考）')
+  }
+  if (mode === 't2va' && (first !== '' || last !== '' || imgs > 0 || vids > 0 || auds > 0)) {
+    throw new AgentToolError('mode_material_conflict',
+      '文生视频模式不吃素材：去掉素材，或换首尾帧（fl2va）/ 全参考（ref2va）模式')
+  }
+  return out
+}
+
+/** 加速档可用性要吃的上下文：家族声明（manifest）× 本机候选（清单；扫描中 = loaded false）。 */
+export async function turboContext(svc: StudioService, family: string): Promise<{
+  fam: Record<string, unknown> | null
+  rows: TurboRow[]
+  loaded: boolean
+}> {
+  const manifest = svc.engine === null
+    ? null
+    : (await svc.engine.manifest()) as { families?: Record<string, unknown> } | null
+  const listing = svc.engine === null
+    ? null
+    : (await modelFamilies.listingCached(svc.engine, true)) as { models?: TurboRow[] } | null
+  const fams = (manifest?.families ?? {}) as Record<string, unknown>
+  const hit = fams[family] as Record<string, unknown> | undefined
+  return {
+    fam: family !== '' && manifest !== null ? hit ?? null : null,
+    rows: (listing?.models ?? []) as TurboRow[],
+    loaded: listing !== null,
+  }
+}
+
+/** `turbo` 便利位：加速档展开成引擎契约字段（角色权重 / 采样档 / 步数 / LoRA）再走原转发路径；
+ *  认不出的 id 与摆不出的档显式拒（code 进工具面，路由无对应码）。 */
+async function applyTurboArg(
+  svc: StudioService, args: Record<string, unknown>, kind: 'image' | 'video',
+): Promise<Record<string, unknown>> {
+  const id = String(args.turbo ?? '').trim()
+  if (id === '') return args
+  const def = turboById(id)
+  if (def === null) throw new AgentToolError('turbo_unknown', `turbo 认不出：${id}（清单见 studio_turbo）`)
+  if (def.videoOnly && kind !== 'video') {
+    throw new AgentToolError('turbo_kind_mismatch', `${def.label} 只吃得下出片（donor 投影住出片模型侧）`)
+  }
+  const family = String(args.family ?? '').trim()
+  const { fam, rows, loaded } = await turboContext(svc, family)
+  const option = turboOptionOf(def, fam, rows, loaded, family)
+  if (option.disabled) throw new AgentToolError('turbo_unavailable', `${def.label}：${option.reason}`)
+  const patch = expandTurbo(def, fam, rows, family)
+  const out: Record<string, unknown> = { ...args }
+  delete out.turbo
+  const existing = out.models !== null && typeof out.models === 'object' && !Array.isArray(out.models)
+    ? { ...(out.models as Record<string, unknown>) }
+    : {}
+  for (const [role, name] of Object.entries(patch.models)) {
+    if (name === '') delete existing[role]
+    else existing[role] = name
+  }
+  if (Object.keys(existing).length > 0) out.models = existing
+  if (patch.lora !== null) out.lora = patch.lora
+  for (const key of ['sampler', 'scheduler', 'steps', 'shift', 'step_cache', 'plato_key'] as const) {
+    if (patch[key] !== undefined) out[key] = patch[key]
+  }
+  return out
+}
+
+/** 出片素材面在不在场（t2va 系预设带素材显式拒；页面侧是清素材切模式）。 */
+function hasVideoMaterial(payload: Record<string, unknown>): boolean {
+  return String(payload.first_frame ?? '').trim() !== ''
+    || String(payload.last_frame ?? '').trim() !== ''
+    || (Array.isArray(payload.ref_images) && payload.ref_images.length > 0)
+    || (Array.isArray(payload.ref_videos) && payload.ref_videos.length > 0)
+    || (Array.isArray(payload.ref_audios) && payload.ref_audios.length > 0)
+}
+
+export const GEN_TOOLS: AgentTool[] = [
+  {
+    name: 'studio_gen_image',
+    description: '提交一发图像生成作业（detach 语义：立即回作业快照）：与 POST /engine/image/generate 同一条转发路径，入队即落一条历史；参数以引擎 manifest 为唯一权威（越表字段引擎显式拒）。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '正向提示词' },
+        negative: { type: 'string', description: '负向提示词' },
+        family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
+        quant: { type: 'string', description: 'DiT 码制（int8 / fp8 / nvfp4 / bf16；缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（点名衍生模型；发出前换算 models.dit；码制须与 quant 吻合）' },
+        lora: {
+          type: 'array',
+          description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]（strength 缺省 1.0；越界引擎显式拒）',
+        },
+        width: { type: 'integer', description: '宽（缺省 1024；需家族 latent 对齐）' },
+        height: { type: 'integer', description: '高（缺省 576；需家族 latent 对齐）' },
+        size: { type: 'string', description: 'WxH 便利位（CLI 同口径：发出前换算 width/height；显式 width/height 优先）' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        seed: { type: 'integer', description: '种子（缺省随机）' },
+        cfg: { type: 'number', description: 'CFG（家族窗口内；出图族窗口宽，越窗引擎显式拒）' },
+        sampler: { type: 'string', description: '采样核（manifest families[].sampling.kernels 词表；空 = 家族出厂）' },
+        scheduler: { type: 'string', description: '调度器（sampling.schedulers 词表；加速角色配对的档，错配引擎显式拒）' },
+        shift: { type: 'number', description: 'shift（空 = 家族出厂 shift）' },
+        attn: { type: 'string', description: '注意力档（家族 attn_modes 词表；空 = 家族首档）' },
+        step_cache: { type: 'string', description: '步间缓存档（家族 step_cache_modes 词表 off/tea；阈值落家族默认档）' },
+        refs: { type: 'array', items: { type: 'string' }, description: '参考图路径（多参考口径；需家族 references 能力位）' },
+        ref_method: { type: 'string', description: '参考注入法（空 = index_timestep_zero）' },
+        ref_resolution: { type: 'integer', description: '参考分辨率（空 = 1024）' },
+        models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等；`model` 便利位只写 dit）' },
+        turbo: { type: 'string', description: '加速档 id（vdn / pi / pika / tea，清单见 studio_turbo）：展开成角色权重 + 采样档再发；互斥格与 LoRA 先清' },
+        provider: { type: 'string', description: '显式选家（缺省 neolab）；外部 provider 只视频：图像位给了外部家显式拒' },
+      },
+      required: ['prompt'],
+    },
+    run: async (svc, args) => {
+      const provider = String(args.provider ?? '').trim()
+      if (provider !== '' && provider !== 'neolab') {
+        throw new AgentToolError(
+          'provider_image_unsupported',
+          `外部 provider 腿只视频（图像没搬）：图像生成走 neolab 引擎（provider: ${provider}）`,
+        )
+      }
+      return submitGen(svc, 'image/generate', withSizeFields(await applyTurboArg(svc, args, 'image')))
+    },
+  },
+  {
+    name: 'studio_gen_video',
+    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。模式位做校验（引擎按素材面推导模式，契约无 mode 字段）；素材位 = 首尾帧锚点与图 / 视频 / 音频参考。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '正向提示词' },
+        mode: {
+          type: 'string',
+          description: '视频模式：t2va 文生视频 / fl2va 首尾帧 / ref2va 全参考。引擎契约无 mode 位（引擎按素材面推导）；本位做校验：fl2va 要首/尾帧、ref2va 要至少一发参考、纯音频参考须伴随图/视频、t2va 不吃素材；发出前摘除。',
+        },
+        first_frame: { type: 'string', description: '首帧锚点（图路径；需家族 keyframe_anchors）' },
+        last_frame: { type: 'string', description: '尾帧锚点（图路径；同上）' },
+        ref_images: { type: 'array', items: { type: 'string' }, description: '参考图路径（≤9；需家族 references + ref_images）' },
+        ref_videos: { type: 'array', items: { type: 'string' }, description: '参考视频路径（≤3，第一个即源视频；需 references + ref_videos）' },
+        ref_audios: { type: 'array', items: { type: 'string' }, description: '参考音频路径（≤3；必须伴随图 / 视频）' },
+        keyframe_noise: { type: 'number', description: '锚点噪声档（缺省 0.999）' },
+        continue_from: { type: 'string', description: '续接源：上一段记录 id 或成片 mp4 路径（需家族 capabilities.continuation）；记录 id 用 studio_continuation_record 按成片名查' },
+        lora: {
+          type: 'array',
+          description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]（strength 缺省 1.0；越界引擎显式拒）',
+        },
+        negative: { type: 'string', description: '负向提示词' },
+        width: { type: 'integer', description: '宽（缺省 480）' },
+        height: { type: 'integer', description: '高（缺省 256）' },
+        size: { type: 'string', description: 'WxH 便利位（发出前换算 width/height；显式 width/height 优先）' },
+        frames: { type: 'integer', description: '帧数（17n+5 网格）' },
+        fps: { type: 'integer', description: '帧率（只写容器不改采样，1..240）' },
+        family: { type: 'string', description: '家族 id' },
+        quant: { type: 'string', description: 'DiT 码制（int8 / fp8 / nvfp4 / bf16；缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（点名衍生模型；发出前换算 models.dit；码制须与 quant 吻合）' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        cfg: { type: 'number', description: 'CFG（家族窗口内；H3 = 1.0）' },
+        audio: { type: 'boolean', description: '音轨（双流家族恒出音轨；缺省 true）' },
+        seed: { type: 'integer', description: '种子' },
+        sampler: { type: 'string', description: '采样核（manifest families[].sampling.kernels 词表；空 = 家族出厂）' },
+        scheduler: { type: 'string', description: '调度器（sampling.schedulers 词表；加速角色配对的档，错配引擎显式拒）' },
+        shift: { type: 'number', description: 'shift（空 = 家族 video_sampling.shift_video）' },
+        attn: { type: 'string', description: '注意力档（家族 attn_modes 词表；空 = 家族首档）' },
+        step_cache: { type: 'string', description: '步间缓存档（家族 step_cache_modes 词表 off/tea；阈值落家族默认档）' },
+        plato_key: { type: 'string', description: 'Plato Keys donor TE 投影 key 路径（需家族 capabilities.plato_keys；空 = 生产目标塔）' },
+        models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等；`model` 便利位只写 dit）' },
+        turbo: { type: 'string', description: '加速档 id（vdn / pi / pika / tea，清单见 studio_turbo）：展开成角色权重 + 采样档再发；互斥格与 LoRA 先清；vdn 仅文生视频（带素材显式拒）' },
+        provider: { type: 'string', description: '显式选家（缺省 neolab = 引擎代理腿）：tela / comfyui 走 /studio/providers/video/generate（只视频），不可用显式拒，永不自动路由' },
+      },
+      required: ['prompt'],
+    },
+    run: async (svc, args) => {
+      const expanded = await applyTurboArg(svc, args, 'video')
+      const def = turboById(String(args.turbo ?? '').trim())
+      if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
+        throw new AgentToolError('mode_material_conflict', `${def.label} 只吃文生视频：去掉素材，或不挂加速档`)
+      }
+      const provider = String(args.provider ?? '').trim()
+      if (provider !== '' && provider !== 'neolab') {
+        const sized = withSizeFields(expanded)
+        return submitExternalGen(svc, provider, {
+          prompt: sized.prompt,
+          width: sized.width, height: sized.height,
+          frames: sized.frames, steps: sized.steps, seed: sized.seed, cfg: sized.cfg,
+          mode: String(sized.mode ?? '').trim() || 't2va',
+          first_frame: String(sized.first_frame ?? '').trim(),
+          last_frame: String(sized.last_frame ?? '').trim(),
+          ref_images: Array.isArray(sized.ref_images) ? sized.ref_images : [],
+          ref_videos: Array.isArray(sized.ref_videos) ? sized.ref_videos : [],
+          ref_audios: Array.isArray(sized.ref_audios) ? sized.ref_audios : [],
+        })
+      }
+      return submitGen(svc, 'video/generate', withVideoModeFields(withSizeFields(expanded)))
+    },
+  },
+  {
+    name: 'studio_job_get',
+    description: '取单发作业快照（状态 / 逐段 / 产物名）：与 GET /engine/jobs/{id} 同构，读侧落库同序。',
+    inputSchema: { type: 'object', properties: { job_id: { type: 'string' } }, required: ['job_id'] },
+    run: async (svc, args) => {
+      const outcome = await forwardEngine(svc, 'GET', `jobs/${encodeURIComponent(String(args.job_id ?? ''))}`)
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      recordSnapshot((outcome.body ?? {}) as Parameters<typeof recordSnapshot>[0])
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_job_events',
+    description: '收作业事件流（与 SSE 路由同一个轮询环）：max_ms 缺省 0 = 只回当前快照一发；>0 = 轮到终态或到点；返回 events 数组（progress / final / timeout）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        job_id: { type: 'string' },
+        max_ms: { type: 'integer', description: '收集上限毫秒，缺省 0（一次性快照）' },
+      },
+      required: ['job_id'],
+    },
+    run: async (svc, args) => {
+      const jobId = String(args.job_id ?? '')
+      const first = await fetchJobSnapshot(svc, jobId)
+      if (first.kind !== 'snapshot') throw jobFirstError(first)
+      const events: Array<Record<string, unknown>> = []
+      const maxMs = strictInt(args.max_ms ?? 0) ?? 0
+      await pollJobEvents(svc, jobId, first.snap, (event, payload) => {
+        events.push({ event, payload })
+        return true
+      }, () => true, maxMs)
+      return { job_id: jobId, events, timed_out: !events.some((row) => row.event === 'final') }
+    },
+  },
+  {
+    name: 'studio_job_cancel',
+    description: '取消一发作业（步间生效）：与 POST /engine/jobs/{id}/cancel 同构。',
+    inputSchema: { type: 'object', properties: { job_id: { type: 'string' } }, required: ['job_id'] },
+    run: async (svc, args) => {
+      const outcome = await forwardEngine(svc, 'POST', `jobs/${encodeURIComponent(String(args.job_id ?? ''))}/cancel`)
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_session_unload',
+    description: '卸载引擎常驻会话（腾出权重占着的显存与宿主内存；host_ram_insufficient 时先卸再试）：与 POST /engine/session/unload 同一条腿。',
+    inputSchema: { type: 'object', properties: {} },
+    run: async (svc) => {
+      const outcome = await forwardEngine(svc, 'POST', 'session/unload')
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+]

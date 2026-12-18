@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import * as paths from '../paths.ts'
 import { logLine } from '../diag_log.ts'
-import { httpJson } from './http.ts'
+import { httpBinary, httpJson } from './http.ts'
 import { resolveModelPaths } from './model_paths.ts'
 import { embedMp4Provenance } from '../provenance.ts'
 import {
@@ -45,7 +45,7 @@ export function telaRolePaths(modelRoot: string, mode = 't2va'): Record<string, 
  *  ffmpeg/ffprobe 硬依赖 PATH 裸名（%LOCALAPPDATA%\ffmpeg 在场就注入）；
  *  cache/spill 落数据根（C: 紧，不写系统盘缓存）；H3_HOST_RAM_MB = 实测可用内存
  *  （规划器按真实头寸算流式/spill，不吃物理 RAM 虚账）。 */
-function telaChildEnv(): NodeJS.ProcessEnv {
+export function telaChildEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env }
   const ffmpegDir = path.join(process.env.LOCALAPPDATA ?? '', 'ffmpeg')
   if (fs.existsSync(path.join(ffmpegDir, 'ffmpeg.exe'))) {
@@ -146,6 +146,8 @@ export class TelaAdapter implements ProviderAdapter {
     /** 子进程拉起来的时刻：耗时的「开始」要有出处，不拿进队时间冒充 */
     spawnAt: number
   }>()
+  /** serve 作业请求位（job id → 请求 dict）：completed 取件后补嵌出处要读它。 */
+  private readonly serveRequests = new Map<string, Record<string, unknown>>()
 
   constructor(
     private readonly cfg: ProviderConfig,
@@ -168,18 +170,21 @@ export class TelaAdapter implements ProviderAdapter {
 
   private async probeServe(): Promise<ProviderDetail | null> {
     const base = `http://127.0.0.1:${this.cfg.telaServePort}`
-    try {
-      const { status, body } = await httpJson(`${base}/health`, { timeoutMs: 3000 })
-      if (status === 200 && body && body.ready === true) return null
-      if (status === 200) return { code: 'provider_unavailable', message: 'tela serve 未就绪（/health ready=false）', detail: `地址 = ${base}` }
-      return { code: 'provider_unavailable', message: `tela serve 健康探测 HTTP ${status}`, detail: `地址 = ${base}` }
-    } catch (exc) {
-      return {
-        code: 'provider_unavailable',
-        message: `tela serve 连不上：${base}`,
-        detail: String(exc),
-        remedy: '先起 tela serve（用户自管常驻进程；缺省端口段 18890+，设置「tela serve 端口」可改），或改形态为 cli',
+    // 就绪口径容错读：台架腿读 /readyz、旧口径读 /health —— 任一枚 200+ready 算就绪；
+    // 都读不到才显式不可用（不猜哪枚是真）。
+    for (const readyPath of ['/readyz', '/health']) {
+      try {
+        const { status, body } = await httpJson(`${base}${readyPath}`, { timeoutMs: 3000 })
+        if (status === 200 && body && body.ready === true) return null
+      } catch {
+        /* 换下一枚口径 */
       }
+    }
+    return {
+      code: 'provider_unavailable',
+      message: `tela serve 未就绪（/readyz 与 /health 都读不到 ready）`,
+      detail: `地址 = ${base}`,
+      remedy: '先起 tela serve（studio_tela_serve start 或用户自管常驻；缺省端口段 18890+），或改形态为 cli',
     }
   }
 
@@ -220,12 +225,35 @@ export class TelaAdapter implements ProviderAdapter {
         trace: JSON.stringify(resp ?? {}).slice(0, 500),
       }, PROVIDER_TELA)
     }
+    const request = { provider: PROVIDER_TELA, via: 'serve', ...params, _degraded: [...DEGRADED_ITEMS] }
+    this.serveRequests.set(String(resp?.id), request)
     return {
       id: String(resp?.id), kind: 'video', family: 'minimax_h3', status: 'queued',
       step: 0, steps: params.steps ?? 20, created: now,
       artifacts: [],
-      request: { provider: PROVIDER_TELA, via: 'serve', ...params, _degraded: [...DEGRADED_ITEMS] },
+      request,
     }
+  }
+
+  /** serve completed 取件：/v1/videos/{id}/content 二进制落产物根（台架 leg_tela_serve 同口径）；
+   *  取件失败显式落账（diag warn）+ 产物留空，不假装取到。 */
+  private async fetchServeArtifact(base: string, id: string): Promise<string | null> {
+    const target = path.join(this.outRoot, `${id.replace(/[^\w.-]/g, '_')}.mp4`)
+    fs.mkdirSync(this.outRoot, { recursive: true })
+    let fetched: { status: number; bytes: Buffer | null }
+    try {
+      fetched = await httpBinary(`${base}/v1/videos/${encodeURIComponent(id)}/content`, 300_000)
+    } catch (exc) {
+      logLine('warn', PROVIDER_TELA, `serve completed 取件失败：${String(exc)}（产物留空，显式落账）`)
+      return null
+    }
+    if (fetched.status !== 200 || fetched.bytes === null || fetched.bytes.length === 0) {
+      logLine('warn', PROVIDER_TELA, `serve completed 取件 HTTP ${fetched.status}（产物留空，显式落账）`)
+      return null
+    }
+    fs.writeFileSync(target, fetched.bytes)
+    await embedMp4Provenance(target, this.serveRequests.get(id) ?? { provider: PROVIDER_TELA, via: 'serve' })
+    return target
   }
 
   private submitCli(params: SubmitParams, jobs: Record<string, string>, now: number, mode: string): ProviderKind {
@@ -276,6 +304,8 @@ export class TelaAdapter implements ProviderAdapter {
       const pct = Number(body?.progress ?? 0)
       const total = 20
       const step = st === 'completed' ? total : Math.min(total, Math.floor((pct / 100) * total))
+      const fetched = st === 'completed' ? await this.fetchServeArtifact(base, id) : null
+      const artifacts = fetched === null ? [] : [fetched]
       return {
         id, kind: 'video', family: 'minimax_h3',
         status: st === 'completed' ? 'completed' : st === 'failed' ? 'failed' : 'running',
@@ -283,7 +313,7 @@ export class TelaAdapter implements ProviderAdapter {
         error: st === 'failed'
           ? providerTaggedText(PROVIDER_TELA, String(body?.error ?? 'tela serve 作业失败'))
           : '',
-        artifacts: [],
+        artifacts,
         created: 0, finished: st === 'failed' || st === 'completed' ? Date.now() / 1000 : null,
       }
     }

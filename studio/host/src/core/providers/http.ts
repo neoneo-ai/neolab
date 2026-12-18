@@ -15,3 +15,10 @@ export async function httpJson(url: string, init: { method?: string; body?: unkn
   }
   return { status: res.status, body }
 }
+
+/** 二进制取件（serve 产物腿）：原样回字节，不碰解析；非 2xx 回 null 由调用方显式落账。 */
+export async function httpBinary(url: string, timeoutMs = 30_000): Promise<{ status: number; bytes: Buffer | null }> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+  if (res.status !== 200) return { status: res.status, bytes: null }
+  return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()) }
+}

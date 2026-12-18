@@ -11,7 +11,8 @@ import { MODES as LLM_WINDOW_MODES_LIST } from './llm_window.ts'
 
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
   'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes', 'agent_shell',
-  'comfyui_base_url', 'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window'] as const
+  'comfyui_base_url', 'comfyui_exe', 'comfyui_workflow_path',
+  'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
 // LLM 显存窗口的档（llm_window.ts 的 MODES 同源）：off = 不协调；auto = 全卸载（缺省语义）；
 // elastic = 显式要弹性（不支持/不够时显式回落卸载，落码）；unload = 强制全卸载。
@@ -107,6 +108,9 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     // 外部 provider（P2 双家）：ComfyUI 用户实例地址 / tela 形态与路径 / tela serve 端口。
     // 全部热生效（provider 缝每请求读设置），不进重启族。
     comfyui_base_url: String(cfg.comfyui_base_url ?? '').trim(),
+    comfyui_exe: String(cfg.comfyui_exe ?? '').trim(),
+    // ComfyUI 模板与模型件名四格：页面保存要读回，current 原样透出（空 = 走台架基线缺省）。
+    comfyui_workflow_path: String(cfg.comfyui_workflow_path ?? '').trim(),
     tela_mode: String(cfg.tela_mode ?? '').trim() === 'serve' ? 'serve' : 'cli',
     tela_exe: String(cfg.tela_exe ?? '').trim(),
     tela_serve_port: String(cfg.tela_serve_port ?? '').trim(),
@@ -217,7 +221,19 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
       clean[key] = text
     } else if (key === 'listen_host') {
       clean[key] = String(value).trim()
-    } else if (key === 'comfyui_base_url' || key === 'tela_exe') {
+    } else if (key === 'comfyui_workflow_path') {
+      // 模板 = 用户界面导出的 API 格式 JSON：非空就要绝对路径 + 真存在（填错比不填更坑）。
+      const text = String(value).trim()
+      if (text) {
+        if (!path.isAbsolute(text)) {
+          throw new SettingError('settings_path_not_absolute', `目录必须是绝对路径：${text}`)
+        }
+        if (!(fs.existsSync(text) && fs.statSync(text).isFile())) {
+          throw new SettingError('settings_comfyui_workflow_missing', `workflow 模板不是存在的文件：${text}`)
+        }
+      }
+      clean[key] = text // 空串 = 清掉覆盖，回内置台架基线模板
+    } else if (key === 'comfyui_base_url' || key === 'tela_exe' || key === 'comfyui_exe') {
       // URL / 可执行文件路径：留空 = 清掉覆盖回缺省；非空只收 trim 后字符串（存在性由探测口报，
       // 不在设置层硬拒 —— 装没装是运行时事实，设置层只管「这一格填的是什么」）。
       const text = String(value).trim()

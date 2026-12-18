@@ -1991,14 +1991,7 @@ export const EN: Record<string, string> = {
   "ComfyUI 工作流模板": "ComfyUI workflow template",
   "ComfyUI 界面导出 API 格式 JSON（Workflow → Export（API））；Studio 按节点类型填格提交（latent / KSampler / 提示词文本格 / 保存格），多命中或缺命中点名拒；留空 = 缺省图（台架同源 H3 t2v 出厂链）":
     "Export API-format JSON from the ComfyUI UI (Workflow → Export (API)); Studio fills the cells by node type (latent / KSampler / prompt text / save node) and submits; ambiguous or missing hits fail explicitly; empty = built-in default graph (bench-same H3 t2v chain)",
-  "ComfyUI unet 名": "ComfyUI UNet name",
-  "实例 extra_model_paths 平面下的相对名；留空 = 台架基线缺省": "Relative name on the instance's extra_model_paths plane; empty = bench baseline default",
-  "ComfyUI 文本编码器名": "ComfyUI text encoder name",
-  "ComfyUI 视频 VAE 名": "ComfyUI video VAE name",
-  "ComfyUI 音频 VAE 名": "ComfyUI audio VAE name",
-  "同上；CLIPLoader 的 clip_name": "Same; CLIPLoader clip_name",
-  "同上；VAELoader 的 vae_name": "Same; VAELoader vae_name",
-  "同上；音频 VAELoader 的 vae_name": "Same; audio VAELoader vae_name",
+
   "用户自管实例（缺省 8188）；Studio 永不 bind 该端口，只作客户端连接":
     "User-managed instance (default 8188); Studio never binds that port, it only connects as a client",
   "tela 形态": "tela mode",
@@ -2014,6 +2007,10 @@ export const EN: Record<string, string> = {
     "Licensing red lines: third parties = standalone processes / HTTP services; neolab has zero imports, zero source copying, zero bundled distribution; tela BUSL-1.1 (personal / non-commercial allowed, moves to Apache in 2030), ComfyUI GPL-3.0 (an HTTP client connection does not constitute a derivative). See docs/third-party-providers.md for details.",
   "外部作业在途": "external job in flight",
   "探测失败": "Probe failed",
+  "重新探测": "Re-probe",
+  "ComfyUI 启动入口": "ComfyUI launch entry",
+  "留空 = 未设（agent start 显式拒）": "empty = unset (agent start refuses explicitly)",
+  "用户实例启动入口绝对路径（python.exe / launcher）；设了之后 agent 才能 studio_comfyui 起 / 停": "absolute path to the user instance launch entry (python.exe / launcher); only once set can the agent start / stop via studio_comfyui",
   "{0} 当前不可用：{1}": "{0} is currently unavailable: {1}",
   "「{0}」当前不可用：{1}": "「{0}」 is currently unavailable: {1}",
   "看设置「外部提供方」一栏的探测明细": "see the probe details under External providers in settings",
