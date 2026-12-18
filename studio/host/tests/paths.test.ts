@@ -144,8 +144,8 @@ describe('paths（参照实现 paths.py 的判据镜像）', () => {
     paths.resetPathCache()
     paths.ensureDirs()
     for (const sub of ['configs', 'logs', 'run', 'input', 'output', 'gallery',
-      'prompts', 'skills', path.join('recipes', 'custom'), path.join('recipes', 'presets'),
-      'canvas', 'cloud', 'cache', path.join('pose', 'scenes')]) {
+      'prompts', 'skills', 'plugins', path.join('recipes', 'custom'), path.join('recipes', 'presets'),
+      'canvas', 'cloud', 'cache']) {
       expect(fs.statSync(path.join(tmp, sub)).isDirectory()).toBe(true)
     }
   })
@@ -161,14 +161,19 @@ describe('paths（参照实现 paths.py 的判据镜像）', () => {
     expect(paths.dataDir()).toBe(path.resolve(b))
   })
 
-  it('poseDistDir：两级落点都没有给 null', () => {
+  it('pluginsDir / extDir：两级落点数据根先命中；没 manifest 给 null', () => {
     process.env.NEO_STUDIO_DATA = tmp
-    process.env.NEO_STUDIO_PACKAGED_POSE = path.join(tmp, 'no-pose')
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
     paths.resetPathCache()
-    expect(paths.poseDistDir()).toBeNull()
-    // 数据根那级放上 index.html 就认
-    fs.mkdirSync(path.join(tmp, 'pose', 'dist'), { recursive: true })
-    fs.writeFileSync(path.join(tmp, 'pose', 'dist', 'index.html'), '<html>', 'utf8')
-    expect(paths.poseDistDir()).toBe(path.join(tmp, 'pose', 'dist'))
+    expect(paths.pluginsDir()).toBe(path.join(tmp, 'plugins'))
+    expect(paths.extDir('pose')).toBeNull()
+    // 数据根那级放上 manifest.json 就认；随包副本同 id 让位（两级先命中者胜）
+    const ext = path.join(tmp, 'plugins', 'pose')
+    fs.mkdirSync(ext, { recursive: true })
+    fs.writeFileSync(path.join(ext, 'manifest.json'), '{"id":"pose"}', 'utf8')
+    const packaged = path.join(tmp, 'install', 'plugins', 'pose')
+    fs.mkdirSync(packaged, { recursive: true })
+    fs.writeFileSync(path.join(packaged, 'manifest.json'), '{"id":"pose"}', 'utf8')
+    expect(paths.extDir('pose')).toBe(ext)
   })
 })

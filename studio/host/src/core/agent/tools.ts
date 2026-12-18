@@ -85,7 +85,7 @@ async function capsOf(svc: StudioService): Promise<Record<string, unknown>> {
 
 
 
-export const AGENT_TOOLS: AgentTool[] = [
+export const BUILTIN_TOOLS: AgentTool[] = [
   // 域定义块一家一文件（tooldefs/）：生成 / 素材 / provider / 终端四域挂在这里，新增域照此加挂。
   ...GEN_TOOLS,
   ...MEDIA_TOOLS,
@@ -518,3 +518,23 @@ export const AGENT_TOOLS: AgentTool[] = [
     auditDetail: (result, args) => ({ id: args.id, existed_before: result.existed_before }),
   },
 ]
+
+/* ---------------- 扩展工具登记（加载器填充；撞名拒在加载器那侧，收进来的都是净名） ---------------- */
+
+let extTools: AgentTool[] = []
+
+/** 加载器每轮 reload 收账后整份写入（空数组 = 没有扩展工具）。 */
+export function setExtAgentTools(tools: AgentTool[]): void {
+  extTools = tools
+}
+
+/** 当前扩展工具表（只读侧；测试与 /studio/ext/list 记账读它）。 */
+export function extAgentTools(): AgentTool[] {
+  return extTools
+}
+
+/** agent 工具全表面 = 内置 + 扩展：mcp.ts / loop.ts 只认这一份注册表。
+ *  扩展工具走同一调用路径 —— 审计与 agent_writes 闸口径自动继承（工具内自调 requireWrites）。 */
+export function listAgentTools(): AgentTool[] {
+  return extTools.length > 0 ? [...BUILTIN_TOOLS, ...extTools] : BUILTIN_TOOLS
+}

@@ -108,31 +108,38 @@ Write-Host ("  运行时：runtime/node.exe（" + $nodeVer + "，node:sqlite 能
 New-Item -ItemType Directory -Force -Path (Join-Path $portable "web") | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "web/dist") -Destination (Join-Path $portable "web") -Recurse -Force
 
-# pose/dist：3D 姿势包（只读资产，paths.packaged_pose_dir 认 exe 同级这一份）。
+# plugins/pose：3D 姿势扩展（neolab-pose-ext 仓库：manifest + host + web + dist；
+# 加载器认 exe 同级 plugins/ 这一份，数据根 plugins/ 那份装了的扩展优先）。
 # 数据根那份（tools\sync_pose_dist.ps1 灌的全量产物）不进包 —— 里面 Mixamo / SMPL 派生素体的
 # 授权条款不在我们手里；随包这份是授权干净的最小副本（Apache-2.0 SPA + 两具 CC0 素体）。
-if (Test-Path -LiteralPath (Join-Path $root "pose/dist/index.html")) {
+# 扩展仓库落点：NEO_POSE_EXT 钉绝对路径，缺省 = neolab 仓库的同级 neolab-pose-ext。
+$poseExt = if ($env:NEO_POSE_EXT) { $env:NEO_POSE_EXT } else { Join-Path (Split-Path -Parent (Split-Path -Parent $root)) "neolab-pose-ext" }
+if (Test-Path -LiteralPath (Join-Path $poseExt "dist/index.html")) {
     # 自洽闸：MANIFEST 的 sha256 逐文件对得上才让打包过。半新半旧的副本（入口页换了、
     # assets 没换）装出去就是白屏，这一关不许放过去。刷新用 tools\build_pose_package.ps1。
-    $pkgManifest = Join-Path $root "pose/dist/MANIFEST.json"
+    $pkgManifest = Join-Path $poseExt "dist/MANIFEST.json"
     if (-not (Test-Path -LiteralPath $pkgManifest)) {
-        throw "随包副本缺 MANIFEST.json —— 跑 tools\build_pose_package.ps1 重新生成"
+        throw "扩展 dist 缺 MANIFEST.json —— 跑 tools\build_pose_package.ps1 重新生成"
     }
     $pkgBad = @()
     foreach ($pkgFile in (Get-Content -LiteralPath $pkgManifest -Raw | ConvertFrom-Json).files) {
-        $pkgPath = Join-Path $root ("pose/dist/" + ($pkgFile.path -replace '/', '\'))
+        $pkgPath = Join-Path $poseExt ("dist/" + ($pkgFile.path -replace '/', '\'))
         if (-not (Test-Path -LiteralPath $pkgPath)) { $pkgBad += "$($pkgFile.path) 缺"; continue }
         $pkgHash = (Get-FileHash -LiteralPath $pkgPath -Algorithm SHA256).Hash.ToLower()
         if ($pkgHash -ne $pkgFile.sha256) { $pkgBad += "$($pkgFile.path) 内容不一致" }
     }
     if ($pkgBad.Count) {
-        throw ("随包副本与 MANIFEST 不符：`n  " + ($pkgBad -join "`n  ") + "`n刷新：tools\build_pose_package.ps1 -Source <3d-pose-art 仓库根>")
+        throw ("扩展 dist 与 MANIFEST 不符：`n  " + ($pkgBad -join "`n  ") + "`n刷新：tools\build_pose_package.ps1 -Source <3d-pose-art 仓库根>")
     }
-    New-Item -ItemType Directory -Force -Path (Join-Path $portable "pose") | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root "pose/dist") -Destination (Join-Path $portable "pose/dist") -Recurse -Force
-    Write-Host "  姿势包：pose/dist 已随包" -ForegroundColor Green
+    $extDst = Join-Path $portable "plugins\pose"
+    New-Item -ItemType Directory -Force -Path $extDst | Out-Null
+    foreach ($item in @("manifest.json", "host", "web", "dist", "README.md")) {
+        $src = Join-Path $poseExt $item
+        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $extDst -Recurse -Force }
+    }
+    Write-Host "  姿势扩展：plugins/pose 已随包" -ForegroundColor Green
 } else {
-    Write-Host "  姿势包缺件（pose/dist/index.html 不在）：装出去的「3D 姿势」页会出安装指引" -ForegroundColor Yellow
+    Write-Host "  姿势扩展缺件（neolab-pose-ext/dist/index.html 不在）：装出去的「3D 姿势」页不出（装扩展进数据根或补包）" -ForegroundColor Yellow
 }
 
 # skills/：预设技能池（只读资产，paths.packaged_skills_dir 认 exe 同级这一份）。

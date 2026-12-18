@@ -1,9 +1,10 @@
-# 把 3d-pose-art 的 vite 产物同步进数据根，装成「3D 姿势」页的姿势包（M13）。
+# 把 3d-pose-art 的 vite 产物同步进数据根，装成「3D 姿势」扩展（neolab-pose-ext）的 dist。
 #
-# 两级落点（app/neostudio/paths.py 的 pose_dist_dirs）：
-#   <数据根>/pose/dist   ← 本脚本的落点：本机全量产物（含 Mixamo / SMPL 派生素体，授权条款不在我们手里）
-#   <安装目录>/pose/dist ← 随包副本（仓库根 pose/dist，授权干净的最小包，打包带走，本脚本不碰）
+# 两级落点（与扩展机制同一规则，host/src/core/paths.ts 的 pluginsDirs）：
+#   <数据根>/plugins/pose/dist   ← 本脚本的落点：本机全量产物（含 Mixamo / SMPL 派生素体，授权条款不在我们手里）
+#   <安装目录>/plugins/pose/dist ← 随包副本（neolab-pose-ext 仓库生成，授权干净的最小包，打包带走，本脚本不碰）
 # 数据根那份优先：同步完刷新页面就生效，不必重启，也不必重新打包。
+# 前提：扩展本体（manifest + host + web）已装进 <数据根>/plugins/pose —— 本脚本只灌 dist。
 #
 # 从仓库根运行：
 #   pwsh tools\sync_pose_dist.ps1 -Source <3d-pose-art 仓库路径>
@@ -41,9 +42,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $dist "index.html"))) {
     exit 1
 }
 
-# pose/ 下的 scenes 是本机姿势存档，本脚本只镜像 dist/，不碰它们
+# 姿势存档（data/pose/scenes）与姿势库（data/pose/lib）归扩展的数据目录，本脚本只镜像 dist/，不碰它们
 if (-not (Test-Path -LiteralPath $DataRoot)) { New-Item -ItemType Directory -Force -Path $DataRoot | Out-Null }
-$poseDir = Join-Path (Resolve-Path -LiteralPath $DataRoot).Path "pose"
+$poseDir = Join-Path (Resolve-Path -LiteralPath $DataRoot).Path "plugins\pose"
 $dest = Join-Path $poseDir "dist"
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 

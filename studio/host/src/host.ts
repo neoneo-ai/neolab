@@ -161,6 +161,9 @@ async function main(): Promise<void> {
     }
   })
 
+  // 扩展初始扫描落定后再 listen：listen 之前挂上的扩展走真路由（与内置路由同等待遇），
+  // listen 之后热新增的走兜底分发位 —— 两条路加载器都认，这里把初始态钉成前者。
+  await app.studio.ext?.ready
   await app.studio.http.listen(host, port)
 
   // 握手与就绪行在 bind 之后出：壳接上就能直接打接口。

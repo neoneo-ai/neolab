@@ -1,0 +1,19 @@
+{
+  "id": "ext-demo",
+  "name": "Extension Demo",
+  "version": "0.1.0",
+  "api": "1",
+  "host": "host/index.js",
+  "tools": "host/tools.js",
+  "page": {
+    "module": "web/page.js",
+    "title": "Demo Page",
+    "icon": "cube",
+    "section": "create",
+    "css": ["web/page.css"],
+    "deep": ""
+  },
+  "static": [
+    { "prefix": "/ext-demo-static", "root": "assets" }
+  ]
+}

@@ -20,7 +20,7 @@
  *   4) 拆成「纯逻辑（这里）+ DOM 控件（lib/home-editor.ts）」两份：形状门与落位算法要能在 Node 里
  *      跑判据，不引 jsdom。
  */
-import { SECTIONS, appById, homeCards, pageId } from "./registry";
+import { SECTIONS, appById, homeCards, isExtPage, pageId } from "./registry";
 import type { PageSection, StudioCard } from "./registry";
 import { EDIT_MODES } from "./edit-modes";
 import type { HomeHero, HomeLayout } from "../engine";
@@ -54,10 +54,16 @@ export type HomeSection = { id: PageSection; label: string };
  *  这一层只转发 —— 卡表在注册表里派生一次，版式与判据都读同一份。 */
 export { EDIT_MODE_CARDS, EDIT_MODE_HIDDEN } from "./registry";
 
-/** 内置卡表：直连本页的卡与编辑板块那一叠模式卡都由注册表派生（板块、图标、两行字与
- *  defaultHidden 都跟着描述符走）。自建卡不在这一份里——它是版式里的那一份（layout.custom）。
- *  这一份同时是判据逐字比对的**快照**（派生结果变了，判据就说）。 */
+/** 内置卡表（静态快照，判据逐字比对用）：直连本页的卡与编辑板块那一叠模式卡都由注册表派生
+ *  （板块、图标、两行字与 defaultHidden 都跟着描述符走）。自建卡不在这一份里——它是版式里
+ *  的那一份（layout.custom）。扩展页的卡也**不进这份快照**：渲染时由 builtinCards() 合成
+ *  「静态 + 覆盖层」（lib/registry.ts 的 EXT_CARDS），快照只认静态那一份。 */
 export const HOME_CARDS: HomeCard[] = Object.values(homeCards());
+
+/** 活卡表：静态派生 + 扩展覆盖层的合成结果，渲染路径每次调用现读（扩展登记晚于模块求值）。 */
+function builtinCards(): HomeCard[] {
+  return Object.values(homeCards());
+}
 
 /** 标题区默认文案：版式没给的行落这里，坏文件也一样（首页不空屏）。 */
 export const HERO_DEFAULT = {
@@ -361,10 +367,15 @@ export function cardLanding(card: HomeCard): CardLanding {
     if (!page) return { kind: "missing", reason: "gone" };
     return { kind: "page", hash: `/${page}?preset=${encodeURIComponent(card.id)}` };
   }
-  const app = appById(String(card.value || ""));
-  if (!app) return { kind: "missing", reason: "gone" };
-  if (!app.ready) return { kind: "missing", reason: "unready" };
-  return { kind: "page", hash: `/${pageId(app.id)}` };
+  const value = String(card.value || "");
+  const app = appById(value);
+  if (app) {
+    if (!app.ready) return { kind: "missing", reason: "unready" };
+    return { kind: "page", hash: `/${pageId(app.id)}` };
+  }
+  // 扩展页：覆盖层认的那一份（registerExtPage 登记过 = 宿主账上挂着，ready 天然成立）
+  if (isExtPage(value)) return { kind: "page", hash: `/${value}` };
+  return { kind: "missing", reason: "gone" };
 }
 
 /** 参数预设那一份的形状门（前端这一道；数值范围门在后端 `_preset()`，超界那边显式报错）。
@@ -462,7 +473,7 @@ export function sectionCards(
 ): HomeCard[] {
   const custom = (Array.isArray(layout.custom) ? layout.custom : []) as HomeCard[];
   const pool = [
-    ...HOME_CARDS.filter((c) => c.section === sectionId),
+    ...builtinCards().filter((c) => c.section === sectionId),
     ...custom.filter((c) => (c.section || "create") === sectionId),
   ];
   const byId = new Map(pool.map((c) => [c.id, c]));
@@ -502,7 +513,7 @@ export function presetCards(
   sectionId: string,
   layout: Partial<Pick<LayoutState, "order" | "custom" | "hidden">>,
 ): HomeCard[] {
-  return HOME_CARDS.filter((c) => c.section === sectionId && !homePlaced(c, layout));
+  return builtinCards().filter((c) => c.section === sectionId && !homePlaced(c, layout));
 }
 
 /** 标题区的文案：版式给几行换几行，没给的行落默认文案。 */
@@ -520,7 +531,7 @@ export function normalizeLayout(raw: unknown): LayoutState {
     .slice(0, MAX_CUSTOM);
   // hidden 只装注册表派生的那叠内置卡：界面上没有「藏一张自建卡」的入口，
   // 旧版式里藏着的自建卡在首页照出，位置由 order 保住——不能让一次保存把用户已有的卡静默清掉
-  const builtin = new Set(HOME_CARDS.map((c) => c.id));
+  const builtin = new Set(builtinCards().map((c) => c.id));
   const sections = uniq(data.sections).filter((id) => HOME_SECTIONS.some((s) => s.id === id))
     .slice(0, MAX_SECTIONS);
   const orderRaw = (data.order && typeof data.order === "object" ? data.order : {}) as Record<string, string[]>;

@@ -124,7 +124,7 @@ await ok("旧版式里的卡照读照跳：page/recipe/skill/edit 留，歪 targ
   assert.equal(lay.custom.find((c) => c.id === "c_url").url, "", "js: 不落进文件");
   // 旧卡落在它自己的格子上，不因为「界面上不再产出这一类」被排到末尾
   // （M10 起 create 板块的内置卡多一张画布，M13 多一张 3D 姿势，M15 多两张反推：注册表派生排在 video 之后）
-  assert.deepEqual(lay.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "pose", "c_page", "c_recipe", "c_skill", "c_edit", "c_url"]);
+  assert.deepEqual(lay.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "c_page", "c_recipe", "c_skill", "c_edit", "c_url"]);
 });
 
 await ok("hidden 只装内置卡：藏一张自建卡的入口不存在，藏着的照出", () => {
@@ -135,7 +135,7 @@ await ok("hidden 只装内置卡：藏一张自建卡的入口不存在，藏着
   });
   assert.deepEqual(lay.hidden, ["image"], "自建卡与认不出的 id 不进 hidden");
   assert.deepEqual(ids(lay.custom), ["custom_1"]);
-  assert.deepEqual(lay.order.create, ["image", "custom_1", "video", "canvas", "reverse", "reverse-video", "pose"]);
+  assert.deepEqual(lay.order.create, ["image", "custom_1", "video", "canvas", "reverse", "reverse-video"]);
   assert.ok(visibleCards("create", lay).some((c) => c.id === "custom_1"), "自建卡照上首页");
 });
 
@@ -144,10 +144,10 @@ await ok("规模上限：自建卡截到顶，重复与认不出的格子清干�
   assert.equal(normalizeLayout({ custom: many }).custom.length, MAX_CUSTOM);
   // order 里重复排同一张卡只算一格（同一张卡排两次 = 首页上两张一样的卡）
   const dup = normalizeLayout({ order: { create: ["image", "image", "video", "video", "image"] } });
-  assert.deepEqual(dup.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "pose"]);
+  assert.deepEqual(dup.order.create, ["image", "video", "canvas", "reverse", "reverse-video"]);
   // 认不出的格子丢掉，板块键补齐
   const ghost = normalizeLayout({ order: { create: ["image", "ghost", "video"], nope: ["image"] } });
-  assert.deepEqual(ghost.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "pose"]);
+  assert.deepEqual(ghost.order.create, ["image", "video", "canvas", "reverse", "reverse-video"]);
   assert.ok(!("nope" in ghost.order), "认不出的板块不建键");
   assert.equal(Object.keys(ghost.order).length, SECTIONS.length);
 });
@@ -265,7 +265,7 @@ await ok("defaultHidden：没排过不上首页也不占格，排过才上", () 
   assert.ok(!ids(sectionCards("create", lay)).includes("custom_lab"), "没排过不占格——补末尾不能把它推上首页");
   assert.ok(!presetCards("create", lay).some((c) => c.id === "custom_lab"), "预设只铺内置卡，自建卡走表单");
   addPresetCard(lay, lab);
-  assert.deepEqual(lay.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "pose", "custom_lab"], "排一次就是排过，落进板块末尾");
+  assert.deepEqual(lay.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "custom_lab"], "排一次就是排过，落进板块末尾");
   assert.equal(homePlaced(lab, lay), true);
   assert.equal(ids(visibleCards("create", lay)).at(-1), "custom_lab");
 });
@@ -281,23 +281,23 @@ await ok("移出首页的内置卡：不在网格上留位置，在添加卡片�
   assert.deepEqual(presetCards("create", lay).map((c) => c.id), ["image"]);
   addPresetCard(lay, image);
   assert.deepEqual(lay.hidden, []);
-  assert.deepEqual(ids(visibleCards("create", lay)), ["image", "video", "canvas", "reverse", "reverse-video", "pose"], "加回来落回原来那一格");
+  assert.deepEqual(ids(visibleCards("create", lay)), ["image", "video", "canvas", "reverse", "reverse-video"], "加回来落回原来那一格");
 });
 
 /* ---------- 落位算法 ---------- */
 await ok("同板块换序：可见卡重排，移出首页的卡留在原槽位", () => {
   const lay = blankLayout();
   commitCustomCard(lay, card());
-  assert.deepEqual(lay.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "pose", "custom_1"]);
+  assert.deepEqual(lay.order.create, ["image", "video", "canvas", "reverse", "reverse-video", "custom_1"]);
   removeFromHome(lay, HOME_CARDS.find((c) => c.id === "image"));
-  assert.deepEqual(ids(visibleCards("create", lay)), ["video", "canvas", "reverse", "reverse-video", "pose", "custom_1"]);
+  assert.deepEqual(ids(visibleCards("create", lay)), ["video", "canvas", "reverse", "reverse-video", "custom_1"]);
   moveCard(lay, "create", 1, 0);
-  assert.deepEqual(lay.order.create, ["image", "canvas", "video", "reverse", "reverse-video", "pose", "custom_1"], "hidden 的格子不动，可见卡按拖的结果排");
-  assert.deepEqual(ids(visibleCards("create", lay)), ["canvas", "video", "reverse", "reverse-video", "pose", "custom_1"]);
+  assert.deepEqual(lay.order.create, ["image", "canvas", "video", "reverse", "reverse-video", "custom_1"], "hidden 的格子不动，可见卡按拖的结果排");
+  assert.deepEqual(ids(visibleCards("create", lay)), ["canvas", "video", "reverse", "reverse-video", "custom_1"]);
   // 越界下标不改版式（拖出网格外松手就是这一发）
   moveCard(lay, "create", 0, 9);
   moveCard(lay, "create", -1, 0);
-  assert.deepEqual(ids(visibleCards("create", lay)), ["canvas", "video", "reverse", "reverse-video", "pose", "custom_1"]);
+  assert.deepEqual(ids(visibleCards("create", lay)), ["canvas", "video", "reverse", "reverse-video", "custom_1"]);
 });
 
 await ok("跨板块搬卡：只有自建卡走得通，两边 order 都改", () => {
@@ -406,7 +406,7 @@ await ok("版式读写：读崩给 null，交回的形状再过一次门", async
   const got = await loadHomeLayout(api);
   assert.equal(got.cols, 3);
   assert.deepEqual(heroText(got), { ...HERO_DEFAULT, accent: "试" }, "版式给几行换几行，没给的行落默认文案");
-  assert.deepEqual(ids(visibleCards("create", got)), ["image", "canvas", "reverse", "reverse-video", "pose", "custom_1"], "移出首页的卡不在网格上");
+  assert.deepEqual(ids(visibleCards("create", got)), ["image", "canvas", "reverse", "reverse-video", "custom_1"], "移出首页的卡不在网格上");
 
   const draft = blankLayout();
   commitCustomCard(draft, card());
@@ -700,7 +700,7 @@ await ok("编辑卡：改内容不换 id，格子保住；板块换了两边 ord
   assert.equal(lay.custom[0].title, "改了名");
   assert.deepEqual(lay.custom[0].preset, { page: "image", seed: { family: "flux2-32b-krea-k2" } });
   assert.deepEqual(lay.order.create,
-    ["image", "video", "canvas", "reverse", "reverse-video", "pose", "c1"],
+    ["image", "video", "canvas", "reverse", "reverse-video", "c1"],
     "id 不动 = 原来那一格保住");
   updateCustomCard(lay, { ...lay.custom[0], section: "edit" });
   assert.ok(!lay.order.create.includes("c1"), "搬走的板块要摘干净");

@@ -1,0 +1,5 @@
+{
+  "name": "ext-demo",
+  "type": "module",
+  "private": true
+}

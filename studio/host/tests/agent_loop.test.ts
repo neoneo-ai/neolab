@@ -20,7 +20,7 @@ import * as paths from '../src/core/paths.ts'
 import * as sessions from '../src/core/agent/sessions.ts'
 import * as agentRuns from '../src/core/agent/runs.ts'
 import { __setLoopDeps, activeRunBusy, type LoopDeps } from '../src/core/agent/loop.ts'
-import { AGENT_TOOLS } from '../src/core/agent/tools.ts'
+import { listAgentTools } from '../src/core/agent/tools.ts'
 import { LlmError } from '../src/core/llm.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
@@ -667,7 +667,7 @@ describe('程序内 agent 循环', () => {
       .filter((step) => step.kind === 'tool_result')
       .map((step) => step.text)
     const payload = JSON.parse(String(feed[0] ?? '{}').replace(/^tool result \[[^\]]+\]: /, '')) as Record<string, unknown>
-    const tool = AGENT_TOOLS.find((candidate) => candidate.name === 'studio_settings_get')
+    const tool = listAgentTools().find((candidate) => candidate.name === 'studio_settings_get')
     expect(tool).toBeTruthy()
     const direct = await tool!.run(host!.studio, {})
     expect(payload).toEqual(direct)

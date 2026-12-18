@@ -1,15 +1,13 @@
 /**
- * pose-handoff.ts — 姿势页 → 编辑页的那一条交接（源 `pose.js` 的 `handoffControl` + `openEdit`）。
+ * pose-handoff.ts — 姿势页 → 编辑页的那一条交接：槽 "pose" 上的薄壳。
  *
- * 参考端是宿主注入一枚 `openEdit(payload)`；本仓库没有跨页注入通道（页由路由按 id 点名，
- * 页与页不互相引用），照画布那条交接的口径做：页 A 写一份交接，页 B 开机取一次。
- * 三条口径与 lib/canvas-handoff.ts 逐字一致：
- * 1. **取一次就没了** —— 刷新编辑页不会把同一张控制图第二次塞进方块；
- * 2. **TTL 封顶** —— 用户在姿势页导完图去干别的，半小时后回编辑页不该冒出半年前那张；
- * 3. **只交坐标不交字节** —— 交的是素材库坐标（`gallery/Pose/<文件>`），编辑页自己 take 进输入根。
+ * 总线本体在 lib/handoff-bus.ts（命名槽 + TTL + 取一次就没，三条款逐字沿用旧版）。
+ * 扩展页经 `__NEO_EXT__.handoff.set("pose", …)` 写同形载荷 —— 槽名即命名空间，
+ * 扩展不 import studio 内部；edit.ts 的消费（takePoseHandoff / poseTargetMp）不动。
  */
+import { handoffClear, handoffPeek, handoffSet, handoffTake } from "./handoff-bus";
 
-/** 交接的有效期：与画布那条同一数值（导完图就切页是这条链的正常走法）。 */
+/** 交接的有效期：与总线缺省同一数值（导完图就切页是这条链的正常走法）。 */
 export const POSE_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
 export interface PoseHandoff {
@@ -24,28 +22,21 @@ export interface PoseHandoff {
   prompt: string;
 }
 
-let handoff: { payload: PoseHandoff; at: number } | null = null;
-
 export function setPoseHandoff(payload: PoseHandoff): PoseHandoff {
-  handoff = { payload, at: Date.now() };
-  return payload;
+  return handoffSet("pose", payload) as PoseHandoff;
 }
 
 /** 取走交接（取一次就没了）：过期给空，调用处按「没有交接」走正常开机。 */
 export function takePoseHandoff(now = Date.now()): PoseHandoff | null {
-  const got = handoff;
-  handoff = null;
-  if (!got) return null;
-  if (now - got.at > POSE_HANDOFF_TTL_MS) return null;
-  return got.payload;
+  return handoffTake("pose", now) as PoseHandoff | null;
 }
 
 export function peekPoseHandoff(): PoseHandoff | null {
-  return handoff ? handoff.payload : null;
+  return handoffPeek("pose") as PoseHandoff | null;
 }
 
 export function clearPoseHandoff(): void {
-  handoff = null;
+  handoffClear("pose");
 }
 
 /** 控制图坐标 → 素材库 id：后端导出回报的是 `gallery/Pose/<文件>`，旧回报只有文件名时补成同一形状。 */

@@ -12,7 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { AGENT_TOOLS, AgentToolError, auditToolCall } from '../core/agent/tools.ts'
+import { AgentToolError, auditToolCall, listAgentTools } from '../core/agent/tools.ts'
 import { APP_NAME, APP_VERSION } from '../core/version.ts'
 import { studioOf } from '../kernel/seam.ts'
 import type { StudioService } from '../kernel/studio.ts'
@@ -30,11 +30,11 @@ function buildServer(svc: StudioService): Server {
     { capabilities: { tools: {} } },
   )
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: AGENT_TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+    tools: listAgentTools().map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
   }))
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const { name, arguments: args } = req.params
-    const tool = AGENT_TOOLS.find((candidate) => candidate.name === name)
+    const tool = listAgentTools().find((candidate) => candidate.name === name)
     if (!tool) {
       return {
         content: [{ type: 'text', text: JSON.stringify({ code: 'tool_not_found', error: `没有这个工具：${name}` }) }],

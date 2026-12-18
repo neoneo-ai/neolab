@@ -7,6 +7,7 @@ import {
 } from '../core/settings.ts'
 import type { EngineProvider } from '../core/engine_provider.ts'
 import type { EngineHandle, EngineLink } from '../core/engine_link.ts'
+import type { ExtLoader } from '../core/ext.ts'
 import * as handoff from '../core/handoff.ts'
 import { PairingStore } from '../core/pairing.ts'
 import * as paths from '../core/paths.ts'
@@ -69,6 +70,8 @@ export class StudioService extends Service {
   engineHandle: EngineHandle | null = null
   /** 引擎链接（重启入口吃它）：入口拉起子进程后交进来；没拉起过 = null。 */
   engineLink: EngineLink | null = null
+  /** 扩展加载器（core/ext.ts 的转发层账本）：ext 插件挂上后填；设置页 ext_watch 翻面读它。 */
+  ext: ExtLoader | null = null
   /** 握手 token：缺省自建（参照实现同口径），入口可用 --token 下发壳的那一枚。 */
   token: string
   /** 实际监听地址 / 端口：配对路由与直链拼址读这两枚（launcher 探测顺延后交进来）。 */

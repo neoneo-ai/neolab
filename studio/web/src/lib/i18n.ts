@@ -21,6 +21,18 @@ export type Lang = "zh" | "en";
 
 let lang: Lang = "zh";
 
+/** 扩展供给的 EN 覆盖表（`i18n.add(enDict)` 合并进来）：studio 字典不再养扩展的段
+ *  （姿势那批随扩展迁出），缺译回落中文的既有口径不变 —— 覆盖表只补 EN，不盖 studio 已有译。 */
+const extraEN: Record<string, string> = {};
+
+/** 扩展登记 EN 覆盖：中文 key → English；同 key 后到者胜（扩展之间自洽，studio 字典优先）。 */
+export function addI18n(dict: Record<string, string>): void {
+  if (!dict || typeof dict !== "object") return;
+  for (const [key, value] of Object.entries(dict)) {
+    if (typeof value === "string") extraEN[key] = value;
+  }
+}
+
 function detectLang(): Lang {
   return /^zh/i.test(navigator.language || "") ? "zh" : "en";
 }
@@ -59,7 +71,8 @@ export async function setLang(value: Lang): Promise<void> {
 }
 
 export function t(key: string): string {
-  return lang === "en" ? EN[key] ?? key : key;
+  if (lang !== "en") return key;
+  return EN[key] ?? extraEN[key] ?? key;
 }
 
 /** 带占位符的文案：`tf("已加载 {0} / {1} 项", a, b)`。 */

@@ -814,36 +814,6 @@ describe('host 路由（阶段 0 已迁面）', () => {
     }
   })
 
-  it('姿势：状态形状 + 场景往返 + 坏图 413 + 未装时前缀伺服 503', async () => {
-    const status = await inject('GET', '/studio/pose/status')
-    expect(status.statusCode).toBe(200)
-    const body = status.json()
-    expect(body.success).toBe(true)
-    expect((body.caps as Record<string, boolean>).pose).toBe(true)
-    expect(Array.isArray(body.scenes)).toBe(true)
-
-    const saved = await inject('POST', '/studio/pose/scene', { name: 't', scene: { bones: 1 } })
-    expect(saved.json()).toMatchObject({ success: true, name: 't' })
-    const loaded = await inject('GET', '/studio/pose/scene?name=t')
-    expect(loaded.json()).toEqual({ success: true, name: 't', scene: { bones: 1 } })
-    const deleted = await inject('POST', '/studio/pose/scene/delete', { name: 't' })
-    expect(deleted.json()).toMatchObject({ deleted: true })
-
-    const bad = await inject('POST', '/studio/pose/export_image', { data: '!!' })
-    expect(bad.statusCode).toBe(413)
-    expect(bad.json().code).toBe('pose_image_invalid')
-
-    // 姿势包三级前缀走兜底链：没装 → 503 显式（装了 → 伺服 index.html，两态都显式）
-    const dist = await host!.studio.http.app.inject({ method: 'GET', url: '/pose-dist/index.html' })
-    if (body.installed === false) {
-      expect(dist.statusCode).toBe(503)
-      expect(dist.json().code).toBe('pose_dist_missing')
-    } else {
-      expect(dist.statusCode).toBe(200)
-      expect(String(dist.body)).toContain('neo-pose-host-css')
-    }
-  })
-
   it('词库五连：存（201）→ 列 → 读 → 行分页 → 删；无封面 404', async () => {
     const saved = await inject('POST', '/studio/prompts/save', { name: '测试', text: '内容' })
     expect(saved.statusCode).toBe(201)

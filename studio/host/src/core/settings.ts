@@ -12,7 +12,8 @@ import { MODES as LLM_WINDOW_MODES_LIST } from './llm_window.ts'
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
   'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes', 'agent_shell',
   'comfyui_base_url', 'comfyui_exe', 'comfyui_workflow_path',
-  'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window'] as const
+  'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window',
+  'plugins_dir', 'ext_watch'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
 // LLM 显存窗口的档（llm_window.ts 的 MODES 同源）：off = 不协调；auto = 全卸载（缺省语义）；
 // elastic = 显式要弹性（不支持/不够时显式回落卸载，落码）；unload = 强制全卸载。
@@ -20,11 +21,11 @@ export const LLM_WINDOW_MODES = new Set<string>(LLM_WINDOW_MODES_LIST)
 // auto 只是「选了哪一档」，不是生效值：深浅由读的一方落（前端 matchMedia、桌面壳读系统注册表）。
 export const THEMES = new Set(['dark', 'light', 'auto'])
 export const LANGUAGES = new Set(['zh-CN', 'en'])
-export const DIR_KEYS = ['data_dir'] as const
+export const DIR_KEYS = ['data_dir', 'plugins_dir'] as const
 // 根类设置：填了就要真实存在，解析链（paths.resolveRoot）才会认这一格。
 export const ROOT_KEYS = ['model_root', 'engine_repo'] as const
 // 改了要重启才生效的那些：设置页据此提示「重启生效」，不假装当场生效。
-export const RESTART_KEYS = ['data_dir', 'model_root', 'engine_repo', 'python', 'node', 'port', 'listen'] as const
+export const RESTART_KEYS = ['data_dir', 'model_root', 'engine_repo', 'python', 'node', 'port', 'listen', 'plugins_dir'] as const
 
 export type SettingsSnapshot = Record<string, string>
 
@@ -118,6 +119,10 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     // （保证出片成功率：同机 LLM 常驻时 D4 要宿主内存 ≥ ~25 GiB，一般用户内存没这么多）；
     // 存了认不出的值落回 auto（读侧不炸，写侧显式拒见 update）。
     llm_window: LLM_WINDOW_MODES.has(String(cfg.llm_window ?? '')) ? String(cfg.llm_window) : 'auto',
+    // 扩展根（生效值）：设置键钉过就认那一份，没钉过落 <数据根>/plugins。改了要重启（RESTART_KEYS）。
+    plugins_dir: paths.pluginsDir(),
+    // 扩展目录监听（热生效：加载器 syncWatch 读它，不进重启族）。缺省关 —— 装/改/卸走 POST /studio/ext/reload。
+    ext_watch: Boolean(cfg.ext_watch ?? false),
     editable: [...EDITABLE],
     restart_keys: [...RESTART_KEYS],
     restart_required: restartRequired(cfg, boot),
@@ -173,6 +178,12 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
       // 只认布尔：终端是安全开关，字符串 "true" 在那边不算开。
       if (typeof value !== 'boolean') {
         throw new SettingError('settings_agent_shell_invalid', `Agent 终端开关必须是布尔：${String(value)}`)
+      }
+      clean[key] = value
+    } else if (key === 'ext_watch') {
+      // 只认布尔：扩展目录监听是热生效开关，字符串 "true" 在那边不算开。
+      if (typeof value !== 'boolean') {
+        throw new SettingError('settings_ext_watch_invalid', `扩展监听开关必须是布尔：${String(value)}`)
       }
       clean[key] = value
     } else if ((DIR_KEYS as readonly string[]).includes(key)) {

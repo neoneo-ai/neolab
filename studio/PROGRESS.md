@@ -3,6 +3,38 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-18 · 掉落式扩展机制 + 3D 姿势整体迁出
+
+- **背景**：姿势功能横跨四处全钉死在 studio 仓库（宿主路由插件 / 核心逻辑 / 前端视图 / dist 产物），
+  加一页要点名三处。本轮立扩展机制（ComfyUI 同款信任观：装进目录即挂载、进程内执行），
+  并把姿势整体迁出成第一个扩展（计划真源：`.kilo/plans/1797578780064-studio-ext-system.md`）。
+- **做了什么**：
+  - 宿主加载器 `core/ext.ts` + `plugins/ext.ts`：转发层模型（Fastify 无路由注销 API、Node ESM 按 URL
+    缓存模块，故加载器持稳定分发、扩展只交 handler 表，重载 = 换账）；`/studio/ext/list|pages|reload`
+    三路；扩展 web 目录 no-store 伺服（`?gen=` 破缓存）；listen 后热新增路由走兜底分发位（实测
+    Fastify v5 拒 listen 后加路由，显式落账不静默）；`ext_watch` 防抖自动 reload（缺省关）。
+  - 目录与设置：`pluginsDir/pluginsDirs/extDir` 两级（数据根先命中者胜）；`plugins_dir`（进
+    RESTART_KEYS）+ `ext_watch`（热生效）两键；`ensureDirs` 补建 `plugins/`。
+  - Agent 工具注册表动态化：`AGENT_TOOLS` → `BUILTIN_TOOLS` + `listAgentTools()`（内置 + 扩展，
+    撞名拒那一条）；mcp / loop 消费点切换，审计与写闸口径自动继承。
+  - web 扩展层：`__NEO_EXT__`（el/toast/t/tf/engine/onPageLeave/icon/lib-modal/handoff/i18n.add）、
+    命名槽交接总线（`handoff-bus.ts`；`pose-handoff.ts` 改槽 "pose" 薄壳，edit.ts 消费不动）、
+    动态页覆盖层（`ext-pages.ts` + registry 覆盖层 + 首页卡合成）。
+  - 姿势迁出：studio 删 `plugins/pose.ts`、`core/pose.ts`、`views/pose/*`、`pose-bridge.ts`、
+    registry pose 条目、i18n-en M13 段、styles.css ns-pose 段、两侧 pose 测试；新仓库
+    `neolab-pose-ext`（manifest + host 七路由三前缀 + web 页模块 + dist 入库 + 20 判据，
+    桥契约逐字不变）。caps `pose_3d` 改认扩展装没装。
+  - 脚本：`sync_pose_dist.ps1` 落 `data/plugins/pose/dist`；`build_pose_package.ps1` 出
+    `neolab-pose-ext/dist`；`packaging/build.ps1` 校验并随包 `plugins/pose`。
+- **判据结果**：host `npm test` 532 全绿（含 ext 13 判据：manifest 校验 / 两级同 id / 工具撞名 /
+  前缀撞名 / reload 三态 / listen 后热新增路由 / in-flight 照旧表 / effect 收账反序必跑）+
+  `tsc --noEmit` 零错；web `test:js` 全绿（含 ext 8 判据）+ `tsc --noEmit` 零新增错（agent/monitor
+  三处为存量）；扩展仓库 build/typecheck/test 20 全绿。
+- **产物文件**：`host/src/core/ext.ts`、`host/src/plugins/ext.ts`、`web/src/lib/ext-api.ts`、
+  `ext-pages.ts`、`handoff-bus.ts`、`docs/extensions.md`、`D:\Work\projects\neolab-pose-ext`（独立仓库）。
+- **下一步**：真机三态手动判据（装 / 改 / 卸各跑一遍 reload 不重启 + 姿势页全链）。
+
+---
 ## 2026-12-17 · Agent 计划模式（开关 + 暂停审批）
 
 - **背景**：Studio agent 循环追加借鉴 Kilo Code 的计划模式（计划真源：

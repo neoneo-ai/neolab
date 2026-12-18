@@ -35,6 +35,8 @@ export const settingsPlugin = {
         }
         throw exc
       }
+      // ext_watch 是热生效键：翻面后立刻同步扩展目录监听（加载器在 = 同步，不在 = 没挂扩展机制）。
+      svc.ext?.syncWatch()
       sendJson(reply, { settings: svc.config.current() })
     })
   },

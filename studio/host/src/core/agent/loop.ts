@@ -30,7 +30,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as llm from '../llm.ts'
-import { AGENT_TOOLS, AgentToolError, auditToolCall, setActiveRun } from './tools.ts'
+import { AgentToolError, auditToolCall, listAgentTools, setActiveRun } from './tools.ts'
 import * as llmWindow from '../llm_window.ts'
 import {
   fetchJobSnapshot, pollJobEvents,
@@ -170,7 +170,7 @@ function defaultDeps(): LoopDeps {
       return text
     },
     async runTool(svc, name, args) {
-      const tool = AGENT_TOOLS.find((candidate) => candidate.name === name)
+      const tool = listAgentTools().find((candidate) => candidate.name === name)
       if (!tool) throw new AgentToolError('agent_tool_unknown', `没有这个工具：${name}`)
       const started = Date.now()
       try {
@@ -436,7 +436,7 @@ export function buildSystemPrompt(
 
 /** 工具清单快照：name + description + inputSchema（同源纪律：注册表是唯一真源）。 */
 function toolSnapshot(): string {
-  return AGENT_TOOLS.map((tool) => {
+  return listAgentTools().map((tool) => {
     return `- ${tool.name}: ${tool.description}\n  args: ${JSON.stringify(tool.inputSchema)}`
   }).join('\n')
 }
@@ -868,7 +868,7 @@ async function executeRun(
       if (phase === 'planning' && PLAN_PHASE_FORBIDDEN.has(name)) {
         result = { code: 'agent_plan_phase_forbidden', error: `规划相禁止调用 ${name}：只读工具面（生成 / 写工具等批准后进执行相）` }
       } else {
-      const tool = AGENT_TOOLS.find((candidate) => candidate.name === name)
+      const tool = listAgentTools().find((candidate) => candidate.name === name)
       if (tool === undefined) {
         result = { code: 'agent_tool_unknown', error: `没有这个工具：${name}` }
       } else {

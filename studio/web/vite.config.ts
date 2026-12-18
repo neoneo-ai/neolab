@@ -14,9 +14,11 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // dev 模式下 /engine 与 /studio 代理到引擎服务：前端与生产同址，代码零分支。
+    // /ext 是扩展页模块与 css 的伺服位（加载器挂 /ext/<id>/*），同一条代理。
     proxy: {
       "/engine": { target: "http://127.0.0.1:8765", changeOrigin: true },
       "/studio": { target: "http://127.0.0.1:8765", changeOrigin: true },
+      "/ext": { target: "http://127.0.0.1:8765", changeOrigin: true },
     },
   },
 

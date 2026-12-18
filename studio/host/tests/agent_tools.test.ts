@@ -12,7 +12,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { AGENT_TOOLS, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields } from '../src/core/agent/tools.ts'
+import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields } from '../src/core/agent/tools.ts'
 import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../src/core/turbo.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
@@ -87,16 +87,16 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
   }
 
   it('注册表：14 枚只读工具、名字不重、入参都是 object schema', () => {
-    expect(AGENT_TOOLS.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
-    for (const tool of AGENT_TOOLS) {
+    expect(listAgentTools().map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
+    for (const tool of listAgentTools()) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
       expect(tool.description.length, tool.name).toBeGreaterThan(0)
     }
   })
 
   it('生成工具参数面补齐页面契约键：采样/注意力/缓存/参考/donor 都在 schema 里', () => {
-    const image = AGENT_TOOLS.find((tool) => tool.name === 'studio_gen_image')
-    const video = AGENT_TOOLS.find((tool) => tool.name === 'studio_gen_video')
+    const image = listAgentTools().find((tool) => tool.name === 'studio_gen_image')
+    const video = listAgentTools().find((tool) => tool.name === 'studio_gen_video')
     const shared = ['cfg', 'sampler', 'scheduler', 'shift', 'attn', 'step_cache', 'quant', 'lora', 'steps', 'seed']
     for (const key of shared) {
       expect(Object.keys((image!.inputSchema.properties ?? {}) as object), `image.${key}`).toContain(key)

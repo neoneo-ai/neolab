@@ -1,10 +1,13 @@
-# Neo-Studio · 姿势包随包副本生成器（M13）
+# Neo-Studio · 姿势扩展随包副本生成器（M13 → 扩展机制）
 #
-# 为什么需要它：随包副本 pose/dist 是「开箱能跑」那一级 —— 装出去的机器没有
-# <数据根>/pose/dist（那是使用者自备完整包后 sync_pose_dist.ps1 灌进来的），
+# 为什么需要它：随包副本是「开箱能跑」那一级 —— 装出去的机器没有
+# <数据根>/plugins/pose/dist（那是使用者自备完整包后 sync_pose_dist.ps1 灌进来的），
 # 副本一缺，姿势页直接不可用。副本必须**可复现**，否则它会烂在仓库里没人发现：
 # 2026-11-27 就出过一次，副本比姿势仓库产物旧一天、缺宿主模式那段注入，装出去的
 # 应用直接露出姿势包自己的演示工具条。
+#
+# 落点：neolab-pose-ext 扩展仓库的 dist/（独立仓库，入库；packaging\build.ps1
+# 校验 MANIFEST 后把整个扩展目录随包到 <安装目录>/plugins/pose/）。
 #
 # 白名单 = 许可干净的子集：Apache-2.0 的 SPA 产物 + CC0 标准素体 + 内置道具。
 # Mixamo / SMPL 派生素体与姿势库（data/pose-lib）不在白名单里，随包副本不带。
@@ -22,7 +25,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-if ([string]::IsNullOrWhiteSpace($Out)) { $Out = Join-Path $RepoRoot 'pose\dist' }
+# 扩展仓库落点：NEO_POSE_EXT 钉绝对路径，缺省 = neolab 仓库的同级 neolab-pose-ext
+# （studio 的上上级才是 projects：neolab/studio → neolab → projects）
+$ExtRoot = if ($env:NEO_POSE_EXT) { $env:NEO_POSE_EXT } else { Join-Path (Split-Path -Parent (Split-Path -Parent $RepoRoot)) 'neolab-pose-ext' }
+# 缺省落点 = 扩展仓库的 dist/（项目相对描述，不写机器绝对路径）
+if ([string]::IsNullOrWhiteSpace($Out)) { $Out = Join-Path $ExtRoot 'dist' }
 
 $SrcDist = Join-Path $Source 'dist'
 if (-not (Test-Path -LiteralPath $SrcDist)) {
@@ -55,8 +62,8 @@ $ModelFiles = @(
 # 上游许可文本（逐字随包分发）在姿势仓库根
 $RepoFiles = @('LICENSE')
 # THIRD-PARTY.md 是 Neo-Studio 自己写的第三方出处说明（讲本包分发范围），模板放在
-# <repo>/pose/THIRD-PARTY.md —— 姿势仓库里没有这份，它描述的是「随包带什么、不带什么」
-$NstTemplates = [ordered]@{ 'THIRD-PARTY.md' = (Join-Path $RepoRoot 'pose\THIRD-PARTY.md') }
+# 扩展仓库根（$ExtRoot）—— 姿势仓库里没有这份，它描述的是「随包带什么、不带什么」
+$NstTemplates = [ordered]@{ 'THIRD-PARTY.md' = (Join-Path $ExtRoot 'THIRD-PARTY.md') }
 
 # 内置道具注册表：只登记随包分发的两项（sword 标 hidden，面板不显示、老场景读得懂）
 $PropsIndex = @'

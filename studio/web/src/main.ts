@@ -3,9 +3,11 @@
 import { EngineError, engine, studio, type Caps } from "./engine";
 import { clear, el, setEngineState, toast } from "./ui";
 import { setIcon } from "./lib/icons";
-import { parseHash, STUDIO_APPS, tabApps, type PageContext } from "./lib/registry";
+import { parseHash, registerExtCard, registerExtPage, STUDIO_APPS, tabApps, type PageContext } from "./lib/registry";
 import { shellInvoke, tauriCore } from "./lib/shell";
 import { initLang } from "./lib/i18n";
+import { installExtApi } from "./lib/ext-api";
+import { fetchExtPages, renderExtPage } from "./lib/ext-pages";
 import { warmModelLibrary } from "./lib/model-cache";
 import { openHomeQuick, renderHome, scheduleHomeQuickClose } from "./views/home";
 import { renderImage } from "./views/image";
@@ -23,7 +25,6 @@ import { renderSettings } from "./views/settings";
 import { initQueuePanel, type QueuePanelHandle } from "./lib/queue-panel";
 import { applyThemeChoice, cachedThemeChoice, effectiveTheme, mirrorThemeChoice, watchSystemTheme } from "./lib/theme";
 import { renderCanvas } from "./views/canvas/page";
-import { renderPose } from "./views/pose/page";
 import { renderAgent } from "./views/agent";
 import { t, tf } from "./lib/i18n";
 
@@ -43,7 +44,6 @@ const RENDERERS: Record<string, (host: HTMLElement, ctx: PageContext) => Promise
   monitor: renderMonitor,
   wizard: renderWizard,
   canvas: renderCanvas,
-  pose: renderPose,
   agent: renderAgent,
   settings: renderSettings,
 };
@@ -55,10 +55,11 @@ const PAGES = tabApps()
   .filter((app) => Boolean(RENDERERS[app.id]))
   .map((app) => ({ id: app.id, label: app.label, group: app.group, render: RENDERERS[app.id] }));
 
-/** 路由表：注册表里实现到位的页**全**在这一张表上 —— 含不出顶栏页签的那几页（3D 姿势就是：
- *  首页一张直连卡，顶栏没有它那一格）。顶栏页签只是路由表的一个子集，拿页签那张表去查页，
- *  卡点下去与队列面板的「到该页」都会查成 undefined —— 那一发就是「Cannot read properties of
- *  undefined (reading 'render')」。查页只走这一张表，出页签才走 PAGES。 */
+/** 路由表：注册表里实现到位的页**全**在这一张表上 —— 含不出顶栏页签的那几页（首页一张直连卡，
+ *  顶栏没有它那一格）。扩展页由 lib/ext-pages.ts 开机登记进同一张表（覆盖层，静态表不动）。
+ *  顶栏页签只是路由表的一个子集，拿页签那张表去查页，卡点下去与队列面板的「到该页」都会查成
+ *  undefined —— 那一发就是「Cannot read properties of undefined (reading 'render')」。
+ *  查页只走这一张表，出页签才走 PAGES。 */
 const ROUTES = new Map<string, (host: HTMLElement, ctx: PageContext) => Promise<void>>(
   STUDIO_APPS.filter((app) => app.ready && Boolean(RENDERERS[app.id]))
     .map((app) => [app.id, RENDERERS[app.id]]),
@@ -299,6 +300,32 @@ async function refreshCaps(): Promise<void> {
   }
 }
 
+/** 扩展动态页覆盖层：开机拉 /studio/ext/pages，把描述符登记进路由 / 页名门 / 首页卡。
+ *  静态注册表不动；拉不到（服务没起 / 没有扩展）什么都不发生，静态页照旧。 */
+async function loadExtPages(): Promise<void> {
+  const pages = await fetchExtPages();
+  if (!pages.length) return;
+  for (const page of pages) {
+    ROUTES.set(page.id, (host, ctx) => renderExtPage(page, host, ctx));
+    registerExtPage(page.id);
+    if (page.section) {
+      registerExtCard({
+        id: page.id,
+        section: page.section,
+        icon: page.icon || "",
+        title: page.title || page.id,
+        sub: "",
+        target: "page",
+        value: page.id,
+      });
+    }
+  }
+  // 首页卡变了 / 当前正落在某个扩展页上：重发一次当前页（启动期还没人编辑版式，重画无成本）。
+  if (current === "home" || pages.some((page) => page.id === current)) {
+    void show(pageFromHash(), ctxFromHash());
+  }
+}
+
 // 壳注入的深浅先落地：引擎设置到达之前，第一帧就与窗口同色（启动配置里那一套，auto 已由壳按系统落值）。
 // 浏览器直连没有这座桥：吃上次选择的缓存 —— index.html 的内联脚本已经钉好底色，这里补齐 data-neo-theme-resolved。
 applyThemeChoice(window.__NEO_THEME__ === "light" || window.__NEO_THEME__ === "dark"
@@ -307,6 +334,8 @@ applyThemeChoice(window.__NEO_THEME__ === "light" || window.__NEO_THEME__ === "d
 
 // 语言先解析：顶栏与第一发的页面都按这一套渲染（源端口径：切语言走整页刷新，不在运行时换文案）。
 initLang();
+// 扩展 API 面先装上：扩展页模块求值时就要摸 __NEO_EXT__（早于 fetchExtPages 的异步落点）。
+installExtApi();
 buildNav();
 initSettingsEntry();
 wireWindowChrome();
@@ -324,6 +353,7 @@ window.addEventListener("neo:theme", (e) => reportTheme((e as CustomEvent<string
 watchSystemTheme();
 window.addEventListener("hashchange", () => void show(pageFromHash(), ctxFromHash()));
 void show(pageFromHash(), ctxFromHash());
+void loadExtPages();
 void probeEngine();
 void syncTheme();
 window.setInterval(() => void probeEngine(), 5000);

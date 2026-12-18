@@ -43,7 +43,7 @@ export const FEATURES: Features = {
   mask_edit: false, // 引擎 mask_edit 全家族 false
   controlnet: false, // 引擎 controlnet 全家族 false
   sam3: false, // SAM3 分割服务未迁：删除走遮罩那条腿
-  pose_3d: false, // 运行时按姿势包在不在填
+  pose_3d: false, // 运行时按姿势扩展装没装填（plugins 两级里有没有 pose 这一份）
   llm: false, // 运行时按 key 可用性填
   ffmpeg: false, // 运行时按本机 ffmpeg 可用性填
   task_history: true,
@@ -248,7 +248,7 @@ export function buildCaps(manifest: Record<string, unknown> | null, llmReady = f
   const features: Features = { ...FEATURES }
   features.llm = Boolean(llmReady)
   features.ffmpeg = ffmpegAvailable()
-  features.pose_3d = paths.poseDistDir() !== null
+  features.pose_3d = paths.extDir('pose') !== null
   const modelRoot = paths.modelRoot()
   const loras = probeLoras(modelRoot)
   features.outpaint = Boolean(loras.outpaint?.available)
@@ -362,8 +362,8 @@ function notes(
       + '预览小片与首帧封面，卡片落一片静封面。')
   }
   if (!features.pose_3d) {
-    out.push('本机没有 3D 姿势包（随包 pose/dist 与数据根 data/pose/dist 两级都缺）：'
-      + '姿势页只出安装指引，画布与导出控件都不出。')
+    out.push('本机没有 3D 姿势扩展（neolab-pose-ext）：装进数据根 plugins/pose（或随包 plugins/）'
+      + '后热重载挂载，姿势页只出安装指引。')
   }
   return out
 }

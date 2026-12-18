@@ -41,10 +41,7 @@ export const SKILLS_DIRNAME = 'skills'
 export const RECIPES_DIRNAME = 'recipes'
 export const CANVAS_DIRNAME = 'canvas'
 export const CLOUD_DIRNAME = 'cloud'
-export const POSE_DIRNAME = 'pose'
-export const POSE_DIST_DIRNAME = 'dist'
-export const POSE_SCENES_DIRNAME = 'scenes'
-export const POSE_LIB_DIRNAME = 'lib'
+export const PLUGINS_DIRNAME = 'plugins'
 export const TASKS_DBNAME = 'tasks.db'
 
 export type RootSource = 'env' | 'config' | 'packaged' | 'probe' | 'default'
@@ -239,6 +236,32 @@ export function skillsCustomDir(): string {
   return path.join(skillsDir(), 'custom')
 }
 
+/** 扩展根（数据侧）：`<数据根>/plugins/<id>/`，设置键 plugins_dir 可改（改了要重启）。 */
+export function pluginsDir(): string {
+  const pinned = String(loadConfig().plugins_dir || '').trim()
+  if (pinned) return path.resolve(pinned)
+  return path.join(dataDir(), PLUGINS_DIRNAME)
+}
+
+/** 随包扩展根（只读资产）：`<安装目录>/plugins/<id>/`，与预设技能同一口径。 */
+export function packagedPluginsDir(): string {
+  return path.join(installRoot(), PLUGINS_DIRNAME)
+}
+
+/** 扩展两级落点（数据根优先，随包副本兜底）—— 与预设技能 / 旧姿势包同一条规则。 */
+export function pluginsDirs(): string[] {
+  return [pluginsDir(), packagedPluginsDir()]
+}
+
+/** 某个扩展的目录（两级里第一份带 manifest.json 的；都没有给 null）。 */
+export function extDir(id: string): string | null {
+  for (const root of pluginsDirs()) {
+    const cand = path.join(root, id)
+    if (isFile(path.join(cand, 'manifest.json'))) return cand
+  }
+  return null
+}
+
 /** 配方根：`custom/` 优先于 `presets/`，配方 = `recipe.json` + `assets/`。 */
 export function recipesDir(): string {
   return path.join(dataDir(), RECIPES_DIRNAME)
@@ -260,40 +283,6 @@ export function canvasDir(): string {
 /** 云端素材根的本地缓存：主索引、目录索引、取用过的原文件与缩略图缓存。 */
 export function cloudDir(): string {
   return path.join(dataDir(), CLOUD_DIRNAME)
-}
-
-/** 姿势根（数据侧）：`scenes/` 本机存档，`dist/` 同步脚本灌的全量产物。 */
-export function poseDir(): string {
-  return path.join(dataDir(), POSE_DIRNAME)
-}
-
-export function poseScenesDir(): string {
-  return path.join(poseDir(), POSE_SCENES_DIRNAME)
-}
-
-/** 随包姿势库（只读资产）：`<数据根>/pose/lib`，由同步脚本灌进来。 */
-export function poseLibDir(): string {
-  return path.join(poseDir(), POSE_LIB_DIRNAME)
-}
-
-/** 随包姿势包（只读资产）：`<安装目录>/pose/dist`，与预设技能同一口径。 */
-export function packagedPoseDir(): string {
-  const env = process.env.NEO_STUDIO_PACKAGED_POSE
-  if (env) return path.resolve(env)
-  return path.join(installRoot(), POSE_DIRNAME, POSE_DIST_DIRNAME)
-}
-
-/** 姿势包两级落点（数据根优先，随包副本兜底）—— 与预设技能同一条规则。 */
-export function poseDistDirs(): string[] {
-  return [path.join(poseDir(), POSE_DIST_DIRNAME), packagedPoseDir()]
-}
-
-/** 当前生效的姿势包目录：两级里第一份带 `index.html` 的；都没有给 null。 */
-export function poseDistDir(): string | null {
-  for (const cand of poseDistDirs()) {
-    if (isFile(path.join(cand, 'index.html'))) return cand
-  }
-  return null
 }
 
 /** 任务中心的持久历史（SQLite）：引擎队列是进程内存的，重启即空 —— 历史落这一份。 */
@@ -471,10 +460,9 @@ export function saveConfig(patch: Record<string, unknown>): Record<string, unkno
 export function ensureDirs(): void {
   const subs = [
     '', CONFIGS_DIRNAME, LOGS_DIRNAME, RUN_DIRNAME, INPUT_DIRNAME, OUTPUT_DIRNAME,
-    GALLERY_DIRNAME, PROMPTS_DIRNAME, SKILLS_DIRNAME,
+    GALLERY_DIRNAME, PROMPTS_DIRNAME, SKILLS_DIRNAME, PLUGINS_DIRNAME,
     path.join(RECIPES_DIRNAME, 'custom'), path.join(RECIPES_DIRNAME, 'presets'),
     CANVAS_DIRNAME, CLOUD_DIRNAME, CACHE_DIRNAME,
-    path.join(POSE_DIRNAME, POSE_SCENES_DIRNAME),
   ]
   for (const sub of subs) {
     fs.mkdirSync(path.join(dataDir(), sub), { recursive: true })

@@ -60,6 +60,25 @@ export function appById(id: string): StudioApp | null {
   return STUDIO_APPS.find((app) => app.id === id) ?? null;
 }
 
+/* ---------- 动态覆盖层：扩展页（lib/ext-pages.ts 登记；静态表不动） ----------
+ * 扩展描述符供给的页 id 与首页卡进这两份覆盖表：页名门与首页卡表读「静态 + 覆盖」的合成结果。
+ * 卸载扩展 = 浏览器刷新一发（覆盖表随模块图重建），宿主侧无残留。 */
+const EXT_PAGE_IDS = new Set<string>();
+const EXT_CARDS: Record<string, StudioCard> = {};
+
+export function registerExtPage(id: string): void {
+  EXT_PAGE_IDS.add(id);
+}
+
+/** 这一枚页 id 是不是扩展页（覆盖层认的那一份；cardLanding 与路由同口径）。 */
+export function isExtPage(id: string): boolean {
+  return EXT_PAGE_IDS.has(id);
+}
+
+export function registerExtCard(card: StudioCard): void {
+  EXT_CARDS[card.id] = card;
+}
+
 /** 首页板块的显示名（顺序 = 首页从上到下：创作 → 编辑 → 资源）。
  *  「素材」这一板块改名「资源」——里面住的不止素材库，还有提示词库 / 技能 / 模型库 / 设置。
  *  屏上的字是 label，用户版式 data/configs/home_layout.json 里存的是 id：改名不动旧版式的
@@ -123,11 +142,6 @@ export const STUDIO_APPS: StudioApp[] = [
     id: "prompts", tab: t("提示词"), tabGroup: "media", section: "material", icon: "list",
     title: t("提示词库"), sub: t("一条提示词一张卡，点一下拿去生图生视频"),
     ready: true,      // M9e 读侧：词库页 + 生图/生视频交接（写侧与 LLM 链照旧排 M11）
-  },
-  {
-    id: "pose", section: "create", icon: "pose",
-    title: t("3D 姿势"), sub: t("摆姿势 · 存整场 · 出控制图"),
-    ready: true,      // M13：姿势包 iframe + 存档 / 导出 / 送编辑页（页面控件在姿势包自己那侧）
   },
   {
     id: "skills", tab: t("技能"), tabGroup: "media", section: "material", icon: "wand",
@@ -217,6 +231,8 @@ export function homeCards(): Record<string, StudioCard> {
     };
   }
   for (const card of EDIT_MODE_CARDS) cards[card.id] = card;
+  // 扩展页的首页卡（描述符带 section 的）：覆盖层那一份合进来，与内置卡同一形状。
+  for (const card of Object.values(EXT_CARDS)) cards[card.id] = card;
   return cards;
 }
 
@@ -270,10 +286,11 @@ export function tabApps(): TabApp[] {
     .map((app) => ({ id: app.id, label: app.tab as string, group: app.tabGroup ?? first }));
 }
 
-/** 路由认页名：未落地的页落回首页，不铺空白页。 */
+/** 路由认页名：未落地的页落回首页，不铺空白页。扩展页认覆盖层那一份。 */
 export function pageId(raw: string): string {
   const app = appById(raw);
-  return app && app.ready ? app.id : "home";
+  if (app && app.ready) return app.id;
+  return EXT_PAGE_IDS.has(raw) ? raw : "home";
 }
 
 /**

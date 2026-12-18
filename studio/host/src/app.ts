@@ -18,7 +18,7 @@ import { tasksPlugin } from './plugins/tasks.ts'
 import { canvasPlugin } from './plugins/canvas.ts'
 import { skillsPlugin } from './plugins/skills.ts'
 import { recipesPlugin } from './plugins/recipes.ts'
-import { posePlugin } from './plugins/pose.ts'
+import { extPlugin } from './plugins/ext.ts'
 import { promptsPlugin } from './plugins/prompts.ts'
 import { mediaPlugin } from './plugins/media.ts'
 import { cloudPlugin } from './plugins/cloud.ts'
@@ -58,7 +58,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(canvasPlugin),
     root.plugin(skillsPlugin),
     root.plugin(recipesPlugin),
-    root.plugin(posePlugin),
+    root.plugin(extPlugin),
     root.plugin(promptsPlugin),
     root.plugin(mediaPlugin),
     root.plugin(cloudPlugin),
