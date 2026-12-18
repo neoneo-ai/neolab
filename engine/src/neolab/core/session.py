@@ -708,10 +708,7 @@ class EngineSession:
             self.unload()
             self.key = key
             self.assets = {}
-            self.info = {"family": spec.id, "models": {r: str(p) for r, p in paths.items()},
-                         "resident_bytes": {}, "file_bytes": {}, "quantized": {}, "peak_bytes": 0,
-                         "load_counts": {}, "promote_counts": {}, "residency": {},
-                         "streamed": {}, "stream_decisions": {}, "stages": []}
+            self.info = self._fresh_info(spec, paths)
 
         want = tuple(roles) if roles else tuple(sorted(paths))
         # partial residency：每发起点按当前形状重夹常驻前缀（K 不跨足迹粘住）。
@@ -743,6 +740,12 @@ class EngineSession:
         # 漂移 = checkpoint_changed 显式失败（不静默混读新旧权重）。
         self._capture_identities(paths, missing)
         opts = self._streaming_options(spec, options, paths, missing)
+        if self.assets is None:
+            # host_ram 闸装载中途让卡（yield_release -> unload）会把会话表全放：
+            # 重建空表续装（roles 集不变；key 复位保证后续同参调用走复用命中）。
+            self.assets = {}
+            self.key = key
+            self.info = self._fresh_info(spec, paths)
         self.budget_advisory(spec, opts)
         if self.cuda():
             torch.cuda.reset_peak_memory_stats(self.device)
@@ -1041,6 +1044,13 @@ class EngineSession:
                                peak_mib=round(int(self.info.get("peak_bytes", 0)) / 2**20, 1),
                                total_mib=round(total / 2**20, 1))
         return True
+
+    def _fresh_info(self, spec, paths):
+        """会话账初始表（key-miss 与 host_ram 闸让卡后重建共用同一形状）。"""
+        return {"family": spec.id, "models": {r: str(p) for r, p in paths.items()},
+                "resident_bytes": {}, "file_bytes": {}, "quantized": {}, "peak_bytes": 0,
+                "load_counts": {}, "promote_counts": {}, "residency": {},
+                "streamed": {}, "stream_decisions": {}, "stages": []}
 
     def unload(self):
         self.assets = None

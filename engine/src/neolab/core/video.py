@@ -175,6 +175,19 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
             trace=step_trace(session), step_cache_threshold=v["step_cache_threshold"],
             step_hook=spill_hook(device=runner.device))
         res["sigmas_video"], res["sigmas_audio"], res["meta"] = sigmas_v, sigmas_a, prep["meta"]
+        # two-pass（capabilities.two_pass）：首遍采样完就地精修（LoRA 仍在手——与首遍同一副
+        # 权重）；钩子换流 + 换 res["meta"]（目标画布 meta，解码侧读它）。
+        if bool(getattr(req, "two_pass", False)):
+            hook = getattr(spec, "refine_streams", None)
+            if hook is None:
+                raise EngineError("capability_unsupported",
+                                  f"{spec.id} two_pass requested without refine_streams hook")
+            t_refine = time.perf_counter()
+            refined = hook(assets, res, req, v, runner.device, runner.dtype, runner=runner)
+            if refined is not None:
+                res["x"] = refined
+            if perf is not None:
+                perf.stage("two_pass.refine", round(time.perf_counter() - t_refine, 3))
         return res
 
     res = runner.sampling(run)

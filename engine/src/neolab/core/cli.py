@@ -336,7 +336,7 @@ def build_payload(args, stdin=None):
         payload["models"] = models
     if getattr(args, "lora", None):
         payload["lora"] = lora_entries(args.lora)
-    for dest in ("check_determinism", "tae", "hide_tail"):
+    for dest in ("check_determinism", "tae", "hide_tail", "two_pass"):
         if getattr(args, dest, False):
             payload[dest] = True
     if getattr(args, "no_audio", False):
@@ -449,6 +449,10 @@ def _add_generation_flags(sp, video=False):
         sp.add_argument("--tae", action="store_true",
                         help="TAE preview decode (skip the video VAE; needs the family's tae_preview acceptance)")
         sp.add_argument("--upscale", type=float, help="latent-space upscale factor (0 = no upscale)")
+        sp.add_argument("--two-pass", dest="two_pass", action="store_true",
+                        help="two-pass refine (first pass at half canvas -> 2x latent upscale -> "
+                             "re-noise -> N-step refine at target; needs capabilities.two_pass; "
+                             "v1 route: simple / 8 steps / %%64 canvas)")
         sp.add_argument("--no-audio", dest="no_audio", action="store_true",
                         help="request a silent stream (dual-stream families reject it explicitly)")
         sp.add_argument("--first-frame", dest="first_frame", help="first-frame anchor")

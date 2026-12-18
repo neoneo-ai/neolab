@@ -252,6 +252,101 @@ cd engine
     ..\.venv\Scripts\python scripts\spike\two_pass_ab.py --partial        # 变体 A：会话中重夹（K=0 故障安全全流）
 ..\.venv\Scripts\python scripts\harness\gpu_window.py --provider=none --dirty-above-mib=24300 -- ^
     ..\.venv\Scripts\python scripts\spike\two_pass_ab.py --partial-load   # 变体 B：装载决策见目标足迹（真部分 K）
+..\.venv\Scripts\python scripts\harness\gpu_window.py --dirty-above-mib=24300 -- ^
+    ..\.venv\Scripts\python scripts\spike\two_pass_ab.py --ref            # Phase 0 带参考图五腿（§9）
 ```
 
 第一轮未开显存窗口（§3.2 偏差注记）；第二轮已照办（窗口 PASS，`reports/gpu_window.json`）。
+Phase 0 / Phase 2 复跑：`..\.venv\Scripts\python scripts\harness\gpu_window.py --dirty-above-mib=24300 -- ^
+..\.venv\Scripts\python scripts\spike\two_pass_ab.py --ref`（§9）与 `... two_pass_smoke.py`（§10）。
+
+## 9. Phase 0：带参考图 spike（2026-12-18，`--ref`；计划 `.kilo/plans/1797589013243`）
+
+> 用户改参考：主参考换真实图 `studio/data/input/东方异域古风人像写真.jpg`（REF_A），
+> 换参考代理仍 `data/ref_style_b.png`（REF_B）。prompt 换 REF_PROMPT（与参考内容对齐，
+> 五腿同 prompt，换参考腿只换图）。配方换件：dit = `minimax_h3_ref2va_int8_convrot.safetensors`、
+> LoRA = `pika_h3_flex_ref2va_v1_bf16.safetensors` strength 1.0（fl2va 的 pika 不配对 ref2va）。
+> 其余同 §0（seed 7 / 39 帧 / 1344×768 目标 / 首遍 672×384 / int8 / flex / euler / simple）。
+> 腿各跑独立子进程（驱动 `--ref` 派生 `--ref-leg=R0|R2|R1|R1S|DET`）：同进程连跑会累积
+> CachingHostAllocator 页锁缓存（§7.3 backlog）+ Strata expert cache，把 host_ram 闸顶到误拒
+> （实测差 9 MiB 拒 R2）；独立进程由 OS 回收宿主内存后闸过。
+
+### 9.1 钉扎条件行口径（产品化照此收敛）
+
+- ref_images 的 VAE 条件行画布无关（参考图按自身短边 512 编码，本图 n_cond_v=448）→
+  精修段直接复用首遍 `streams[0][:n_cond_v]` 作固定前缀，不重抽噪声（restart gen 只抽
+  video_noise → audio_noise 两发，确定性自证）。
+- 行时间步钉扎与条件行速度置零用既有机制（`predict_streams` 的 `max(1-σ_v, keyframe_noise)`
+  + `vp[:n_cond]=0`，minimaxh3.py:1580-1583/1617-1620），spike 未改生产采样码。
+- 目标画布 cond 走 `spec.condition(req2)` 重建 layout（embeds 同 prompt 重算即同值）。
+- 图-only 参考 n_cond_a=0，音频流无钉扎行；输出音频 = 首遍音频行不变（§0 契约）。
+
+### 9.2 三本账（账本 `reports/two_pass_ref.json`，变体 B 装载口径 K=26/52）
+
+| 腿 | 内容 | 总时 | 分段 | peak（session torch） |
+|---|---|---|---|---|
+| R0 | 单遍 ref @1344×768，8 步 | 142.1 s | sampling 94.2（11.52 s/step @12096+448 行）/ decode 4.6 | 21795 MiB |
+| R2 | 单遍 ref @672×384，8 步 + 解码侧 upscale=2 | 107.5 s | sampling 50.0（3.84 s/step @3024+448 行）/ upscale 0.2 / decode 5.7 | 22781 MiB |
+| R1 | two-pass ref | **105.0 s** | 首遍 19.4（~2.0 s/step）/ upscale 0.2 / **refine 30.8（10.9/9.9/10.0 s/step）** / decode ~6 | **18126 MiB** |
+| R1S | R1 换 REF_B | 101.2 s | 首遍 18.9 / refine 29.6（10.3/9.6/9.7） | 18125 MiB |
+| DET | R1 同参重放（新进程） | 97.1 s | 首遍 19.6 / refine 23.5 | 18126 MiB |
+
+- 显存：R1 peak 18126 MiB < R0 21795 MiB（−3.7 GiB）——变体 B 部分驻留（K=26/52）在 ref 栈
+  同样兑现（§5.2 结论复证）。
+- 时间：R1 105.0 s vs R0 142.1 s = 0.74×（refine 段无溢页，10 s/step 量级；对照 §5.2 暖
+  0.61×，ref 栈条件行 448 行抬高 packed 序列，步时略重）。
+- 音频：R1 audio_rms 0.125 / peak 0.766（未削波；§3.3 的低画布削波在 ref 栈未再现，
+  参考图音频响度口径不同，仍按 §7.5 backlog 排查）。
+
+### 9.3 硬门（全过 → Phase 1 放行）
+
+| 门 | 结果 |
+|---|---|
+| 确定性（DET ≡ R1 最终 video+audio 行逐位） | ✓ |
+| 首遍 parity（R1 首遍 ≡ R2 首遍逐位） | ✓ |
+| latents 有限（R1 四张量 nan=0/inf=0） | ✓ |
+| G5 三查（R0/R2/R1/R1S nan=0/inf=0/非平坦/非静止） | ✓ |
+| 换参考生效（R1 vs R1S 逐帧平均绝对差 > 12，M8 同口径） | ✓（**67.658**） |
+
+产物：`reports/samples/tp_ref_r0|r2|r1|r1s_*.mp4` + `tp_ref_r1_*_latents.pt`；
+腿账 `reports/two_pass_ref_leg_*.json`。目检：`tp_ref_r1` vs `tp_ref_r0`/`tp_ref_r2`（仓库惯例）。
+
+### 9.4 引擎修复（本轮生产代码改动，两处）
+
+1. `core/session.py`：`host_ram` 闸装载中途让卡（`yield_release -> unload`）后 `get_assets`
+   续装崩 `TypeError: 'NoneType' object does not support item assignment`（assets 被全放）。
+   修复 = 让卡后重建空会话表续装（`_fresh_info` 与 key-miss 路径共用）。
+2. 本 spike 脚本改驱动式派生（每腿独立子进程）——宿主内存回收口径，非引擎改动。
+
+## 10. Phase 1/2：产品化（two_pass 请求位）+ 生产路径冒烟（2026-12-18）
+
+> 请求面 `two_pass: bool = False`（schema）+ 能力位 `capabilities.two_pass`（H3 唯一 True）；
+> 核心钩子 `FamilySpec.refine_streams`（`_generate_video` 采样段内、LoRA 仍在手时调用，
+> 换流 + 就地换 `res["meta"]` 为目标画布 meta）；机制住 `parts/h3/two_pass.py`（R3：零 core
+> 耦合，euler/shift 公式本地同源复制）；家族 `condition/prepare_streams` 首遍画布 = 目标/2，
+> 路线执法 `check_two_pass_route`（装载前显式拒）。驻留预算零改动：生产单 job 的 req 即目标
+> 尺寸 → 装载决策天然见目标足迹（§5.2 变体 B 形态，K=26/52 部分驻留自动兑现）。
+
+### 10.1 生产路径冒烟（`scripts/harness/two_pass_smoke.py`，账 `reports/two_pass_smoke.json`）
+
+四腿各跑独立子进程（同 §9 口径）；配方同 §9（ref2va + 配对 pika + 真实参考图）。
+
+| 腿 | 内容 | 总时 | peak（session） | DiT 档 |
+|---|---|---|---|---|
+| P0 | 标准单遍 @672×384（parity 参照） | 140.8 s | 22782 MiB | partial_stream(30/52) |
+| P1 | two_pass @1344×768（生产路径） | **99.1 s**（refine 26.3 s） | **20316 MiB** | partial_stream(26/52) |
+| P2 | P1 同参重放 | 99.1 s | 20316 MiB | partial_stream(26/52) |
+| P1S | P1 换 ref_style_b | 99.2 s | 20313 MiB | partial_stream(26/52) |
+
+硬门（全过 → `two_pass_smoke.json pass=true`）：
+首遍 parity（P1 `meta.two_pass_first` ≡ P0 latents 逐位）✓ / 确定性（P2 ≡ P1 最终行逐位）✓ /
+换参考生效（P1 vs P1S 逐帧平均绝对差 **67.507** > 12）✓。
+时间 0.70×（99.1/140.8）、显存 −2.4 GiB（20316/22782）——与 §5.2/§9.2 spike 结论同向。
+音频附注：P1 audio_peak 0.766 / rms 0.125（未削波）；P1S peak 0.938（§7.5 backlog 口径不变）。
+产物：`reports/samples/tp_smoke_p0|p1|p2|p1s_*.mp4` + `*_latents.pt`。
+
+### 10.2 CPU 验收（`tests/test_two_pass.py`，11 枚）
+
+路线收/拒矩阵（%64 对齐 / scheduler / steps / 参考面 / continuation）、能力位门（他族 two_pass =
+`capability_unsupported`）、钩子接线（H3 有 / 他族无）、manifest 透出（capabilities + video_sampling
++ video_request_fields）。能力矩阵快照同步（`test_engine_families.py` 加 `two_pass` 位）。

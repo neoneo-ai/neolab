@@ -385,6 +385,36 @@ def _check_continuation_route(req, v):
                           f"段输出将是空帧；最小 39）")
 
 
+def check_two_pass_route(req, v):
+    """two-pass 路线校验（plan §2/§3）：装载前显式拒。
+
+    v1 窄面：scheduler=simple、首遍步数 = 声明 first_pass_steps、目标画布 %64==0
+    （首遍 = 目标/2，32 对齐自动满足）、无视频/音频参考（音频条件行首遍原样携带，
+    n_cond_a 必须为 0）、continuation 未接通（显式拒，不静默跑单遍）。
+    """
+    if not bool(getattr(req, "two_pass", False)):
+        return
+    tp = dict(MINIMAXH3.video_sampling.get("two_pass") or {})
+    if str(req.scheduler) != "simple":
+        raise EngineError("request_invalid",
+                          f"two_pass v1 only accepts scheduler=simple (got {req.scheduler!r})")
+    if int(req.steps) != int(tp.get("first_pass_steps", 8)):
+        raise EngineError("request_invalid",
+                          f"two_pass v1 first-pass steps fixed at {tp.get('first_pass_steps', 8)} "
+                          f"(got {req.steps})")
+    if int(req.width) % 64 or int(req.height) % 64:
+        raise EngineError("request_invalid",
+                          f"two_pass v1 requires target width/height both %64==0 "
+                          f"(got {req.width}x{req.height}; first pass = target/2, 32-aligned)")
+    if req.ref_videos or req.ref_audios:
+        raise EngineError("capability_unsupported",
+                          "two_pass v1 does not accept video/audio references "
+                          "(first-pass audio rows carry as-is; n_cond_a must be 0)")
+    if str(getattr(req, "continue_from", "") or "").strip():
+        raise EngineError("capability_unsupported",
+                          "two_pass v1 is not wired to continuation chains")
+
+
 def validate_request(req, v):
     """配对校验（装载前调用——拒绝不白装几十 GB 权重）。
 
@@ -401,6 +431,7 @@ def validate_request(req, v):
     validate_plugins(MINIMAXH3, req, v, models, dit_default=dit_default,
                      variant_of=variant_of)
     _check_continuation_route(req, v)
+    check_two_pass_route(req, v)
     # attn 档环境执法（sage/sol 可选依赖；词表外的档核心 schema 已拒，这里拒"词表内但环境不可用"）
     _check_attn_available(str(getattr(req, "attn", "")) or default_attn_for(MINIMAXH3))
 
@@ -1126,6 +1157,10 @@ def condition(assets, req, device, dtype):
         gen_frames = int(req.frames) + HIDE_TAIL_FRAMES
     elif hide_tail:
         assets["hide_tail_ignored"] = "hide-tail 只对 continuation 发有意义，本发忽略"
+    # two-pass：condition/prepare_streams 跑首遍画布（目标/2）；精修钩子用
+    # req.two_pass=False 重建目标画布条件（embeds 同 prompt 重算即同值）。
+    if bool(getattr(req, "two_pass", False)):
+        req = dataclasses.replace(req, width=int(req.width) // 2, height=int(req.height) // 2)
     lt, lh, lw = MINIMAXH3.latent.video_grid(gen_frames, req.height, req.width)
     num_audio = audio_latent_num_frames(gen_frames, float(req.fps))
     anchors = tuple((a, p) for a, p in (("first", req.first_frame), ("last", req.last_frame))
@@ -1646,6 +1681,16 @@ def predict_streams(assets, xs, step, sigmas, cond, req, device, dtype):
     return [-vp, -ap]
 
 
+def refine_streams(assets, res, req, v, device, dtype, runner=None):
+    """two-pass 精修钩子（capabilities.two_pass）：机制住 parts/h3/two_pass.py。
+
+    首遍流（res["x"]）-> 2x latent 上采样 -> 重噪 -> N 步精修 @目标画布 -> 换流 +
+    就地换 res["meta"]（目标画布 meta，解码侧读它）。ref 腿钉扎条件行复用首遍前缀。
+    """
+    from neolab.parts.h3.two_pass import refine_streams as _refine
+    return _refine(assets, res, req, MINIMAXH3, v, device, dtype, runner=runner)
+
+
 
 # ---------------- 解码（G3 门：切条件行 -> unpatchify -> 上采样/TAE -> 像素 + 波形） ----------------
 
@@ -2060,12 +2105,20 @@ MINIMAXH3 = register(FamilySpec(
                      "audio_channels": AUDIO_CHANNELS, "audio_rows_per_frame": 2,
                      "audio_latents_per_second": AUDIO_TICKS_PER_SECOND,
                      "sample_rate": AUDIO_SAMPLE_RATE_DEFAULT,
-                    "duration_seconds": "0.92s..15.08s @24fps"},
+                     "duration_seconds": "0.92s..15.08s @24fps",
+                     # two-pass 精修（plan .kilo/plans/1797589013243 §2）：spike 已验口径
+                     # （two-pass-ab.md §0/§9）：首遍目标/2 画布 8 步 -> 2x latent 上采样 ->
+                     # 重噪 sigma0=0.9035 -> 3 步精修；restart seed = seed+1（CPU generator，
+                     # 先视频后音频两发）。路线执法住 check_two_pass_route。
+                      "two_pass": {"upscale_factor": 2, "refine_steps": 3,
+                                   "refine_sigmas": [0.9035, 0.7, 0.4, 0.0],
+                                   "restart_seed_offset": 1, "first_pass_steps": 8}},
     capabilities=Capabilities(t2i=False, video=True, audio=True, t2va=True,
                               keyframe_anchors=True, references=True, ref_images=True, ref_videos=True, ref_audios=True,
                               negative_cfg=False,
-                              lora=True, tae_preview=True, latent_upscale=True,
-                              continuation=True,
+                               lora=True, tae_preview=True, latent_upscale=True,
+                               continuation=True,
+                               two_pass=True,
                               distill_adapter=True,
                               vdn=True,
                               plato_keys=True,
@@ -2128,6 +2181,7 @@ MINIMAXH3 = register(FamilySpec(
     prepare_streams=prepare_streams,
     predict_streams=predict_streams,
     decode_video=decode_video,
+    refine_streams=refine_streams,
     save_continuation=save_continuation,
     apply_loras=apply_loras,
     release_loras=release_loras,
@@ -2149,3 +2203,4 @@ MINIMAXH3 = register(FamilySpec(
     vae_detect=vae_detect,
     vae_kind=vae_kind,
 ))
+

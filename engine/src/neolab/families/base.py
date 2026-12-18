@@ -156,6 +156,10 @@ class Capabilities:
     ref_videos: bool = False        # 视频参考（≤3）：24fps/17n+5 -> VAE 条件行 + 时间戳视觉块
     ref_audios: bool = False        # 音频参考（≤3）：audio VAE mode -> 音频条件行
     latent_upscale: bool = False    # latent 空间上采样后再解码
+    # two-pass 精修（plan .kilo/plans/1797589013243）：首遍半画布采样 -> 2x latent 上采样 ->
+    # 重噪 -> N 步精修 @目标画布。机制住家族 refine_streams 钩子（core 只按能力位验收 + 调钩子）；
+    # 路线细则（画布对齐、scheduler/steps、参考面互斥）住家族 _check_two_pass_route。
+    two_pass: bool = False
     # continuation 分钟级链（plan §10）：家族能存/取尾部潜变量记录（前缀钉扎跨段续接）。
     # False 时带 continue_from 的请求由核心显式拒（capability_unsupported）；记录 store
     # 机制住 core/continuation.py（家族中立），尾部几何/时钟/钉扎全住家族侧。
@@ -271,6 +275,11 @@ class FamilySpec:
     prepare_streams: Callable | None = None
     predict_streams: Callable | None = None
     decode_video: Callable | None = None
+    # ---- two-pass 精修钩子（capabilities.two_pass）：首遍采样完由核心在采样段内调用 ----
+    #   refine_streams(assets, res, req, v, device, dtype, runner=None) -> streams | None
+    # 返回精修后的流（同 prepare_streams 流序），并就地换 res["meta"] 为目标画布 meta
+    # （grid/n_cond 等解码侧读它）；None = 不改流。缺钩子而请求带 two_pass = 核心显式拒。
+    refine_streams: Callable | None = None
     # ---- 视频家族可选钩子：continuation 记录写侧（plan §10.4 Phase 1）----
     #   save_continuation(assets, req, res, mp4_path, session_info) -> dict | None
     # 核心在 mp4 写成功后可选调用（钩子缺席 = 零行为变化）：家族从最终 streams 提取尾部

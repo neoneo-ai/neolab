@@ -204,8 +204,12 @@ class VideoRequest:
     chain_id: str = ""
     # hide-tail（plan §10.4 Phase 4 相干性件）：多生成 17 帧（一个帧网格单元）再丢尾 ——
     # 段末不让模型「跑飞」；只对 continuation 发有意义（链段头被钉扎，尾是自由发挥区）。
-    # 采样按 frames+17 走，输出与记录尾都只取保留区。
+    # 采样按 frames+17 走，输出与记录尾只取保留区。
     hide_tail: bool = False
+    # two-pass 精修（plan .kilo/plans/1797589013243）：首遍半画布 -> 2x latent 上采样 ->
+    # 重噪 -> N 步精修 @目标画布。能力位 capabilities.two_pass；路线细则（画布 %64、
+    # scheduler/steps、参考面互斥）住家族 _check_two_pass_route，核心只查能力位。
+    two_pass: bool = False
 
     def to_dict(self):
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -453,6 +457,10 @@ def validate_video(req, spec):
         raise EngineError("request_invalid", f"upscale={req.upscale} must not be negative (0 = no upscale)")
     if float(req.upscale) > 0 and not spec.capabilities.latent_upscale:
         raise EngineError("capability_unsupported", f"{spec.id} latent upscale not certified (latent_upscale)")
+    if bool(getattr(req, "two_pass", False)) and not spec.capabilities.two_pass:
+        raise EngineError("capability_unsupported",
+                          f"{spec.id} two-pass refine not certified (capability = "
+                          f"capabilities.two_pass; route rules live on the family side)")
     if str(getattr(req, "continue_from", "") or "").strip() and not spec.capabilities.continuation:
         raise EngineError("capability_unsupported",
                           f"{spec.id} continuation chain not certified (continue_from; capability = "

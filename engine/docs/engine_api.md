@@ -103,8 +103,10 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
 - 出图与出片共有：`--attn`（注意力实现，合法值看该家族 `attn_modes`）、
   `--step-cache` / `--step-cache-threshold`（TeaCache 步间缓存，合法值看该家族
   `step_cache_modes`；阈值 0 = 落家族默认档）。
-  出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--residency`
-  `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--no-audio`
+   出图另有：`--ref`（可重复）`--ref-method` `--ref-resolution` `--residency`
+   `--dit-residency`。出片另有：`--frames` `--fps` `--tae` `--upscale` `--two-pass`
+   （两遍精修，需 `capabilities.two_pass`；v1 路线 `simple` / 首遍 8 步 / 目标画布 %64，
+   路线执法住家族 `check_two_pass_route`）`--no-audio`
   `--first-frame` `--last-frame` `--keyframe-noise` `--ref-image/--ref-video/--ref-audio`（各自可重复）、
   `--plato-key`（Plato Keys donor TE 投影标定 key；需家族验收 `plato_keys` 能力位，
   口径见 `docs/plato_keys.md`）。
@@ -1115,6 +1117,7 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 | `attn`             | string | `""`（空 = 家族首个可用档） | 注意力实现：合法值在家族 `attn_modes` 内（minimax_h3 = `flex`/`flex_fused`/`sage`/`sol`，缺省 = **flex**；flex_fused 长序列未验收、sage 长序列数值回退，均显式选），见「注意力后端（flex / flex_fused / sage / sol）」；越表 = `attn_unsupported`） |
 | `tae`              | bool   | false     | taeh3 预览解码（跳过视频 VAE），需要 `tae_preview=True`；`false` 时解码阶段不装 TAE 角色 |
 | `upscale`          | float  | 0.0       | latent 空间上采样倍数，需要 `latent_upscale=True`；`0` = 不升且不装上采样角色，负数 = `request_invalid` |
+| `two_pass`         | bool   | false     | 两遍精修（首遍目标/2 画布 -> 2x latent 上采样 -> 重噪 -> N 步精修 @目标），需要 `capabilities.two_pass=True`（H3 唯一）；v1 路线 = `scheduler=simple` + 首遍 steps=8 + 目标画布 %64==0 + 无视频/音频参考 + 不接 continuation（家族 `check_two_pass_route` 执法，拒 = `request_invalid` / `capability_unsupported`） |
 | `audio`            | bool   | true      | 双流家族必须出音轨（`audio=False` 无意义）                 |
 | `first_frame`      | string | `""`      | 首帧锚点（i2v / fl2v），需要 `keyframe_anchors=True`       |
 | `last_frame`       | string | `""`      | 尾帧锚点（l2v / fl2v），同上                               |
