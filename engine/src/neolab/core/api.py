@@ -422,7 +422,26 @@ class EngineAPI:
         path = append_job_timing(self.out_root, job, metrics)
         if path is not None:
             metrics["timing_log"] = str(path)
+        self._log_spill(job, metrics)
         return path
+
+    def _log_spill(self, job, metrics):
+        """溢页明账：这一发峰值显存超卡物理容量 = 走过 WDDM 溢页（宿主内存代存，
+        装载/步时会慢得不明不白）。一行英文 ASCII 进 stderr —— 宿主诊断日志环收走，
+        监控页日志面板与搜索直接可见；读不到卡 / 没峰值就不落（同读数失败纪律）。"""
+        try:
+            peak = int(metrics.get("peak_bytes") or 0)
+            device = getattr(self.session, "device", None)
+            if peak <= 0 or not torch.cuda.is_available():
+                return
+            total = int(torch.cuda.mem_get_info(device)[1])
+            if peak <= total:
+                return
+            sys.stderr.write(f"[spill] job={getattr(job, 'id', '')} peak_mib={peak // 2**20} "
+                             f"card_mib={total // 2**20} wddm_spill=true\n")
+            sys.stderr.flush()
+        except Exception:                      # noqa: BLE001 - 明账尽力而为，不砸作业
+            pass
 
     def _perf_log(self, job):
         """作业级 stderr 计时账：t0 对齐入队时刻（`queue=` 秒与作业时间轴同轴）。

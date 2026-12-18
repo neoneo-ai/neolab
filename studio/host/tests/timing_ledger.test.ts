@@ -97,6 +97,28 @@ describe('timing_ledger（参照实现 timing_ledger.py 的判据镜像）', () 
     expect(metricsFor('j1')).toBeNull()
   })
 
+  it('驻留账回填：resident_bytes / load_counts / promote_counts 逐键取数，released 原样收', () => {
+    writeLedger([
+      JSON.stringify({
+        job: 'j4',
+        resident_bytes: { dit: 7250927616, te: '9343820256', bad: 'x' },
+        load_counts: { dit: 1, te: 1 },
+        promote_counts: { te: 2 },
+        released: ['vae'],
+      }),
+      JSON.stringify({ job: 'j5' }),
+    ])
+    const m = metricsFor('j4')
+    expect(m!.resident_bytes).toEqual({ dit: 7250927616, te: 9343820256 })
+    expect(m!.load_counts).toEqual({ dit: 1, te: 1 })
+    expect(m!.promote_counts).toEqual({ te: 2 })
+    expect(m!.released).toEqual(['vae'])
+    // 老行没这些键：空块不编数
+    const old = metricsFor('j5')
+    expect(old!.resident_bytes).toEqual({})
+    expect(old!.released).toEqual([])
+  })
+
   it('phases：spans 与 stage_seconds 两条路的优先级', () => {
     // spans 在场就用 spans（哪怕 stage_seconds 也有）
     expect(phases({ sampling: 99 }, [{ name: 'sampling', seconds: 3 }])).toEqual({

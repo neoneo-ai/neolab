@@ -184,9 +184,9 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
   `tasks-view.memLevelClass` 一份）与 80 / 90 °C（温度）变色；`采集源` 徽标写着这一发走的是
   `nvml` / `nvidia-smi` / `unavailable`。卸载模型报的是**清理前后显存差值**（读得出差值才报）。
 
-判据：`web/tests/js/m22-monitor.test.mjs`（聚合口径 / spark 几何 / 读数归一 / 驻留 / 分阶段与 span /
-步速 / 作业表（含提供方列）/ 日志面板接线 / 状态与来源 / 摘要 / 注册表与路由接线 / 生命周期 /
-阈值单源 / 字典），后端 `host/tests/sysinfo.test.ts`（NVML 逐字段缺读、smi 解析与失败口径、三级显存兜底、响应体形状）、
+判据：`web/tests/js/monitor.test.mjs`（聚合口径 / spark 几何 / 读数归一 / 驻留与历史回填 / 溢页与让卡明账 /
+分阶段与 span（含 step 合并）/ 步速 / 作业表（含提供方列）/ 日志面板接线 / 重启入口 / 状态与来源 /
+摘要 / 注册表与路由接线 / 生命周期 / 阈值单源 / 字典），后端 `host/tests/sysinfo.test.ts`（NVML 逐字段缺读、smi 解析与失败口径、三级显存兜底、响应体形状）、
 `host/tests/diag_log.test.ts`（环上限 / 落盘格式 / `/studio/logs` 路由）、`host/tests/providers.test.ts`
 （`providerTaggedText` / `comfyFailureText` / 错误信封带 `provider`）。
 

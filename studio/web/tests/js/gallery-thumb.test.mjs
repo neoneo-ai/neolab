@@ -1,5 +1,5 @@
 /**
- * M9k 素材库卡面判据：列宽口径 / 缩略图设备像素档位 / 直链改尺寸。
+ * 素材库卡面判据：列宽口径 / 缩略图设备像素档位 / 直链改尺寸。
  * 钉的是一件事 —— 卡面那张图不能被放大铺（放大就是糊）：
  *   1) 列宽算法与装箱器（lib/gallery-masonry.ts 的 _layout）逐字一致 —— 两处各算一套，
  *      前端就要按错的宽度去要缩略图；
@@ -114,4 +114,4 @@ ok("图格与目录封面都过取尺寸这一发", () => {
   assert.ok(gridSrc.includes("thumbPxOf(grid.clientWidth"), "按容器实宽取档，不是写死的数");
 });
 
-console.log(`m23-gallery-thumb: ${n} 判据通过`);
+console.log(`gallery-thumb: ${n} 判据通过`);

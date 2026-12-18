@@ -1,5 +1,5 @@
 /**
- * m9c 判据：云端素材根（第四棵根）在前端那一侧的形状。
+ * 判据：云端素材根（第四棵根）在前端那一侧的形状。
  *
  * 口径与 m9b-gallery.test.mjs 一致：纯逻辑吃编译产物，页面契约吃源码。
  * 后端那一侧（索引缓存 / rev 失效 / 离线回落 / 原子下载）由 tests/test_cloud_root.py 钉。
@@ -118,5 +118,5 @@ for (const [pass, name] of results) {
   console.log(`${pass ? "PASS" : "FAIL"}  ${name}`);
   if (!pass) failed += 1;
 }
-console.log(`m9c-cloud: ${results.length - failed}/${results.length} 通过`);
+console.log(`cloud: ${results.length - failed}/${results.length} 通过`);
 if (failed) process.exit(1);

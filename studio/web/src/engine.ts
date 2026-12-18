@@ -374,6 +374,8 @@ export const engine = {
   cancel: (id: string) =>
     call<JobSnapshot>(`/engine/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   unload: () => call<{ unloaded: boolean }>("/engine/session/unload", { method: "POST" }),
+  /** 重启引擎（监控页入口）：杀旧子进程重拉；立刻回，就绪走启动面。 */
+  restart: () => call<{ restarted: boolean }>("/studio/engine/restart", { method: "POST" }),
   /** 预装载（向导第 5 步的就绪闸门）：作业快照与生成同形，kind="preload"。 */
   sessionLoad: (payload: { family: string; models: Record<string, unknown>; quant?: string }) =>
     call<JobSnapshot>("/engine/session/load", { method: "POST", body: JSON.stringify(payload) }),

@@ -20,7 +20,7 @@ from pathlib import Path
 import torch
 
 from neolab.parts.q21.keymap import is_sidecar, map_te_key
-from neolab.quant.mount import attach_qt, build_empty, qt_from, resident_bytes, set_param
+from neolab.quant.mount import attach_qt, build_empty, put_param, qt_from, resident_bytes
 from neolab.quant.header import read_header
 from neolab.quant.dequant import iter_entries
 
@@ -122,7 +122,11 @@ def build_te_template(shapes, device="cpu", dtype=torch.bfloat16):
         deepstack_visual_indexes=[5, 11, 17][: c["deepstack_count"]],
     )
     cfg = Qwen3VLConfig(text_config=text, vision_config=vision)
-    model = build_empty(lambda: Qwen3VLForConditionalGeneration(cfg), device=device, dtype=dtype)
+    # 骨架走 meta（全引擎装载口径，`quant/mount.py:build_empty`）：bf16 骨架整块实体化
+    # = 8B 档 ~15 GiB 装载瞬态，与 int8 直挂码共存顶穿显存（实测 DiT 驻留时峰值 30.7 GiB
+    # 超卡 → WDDM 溢页，condition_load 31 s）；逐张量落地后瞬态只剩单张量。
+    model = build_empty(lambda: Qwen3VLForConditionalGeneration(cfg), device=device, dtype=dtype,
+                        param_device="meta")
     return model, c
 def te_header_shapes(path):
     """header 里的权重键 -> 形状（去掉 __metadata__ 与量化附属键）。"""
@@ -191,7 +195,7 @@ def load_qwen3vl_te(path, device="cpu", dtype=torch.bfloat16,
             attach_qt(model, target, to_dev(qt_from(tensor, scale, dtype, convrot, group)))
             quantized += 1
         else:
-            set_param(model, target, to_dev(entry[2]))
+            put_param(model, target, to_dev(entry[2]))
         injected.add(target)
 
     missing = sorted(set(params) - injected)

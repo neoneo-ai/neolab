@@ -24,8 +24,10 @@ import * as paths from './paths.ts'
 import { logFileOnly, logLine } from './diag_log.ts'
 
 /** stderr 行的档位：带报错特征的落 error / warn（监控页日志面板按档着色），其余 info。 */
-function stderrLevel(line: string): 'info' | 'warn' | 'error' {
+export function stderrLevel(line: string): 'info' | 'warn' | 'error' {
   if (/error|exception|traceback|fatal|out of memory|failed|失败/i.test(line)) return 'error'
+  // 溢页明账行（引擎 `[spill]`：峰值超卡物理容量）：警告档，面板着色 + 搜索可得
+  if (/\[spill\]/.test(line)) return 'warn'
   if (/warning|warn/i.test(line)) return 'warn'
   return 'info'
 }
@@ -77,7 +79,15 @@ export class EngineHandle {
   stages: Array<{ phase: string; text: string; ms: number }> = []
   /** 引擎子进程的 HTTP 地址（ready 后读侧与代理都走它）。 */
   base = ''
-  private readonly t0 = performance.now()
+  private t0 = performance.now()
+
+  /** 重启入口：句柄回装配态（段与失败明细清空、重新计时）；base 由调用方改写。 */
+  reset(): void {
+    this.state = STATE_STARTING
+    this.unavailable = null
+    this.stages = []
+    this.t0 = performance.now()
+  }
 
   get ready(): boolean {
     return this.state === STATE_READY
@@ -154,8 +164,12 @@ export interface EngineLinkOptions {
 
 export interface EngineLink {
   handle: EngineHandle
-  /** 就绪（或失败）那一刻落定；调用方据此接数据缝。 */
+  /** 就绪（或失败）那一刻落定；调用方据此接数据缝。重启后指向新一程。 */
   settled: Promise<void>
+  /** 每次落定（ready / failed）都回调一次：boot 与重启共用同一条接数据缝的路。 */
+  onSettled(cb: () => void): void
+  /** 重启入口（监控页）：杀旧子进程、重挑端口、重拉一程；不 await 就绪。 */
+  restart(): Promise<void>
   stop(): void
 }
 
@@ -204,6 +218,24 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
   let child: ChildProcess | null = null
   let settled = false
   let stderrTail = ''
+  // 重启换代：run() 捕获代号，旧程的退出/探测环认得出自己过期，不砸新程的句柄。
+  let generation = 0
+  let current: Promise<void> = Promise.resolve()
+  const hooks: Array<() => void> = []
+  const runHooks = (): void => {
+    const list = hooks.splice(0)
+    for (const cb of list) {
+      try { cb() } catch { /* 钩子炸不拖引擎 */ }
+    }
+  }
+  // 同步失败（仓库缺失 / 端口挑不出）的 inert 链接：形状齐备，重启空操作。
+  const inertLink = (): EngineLink => ({
+    handle,
+    get settled(): Promise<void> { return current },
+    onSettled(cb: () => void): void { cb() },
+    restart: async (): Promise<void> => {},
+    stop(): void {},
+  })
 
   const fail = (info: EngineUnavailable, phase: string, text: string): void => {
     if (settled) return
@@ -213,6 +245,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     handle.stage(phase, text)
     // 失败进诊断日志环（监控页「日志」面板可见）：码 + 人话一行，明细去 /studio/startup/status 看。
     logLine('error', 'engine', `${info.code}: ${info.message}`)
+    runHooks()
   }
 
   const resolve = (): void => {
@@ -221,6 +254,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     handle.state = STATE_READY
     handle.stage('ready', '引擎就绪')
     logLine('info', 'engine', `引擎就绪 · ${String(handle.progress().elapsed_ms)} ms · ${handle.base}`)
+    runHooks()
   }
 
   // 仓库在不在位先判一刀：引擎包目录应为 <仓库根>/src/neolab（与参照实现同码同文案）。
@@ -232,7 +266,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
       remedy: '在设置「引擎仓库根」填引擎子树根（其下有 src/neolab；monorepo 开发形态即 <neolab>/engine，'
         + '默认自动探测），保存后重启服务；便携版把 engine/src 放在 exe 同级即可自动认出',
     }, 'repo_missing', '引擎仓库缺失')
-    return { handle, settled: Promise.resolve(), stop: () => {} }
+    return inertLink()
   }
   if (!opts.enginePort) {
     fail({
@@ -241,13 +275,11 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
       detail: `探测基准 ${ENGINE_PORT_BASE}..${ENGINE_PORT_BASE + 39}`,
       remedy: '腾出端口段后重启服务，或用 NEO_ENGINE_PORT 显式指定',
     }, 'spawn_failed', '引擎端口不可用')
-    return { handle, settled: Promise.resolve(), stop: () => {} }
+    return inertLink()
   }
 
-  handle.stage('spawn', '引擎子进程已拉起')
-  handle.base = `http://127.0.0.1:${opts.enginePort}`
-
-  const settledPromise = (async (): Promise<void> => {
+  const run = async (): Promise<void> => {
+    const gen = generation
     try {
       child = spawn(opts.python, [
         '-m', 'neolab.core.server',
@@ -311,7 +343,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
     handle.stage('probing', '等待引擎就绪')
     const deadline = Date.now() + (opts.readyTimeoutMs ?? READY_TIMEOUT_MS)
     for (;;) {
-      if (settled) return
+      if (settled || gen !== generation) return
       // 子进程先走：显式失败，明细带 stderr 尾巴
       const race = await Promise.race([
         exitPromise.then((info) => info),
@@ -344,11 +376,43 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
         return
       }
     }
-  })()
+  }
+
+  handle.stage('spawn', '引擎子进程已拉起')
+  handle.base = `http://127.0.0.1:${opts.enginePort}`
+  current = run()
 
   return {
     handle,
-    settled: settledPromise,
+    get settled(): Promise<void> { return current },
+    onSettled(cb: () => void): void {
+      // 已落定（仓库缺失这类同步失败）：立刻回调，boot 接数据缝不漏
+      if (handle.state !== STATE_STARTING) { cb(); return }
+      hooks.push(cb)
+    },
+    restart: async (): Promise<void> => {
+      try { child?.kill() } catch { /* 已退 */ }
+      child = null
+      settled = false
+      stderrTail = ''
+      handle.reset()
+      generation += 1
+      logLine('info', 'engine', '引擎重启请求（监控页入口）')
+      const port = await pickEnginePort(opts.enginePort)
+      if (!port) {
+        fail({
+          code: 'engine_spawn_failed',
+          message: '引擎端口挑不出来（本机端口段全被占用）',
+          detail: `探测基准 ${ENGINE_PORT_BASE}..${ENGINE_PORT_BASE + 39}`,
+          remedy: '腾出端口段后重试，或用 NEO_ENGINE_PORT 显式指定',
+        }, 'restart_failed', '引擎重启失败')
+        return
+      }
+      opts.enginePort = port
+      handle.stage('spawn', '引擎子进程重拉')
+      handle.base = `http://127.0.0.1:${port}`
+      current = run()
+    },
     stop(): void {
       logLine('info', 'engine', '引擎链接停止（服务关闭 / handoff）')
       try {

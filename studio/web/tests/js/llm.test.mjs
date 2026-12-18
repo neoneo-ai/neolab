@@ -1,5 +1,5 @@
 /**
- * M11 LLM 链判据（纯逻辑 + 页面契约）：能力闸门 / 配置表单 / 流式帧累计 / 技能下拉。
+ * LLM 链判据（纯逻辑 + 页面契约）：能力闸门 / 配置表单 / 流式帧累计 / 技能下拉。
  *
  * 钉的是 lib/llm-view.ts 那一层（请求与 DOM 在 views/settings.ts 与 composer.ts，不进 Node）：
  *   1) 闸门只认 /studio/caps 的 features.llm —— 后端那枚是「配置文件里有没有密钥」算出来的
@@ -412,4 +412,4 @@ ok("生成页的 LLM 入口认 caps 闸门：闸门关着不铺钮，生图页�
   assert.ok(!/label: t\("存为提示词"\)/.test(video), "出片页还铺着「存为提示词」文字胶囊");
 });
 
-console.log(`\nM11 LLM 判据：${n} 条全绿`);
+console.log(`\n LLM 判据：${n} 条全绿`);

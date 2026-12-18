@@ -1,5 +1,5 @@
 /**
- * M18 模型库共用缓存判据（首页卡片弹窗「初始化很慢」的前端那一半）。
+ * 模型库共用缓存判据（首页卡片弹窗「初始化很慢」的前端那一半）。
  *
  * 钉的是 lib/model-cache.ts 那一层（取数口注入，不碰网络、不碰 DOM）：
  *   1) 同一条请求在 TTL 内共用一发；并发开三颗弹窗只打一次后端（in-flight 去重）；
@@ -211,5 +211,5 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
   ok(cache.includes("generation"), "作废代数：在飞结果不许落进作废后的缓存");
 }
 
-console.log(`m18-model-cache: ok（${n} 条）`);
+console.log(`model-cache: ok（${n} 条）`);
 

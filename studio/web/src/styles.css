@@ -6281,6 +6281,8 @@ html[data-neo-theme="light"] .ns-pose-lib-sep { background: rgba(0, 0, 0, .12); 
 .ns-monitor-table th { font-weight: 500; color: var(--ns-dim); border-bottom: 1px solid var(--ns-border-3); }
 .ns-monitor-table tbody tr:hover { background: var(--ns-fill-1); }
 .ns-monitor-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--ns-fg-3); }
+/* 峰值显存超卡物理容量（WDDM 溢页）：警告档染色，title 里给原话。 */
+.ns-monitor-spill { color: var(--ns-warn); }
 .ns-monitor-mono { color: var(--ns-fg-3); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .ns-monitor-code { color: var(--ns-err); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .ns-monitor-status { font-size: 11px; color: var(--ns-fg-3); }

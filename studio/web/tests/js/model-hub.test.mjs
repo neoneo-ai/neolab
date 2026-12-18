@@ -1,5 +1,5 @@
 /**
- * M17 取件 hub 判据（P1）：缺口补齐的取件动作与进度话术（纯逻辑 + 页面契约）。
+ * 取件 hub 判据（P1）：缺口补齐的取件动作与进度话术（纯逻辑 + 页面契约）。
  *
  * 钉的是 `web/src/lib/model-hub.ts`（判据层）+ `web/src/views/models.ts` 与 `web/src/engine.ts` 的接线：
  *   1) 轮询只跟活儿走：running / queued 才轮，落定就停表（挂在页面上空转是白打本机接口）；
@@ -256,4 +256,4 @@ ok("Token 格是只写口：密码型、不回显、只发敲了的那一发", (
             "读侧形状是 *_set —— 后端 public_settings 抹了值，面板只看填过没有");
 });
 
-console.log(`m17-model-hub: ${n} passed`);
+console.log(`model-hub: ${n} passed`);

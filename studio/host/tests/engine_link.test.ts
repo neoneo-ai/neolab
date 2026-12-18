@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import {
   EngineHandle, HttpEngineProvider, STATE_FAILED, STATE_READY, STATE_STARTING,
-  failureFromExit, isAccessHeartbeat, resolvePython, startEngineLink,
+  failureFromExit, isAccessHeartbeat, resolvePython, startEngineLink, stderrLevel,
 } from '../src/core/engine_link.ts'
 import { gateBlocked } from '../src/core/engine_forward.ts'
 import * as paths from '../src/core/paths.ts'
@@ -143,6 +143,25 @@ describe('engine_link（参照实现 engine_link.py 的 Node 形态：引擎 HTT
     expect(isAccessHeartbeat('[neolab] job=726fa9b3 stage=dit_load seconds=20.378')).toBe(false)
     expect(isAccessHeartbeat('[neolab] yield reason=idle freed_mib=3380 recovered=true')).toBe(false)
     expect(isAccessHeartbeat('[neolab] strategy=residency role=dit mode=cpu')).toBe(false)
+  })
+
+  it('stderrLevel：溢页明账 [spill] 行落警告档，普通诊断行 info', () => {
+    expect(stderrLevel('[spill] job=a953a02c peak_mib=31432 card_mib=24576 wddm_spill=true')).toBe('warn')
+    expect(stderrLevel('[neolab] job=x stage=dit_load seconds=20.378')).toBe('info')
+    expect(stderrLevel('CUDA error: out of memory')).toBe('error')
+  })
+
+  it('startEngineLink：仓库缺失同步失败 → inert 链接（onSettled 立即回调、重启空操作不炸）', async () => {
+    const link = startEngineLink({
+      device: 'cuda', enginePort: 18866, outRoot: tmp, python: 'python.exe',
+      srcRoot: path.join(tmp, 'no-src'), labRoot: tmp,
+    })
+    expect(link.handle.state).toBe(STATE_FAILED)
+    let fired = 0
+    link.onSettled(() => { fired += 1 })
+    expect(fired).toBe(1) // 已落定的链接：接数据缝的回调不能漏
+    await link.restart()
+    expect(link.handle.state).toBe(STATE_FAILED)
   })
 
   it('HttpEngineProvider：契约口读清单与 manifest（假引擎真跑）', async () => {

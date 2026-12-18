@@ -1,5 +1,5 @@
 /**
- * M22 监控页判据：`lib/monitor-view.ts` 的纯逻辑 + 接线护栏。
+ * 监控页判据：`lib/monitor-view.ts` 的纯逻辑 + 接线护栏。
  *
  * 钉的四件事：
  *   1) 逐卡聚合口径（sum / mean / max）与「有一张卡报不出就不给汇总」；
@@ -13,10 +13,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   GPU_TEMP_CRIT_C, GPU_TEMP_WARN_C, MONITOR_SAMPLES, aggregate, enginePhase, jobRows, jobSpeed,
+  mergeStepBars,
   numberOf, phaseSeconds, pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf,
   snapshotText,
   sourceLabel,
   sparkPaths, stageBars, stepSeries, tempLevel, timingLogPath, timingSpans,
+  yieldFact,
 } from "../../.tmp-m7/lib/monitor-view.js";
 import { EN } from "../../.tmp-m7/lib/i18n-en.js";
 
@@ -156,6 +158,25 @@ async function main() {
     assert.deepEqual(stageBars({ stage_seconds: { load: 0, decode: null } }), []);
   });
 
+  ok("mergeStepBars：step 刻度并成一条采样线（秒数含尾段、明细进 title、占比重算）", () => {
+    const bars = [
+      { stage: "dit_load", seconds: 7, share: 0 },
+      { stage: "step0", seconds: 4, share: 0 },
+      { stage: "step5", seconds: 1, share: 0 },
+      { stage: "sampling", seconds: 0.5, share: 0 },
+      { stage: "decode", seconds: 1, share: 0 },
+    ];
+    const out = mergeStepBars(bars);
+    assert.deepEqual(out.map((bar) => bar.stage), ["dit_load", "sampling", "decode"]);
+    assert.equal(out[1].seconds, 5.5, "刻度之和 + 原 sampling 尾段，不双计");
+    assert.equal(out[1].title, "step0 4.00s · step5 1.00s");
+    const total = out.reduce((sum, bar) => sum + bar.seconds, 0);
+    assert.ok(Math.abs(out[1].share - 5.5 / total) < 1e-9);
+    // 没有 step 行：原样返回（span 路 / 老账本不碰）
+    const plain = [{ stage: "load", seconds: 1, share: 1 }];
+    assert.equal(mergeStepBars(plain), plain);
+  });
+
   ok("timingSpans：按引擎写入顺序、占比合 1、0 与坏行滤掉", () => {
     const spans = timingSpans({
       spans: [{ name: "load.dit_load", seconds: 6.05 },
@@ -284,6 +305,64 @@ async function main() {
     assert.deepEqual(residentRows({ loaded: {} }).roles, []);
   });
 
+  ok("residentRows：引擎账为空时退回宿主回填的驻留账（账本没有 residency，缺的标 off）", () => {
+    const gib = 1024 ** 3;
+    const ledger = {
+      resident_bytes: { dit: 6 * gib, te: 2 * gib },
+      load_counts: { dit: 1, te: 1 },
+      promote_counts: {},
+      released: ["vae"],
+    };
+    // 实时会话在场：账本只是后备，不进表
+    const live = residentRows({ loaded: { resident_bytes: { dit: gib } } }, ledger);
+    assert.deepEqual(live.roles.map((role) => role.role), ["dit"]);
+    // 会话空：吃账本 —— 没落档的角色没进 released 就按随会话常驻，进了 released 标 off
+    const fallback = residentRows(null, ledger);
+    assert.deepEqual(fallback.roles.map((role) => [role.role, role.residency, role.loads]),
+      [["dit", "session", 1], ["te", "session", 1]]);
+    const withRelease = residentRows({ loaded: null }, { ...ledger, resident_bytes: { vae: gib }, released: ["vae"] });
+    assert.equal(withRelease.roles[0].residency, "off");
+    assert.deepEqual(withRelease.released, ["vae"]);
+    // 账本也没有：照旧空着，不编数
+    assert.deepEqual(residentRows(null, null).roles, []);
+    assert.deepEqual(residentRows(null, {}).roles, []);
+  });
+
+  ok("溢页明账：峰值超卡物理容量才标 spill；卡总量读不到不标", () => {
+    const gib = 1024 ** 3;
+    const job = { ...JOB, metrics: { ...JOB.metrics, peak_bytes: 30 * gib } };
+    assert.equal(jobRows([job], null, 5, undefined, 24 * gib)[0].spill, true);
+    assert.equal(jobRows([job], null, 5, undefined, 48 * gib)[0].spill, false);
+    assert.equal(jobRows([job], null, 5)[0].spill, false, "卡总量读不到：不拿溢页冒充");
+    assert.equal(jobRows([{ ...JOB }], null, 5, undefined, 24 * gib)[0].spill, false, "没峰值不标");
+  });
+
+  ok("让卡明账：yield 账有数才出一行，原由与时刻带上", () => {
+    assert.equal(yieldFact(null), null);
+    assert.equal(yieldFact({}), null);
+    assert.equal(yieldFact({ yield: { count: 0, last: null } }), null, "没让过不出行");
+    const note = yieldFact({ yield: { count: 2, last: { reason: "idle_60s", at: 1_797_556_824 } } });
+    assert.ok(note.includes("2"), note);
+    assert.ok(note.includes("idle_60s"), note);
+    assert.match(note, /@ \d{2}:\d{2}:\d{2}/, note);
+  });
+
+  ok("摘要驻留行吃面板同一条回填：会话空 + 账本有 → 摘要不空", () => {
+    const gib = 1024 ** 3;
+    const text = snapshotText({
+      at: new Date(), phase: { tone: "ok", label: "x", detail: "" },
+      telemetry: null, session: null,
+      ledger: { resident_bytes: { dit: 6 * gib, te: 2 * gib } },
+      lastJob: null,
+    });
+    assert.ok(text.includes("dit"), text);
+    const bare = snapshotText({
+      at: new Date(), phase: { tone: "ok", label: "x", detail: "" },
+      telemetry: null, session: null, lastJob: null,
+    });
+    assert.ok(!bare.includes("Resident"), bare);
+  });
+
   /* ---------- 7. 近期作业表 ---------- */
   ok("jobRows：新的在前、limit 生效、状态文字吃 tasks-view、错误码原样", () => {
     const older = { ...JOB, id: "old", created: 1, started: 1, finished: 11, metrics: {}, status: "failed", code: "family_unsupported", error: "nope" };
@@ -395,6 +474,12 @@ async function main() {
     assert.equal(residencyText("weird"), "weird", "认不出的原样上屏");
   });
 
+  ok("重启引擎入口：按钮上动作区 + 接引擎契约口", () => {
+    const view = srcOf("../../src/views/monitor.ts");
+    assert.ok(view.includes("restartBtn"), "重启钮没上屏");
+    assert.ok(view.includes("engine.restart("), "重启钮没接引擎契约口");
+  });
+
   ok("分阶段面板：span 优先、退回 stage_seconds、计时账路径上屏", () => {
     const view = srcOf("../../src/views/monitor.ts");
     assert.ok(view.includes("timingSpans("), "面板没吃逐段 span");
@@ -477,12 +562,12 @@ async function main() {
     assert.deepEqual([...new Set(missing)], [], `字典缺项：${[...new Set(missing)].join(" / ")}`);
   });
 
-  ok("闸清单：m22 进 test:js（漏了就是闸不跑）", () => {
+  ok("闸清单：monitor.test 进 test:js（漏了就是闸不跑）", () => {
     const pkg = srcOf("../../package.json");
-    assert.ok(/m22-monitor\.test\.mjs/.test(pkg), "package.json 的 test:js 没带 m22");
+    assert.ok(/monitor\.test\.mjs/.test(pkg), "package.json 的 test:js 没带 monitor.test");
     assert.ok(/src\/lib\/monitor-view\.ts/.test(pkg), "test:js 的 tsc 清单没带 monitor-view.ts");
   });
 }
 
 await main();
-console.log(`m22-monitor: ${n} 条判据全通`);
+console.log(`monitor: ${n} 条判据全通`);

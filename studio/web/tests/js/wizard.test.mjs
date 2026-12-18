@@ -1,5 +1,5 @@
 /**
- * M24 开机向导判据（P1）：探针尺寸 / 家族回退 / 批量集合 / 轮询转发 + 页面契约。
+ * 开机向导判据（P1）：探针尺寸 / 家族回退 / 批量集合 / 轮询转发 + 页面契约。
  *
  * 钉的是 `web/src/lib/wizard.ts`（判据层）+ `web/src/views/wizard.ts` 的接线：
  *   1) 探针尺寸必须同时被 align 与 spatial_down×patch 整除（引擎 grid() 同一判法），
@@ -175,4 +175,4 @@ ok("engine.ts 有 sessionLoad 预装载代理（/engine/session/load）", () => 
   assert.ok(/sessionLoad/.test(ENGINE) && /engine\/session\/load/.test(ENGINE), "探针必须走 /engine/session/load");
 });
 
-console.log(`m24-wizard: ${n} passed`);
+console.log(`wizard: ${n} passed`);

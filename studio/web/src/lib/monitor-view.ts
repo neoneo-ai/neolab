@@ -182,13 +182,24 @@ export interface ResidentReport {
   released: string[];
 }
 
-export function residentRows(session: unknown): ResidentReport {
+/** 驻留账的回填源（宿主 `timing_ledger.metricsFor` 的驻留四键，来自引擎 `timings.jsonl`；
+ *  账本没落 `residency` —— 缺落档的角色按 released / 随会话常驻兜底）。 */
+export interface ResidentLedger {
+  resident_bytes?: unknown;
+  residency?: unknown;
+  load_counts?: unknown;
+  promote_counts?: unknown;
+  released?: unknown;
+}
+
+export function residentRows(session: unknown, ledger?: ResidentLedger | null): ResidentReport {
   const loaded = isRecord(session) && isRecord(session.loaded) ? session.loaded : null;
-  const bytes = isRecord(loaded?.resident_bytes) ? loaded.resident_bytes : {};
-  const residency = isRecord(loaded?.residency) ? loaded.residency : {};
-  const loads = isRecord(loaded?.load_counts) ? loaded.load_counts : {};
-  const promotes = isRecord(loaded?.promote_counts) ? loaded.promote_counts : {};
-  const released = Array.isArray(loaded?.released) ? loaded.released.map(String) : [];
+  const source = loaded ?? (ledger ?? null);
+  const bytes = isRecord(source?.resident_bytes) ? source.resident_bytes : {};
+  const residency = isRecord(source?.residency) ? source.residency : {};
+  const loads = isRecord(source?.load_counts) ? source.load_counts : {};
+  const promotes = isRecord(source?.promote_counts) ? source.promote_counts : {};
+  const released = Array.isArray(source?.released) ? source.released.map(String) : [];
   const roles: ResidentRole[] = [];
   for (const [role, raw] of Object.entries(bytes)) {
     const value = numberOf(raw);
@@ -222,6 +233,8 @@ export interface StageBar {
   stage: string;
   seconds: number;
   share: number;
+  /** 合并行的明细（逐 step 刻度等）：title 用，label 上不挤。 */
+  title?: string;
 }
 
 export function stageBars(metrics: unknown): StageBar[] {
@@ -231,6 +244,32 @@ export function stageBars(metrics: unknown): StageBar[] {
     .filter((row): row is { stage: string; seconds: number } => row.seconds !== null && row.seconds > 0);
   const total = rows.reduce((sum, row) => sum + row.seconds, 0);
   return rows.map((row) => ({ ...row, share: total > 0 ? row.seconds / total : 0 }));
+}
+
+/** 逐 step 刻度（step0/step5/…）并成一条「采样」线：秒数 = 刻度之和（含原 `sampling` 尾段），
+ *  逐 step 明细进 title —— 面板上一眼只数阶段，不数刻度。没有 step 行原样返回。 */
+export function mergeStepBars(bars: StageBar[]): StageBar[] {
+  const isStep = (name: string): boolean => /^step\d+$/.test(name);
+  if (!bars.some((bar) => isStep(bar.stage))) return bars;
+  const steps = bars.filter((bar) => isStep(bar.stage));
+  const sum = steps.reduce((acc, bar) => acc + bar.seconds, 0);
+  const sampling = bars.find((bar) => bar.stage === "sampling");
+  const detail = steps.map((bar) => `${bar.stage} ${bar.seconds.toFixed(2)}s`).join(" · ");
+  const out: StageBar[] = [];
+  let placed = false;
+  for (const bar of bars) {
+    if (isStep(bar.stage)) {
+      if (!placed) {
+        out.push({ stage: "sampling", seconds: sum + (sampling?.seconds ?? 0), share: 0, title: detail });
+        placed = true;
+      }
+      continue;
+    }
+    if (bar.stage === "sampling") continue; // 尾段折进合并行，不双计
+    out.push(bar);
+  }
+  const total = out.reduce((acc, bar) => acc + bar.seconds, 0);
+  return out.map((bar) => ({ ...bar, share: total > 0 ? bar.seconds / total : 0 }));
 }
 
 /**
@@ -264,6 +303,27 @@ export function residencyText(value: string | undefined): string {
   if (id === "off") return t("已卸");
   if (id === "session") return t("随会话常驻");
   return id || "—";
+}
+
+/** 让卡明账（`health.session.yield`）：闲置让卡事件几条 + 最近一条的原由与时刻；没让过 = null。
+ *  驻留账被让卡清空是「账为什么空了」的答案，页面不靠猜。 */
+export function yieldFact(session: unknown): string | null {
+  if (!isRecord(session) || !isRecord(session.yield)) return null;
+  const count = numberOf(session.yield.count);
+  if (count === null || count <= 0) return null;
+  const last = isRecord(session.yield.last) ? session.yield.last : null;
+  const reason = last ? String(last.reason ?? "") : "";
+  const at = last ? numberOf(last.at) : null;
+  const when = at === null ? "" : hhmmss(at);
+  return tf("闲置让卡 {0} 次 · 最近 {1}{2}", count, reason || "—",
+            when ? ` @ ${when}` : "");
+}
+
+/** 本地 时:分:秒（让卡账的时刻列；view 层 clockOf 的纯函数版）。 */
+function hhmmss(epochSec: number): string {
+  const d = new Date(epochSec * 1000);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 /** 计时账落点（`metrics.timing_log`）：引擎把这一发追加进 `timings.jsonl` 的那份路径。 */
@@ -412,13 +472,16 @@ export interface JobRow {
   /** 四段墙钟（装载 / 条件编码 / 采样 / 解码）：装载这几段可能比采样还大，必须看得见。 */
   phases: PhaseSeconds;
   peak_gb: number | null;
+  /** 峰值显存超卡物理容量 = WDDM 溢页到宿主内存（慢得不明不白的常见根因）。 */
+  spill: boolean;
   elapsed_ms: number;
   code: string;
   error: string;
 }
 
 export function jobRows(jobs: JobSnapshot[], caps: Caps | null, limit = 12,
-                        windows?: Map<string, TimingWindow>): JobRow[] {
+                        windows?: Map<string, TimingWindow>,
+                        vram_total_bytes: number | null = null): JobRow[] {
   return [...jobs]
     .sort((a, b) => (Number(b.created) || 0) - (Number(a.created) || 0))
     .slice(0, Math.max(1, Math.round(limit)))
@@ -440,6 +503,7 @@ export function jobRows(jobs: JobSnapshot[], caps: Caps | null, limit = 12,
         sec_per_step: speed.sec_per_step,
         phases: phaseSeconds(job.metrics),
         peak_gb: peak === null ? null : peak / 1024 ** 3,
+        spill: peak !== null && vram_total_bytes !== null && peak > vram_total_bytes,
         elapsed_ms: jobElapsedMs(job),
         code: String(job.code ?? ""),
         error: String(job.error ?? ""),
@@ -494,6 +558,8 @@ export interface SnapshotInput {
   telemetry: Telemetry | null;
   /** `/engine/health` 的 `session`（驻留账那一块）。 */
   session: unknown;
+  /** 驻留账的历史回填源（与面板同一条：引擎账为空时吃最近一发的 timings 回填）。 */
+  ledger?: ResidentLedger | null;
   lastJob: JobSnapshot | null;
 }
 
@@ -542,7 +608,7 @@ export function snapshotText(input: SnapshotInput): string {
       ? tf("PCIe：{0}", current)
       : tf("PCIe：{0}（上限 {1}）", current, tf("Gen{0}×{1}", genMax, widthMax)));
   }
-  const report = residentRows(input.session);
+  const report = residentRows(input.session, input.ledger ?? null);
   if (report.roles.length) {
     const text = report.roles
       .map((role) => `${role.role} → ${residencyText(role.residency)} ${role.gb === null ? "—" : `${role.gb.toFixed(1)}G`}`)

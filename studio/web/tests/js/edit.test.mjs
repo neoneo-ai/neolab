@@ -1,5 +1,5 @@
 /**
- * M9a 编辑页判据：模式闸门 / refs 位序 / 机位改写 / 目标尺寸算法 / 遮罩纯函数 / 注册表落地。
+ * 编辑页判据：模式闸门 / refs 位序 / 机位改写 / 目标尺寸算法 / 遮罩纯函数 / 注册表落地。
  * 判据口径与 docs/migration-plan.md 的 M9 一节对齐：
  *   1) 五发出控件、两发不出控件（删除要 SAM3、扩图要 LoRA），闸门只读 /studio/caps 那一张表；
  *   2) refs 位序逐位钉死（遮罩与控制图都进第 1 位）—— 这一位在界面上看不见，错了就是「局部重绘
@@ -9,7 +9,7 @@
  *   4) 目标尺寸与引擎 ImageScaleToTotalPixels(resolution_steps=32) 同算法：pyRound 四舍六入五取偶，
  *      差半格就是差 32px，出图尺寸与内容一起偏；
  *   5) 空遮罩不发空图、涂了才有遮罩；橡皮擦光之后覆盖率落回 0；
- *   6) 首页「编辑」板块从 M8 那块空地长出卡来（注册表 ready 才出卡，未落地的页照样不出）。
+ *   6) 首页「编辑」板块从 home 那块空地长出卡来（注册表 ready 才出卡，未落地的页照样不出）。
  * 出图那四条（t2i / refs / 带遮罩 / 机位出图 / capability_unsupported 原码上屏）要真引擎，
  * 由 scripts/smoke_m9.py 在引擎起来时跑；本文件只钉纯逻辑，不连后端。
  * 跑法：npm run test:js
@@ -454,6 +454,6 @@ await ok("提示词库页 M9e 落地：出卡、落「素材」板块、深链�
   assert.equal(cards.prompts.value, "prompts");
 });
 
-console.log(`\nM9a 判据：${n} 条全过`);
+console.log(`\n 判据：${n} 条全过`);
 
 

@@ -135,6 +135,17 @@ export const engineProxyPlugin = {
     svc.http.get('/engine/manifest', (req, reply) => void forward(req, reply, 'manifest'))
     svc.http.get('/engine/models', (req, reply) => void forward(req, reply, 'models'))
     svc.http.post('/engine/session/unload', (req, reply) => void forward(req, reply, 'session/unload'))
+    // 重启引擎（监控页入口）：杀旧子进程、重挑端口、重拉一程；立刻回 200，
+    // 就绪与否走启动面（/studio/startup/status 与状态条），路由不陪跑装配。
+    svc.http.post('/studio/engine/restart', (_req, reply) => {
+      const link = svc.engineLink
+      if (link === null) {
+        sendErr(reply, 'engine_unavailable', '引擎链接未建立：重启入口在服务拉起引擎前不可用', 503)
+        return
+      }
+      void link.restart()
+      sendJson(reply, { restarted: true })
+    })
     svc.http.post('/engine/jobs/:job_id/cancel', (req, reply) => {
       const jobId = encodeURIComponent(String((req.params as Record<string, string>)?.job_id ?? ''))
       return void forward(req, reply, `jobs/${jobId}/cancel`)

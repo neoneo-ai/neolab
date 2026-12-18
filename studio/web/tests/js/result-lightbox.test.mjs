@@ -1,5 +1,5 @@
 /**
- * M20 出图页结果区「点开大图」判据：点一张成图走通用灯箱（与队列那一发同一套），且那圈卡框整圈摘掉。
+ * 出图页结果区「点开大图」判据：点一张成图走通用灯箱（与队列那一发同一套），且那圈卡框整圈摘掉。
  *
  * 报的症（用户拍）：「绘画结果区打开详情页还是跟队列中一样灯箱方式打开，并支持缩放，去掉边框」——
  * 结果区那一张图原本只有一枚「打开」直链（浏览器里看原图，不能缩放），队列里的缩略图点上去反而是灯箱。
@@ -30,7 +30,7 @@ const stylesSrc = srcOf("../../src/styles.css");
 const i18nSrc = srcOf("../../src/lib/i18n-en.ts");
 const pkgSrc = srcOf("../../package.json");
 
-/** CSS 里某一条规则的原文（与 m9f 同一把尺）。 */
+/** CSS 里某一条规则的原文（与 lightbox 同一把尺）。 */
 const rule = (selector) => {
   const at = stylesSrc.indexOf(selector);
   assert.ok(at >= 0, `styles.css 里没有 ${selector}`);
@@ -153,8 +153,8 @@ ok("新句有英文（i18n 全量闸同跑，这里钉住这一发）", () => {
   assert.ok(/"点开大图预览 · 滚轮缩放":\s*"/.test(i18nSrc), "「点开大图预览 · 滚轮缩放」没进 i18n-en");
 });
 
-ok("闸清单：m20 进 test:js（漏了就是闸不跑）", () => {
-  assert.ok(/m20-result-lightbox\.test\.mjs/.test(pkgSrc), "package.json 的 test:js 没带 m20");
+ok("闸清单：result-lightbox 进 test:js（漏了就是闸不跑）", () => {
+  assert.ok(/result-lightbox\.test\.mjs/.test(pkgSrc), "package.json 的 test:js 没带 result-lightbox");
 });
 
-console.log(`m20-result-lightbox: ${n} 条判据全通`);
+console.log(`result-lightbox: ${n} 条判据全通`);

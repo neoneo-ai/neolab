@@ -149,6 +149,25 @@ export interface TimingMetrics {
   phases: Record<string, number | null>
   wall_seconds: number | null
   stage_seconds: Record<string, number>
+  /** 驻留账回填（引擎 session.info 的投影）：老账本行可能缺 —— 缺哪块空哪块，不编。 */
+  resident_bytes: Record<string, number>
+  load_counts: Record<string, number>
+  promote_counts: Record<string, number>
+  released: string[]
+}
+
+function isObj(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function intMap(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (!isObj(value)) return out
+  for (const [key, raw] of Object.entries(value)) {
+    const n = number(raw)
+    if (n !== null) out[key] = n
+  }
+  return out
 }
 
 /** 这一发的计时摘要（历史行用）；账本里没这一发给 null。 */
@@ -172,6 +191,10 @@ export function metricsFor(jobId: unknown): TimingMetrics | null {
     phases: phases(clean, spans),
     wall_seconds: number(record.wall_seconds),
     stage_seconds: clean,
+    resident_bytes: intMap(record.resident_bytes),
+    load_counts: intMap(record.load_counts),
+    promote_counts: intMap(record.promote_counts),
+    released: Array.isArray(record.released) ? record.released.map(String) : [],
   }
 }
 

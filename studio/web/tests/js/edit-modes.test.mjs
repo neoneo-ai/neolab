@@ -1,5 +1,5 @@
 /**
- * M14 多模式编辑判据：扩图几何 / LoRA 闸门与注入 / 补边整图的请求体 / 页面形态守卫。
+ * 多模式编辑判据：扩图几何 / LoRA 闸门与注入 / 补边整图的请求体 / 页面形态守卫。
  *
  * 钉的口径（docs/migration-plan.md 的 M14 一节，逐处照参考端读实）：
  *   1) 扩图常量照参考端（OUTPAINT_RATIOS 八档 / REF_MP=1.0 / MAX_EXTEND=4），补边填 0.5 中灰
@@ -389,5 +389,5 @@ ok("签名透到闸门：caps 的 LoRA 行带 family，前端类型与闸门函�
 
 
 
-console.log(`\nM14 判据：${n} 条全过`);
+console.log(`\n 判据：${n} 条全过`);
 

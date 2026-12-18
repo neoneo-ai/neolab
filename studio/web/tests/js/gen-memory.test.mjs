@@ -1,5 +1,5 @@
 /**
- * M19 生成页「最近用过的家族与参数」判据（出图页 / 出片页重开页面不再落回出厂档）。
+ * 生成页「最近用过的家族与参数」判据（出图页 / 出片页重开页面不再落回出厂档）。
  *
  * 钉的是 lib/gen-memory.ts 那一层（存储口注入，不碰 localStorage、不碰 DOM）+ 页面契约：
  *   1) 形状 = GenParamSeed 的白名单子集：认不出的键整颗丢、数值认不出丢这一格、种子 0（=不固定）留住；
@@ -186,7 +186,7 @@ async function main() {
 
   ok("编译清单与闸清单：新组件进 test:js（漏了就是闸不跑）", () => {
     assert.ok(pkgSrc.includes("src/lib/gen-memory.ts"), "gen-memory.ts 在编译清单里");
-    assert.ok(pkgSrc.includes("tests/js/m19-gen-memory.test.mjs"), "M19 在 test:js 清单里");
+    assert.ok(pkgSrc.includes("tests/js/gen-memory.test.mjs"), "gen-memory 在 test:js 清单里");
   });
 
   ok("新增的两句话有英文（i18n 全量闸同跑，这里钉住这一发）", () => {
@@ -241,7 +241,7 @@ async function main() {
     assert.ok(videoSrc.includes("onReuse:") && videoSrc.includes("onViewRequest:"), "出片页结果卡接了两枚");
   });
 
-  console.log(`M19 生成页最近参数 ${n} 条判据全通`);
+  console.log(` 生成页最近参数 ${n} 条判据全通`);
 }
 
 main().catch((exc) => {

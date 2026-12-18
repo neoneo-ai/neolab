@@ -1,5 +1,5 @@
 /**
- * M25 出处复用判据（源码契约 + 纯函数真跑）：画布产物节点两枚钮（查看 request / 复用参数
+ * 出处复用判据（源码契约 + 纯函数真跑）：画布产物节点两枚钮（查看 request / 复用参数
  * = 落预填生成节点 + 上游素材节点）、素材库灯箱两枚（查看同一扇窗 / 复用 = 坐标进交接槽
  * 跳生成页）、交接槽本体行为、素材位归一（planMaterialRestore）与回填接线
  * （出视频页五格整份换上 + 模式档跟着走；画布落素材节点、锚点不强落）；
@@ -7,9 +7,9 @@
  * 外部视频续接暂不支持；落预填生成节点就地生成不跳页）。
  *
  * 钉的是 views/canvas/*、views/assets.ts、views/video.ts 与 lib/result-actions 的接线
- * （DOM 与请求不进 Node，与 m10 同口径只做源码扫描；纯函数在 .tmp-m7 里真跑）；
- * requestToSeed 本体判据在 m19。
- * 跑法：npm run test:js（或单发 node tests/js/m25-canvas-provenance.test.mjs）
+ * （DOM 与请求不进 Node，与 canvas 同口径只做源码扫描；纯函数在 .tmp-m7 里真跑）；
+ * requestToSeed 本体判据在 gen-memory。
+ * 跑法：npm run test:js（或单发 node tests/js/canvas-provenance.test.mjs）
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -203,4 +203,4 @@ ok("生成页接住交接：显式意图压过记忆种子，参数走 reusePara
   }
 });
 
-console.log(`M25 画布出处复用 ${n} 条判据全通`);
+console.log(` 画布出处复用 ${n} 条判据全通`);

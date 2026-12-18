@@ -18,9 +18,11 @@ import { t, tf } from "../lib/i18n";
 import { errText } from "../composer";
 import { fmtMib, jobStatusLabel, memFreedText, seedJobs } from "../lib/tasks-view";
 import {
-  GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, jobRows, jobSpeed, numberOf,
+  GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, jobRows, jobSpeed,
+  mergeStepBars, numberOf,
   pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf, snapshotText,
   sourceLabel, sparkPaths, stageBars, stepSeries, tempLevel, timingLogPath, timingSpans, vramLevel,
+  yieldFact,
   type EnginePhase, type JobRow, type MonitorSample, type Telemetry, type TimingWindow,
 } from "../lib/monitor-view";
 
@@ -95,6 +97,10 @@ function sampledAt(ms: number): string {
   return ms > 0 ? clockOf(ms / 1000) : "—";
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export async function renderMonitor(host: HTMLElement): Promise<void> {
   clear(host);
   const state: MonitorState = {
@@ -118,6 +124,11 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
 
   const unloadBtn = el("button", {
     class: "btn btn-ghost", attrs: { type: "button", title: t("卸掉引擎里常驻的权重，把显存还回来") }, text: t("卸载模型"),
+  });
+  const restartBtn = el("button", {
+    class: "btn btn-ghost",
+    attrs: { type: "button", title: t("重启引擎子进程（清内存会话与驻留账，引擎端口会换）") },
+    text: t("重启引擎"),
   });
   const copyBtn = el("button", {
     class: "btn btn-ghost", attrs: { type: "button", title: t("把这一屏的读数复制成几行文字") }, text: t("复制摘要"),
@@ -149,7 +160,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
         el("h1", { class: "ns-monitor-title", text: t("监控") }),
         el("p", { class: "ns-monitor-sub", text: tf("引擎 · 显存 · 驻留 · 作业 · 每 {0} 秒刷新", MONITOR_POLL_MS / 1000) }),
       ]),
-      el("div", { class: "ns-monitor-actions" }, [unloadBtn, copyBtn, refreshBtn, dirBtn]),
+      el("div", { class: "ns-monitor-actions" }, [unloadBtn, restartBtn, copyBtn, refreshBtn, dirBtn]),
     ]),
     strip,
     cardsHost,
@@ -364,6 +375,10 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const vramSub = [
       freeMiB === null ? "" : tf("引擎空闲 {0}", fmtMib(freeMiB)),
       peakBytes === null ? "" : tf("GPU 峰值 {0}", fmtMib(peakBytes / 1024 / 1024)),
+      // 峰值超卡物理容量 = 那一发走过 WDDM 溢页（宿主内存代存）：慢得不明不白的常见根因，明账上屏
+      peakBytes !== null && vramTotal !== null && peakBytes > vramTotal * 1024 * 1024
+        ? tf("峰值 {0} 超卡容量（溢页）", fmtMib(peakBytes / 1024 / 1024))
+        : "",
     ].filter(Boolean).join(" · ");
     setCard("vram", {
       value: vramUsed === null ? "—" : fmtMib(vramUsed),
@@ -484,9 +499,36 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     ]);
   }
 
+  /** 驻留账的历史回填源：最近一条带 resident_bytes 的历史行（引擎刚起/已卸时面板与摘要共用）。 */
+  function historyResident(): { metrics: Record<string, unknown> | null; jobId: string } {
+    for (const item of state.history) {
+      const metrics = item.metrics;
+      if (isRecord(metrics) && isRecord(metrics.resident_bytes)
+          && Object.keys(metrics.resident_bytes).length > 0) {
+        return { metrics, jobId: item.job_id };
+      }
+    }
+    return { metrics: null, jobId: "" };
+  }
+
   function paintResident(): void {
-    const report = residentRows(state.health?.session);
+    const live = residentRows(state.health?.session);
+    if (live.roles.length) {
+      paintResidentBody(live, null);
+      return;
+    }
+    // 引擎刚起 / 已卸载：驻留账退回最近一发历史（宿主从 timings.jsonl 回填的落档字节）。
+    // 明账标来源，不把上一发的账冒充成「现在驻留」；账本里也没有这一发就照旧空着。
+    const hist = historyResident();
+    paintResidentBody(residentRows(null, hist.metrics ?? null),
+      hist.jobId ? tf("来源：最近一发历史 {0}", hist.jobId) : null);
+  }
+
+  function paintResidentBody(report: ReturnType<typeof residentRows>, source: string | null): void {
     clear(residentHost);
+    if (source) {
+      residentHost.appendChild(el("p", { class: "ns-monitor-foot", text: source }));
+    }
     if (!report.roles.length) {
       residentHost.appendChild(el("p", {
         class: "ns-monitor-empty",
@@ -516,12 +558,22 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       facts.push(tf("主机 pinned 影子 {0}", `${report.host_shadow_gb.toFixed(1)}G`));
     }
     if (report.released.length) facts.push(tf("已卸 {0}", report.released.join(" / ")));
+    // 对账脚注：引擎声称的驻留合计 vs 卡上实际占用——不一致是明账，不报错也不藏。
+    if (report.roles.length) {
+      const used = numberOf(state.telemetry?.vram_used_mb);
+      if (used !== null) {
+        const sum = report.roles.reduce((acc, role) => acc + (role.gb ?? 0), 0);
+        facts.push(tf("驻留合计 {0}G · 卡上占用 {1}", sum.toFixed(1), (used / 1024).toFixed(1)));
+      }
+    }
+    const yieldNote = yieldFact(state.health?.session);
+    if (yieldNote) facts.push(yieldNote);
     if (facts.length) residentHost.appendChild(el("p", { class: "ns-monitor-foot", text: facts.join(" · ") }));
   }
 
-  function stageRow(name: string, label: string, seconds: number, share: number): HTMLElement {
+  function stageRow(name: string, label: string, seconds: number, share: number, title?: string): HTMLElement {
     return el("div", { class: "ns-monitor-stage" }, [
-      el("span", { class: "ns-monitor-stage-name", text: label, attrs: { title: name } }),
+      el("span", { class: "ns-monitor-stage-name", text: label, attrs: { title: title ?? name } }),
       el("span", { class: "ns-monitor-stage-bar" }, [
         el("span", { attrs: { style: `width:${(share * 100).toFixed(1)}%` } }),
       ]),
@@ -552,8 +604,9 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       const total = spans.reduce((sum, row) => sum + row.seconds, 0);
       stagesHost.appendChild(el("p", { class: "ns-monitor-foot", text: tf("逐段合计 {0} 秒", total.toFixed(2)) }));
     } else {
-      for (const bar of bars) {
-        stagesHost.appendChild(stageRow(bar.stage, stageLabel(bar.stage), bar.seconds, bar.share));
+      // 逐 step 刻度并成一条采样线（明细进 title）：面板只数阶段，不数刻度
+      for (const bar of mergeStepBars(bars)) {
+        stagesHost.appendChild(stageRow(bar.stage, stageLabel(bar.stage), bar.seconds, bar.share, bar.title));
       }
       const total = bars.reduce((sum, bar) => sum + bar.seconds, 0);
       stagesHost.appendChild(el("p", { class: "ns-monitor-foot", text: tf("合计 {0} 秒", total.toFixed(2)) }));
@@ -589,7 +642,11 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       phaseCell(row.phases.condition),
       phaseCell(row.phases.sampling),
       phaseCell(row.phases.decode),
-      el("td", { class: "ns-monitor-num", text: row.peak_gb === null ? "—" : `${row.peak_gb.toFixed(1)}G` }),
+      el("td", {
+        class: row.spill ? "ns-monitor-num ns-monitor-spill" : "ns-monitor-num",
+        text: row.peak_gb === null ? "—" : `${row.peak_gb.toFixed(1)}G`,
+        attrs: row.spill ? { title: t("峰值显存超卡物理容量：WDDM 溢页到宿主内存") } : {},
+      }),
       el("td", { class: "ns-monitor-num", text: row.elapsed_ms > 0 ? elapsedLabel(row.elapsed_ms) : "—" }),
       el("td", { class: "ns-monitor-code", attrs: { title: row.error || "" }, text: row.code || "—" }),
     ]);
@@ -642,7 +699,9 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     paintCards(last);
     paintResident();
     paintStages(last);
-    paintJobs(jobRows(jobs, state.caps, 12, windowsOf()));
+    const totalMb = aggregate(state.telemetry?.gpus ?? [], "mem_total_mb", "sum");
+    paintJobs(jobRows(jobs, state.caps, 12, windowsOf(),
+      totalMb === null ? null : totalMb * 1024 * 1024));
     paintLogs();
   }
 
@@ -710,6 +769,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       phase: enginePhase(state.healthError, state.health),
       telemetry: state.telemetry,
       session: state.health?.session ?? null,
+      ledger: historyResident().metrics ?? null,
       lastJob: latestWithMetrics(jobs),
     });
     try {
@@ -720,7 +780,24 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     }
   }
 
+  async function restartEngine(): Promise<void> {
+    restartBtn.setAttribute("disabled", "");
+    restartBtn.textContent = t("重启中…");
+    let note = "";
+    try {
+      await engine.restart();
+      note = t("已请求重启引擎：装配要几秒，就绪后读数恢复");
+    } catch (exc) {
+      note = errText(exc);
+    }
+    toast(note);
+    restartBtn.removeAttribute("disabled");
+    restartBtn.textContent = t("重启引擎");
+    void tick();
+  }
+
   unloadBtn.addEventListener("click", () => void unloadModels());
+  restartBtn.addEventListener("click", () => void restartEngine());
   copyBtn.addEventListener("click", () => void copySummary());
   refreshBtn.addEventListener("click", () => void tick());
   dirBtn.addEventListener("click", () => {

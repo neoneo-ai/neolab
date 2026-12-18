@@ -1,5 +1,5 @@
 /**
- * M9d 闸测：i18n 覆盖率与 t/tf 行为。
+ * 闸测：i18n 覆盖率与 t/tf 行为。
  *
  * 覆盖率是这一版的命门：源码里每一处含中文的字符串字面量都必须在英文字典里有一项。
  * 漏包（没走 t()）与漏译（字典缺项）在这里同样红——语言切换后界面不能半中半英。
@@ -160,4 +160,4 @@ assert.equal(tf("{0} 项", 5), "5 项");
 
 assert.deepEqual(LANGS.map((l) => l.value), ["zh", "en"]);
 
-console.log(`m9d-i18n: ok（字典 ${dictSize()} 项 · 扫描 ${scanned.size} 处唯一中文字面量全覆盖）`);
+console.log(`i18n: ok（字典 ${dictSize()} 项 · 扫描 ${scanned.size} 处唯一中文字面量全覆盖）`);

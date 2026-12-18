@@ -143,8 +143,9 @@ async function main(): Promise<void> {
 
   const app = await createStudioHost({ boot, host, port, token })
   app.studio.engineHandle = engine.handle
-  // 就绪那一刻接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。
-  void engine.settled.then(() => {
+  app.studio.engineLink = engine
+  // 每次落定（boot / 监控页重启）都接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。
+  engine.onSettled(() => {
     const handle = app.studio.engineHandle
     if (handle === null) return
     if (handle.ready) {

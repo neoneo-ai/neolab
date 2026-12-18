@@ -1,11 +1,11 @@
 /**
- * M26 分享包判据（源码契约）：结果卡 / 素材库灯箱「分享打包」+ 素材库页头「解包」，
+ * 分享包判据（源码契约）：结果卡 / 素材库灯箱「分享打包」+ 素材库页头「解包」，
  * engine 两条助手（下载带文件名与 missing 头、解包走 multipart），卡面样式接线；
  * 另钉结果卡「续接此段」（continuation 记录 id 自动带入「续接自」）的接线与文案。
  *
  * 宿主侧的 zip 读写 / 出处改写重嵌 / 打包解包口径由 host vitest 的 share-package.test.ts
  * 钉（含引擎 Python 侧写出的跨语言 fixture 与 routes inject），这里只钉 web 接线与文案。
- * 跑法：npm run test:js（或单发 node tests/js/m26-share-package.test.mjs）
+ * 跑法：npm run test:js（或单发 node tests/js/share-package.test.mjs）
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -183,4 +183,4 @@ ok("新增文案有英文（i18n 全量闸同跑，这里钉住这一发）", ()
   }
 });
 
-console.log(`M26 分享包 ${n} 条判据全通`);
+console.log(` 分享包 ${n} 条判据全通`);

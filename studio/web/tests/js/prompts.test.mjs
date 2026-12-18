@@ -1,5 +1,5 @@
 /**
- * M9f 提示词库判据（读侧纯逻辑）：池子归属 / 显示名与分组 / 筛子与词表 / 图位与预览位的来路 /
+ * 提示词库判据（读侧纯逻辑）：池子归属 / 显示名与分组 / 筛子与词表 / 图位与预览位的来路 /
  * 媒体位比例 / 空态 / 生图生视频交接槽。
  * 判据口径与 docs/migration-plan.md 的 M9f 一节、源端 `studio/web/prompt-library/prompt-library.js`
  * 对齐，钉的是 lib/prompts-view.ts 那一层（请求与 DOM 在 views/prompts.ts，不进 Node）：
@@ -387,5 +387,5 @@ ok("池子规则只有一处出处：浮层与词库页共用 prompts-view 的�
   assert.ok(!/split\("\s*\/"\s*\)\[0\]\s*===\s*"video"/.test(pickerSrc), "浮层不再自己判首段 video");
 });
 
-console.log(`m9e-prompts: ${n} 条判据全通`);
+console.log(`prompts: ${n} 条判据全通`);
 
