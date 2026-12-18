@@ -3,6 +3,26 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-18 · 画布节点扩展面（机制加面，静态表不动）
+
+- **背景**：扩展机制 v1 只开整页 / 路由 / 工具 / static 四面；画布节点注册是钉死的一张静态表
+  （`canvas-store.ts` 的 `NODE_TYPES`）。后端 `_clean_node` 本来就不拦 type、认不出的 type 读盘原样保留
+  —— 钉死的只有 web 渲染层，故照 registry / home 的覆盖层模式加面，增量不破现有契约。
+- **做了什么**：
+  - manifest 可选 `canvas: { module }`：加载器校验入口（缺件记错误账），描述符并进
+    `/studio/ext/pages` 的 `canvas` 字段（与页同一枚回包）；模块走现成 `/ext/<id>/*` 伺服，后端零改动。
+  - `canvas-store.ts` 覆盖层：`EXT_NODE_TYPES` + `registerExtNodeTypes`（撞内置 / 撞别扩展拒那一条）
+    + `clearExtNodeTypes`；`faceFor` / `menuRows()` / 建节点默认框读合成结果。
+  - `nodes.ts`：`body === "custom"` 分派登记的 `render`；带 `run` 的扩展节点附加栏铺运行钮。
+  - `page.ts`：菜单读 `menuRows()`；`runCustom` 接运行腿（失败原样上屏；v1 运行态扩展自管）。
+  - `main.ts` 开机拉 canvas 描述符登记；登记落在画布页开着时重发当前页。
+- **判据结果**：host 532 全绿（ext 13 枚含画布描述符与坏 canvas 账）+ tsc 零错；
+  web `test:js` 全绿（ext 9 枚含覆盖层判据）+ tsc 仅存量 3 处 + vite build 绿。
+- **产物文件**：`host/src/core/ext.ts`（canvas 描述符）、`web/src/lib/canvas-store.ts`（覆盖层）、
+  `web/src/views/canvas/{nodes,page}.ts`、`web/src/main.ts`、`docs/extensions.md`（画布节）。
+- **下一步**：无（真机手动：装带画布节点的扩展验菜单与卡面）。
+
+---
 ## 2026-12-18 · 掉落式扩展机制 + 3D 姿势整体迁出
 
 - **背景**：姿势功能横跨四处全钉死在 studio 仓库（宿主路由插件 / 核心逻辑 / 前端视图 / dist 产物），

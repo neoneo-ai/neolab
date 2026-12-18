@@ -167,6 +167,12 @@ describe('扩展加载器（转发层模型）', () => {
     expect(descriptors[0].id).toBe('ext-demo')
     expect(String(descriptors[0].module)).toContain('/ext/ext-demo/web/page.js?gen=')
     expect(String((descriptors[0].css as string[])[0])).toContain('/ext/ext-demo/web/page.css?gen=')
+    // 画布节点登记描述符：与页同一枚回包的 canvas 字段
+    const canvasOut = (pagesOut.canvas ?? []) as Array<Record<string, unknown>>
+    expect(canvasOut).toHaveLength(1)
+    expect(canvasOut[0].id).toBe('ext-demo')
+    expect(String(canvasOut[0].module)).toContain('/ext/ext-demo/canvas/nodes.js?gen=')
+    expect(rows[0].canvas).toBe(1)
     // 工具进注册表：listAgentTools = 内置 + 扩展
     expect(listAgentTools().some((tool) => tool.name === 'ext_demo_tool')).toBe(true)
   })
@@ -175,10 +181,11 @@ describe('扩展加载器（转发层模型）', () => {
     writeExt('bad-id', { manifest: { id: 'Bad Id!' } })
     writeExt('bad-api', { manifest: { api: '2' } })
     writeExt('bad-entry', { hostRel: 'host/missing.js' })
+    writeExt('bad-canvas', { manifest: { canvas: { module: 'canvas/missing.js' } } })
     await boot()
     const out = await list()
     const errors = out.errors as Array<Record<string, unknown>>
-    expect(errors).toHaveLength(3)
+    expect(errors).toHaveLength(4)
     const messages = errors.map((e) => String(e.error))
     expect(messages.some((m) => m.includes('invalid extension id'))).toBe(true)
     expect(messages.some((m) => m.includes('api version mismatch'))).toBe(true)

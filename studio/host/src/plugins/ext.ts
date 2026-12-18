@@ -29,7 +29,7 @@ export const extPlugin = {
     })
 
     svc.http.get('/studio/ext/pages', (_req, reply) => {
-      sendJson(reply, { success: true, pages: loader.pages() })
+      sendJson(reply, { success: true, pages: loader.pages(), canvas: loader.canvasDescriptors() })
     })
 
     svc.http.post('/studio/ext/reload', async (req, reply) => {

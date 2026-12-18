@@ -29,7 +29,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 提示词库页 | 读侧 + 写侧（存 / 删 / 设封面）+ 送生图 / 送视频交接槽（TTL 120s，不走 URL） | 完成 |
 | 反推页 | 图片反推（逐 token 上屏）+ 视频反推（抽帧带时间戳）；视觉能力只由端点声明、不做校验 | 完成 |
 | 技能页 | 两池清单 + 编辑面板（预设池只读，写侧只认自定义池）；技能 = markdown 正文 + 默认参数 | 完成 |
-| 扩展机制 | 掉落式扩展（ComfyUI 同款信任观）：`<数据根>/plugins/<id>` 装、`POST /studio/ext/reload` 热生效不重启；manifest + `apply(api)` 转发层（路由 / 兜底 / 工具 / 页描述符记账）；动态页覆盖层（`/studio/ext/pages`）；口径见 [docs/extensions.md](docs/extensions.md) | 完成（host 13 判据 + web 8 判据全绿） |
+| 扩展机制 | 掉落式扩展（ComfyUI 同款信任观）：`<数据根>/plugins/<id>` 装、`POST /studio/ext/reload` 热生效不重启；manifest + `apply(api)` 转发层（路由 / 兜底 / 工具 / 页描述符 / 画布节点登记记账）；动态页与画布节点覆盖层；口径见 [docs/extensions.md](docs/extensions.md) | 完成（host 13 判据 + web 9 判据全绿） |
 | 3D 姿势 | **扩展**：neolab-pose-ext（独立仓库，随 studio 迁出）—— iframe 画布 + 存档读写 / 画布截图 / 控制图组 + 送编辑页；装进 `<数据根>/plugins/pose` 即挂载 | 完成（已迁扩展仓库） |
 | 模型库 | 家族 = 引擎签名一条腿（手动规则层整层删除）；签名缓存重扫（默认只清认不出的）；`family` 只做展示分组，能力闸门走 `engine_family`；口径见 [docs/models-library.md](docs/models-library.md) | 完成 |
 | 任务中心 | 队列面板 + 显存/内存读数（`nvidia-smi`；Node 侧 NVML 腿恒 null）+ 持久历史 `<数据根>/tasks.db` + 结果卡「打开目录 / 删掉」 | 完成 |

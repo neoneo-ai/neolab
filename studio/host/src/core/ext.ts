@@ -52,6 +52,8 @@ interface ExtManifest {
   host?: string
   tools?: string
   page?: { module?: string; title?: string; icon?: string; section?: string; css?: string[]; deep?: string }
+  /** 画布节点登记模块（可选）：默认导出节点登记数组；缺件记错误账，不挂。 */
+  canvas?: { module?: string }
   static?: Array<{ prefix?: string; root?: string }>
 }
 
@@ -80,6 +82,8 @@ interface ExtLedger {
   tools: AgentTool[]
   disposers: Array<() => void>
   pages: ExtPageDescriptor[]
+  /** 画布节点登记模块描述符（解析后的地址；web 开机拉它登记覆盖层）。 */
+  canvas: Array<{ id: string; module: string; gen: number }>
   errors: string[]
 }
 
@@ -93,6 +97,7 @@ export interface ExtListRow {
   loaded: boolean
   tools: number
   pages: number
+  canvas: number
   static: string[]
   errors: string[]
 }
@@ -322,9 +327,14 @@ export class ExtLoader {
           ? (raw.page as Record<string, unknown>)
           : undefined
         const pageModule = page && page.module !== undefined ? String(page.module) : undefined
+        const canvasRaw = raw.canvas !== null && typeof raw.canvas === 'object' && !Array.isArray(raw.canvas)
+          ? (raw.canvas as Record<string, unknown>)
+          : undefined
+        const canvasModule = canvasRaw && canvasRaw.module !== undefined ? String(canvasRaw.module) : undefined
         if (host !== undefined) entryRel.push(host)
         if (tools !== undefined) entryRel.push(tools)
         if (pageModule !== undefined) entryRel.push(pageModule)
+        if (canvasModule !== undefined) entryRel.push(canvasModule)
         for (const rel of entryRel) {
           if (!isFile(path.join(dir, rel))) missing.push(rel)
         }
@@ -346,10 +356,11 @@ export class ExtLoader {
               ...(page.title !== undefined ? { title: String(page.title) } : {}),
               ...(page.icon !== undefined ? { icon: String(page.icon) } : {}),
               ...(page.section !== undefined ? { section: String(page.section) } : {}),
-              ...(Array.isArray(page.css) ? { css: page.css.map(String) } : {}),
+          ...(Array.isArray(page.css) ? { css: page.css.map(String) } : {}),
               ...(page.deep !== undefined ? { deep: String(page.deep) } : {}),
             },
           } : {}),
+          ...(canvasModule !== undefined ? { canvas: { module: canvasModule } } : {}),
           ...(Array.isArray(raw.static) ? { static: raw.static as ExtManifest['static'] } : {}),
         }
         records.push({ id, manifest, dir, source, fingerprint: fingerprint(raw, dir, entryRel) })
@@ -424,6 +435,7 @@ export class ExtLoader {
       tools: [],
       disposers: [],
       pages: [],
+      canvas: [],
       errors: [],
     }
     this.ledgers.set(record.id, led)
@@ -448,6 +460,13 @@ export class ExtLoader {
           icon: manifest.page.icon ?? '',
           section: manifest.page.section ?? '',
           deep: manifest.page.deep ?? '',
+          gen: led.gen,
+        }]
+      }
+      if (manifest.canvas?.module) {
+        led.canvas = [{
+          id: record.id,
+          module: `/ext/${record.id}/${manifest.canvas.module}?gen=${led.gen}`,
           gen: led.gen,
         }]
       }
@@ -780,6 +799,7 @@ export class ExtLoader {
     led.tools = []
     led.disposers = []
     led.pages = []
+    led.canvas = []
     this.refreshExtTools()
   }
 
@@ -816,6 +836,7 @@ export class ExtLoader {
         loaded: led.loaded,
         tools: led.tools.length,
         pages: led.pages.length,
+        canvas: led.canvas.length,
         static: led.fallbacks.map((entry) => entry.prefix ?? '').filter(Boolean),
         errors: led.errors,
       })
@@ -828,6 +849,16 @@ export class ExtLoader {
     const out: ExtPageDescriptor[] = []
     for (const led of this.ledgers.values()) {
       if (!led.removed && led.loaded) out.push(...led.pages)
+    }
+    out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    return out
+  }
+
+  /** 画布节点登记模块描述符（与 pages 同一口径：收了账的摘掉，没挂上的不上）。 */
+  canvasDescriptors(): Array<{ id: string; module: string; gen: number }> {
+    const out: Array<{ id: string; module: string; gen: number }> = []
+    for (const led of this.ledgers.values()) {
+      if (!led.removed && led.loaded) out.push(...led.canvas)
     }
     out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     return out

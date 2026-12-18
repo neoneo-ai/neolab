@@ -39,6 +39,27 @@ export async function fetchExtPages(): Promise<ExtPageDescriptor[]> {
   }
 }
 
+export interface ExtCanvasDescriptor {
+  id: string;
+  /** 节点登记模块地址：`/ext/<id>/<module>?gen=<加载代>`。 */
+  module: string;
+  gen: number;
+}
+
+/** 开机拉画布节点登记模块（与页同一枚回包的 canvas 字段）：读不到给空表。 */
+export async function fetchExtCanvas(): Promise<ExtCanvasDescriptor[]> {
+  try {
+    const res = await fetch("/studio/ext/pages");
+    if (!res.ok) return [];
+    const data = (await res.json()) as { canvas?: ExtCanvasDescriptor[] };
+    return Array.isArray(data.canvas)
+      ? data.canvas.filter((item) => item && typeof item.id === "string" && typeof item.module === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /** css 注入去重：页切换不重复插同一份 link（href 带 gen 参数，重载天然是新 href）。 */
 const injectedCss = new Set<string>();
 

@@ -18,8 +18,8 @@ import { EngineError, engine, studio } from "../../engine";
 import { errText, onPageLeave, pickFromLibrary } from "../../composer";
 import { openPresetPicker } from "../../lib/preset-picker";
 import {
-  ADD_GROUPS, ADD_MENU, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, assetBaseName,
-  createCanvasNode, createHistory, duplicateNodes, emptyCanvasState, faceFor, fitImageSize, heroOf,
+  ADD_GROUPS, menuRows, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, assetBaseName,
+  createCanvasNode, createHistory, duplicateNodes, emptyCanvasState, extNodeFor, faceFor, fitImageSize, heroOf,
   isDisabled, limitIssue, metaStr, nodePath, readCanvas, resolveAssetId, resolveDiskPath,
   serializeCanvas, snapshotCanvas,
 } from "../../lib/canvas-store";
@@ -148,7 +148,7 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     addMenu.appendChild(el("div", {
       class: "ns-canvas-add-group", attrs: { "aria-hidden": "true" }, text: group.label,
     }));
-    for (const row of ADD_MENU.filter((r) => r.group === group.key)) {
+    for (const row of menuRows().filter((r) => r.group === group.key)) {
       addMenu.appendChild(addMenuItem(row));
     }
   }
@@ -333,6 +333,20 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
   const hooks: NodeHooks = {
     ...gen,
     resolveAsset,
+    // 扩展节点那一发运行：附加栏的运行钮按下去走这一条 —— 运行腿是扩展给的函数（异步照接）。
+    // 失败把原因原样上屏；运行态由扩展自己管（v1 不进 GenRunState 那本账）。
+    runCustom: (node) => {
+      const run = extNodeFor(node.type)?.run;
+      if (typeof run !== "function") return;
+      try {
+        const out = run(node, hooks) as unknown;
+        if (out && typeof (out as Promise<unknown>).catch === "function") {
+          (out as Promise<unknown>).catch((exc: unknown) => { ctx.toast(errNote(exc)); });
+        }
+      } catch (exc) {
+        ctx.toast(errNote(exc));
+      }
+    },
     onText: (node, value) => {
       // 正文逐字进 metadata：撤销栈只在第一次改动时压一份，打字过程中不堆栈
       if (node.metadata.content === value) return;

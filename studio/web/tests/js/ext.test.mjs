@@ -23,6 +23,9 @@ import {
   homeCards, pageId, parseHash, registerExtCard, registerExtPage,
 } from "../../.tmp-m7/lib/registry.js";
 import { cardLanding, visibleCards } from "../../.tmp-m7/lib/home-layout.js";
+import {
+  clearExtNodeTypes, createCanvasNode, faceFor, menuRows, registerExtNodeTypes,
+} from "../../.tmp-m7/lib/canvas-store.js";
 import { addI18n, initLang, t } from "../../.tmp-m7/lib/i18n.js";
 
 let n = 0;
@@ -94,6 +97,27 @@ ok("home-layout 渲染路径：扩展卡进 visibleCards（静态 + 覆盖合成
   const landing = cardLanding({ id: "ext-demo", section: "create", icon: "cube", title: "Demo", sub: "", target: "page", value: "ext-demo" });
   assert.equal(landing.kind, "page", "扩展卡落点判成 missing");
   assert.equal(landing.hash, "/ext-demo");
+});
+
+ok("canvas 覆盖层：扩展节点登记进 faceFor / 菜单 / 建节点默认框，卸载回落正文面", () => {
+  const report = registerExtNodeTypes([
+    { type: "demo-x", title: "Demo X", w: 300, h: 200, body: "custom", menu: true, group: "text", render: () => ({}) },
+    { type: "text", title: "collide builtin" },
+    { type: "BAD ID" },
+  ], "ext-a");
+  assert.deepEqual(report.added, ["demo-x"], "登记明账不对");
+  assert.equal(report.rejected.length, 2, "撞内置与坏 id 该各拒一条");
+  const spec = faceFor("demo-x");
+  assert.equal(spec.title, "Demo X");
+  assert.equal(spec.body, "custom");
+  const node = createCanvasNode("demo-x", { x: 0, y: 0 });
+  assert.equal(node.title, "Demo X", "建节点默认标题没走覆盖层");
+  assert.equal(node.width, 300);
+  assert.ok(menuRows().some((r) => r.type === "demo-x" && r.group === "text"), "扩展行没进菜单");
+  assert.ok(menuRows().some((r) => r.key === "text"), "内置菜单行丢了");
+  clearExtNodeTypes("ext-a");
+  assert.equal(faceFor("demo-x").body, "text", "卸载后该回落正文面");
+  assert.equal(menuRows().filter((r) => r.type === "demo-x").length, 0);
 });
 
 ok("i18n：add 登记 EN 覆盖，缺译回落原文（mock en 环境）", () => {

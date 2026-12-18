@@ -16,8 +16,8 @@ import { setIcon, setIconLabel } from "../../lib/icons";
 import { t } from "../../lib/i18n";
 import { assetUrl } from "../../engine";
 import {
-  RUN_LABELS, UNIMPLEMENTED_RUNS, assetBaseName, faceFor, genStatusText, heroOf, isDisabled, metaStr,
-  nodeContent, nodeImages, nodePath, runKind,
+  RUN_LABELS, UNIMPLEMENTED_RUNS, assetBaseName, extNodeFor, faceFor, genStatusText, heroOf,
+  isDisabled, metaStr, nodeContent, nodeImages, nodePath, runKind,
 } from "../../lib/canvas-store";
 import type { CanvasNode } from "../../lib/canvas-store";
 
@@ -50,6 +50,8 @@ export interface NodeHooks {
   onMediaSize(node: CanvasNode, w: number, h: number): void;
   /** 素材坐标归一：节点里存的绝对路径 / 裸文件名换成媒体 id（页面拿着根表实现） */
   resolveAsset(raw: string): string;
+  /** 扩展节点那一发运行（附加栏的运行钮按下去走它）：没有登记运行腿的节点不铺这一枚 */
+  runCustom?: (node: CanvasNode) => void;
 }
 
 /** 素材直链：坐标先归一成媒体 id（`input/…` / `output/…` / `d-…/…`），再走后端那一条口。
@@ -113,6 +115,12 @@ function bodyFor(node: CanvasNode, desc: ReturnType<typeof faceFor>, hooks: Node
       statusRow(node, hooks),
       el("div", { class: "ns-canvas-gen-model", text: hooks.genModel(node) }),
     ]);
+  }
+  if (desc.body === "custom") {
+    // 扩展自定义面：登记过 render 的走它；没登记（半本账）回落正文面，不空屏
+    const render = desc.render;
+    if (typeof render === "function") return render(node, hooks);
+    return nodeText(node, hooks);
   }
   if (desc.body === "car" || desc.body === "llm" || desc.body === "storyboard") {
     return el("div", { class: "ns-canvas-gen ns-canvas-gen-fallback" }, [
@@ -293,6 +301,12 @@ function nodeBar(node: CanvasNode, desc: ReturnType<typeof faceFor>, hooks: Node
   }
   kids.push(nodeAct("copy", t("复制"), "copy", () => hooks.onCopy(node), t("复制节点")));
   kids.push(nodeAct("delete", t("删除"), "trash", () => hooks.onDelete(node), t("删除节点")));
+  // 扩展节点登记了运行腿的那一枚：文案扩展自己给，缺省落「运行」；按下去走页面的 runCustom
+  const extSpec = extNodeFor(node.type);
+  if (extSpec?.run) {
+    const label = extSpec.runLabel || t("运行");
+    kids.push(nodeAct("run-ext", label, "play", () => hooks.runCustom?.(node), label));
+  }
   return el("div", { class: "ns-canvas-node-bar" }, kids);
 }
 

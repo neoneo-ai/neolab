@@ -213,8 +213,8 @@ export function resolveDiskPath(raw: string, roots: CanvasAssetRoot[]): string {
 /* ============ 节点类型注册表（源 node-types.js：一类型一行，卡面 / 附加栏 / 闸门 / 菜单全读这张表） ============ */
 
 /** 卡面内容走哪一个渲染器（nodes.js 按这一位分派）：
- *  正文框 / 图位 / 视频位 / 音频位 / 出图卡 / 编辑卡 / 车厢 / LLM 卡 / 故事板 */
-export type NodeBody = "text" | "image" | "video" | "audio" | "gen" | "edit" | "car" | "llm" | "storyboard";
+ *  正文框 / 图位 / 视频位 / 音频位 / 出图卡 / 编辑卡 / 车厢 / LLM 卡 / 故事板 / 扩展自定义面 */
+export type NodeBody = "text" | "image" | "video" | "audio" | "gen" | "edit" | "car" | "llm" | "storyboard" | "custom";
 /** 附加操作栏多出来的那一枚：hero = 设主图；prompt = 选提示词；media = 从素材库取；null = 只有公共那几枚 */
 export type NodeBar = "hero" | "prompt" | "media" | null;
 /** 菜单里的三大类（源 ADD_GROUPS：音频输入与「添加配方」进的都是出片那一路） */
@@ -255,9 +255,118 @@ export const NODE_TYPES: Record<string, NodeSpec> = {
   storyboard: { type: "storyboard", title: t("文字故事板"), w: 320, h: 240, css: "storyboard", body: "storyboard", bar: null, run: "storyboard", bodyText: true, menu: false },
 };
 
-/** 认不出的类型（后端不拦的自定义 type）一律回落正文面：内容看得见、type 存回去不丢 */
-export function faceFor(type: string): NodeSpec {
-  return NODE_TYPES[type] || NODE_TYPES.text;
+/** 认不出的类型（后端不拦的自定义 type）一律回落正文面：内容看得见、type 存回去不丢。
+ *  扩展登记过的那一型走覆盖层那一份（与内置同形，多 render / run 两枚函数位）。 */
+export type ResolvedNodeSpec = NodeSpec & {
+  render?: (node: CanvasNode, hooks: any) => HTMLElement;
+  run?: ((node: CanvasNode, hooks: any) => unknown) | string;
+};
+
+export function faceFor(type: string): ResolvedNodeSpec {
+  return (NODE_TYPES[type] as ResolvedNodeSpec) || extNodeFor(type) || (NODE_TYPES.text as ResolvedNodeSpec);
+}
+
+/* ============ 扩展节点登记（覆盖层，与 registry 的 EXT_CARDS 同一手法） ============
+ * 扩展模块默认导出这一叠登记；静态表不动，卡面 / 菜单 / 建节点默认框读合成结果。
+ * 撞内置 / 撞别扩展的 type 拒那一条（同工具撞名口径），其余照挂。 */
+export interface ExtNodeSpec {
+  type: string;
+  title: string;
+  w: number;
+  h: number;
+  css: string;
+  body: NodeBody;
+  bar: NodeBar;
+  menu: boolean;
+  group: NodeGroup;
+  bodyText?: boolean;
+  /** 附加栏运行钮的文案（扩展自己给；缺省落 t("运行")） */
+  runLabel?: string;
+  /** body === "custom" 的卡面渲染器（必填）；签名从松 —— 扩展是 JS，studio 这侧只认有函数 */
+  render?: (node: CanvasNode, hooks: any) => HTMLElement;
+  /** 可选运行腿：附加操作栏的运行钮按下去走它 */
+  run?: (node: CanvasNode, hooks: any) => unknown;
+  /** 登记来源（扩展 id）：卸载按它整批摘 */
+  extId: string;
+}
+
+const EXT_NODE_TYPES: Record<string, ExtNodeSpec> = {};
+
+export function extNodeFor(type: string): ExtNodeSpec | undefined {
+  return EXT_NODE_TYPES[type];
+}
+
+/** 登记一批扩展节点：返回 { added, rejected } 明账（页面侧 console 上账，不静默）。 */
+export function registerExtNodeTypes(rows: unknown[], extId: string): { added: string[]; rejected: string[] } {
+  const added: string[] = [];
+  const rejected: string[] = [];
+  if (!Array.isArray(rows)) {
+    rejected.push("module default export is not an array");
+    return { added, rejected };
+  }
+  for (const row of rows) {
+    if (row === null || typeof row !== "object" || Array.isArray(row)) {
+      rejected.push("entry is not an object");
+      continue;
+    }
+    const r = row as Record<string, unknown>;
+    const type = String(r.type ?? "");
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(type)) {
+      rejected.push(`bad type: ${type || "(empty)"}`);
+      continue;
+    }
+    if (NODE_TYPES[type]) {
+      rejected.push(`type taken by builtin: ${type}`);
+      continue;
+    }
+    if (EXT_NODE_TYPES[type]) {
+      rejected.push(`type taken by another extension: ${type}`);
+      continue;
+    }
+    if ((r.body === undefined || r.body === "custom") && typeof r.render !== "function") {
+      rejected.push(`${type}: body custom requires render()`);
+      continue;
+    }
+    EXT_NODE_TYPES[type] = {
+      type,
+      title: String(r.title ?? type),
+      w: Number(r.w) > 0 ? Number(r.w) : 340,
+      h: Number(r.h) > 0 ? Number(r.h) : 240,
+      css: String(r.css ?? "fallback"),
+      body: (typeof r.body === "string" ? r.body : "custom") as NodeBody,
+      bar: r.bar === "hero" || r.bar === "prompt" || r.bar === "media" ? r.bar : null,
+      menu: r.menu === true,
+      group: r.group === "text" || r.group === "image" || r.group === "video" ? r.group : "image",
+      ...(r.bodyText === true ? { bodyText: true } : {}),
+      ...(typeof r.runLabel === "string" ? { runLabel: r.runLabel } : {}),
+      ...(typeof r.render === "function" ? { render: r.render as ExtNodeSpec["render"] } : {}),
+      ...(typeof r.run === "function" ? { run: r.run as ExtNodeSpec["run"] } : {}),
+      extId,
+    };
+    added.push(type);
+  }
+  return { added, rejected };
+}
+
+/** 卸载 / 重载时整批摘（按扩展 id）：画布里那一型的节点回落正文面，不空屏。 */
+export function clearExtNodeTypes(extId?: string): void {
+  for (const key of Object.keys(EXT_NODE_TYPES)) {
+    if (extId === undefined || EXT_NODE_TYPES[key].extId === extId) delete EXT_NODE_TYPES[key];
+  }
+}
+
+/** 「加节点」菜单读的那一份：静态表 + 扩展覆盖层 —— page.ts 不写第二张表。 */
+export function menuRows(): AddRow[] {
+  const ext: AddRow[] = Object.values(EXT_NODE_TYPES)
+    .filter((spec) => spec.menu)
+    .map((spec) => ({
+      key: `ext:${spec.extId}:${spec.type}`,
+      label: spec.title,
+      type: spec.type as CanvasNodeType,
+      group: spec.group,
+      icon: "sparkles",
+    }));
+  return [...ADD_MENU, ...ext];
 }
 
 /** store 建节点与读盘兜底用的那一份规格（源 NODE_SPECS 同形状） */

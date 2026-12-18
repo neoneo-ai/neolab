@@ -7,7 +7,8 @@ import { parseHash, registerExtCard, registerExtPage, STUDIO_APPS, tabApps, type
 import { shellInvoke, tauriCore } from "./lib/shell";
 import { initLang } from "./lib/i18n";
 import { installExtApi } from "./lib/ext-api";
-import { fetchExtPages, renderExtPage } from "./lib/ext-pages";
+import { fetchExtCanvas, fetchExtPages, renderExtPage } from "./lib/ext-pages";
+import { registerExtNodeTypes } from "./lib/canvas-store";
 import { warmModelLibrary } from "./lib/model-cache";
 import { openHomeQuick, renderHome, scheduleHomeQuickClose } from "./views/home";
 import { renderImage } from "./views/image";
@@ -337,6 +338,26 @@ initLang();
 // 扩展 API 面先装上：扩展页模块求值时就要摸 __NEO_EXT__（早于 fetchExtPages 的异步落点）。
 installExtApi();
 buildNav();
+
+/** 画布节点登记：开机拉扩展的节点模块（与页同一枚回包），登记进覆盖层。
+ *  登记落在画布页开着的时候：重发一次当前页（菜单与卡面读合成结果，重画即见）。 */
+async function loadExtCanvas(): Promise<void> {
+  const canvas = await fetchExtCanvas();
+  if (!canvas.length) return;
+  for (const item of canvas) {
+    try {
+      const mod = (await import(/* @vite-ignore */ item.module)) as { default?: unknown };
+      const report = registerExtNodeTypes(Array.isArray(mod.default) ? mod.default : [], item.id);
+      for (const rejected of report.rejected) {
+        console.error(`[ext-canvas] ${item.id}: ${rejected}`);
+      }
+    } catch (exc) {
+      console.error(`[ext-canvas] node module failed: ${item.module}`, exc);
+    }
+  }
+  if (current === "canvas") void show("canvas", ctxFromHash());
+}
+void loadExtCanvas();
 initSettingsEntry();
 wireWindowChrome();
 // 顶栏「队列」：一颗钮 + 弹出面板（参考端 queue-panel 同形态）。离线由 probeEngine 收掉入口。

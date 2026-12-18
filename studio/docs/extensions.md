@@ -74,6 +74,38 @@ in-flight 请求照旧表跑完（handler 引用在分发时已捕获）。
 扩展**进程内执行** = 装谁的代码谁负责；不做沙箱。agent 写闸与审计照旧（同一调用路径）。
 随包副本 `<安装目录>/plugins/` 与数据根 `<数据根>/plugins/` 两级，装 = clone / 复制进目录。
 
+## 画布节点（v1.1 加面）
+
+manifest 可选一段 `"canvas": { "module": "canvas/nodes.js" }`：节点登记模块（ESM，默认导出登记数组），
+描述符与页同一枚回包（`/studio/ext/pages` 的 `canvas` 字段）；模块文件走现成的 `/ext/<id>/*` 伺服。
+**后端零改动** —— `canvas_store` 的 `_clean_node` 本来就不拦 type，认不出的 type 读盘原样保留。
+
+登记条目形状（撞内置 / 撞别扩展的 type 拒那一条，同工具撞名口径）：
+
+```js
+export default [{
+  type: "pose-ref",          // ^[a-z][a-z0-9-]{1,31}$
+  title: "姿势参考", w: 340, h: 240,
+  css: "fallback",
+  body: "custom",            // 或复用 text/image/video/gen/edit…（静态面）
+  bar: "media",              // 附加操作栏多一枚取素材
+  menu: true, group: "image",// 进「加节点」菜单
+  render(node, hooks) { … }, // body="custom" 必填：纯 DOM 卡面渲染
+  run(node, hooks) { … },    // 可选运行腿：附加栏运行钮按下去走它
+}]
+```
+
+web 侧覆盖层（与 registry / home 同一手法，静态表不动）：
+- `lib/canvas-store.ts`：`EXT_NODE_TYPES` 覆盖表；`faceFor` / `menuRows()` / 建节点默认框读合成结果；
+  卸载扩展后认不出的 type 回落正文面 + 一行说明（现成降级路，不空屏）。
+- `views/canvas/nodes.ts`：`body === "custom"` 分派到登记的 `render`；带 `run` 的扩展节点
+  附加栏多一枚运行钮（文案扩展自己给，缺省「运行」），按下去走页面的 `runCustom`。
+- `views/canvas/page.ts`：菜单读 `menuRows()`（静态 + 覆盖合成）；`runCustom` 接运行腿，
+  失败原样上屏。**v1 运行态由扩展自己管**（不进 GenRunState 那本账——那本是作业口径）。
+- `main.ts` 开机拉 `canvas` 描述符 → `import(?gen=)` → 登记；登记落在画布页开着时重发一次当前页。
+
+热更新与页同一口径：reload 换模块（`?gen=` 破缓存）+ 浏览器刷新生效。
+
 ## 路由面
 
 | 路由 | 语义 |

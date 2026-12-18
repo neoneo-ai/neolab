@@ -790,6 +790,7 @@ export const EN: Record<string, string> = {
   "加视频生成节点": "Add video generation node",
   "加视频输入": "Add video input",
   "加音频输入": "Add audio input",
+  "运行": "Run",
   "提交这一发生图任务": "Submit this image job",
   "排队中": "Queued",
   "生成中": "Generating",

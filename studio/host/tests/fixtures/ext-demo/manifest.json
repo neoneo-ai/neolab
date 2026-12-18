@@ -13,6 +13,9 @@
     "css": ["web/page.css"],
     "deep": ""
   },
+  "canvas": {
+    "module": "canvas/nodes.js"
+  },
   "static": [
     { "prefix": "/ext-demo-static", "root": "assets" }
   ]
