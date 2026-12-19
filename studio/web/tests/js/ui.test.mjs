@@ -331,7 +331,7 @@ ok("注册表：设置页卡片副标题说全这一页，页签顺序逐位钉�
   assert.notEqual(sub, "生成默认值与界面深浅", "这一页早就不止这些");
   assert.equal(STUDIO_APPS.find((a) => a.id === "settings")?.deep, "tab", "深链键还在注册表点一次名");
   assert.deepEqual(tabAppIds(),
-    ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "wizard", "agent"]);
+    ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "preset-guide", "agent"]);
 });
 
 ok("CSS：队列筛子与设置页（含主题 / 语言 / 关于）每一类只定义一次", () => {

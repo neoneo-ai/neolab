@@ -14,6 +14,8 @@ import {
 } from "../composer";
 import { clear, el, toast } from "../ui";
 import { openPresetPicker, randomPromptText } from "../lib/preset-picker";
+import { myPresetsChip, stashGuideSeed } from "../lib/preset-guide";
+import { genPresetFits, readGenPresets } from "../lib/preset-store";
 import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
 import { setCanvasHandoff } from "../lib/canvas-handoff";
 import { Lightbox } from "../lib/lightbox";
@@ -101,6 +103,32 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
 
   // 加速预设胶囊不出图页不铺：出图家族没有 adapter / vdn_stage 这些加速角色（词表判不出可用档）
   page.chips.append(chips.chips.model, chips.chips.size, chips.chips.param);
+  /* 「我的预设」：只管用（引导入口 / 点行钉回）；存与删都在预设引导页 */
+  page.chips.append(myPresetsChip({
+    kind: "image",
+    families: fams,
+    chips,
+    promptField: page.prompt,
+    onNewPreset: () => {
+      stashGuideSeed(built?.values() ?? {});
+      location.hash = "#/preset-guide?kind=image";
+    },
+  }));
+
+  /* 引导页「存好并用」跳回来的这一发（#/image?use=<预设 id>）：现读库钉回本页 */
+  const useId = String(ctx?.query?.use ?? "");
+  if (useId) {
+    void readGenPresets(studio).then((rows) => {
+      const row = rows.find((r) => r.id === useId && r.page === "image");
+      if (!row) { toast(t("这条预设不在了")); return; }
+      if (!genPresetFits(row, fams)) { toast(t("这张预设钉的家族在本机出不了图：参数照出厂档")); return; }
+      const fam = String(row.seed.family ?? "");
+      if (fam && fam !== chips.family()) chips.model.setFamily(fam);
+      applyStoredValues({ chips, seed: row.seed });
+      if (String(row.prompt ?? "").trim()) page.prompt.value = row.prompt;
+      toast(tf("已应用预设「{0}」", row.name));
+    });
+  }
 
   if (preset && !presetSeed) {
     toast(t("这张卡钉的家族在本机出不了图：参数照出厂档"));

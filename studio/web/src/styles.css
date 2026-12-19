@@ -1721,6 +1721,314 @@ body.shell-native #win-controls {
   font-weight: 600;
 }
 
+/* 「我的预设」浮层行（preset-guide）：行本体是 div（行尾 × 是独立钮，不叠 button 套 button）：
+   名字摘要吃余宽单行截断，徽标钉右不缩；禁用行压暗不抢悬浮（家族对不上钉了引擎也显式拒） */
+.ns-chip-list-row[role="button"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ns-chip-list-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-chip-list-row.is-disabled {
+  color: var(--ns-faint);
+  cursor: default;
+}
+
+.ns-chip-list-del {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ns-muted);
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.ns-chip-list-del:hover {
+  color: var(--ns-text);
+  background: var(--ns-hover);
+}
+
+/* 引导页展开铺面（preset-guide）：模型面板内联（不吃 fixed 浮层定位）+ 控件网格 */
+.ns-guide-expanded {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ns-guide-expanded .ns-param-panel {
+  position: static;
+}
+
+.ns-guide-sec {
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+/* 段内块之间留呼吸（行 / 盒 / 明细之间不贴在一起） */
+.ns-guide-sec > * + * { margin-top: 10px; }
+
+.ns-guide-sec .ns-wizard-row { gap: 10px; }
+
+.ns-guide-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ns-muted);
+  margin-bottom: 8px;
+}
+
+.ns-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px 14px;
+}
+
+/* 尺寸步展开列表：档行铺成面（单列）；出片时长另起右列，不跟档行挤 */
+.ns-guide-sizelist {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.ns-guide-sizewrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.ns-guide-size-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 引导页参数行：控件吃满会拉成全宽长条（单列更明显）—— 钉个舒适宽，textarea 照旧吃满 */
+.ns-guide-sec .ns-param-row > .input:not(.textarea) {
+  flex: 0 1 340px;
+  max-width: 340px;
+}
+
+/* 验证开关跟总结分家：自己一段，留呼吸 */
+.ns-guide-verify {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.ns-guide-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ns-guide-field > label {
+  font-size: 11px;
+  color: var(--ns-muted);
+}
+
+/* 引导页步骤条（截图口径）：走过 ✓ 绿圈、当前编号蓝圈、未到灰圈，步间细连线 */
+.ns-steps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.ns-step-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ns-muted);
+  cursor: pointer;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.ns-step-item:hover { color: var(--ns-fg); }
+
+.ns-step-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  border: 1px solid var(--ns-border-soft);
+  color: var(--ns-muted);
+  flex: none;
+}
+
+.ns-step-item.is-done { color: var(--ns-fg); }
+
+.ns-step-item.is-done .ns-step-dot {
+  color: var(--ns-ok);
+  border-color: var(--ns-ok);
+}
+
+.ns-step-item.is-on {
+  color: var(--ns-fg-strong);
+  font-weight: 600;
+}
+
+.ns-step-item.is-on .ns-step-dot {
+  background: var(--ns-primary);
+  border-color: var(--ns-primary);
+  color: #fff;
+}
+
+.ns-step-link {
+  flex: none;
+  width: 28px;
+  height: 1px;
+  background: var(--ns-border-soft);
+}
+
+/* LoRA 结果区：带框带底跟候选列表区分开，选中几发一眼认出 */
+.ns-guide-selarea {
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--ns-sunken);
+  margin-bottom: 10px;
+}
+
+.ns-guide-selarea-title {
+  font-size: 12px;
+  color: var(--ns-fg);
+  margin-bottom: 6px;
+}
+
+/* 候选按码制分小档的档标题 / 高级步分组标题 */
+.ns-guide-modellist-quant {
+  font-size: 11px;
+  color: var(--ns-faint);
+  padding: 2px 6px;
+}
+
+/* 「我的预设」浮层顶部内联保存行（无弹窗）：名字 + 保存 + 错误/成功明账一行摆完 */
+.ns-preset-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  flex: none;
+}
+
+.ns-preset-save-row .input { flex: 1 1 auto; min-width: 0; }
+
+/* 模型列表（本机权重）展开段：角色小标题 + 候选行（选中档 is-on）。
+   行是 inline-block 的钮（chip 浮层里靠 flex 列才竖排）——引导页直接摆面必须自己钉竖排，
+   否则一排放平，跟 ↑↓ 键盘选行对不上 */
+.ns-guide-modellist {
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* 竖排名单太长就内部滚（chip 浮层列表层同口径）：上限压低，候选全量去模型库看 */
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ns-guide-vlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* 保存步的行内控件吃满余宽（默认 input/textarea 是内容宽，行里看着一小截） */
+.ns-guide-sec .ns-wizard-row > .input,
+.ns-guide-sec .ns-wizard-row > textarea {
+  flex: 1 1 auto;
+  min-width: 160px;
+}
+
+.ns-guide-modellist-role {
+  font-size: 11px;
+  color: var(--ns-muted);
+  padding: 2px 6px;
+}
+
+/* 家族 / 权重候选表（STRATA 式）：表头一行 + 行按钮（选中档高亮）+ 底部明细行 */
+.ns-guide-table-head,
+.ns-guide-table-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 2fr) minmax(60px, 0.7fr) minmax(110px, 1.3fr) minmax(90px, 1fr) minmax(110px, 1.2fr);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+}
+
+.ns-guide-table-head {
+  font-size: 11px;
+  color: var(--ns-muted);
+  border-bottom: 1px solid var(--ns-border-soft);
+}
+
+.ns-guide-table-row {
+  border: 0;
+  background: transparent;
+  color: var(--ns-text);
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+  /* button 默认宽随内容：grid 列会被挤到左半，跟满宽表头对不上 —— 钉满宽 */
+  width: 100%;
+}
+
+.ns-guide-table-row:hover { background: var(--ns-hover); }
+
+/* 键盘光标 = 唯一高亮（底色）：选中的就是光标位置，不再叠第二块底色 */
+.ns-guide-table-row.is-kb,
+.ns-chip-list-row.is-kb {
+  background: color-mix(in srgb, var(--ns-orange) 16%, transparent);
+  outline: none;
+  font-weight: 600;
+}
+
+.ns-guide-table-row.is-on {
+  background: color-mix(in srgb, var(--ns-orange) 16%, transparent);
+  font-weight: 600;
+}
+
+.ns-guide-cell {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-guide-cell-name { font-weight: 500; }
+
+.ns-guide-detail {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--ns-muted);
+  border-top: 1px solid var(--ns-border-soft);
+  padding-top: 6px;
+}
+
 /* 弹窗里的原生控件吃容器字号：通用 `.input` 写的是 `font: inherit`，弹窗自己不写字号时它跟着 body 14px，
    于是「生成家族」顶上那枚家族选择 14px、下面角色行 12px 并排（探针实测就是这个差） */
 .ns-param-panel .input,
@@ -4857,7 +5165,7 @@ body.shell-native #win-controls {
 .ns-wizard-note { font-size: 12px; color: var(--ns-muted); }
 .ns-wizard-ok { font-size: 13px; color: var(--ns-ok); }
 .ns-wizard-bad { font-size: 13px; color: var(--ns-err); }
-.ns-wizard-list { display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow: auto; }
+.ns-wizard-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
 .ns-wizard-gap-row {
   display: grid; grid-template-columns: 1fr 90px 80px 60px; gap: 8px; align-items: center;
   padding: 5px 8px; border: 1px solid var(--ns-border); border-radius: 6px; font-size: 12px;

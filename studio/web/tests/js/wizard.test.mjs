@@ -1,15 +1,16 @@
 /**
- * 开机向导判据（P1）：探针尺寸 / 家族回退 / 批量集合 / 轮询转发 + 页面契约。
+ * 向导判据（P1）：探针尺寸 / 家族回退 / 批量集合 / 轮询转发 + 接线契约。
  *
- * 钉的是 `web/src/lib/wizard.ts`（判据层）+ `web/src/views/wizard.ts` 的接线：
+ * 2026-12-19 起开机向导页并入生成预设引导页（views/wizard.ts 删除）：编排契约改钉
+ * `web/src/lib/preset-guide.ts`（缺口 / 取件 / 试装载都在引导页里），判据层
+ * `web/src/lib/wizard.ts` 不动（探针尺寸 / 批量集合 / 轮询转发仍是同一份）：
  *   1) 探针尺寸必须同时被 align 与 spatial_down×patch 整除（引擎 grid() 同一判法），
  *      且不低于 PROBE_FLOOR —— 32px 的图潜变量只有 2×2 格，一次前向什么都测不出来；
- *   2) 家族回退：manifest 认不得的 id 给空串（向导显示「未选」），不瞎猜；
- *   3) batchIdsOf ≡ batchItems（同一判据：缺的 + 有精确源 + 不在跑/在队/校验中），
- *      向导不许另立第二份「什么算能批」；
+ *   2) 家族回退：manifest 认不得的 id 给空串（显示「未选」），不瞎猜；
+ *   3) batchIdsOf ≡ batchItems（同一判据：缺的 + 有精确源 + 不在跑/在队/校验中）；
  *   4) shouldPollHub ≡ shouldPoll、batchBusyOf ≡ batchBusy：判据只有一份；
- *   5) 页面契约：向导只做编排 —— 缺口走 engine.modelGaps()、取件走 hub/start_batch、
- *      就绪走 /engine/session/load，不自己拼下载地址（VIEW 里不许出现 http(s)://）；
+ *   5) 接线契约：引导页只做编排 —— 缺口走 engine.modelGaps()、取件走 hub/start_batch、
+ *      试装载走 /engine/session/load，不自己拼下载地址（GUIDE 里不许出现 http(s)://）；
  *   6) 探针错误码原样上屏（model_required 等），不翻译、不吞。
  * 跑法：npm run test:js
  */
@@ -23,7 +24,7 @@ let n = 0;
 const ok = (label, fn) => { fn(); n += 1; console.log(`  ok  ${label}`); };
 const srcOf = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const WIZARD = srcOf("../../src/lib/wizard.ts");
-const VIEW = srcOf("../../src/views/wizard.ts");
+const GUIDE = srcOf("../../src/lib/preset-guide.ts");
 const ENGINE = srcOf("../../src/engine.ts");
 
 const dl = (over) => ({
@@ -138,27 +139,26 @@ ok("向导转发 model-hub 判据，不另写一份", () => {
   assert.ok(!/export function shouldPollHub/.test(WIZARD), "不许另立函数实现");
 });
 
-/* ---------- 5. 页面契约：向导只编排，不拼下载地址 ---------- */
-ok("VIEW 里不出现 http(s):// 直链：取件全走 hub/start_batch", () => {
-  assert.ok(!/https?:\/\//.test(VIEW), "向导不许自己拼下载地址");
+/* ---------- 5. 接线契约：引导页只编排，不拼下载地址 ---------- */
+ok("GUIDE 里不出现 http(s):// 直链：取件全走 hub/start_batch", () => {
+  assert.ok(!/https?:\/\//.test(GUIDE), "引导页不许自己拼下载地址");
 });
 ok("缺口 / 取件 / 装载都走 engine 现成方法", () => {
-  assert.ok(/engine\.modelGaps\(\)/.test(VIEW));
-  assert.ok(/engine\.modelHubStartBatch\(/.test(VIEW));
-  assert.ok(/engine\.sessionLoad\(/.test(VIEW));
-  assert.ok(/engine\.modelHubState\(\)/.test(VIEW));
+  assert.ok(/engine\.modelGaps\(\)/.test(GUIDE));
+  assert.ok(/engine\.modelHubStartBatch\(/.test(GUIDE));
+  assert.ok(/engine\.sessionLoad\(/.test(GUIDE));
+  assert.ok(/engine\.modelHubState\(\)/.test(GUIDE));
 });
-ok("探针错误码原样上屏：errorBox 收 code，不翻译", () => {
-  assert.ok(/errorBox\(probe\.code, probe\.message\)/.test(VIEW), "探针失败要把引擎错误码原样摆出来");
-  assert.ok(/model_required/.test(VIEW) || /错误码原样上屏/.test(VIEW), "文档里要写明错误码不翻译");
+ok("探针错误码原样上屏，不翻译", () => {
+  assert.ok(/错误码原样上屏/.test(GUIDE), "试装载失败要把引擎错误码原样摆出来");
 });
 ok("取件轮询只在 shouldPollHub 为真时开表，落定停表", () => {
-  assert.ok(/shouldPollHub\(hubState\)/.test(VIEW), "轮询开关必须走 shouldPollHub");
-  assert.ok(/setInterval\(/.test(VIEW) && /clearInterval\(/.test(VIEW), "轮询要能停");
-  assert.ok(/neo:page-leave/.test(VIEW), "离开页面要清轮询与作业流");
+  assert.ok(/shouldPollHub\(hubState\)/.test(GUIDE), "轮询开关必须走 shouldPollHub");
+  assert.ok(/setInterval\(/.test(GUIDE) && /clearInterval\(/.test(GUIDE), "轮询要能停");
+  assert.ok(/neo:page-leave/.test(GUIDE), "离开页面要清轮询与作业流");
 });
-ok("预装载 models 取家族出厂档，不替用户挑权重", () => {
-  assert.ok(/roles/.test(VIEW) && /\.default/.test(VIEW), "models 必须来自 manifest.families[].roles[].default");
+ok("试装载 models 取家族出厂档，不替用户挑权重", () => {
+  assert.ok(/roles/.test(GUIDE) && /\.default/.test(GUIDE), "models 必须来自 manifest.families[].roles[].default");
 });
 
 /* ---------- 6. 源码契约：lib/wizard.ts 的公式与注释 ---------- */

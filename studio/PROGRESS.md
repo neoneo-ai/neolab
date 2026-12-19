@@ -3730,3 +3730,39 @@ blanket 缺省同样被卡总量封顶；显式 `opts.reserveMib` 优先（测�
 测试：`family_ram.test.ts` +2（点名 LoRA 计进三量 / basename 认形）、`llm_window.test.ts`
 +1（LoRA 把池化判据从保活压成全卸载）、`agent_tools.test.ts` +2（lora 归一 / 模式校验四条
 显式拒）。判据：host `npm test` **483** 全绿、`tsc --noEmit` 干净。
+
+## 2026-12-19 · 生成预设：引导式创建（1-2-3 timeline）+ 一键选择 + 跑得动引导
+
+- **存储**：新库 `data/configs/gen_presets.json`（上限 50 条满了显式 409，不静默丢最旧）+
+  新插件 `host/src/plugins/gen_presets.ts` 三路由（GET/POST/DELETE）；形状门复用
+  `core/home_layout.ts` 的 `genSeed()`（export 共用，不抄第二份）；`verify` 可选明账
+  （mode load|run / ok / ms / tuned ≤4 条且 key ∈ quant·width·height，非法整字段显式拒）。
+- **fit 判据**：`GET /studio/models/fit?family&quant&dit` = `family_ram.estimateFamilyRam` ×
+  `sysinfo.gpuReadings/memoryPair` → 四态（fits / may_run_slower / won't_fit / unknown），
+  纯函数 `core/family_fit.ts`（读数注入可测）；引擎没起 / 读数读不出 = unknown 明账不猜。
+- **前端**：`lib/preset-store.ts`（缓存 + neo:gen-presets 广播作废，照 home-preset 口径）+
+  `lib/preset-guide.ts`（**独立引导页** `#/preset-guide?kind=`，**步数按内容定**、一步一个动作、
+  步内直接展开、无弹窗：出图没有可用加速就不摆加速步（8 步），出片 9 步；
+  颗粒度对齐 LLM 装机向导：1 家族〔候选表：出图出片并排不用先选落点，缺 / 需 / 判 +
+  推荐标记 + 明细行〕→ 2 模型〔逐行挑，出厂档带文件名〕→ 3 LoRA〔多选 toggles〕→ 4 加速方式
+  〔出厂加速预设逐行，可用性 presetOptionOf 判；选中后明账受影响参数〕→ 5 尺寸 → 6 采样 →
+  7 高级（CFG / shift / 注意力 / DiT 档 / 步间缓存 + 出片附加 + 负向提示）→ 8 验证〔试装载 /
+  试跑出图；仅 vram_oom 有界降档 ≤2 次，每笔明账上屏〕；
+  **缺口不是单独一步**：模型 / LoRA 步各自报基座与 LoRA 的缺；加速角色（adapter / vdn_stage /
+  tae / upscaler）不算缺口，只有选中对应加速方式才在加速步按该预设要的角色报（逐条列 +
+  一键补缺 + 取件进度）；家族步顶部「现有预设」入口（STRATA 式 start from a saved preset：
+  点一行载入进流程）；**加速默认档 = 家族出厂加速**（sampling.default_lora 在场且可用时
+  代选 pika 那套；用户显式点过「默认（不加速）」则尊重）；末步保存〔名字 / 提示词 / 存 / 管理：已存列表 + 删除〕；「存好并用」
+  跳回生成页 `?use=<id>` 钉回）+「我的预设」chip（只管用：引导入口 / 点行钉回 / 家族对不上禁用说破）。
+  键盘操作对齐命令行手感：↑↓ 选行 / Enter 确认或下一步 / ←→ 换步 / Esc 退出；返回键改成
+  「上一步」，退出走顶栏「退出引导」。生成页参数已选好直接存，不在生成页弹窗引导；出片引导只到试装载。
+- 首页预设卡链路（home_layout.json + 深链）一行未动，两库并存互不读写。
+- **开机向导页并入预设引导页**（views/wizard.ts 删除，路由 / 页签同步撤）：引擎健康 / 缺口 /
+  取件 / 预装载探针都在 `#/preset-guide` 这一条流程里（引擎没起第 1 步显式说破、探针 = 第 3 步
+  试装载）；`lib/wizard.ts` 判据层保留（probeSizeOf / batchIdsOf / shouldPollHub 仍被引导页吃）。
+
+测试：host `gen_presets.test.ts` +10（CRUD 往返 / 越界显式拒 / verify 拒 / 上限 409 / 坏条目
+整条丢 / fit 路由 unknown / verdict 四态纯函数）；web `gen-preset-store.test.mjs` +5
+（缓存 / 作废 / 页过滤 / 摘要）；`smoke_web.py` 补 gen/presets 往返 + models/fit 一条。
+判据：host `npm test` 542 全绿 + `tsc --noEmit` 干净；web `test:js` / `tsc --noEmit` /
+`vite build` 零错。试跑 / 自动降档要真 GPU（真机待手验）。

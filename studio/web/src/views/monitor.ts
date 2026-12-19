@@ -267,8 +267,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const paths = geometry.segments.map((segment) =>
       `<path d="${segment.area}" class="ns-monitor-spark-area"${tone ? ` style="fill:${tone}"` : ""}/>`
       + `<path d="${segment.line}" class="ns-monitor-spark-line"${tone ? ` style="stroke:${tone}"` : ""}/>`).join("");
-    // 移除旧路径，插入新路径（在 defs 之后）。
-    const defs = card.spark.querySelector("defs");
+    // 移除旧路径，插入新路径（defs 渐变定义原样留着，不在移除之列）。
     card.spark.querySelectorAll("path").forEach((p) => p.remove());
     const temp = document.createElementNS("http://www.w3.org/2000/svg", "g");
     temp.innerHTML = paths;
@@ -833,7 +832,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     })();
   });
   logSearch.addEventListener("input", () => {
-    state.logFilter = logSearch.value;
+    state.logFilter = (logSearch as HTMLInputElement).value;
     paintLogs();
   });
 

@@ -1,7 +1,7 @@
 import { t, tf } from "./lib/i18n";
 import { setPromptUrlToken } from "./lib/prompt-urls";
 import { familyShortName } from "./lib/gen-params";
-import type { GenPreset } from "./lib/gen-params";
+import type { GenParamSeed, GenPreset } from "./lib/gen-params";
 /**
  * 引擎契约客户端 —— 前端唯一网络出口。
  * 契约真值：engine/docs/engine_api.md + GET /engine/manifest
@@ -378,7 +378,7 @@ export const engine = {
   unload: () => call<{ unloaded: boolean }>("/engine/session/unload", { method: "POST" }),
   /** 重启引擎（监控页入口）：杀旧子进程重拉；立刻回，就绪走启动面。 */
   restart: () => call<{ restarted: boolean }>("/studio/engine/restart", { method: "POST" }),
-  /** 预装载（向导第 5 步的就绪闸门）：作业快照与生成同形，kind="preload"。 */
+  /** 预装载（引导页试装载 / 就绪闸门）：作业快照与生成同形，kind="preload"。 */
   sessionLoad: (payload: { family: string; models: Record<string, unknown>; quant?: string }) =>
     call<JobSnapshot>("/engine/session/load", { method: "POST", body: JSON.stringify(payload) }),
   settings: () => call<Record<string, unknown>>("/studio/settings"),
@@ -623,6 +623,37 @@ export interface StudioSettings {
   [key: string]: unknown;
 }
 
+/* ---- 生成预设库（gen_presets.json，与首页卡的预设两库并存互不读写） ---- */
+
+/** 引导里试装载 / 试跑通过后落的明账：mode = 试的那种；tuned = 自动降档的逐笔账 */
+export interface GenPresetVerifyTuned { key: string; from?: string; to?: string; reason?: string }
+export interface GenPresetVerify {
+  mode: "load" | "run";
+  ok: boolean;
+  ms: number;
+  tuned?: GenPresetVerifyTuned[];
+}
+/** 库里的一条（host 形状门已过）：seed 就是 GenParamSeed 同形 */
+export interface GenPresetRow {
+  id: string;
+  name: string;
+  page: "image" | "video";
+  seed: GenParamSeed;
+  prompt: string;
+  created_ms: number;
+  verify?: GenPresetVerify;
+}
+
+/** `/studio/models/fit` 的一发：本机跑得动吗（verdict 四态 + 读数明账 source） */
+export interface FitVerdict {
+  need_mib: number | null;
+  vram_free_mib: number | null;
+  host_free_mib: number | null;
+  verdict: "fits" | "may_run_slower" | "won't_fit" | "unknown";
+  basis: string;
+  source: string;
+}
+
 export const studio = {
   caps: async () => shortenCapsFamilies(await call<Caps>("/studio/caps")),
   info: () => call<StudioInfo>("/studio/info"),
@@ -639,6 +670,16 @@ export const studio = {
   saveHomeLayout: (patch: Partial<HomeLayout>) =>
     studioPost<{ layout: HomeLayout }>("/studio/home/layout", patch as Record<string, unknown>),
   resetHomeLayout: () => studioPost<{ layout: HomeLayout }>("/studio/home/layout/reset"),
+
+  /* ---- 生成预设库（引导式创建 → 一键钉回；上限 50 条由 host 显式拒） ---- */
+  genPresets: () => call<{ presets: GenPresetRow[] }>("/studio/gen/presets"),
+  genPresetSave: (payload: { name: string; page: "image" | "video"; seed: GenParamSeed; prompt?: string; verify?: GenPresetVerify }) =>
+    studioPost<{ success: boolean; preset: GenPresetRow }>("/studio/gen/presets", payload as Record<string, unknown>),
+  genPresetDelete: (id: string) =>
+    call<{ success: boolean; ok: boolean }>(`/studio/gen/presets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** 本机跑得动吗（引导里的 fit 徽标）：quant / dit 给了就按它精算 */
+  modelsFit: (opts: { family: string; quant?: string; dit?: string }) =>
+    call<FitVerdict>(`/studio/models/fit${q({ family: opts.family, quant: opts.quant, dit: opts.dit })}`),
 
   /* ---- 画布 ---- */
   canvasList: () => call<{ projects: CanvasSummary[] }>("/studio/canvas/list"),

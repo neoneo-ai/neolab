@@ -45,7 +45,7 @@ export const CUSTOM_TARGETS = ['url', 'recipe', 'skill', 'page', 'app', 'preset'
 
 // ---------------- 参数预设的形状门（自建卡的 preset 那一份）----------------
 export const GEN_PAGES = ['image', 'video']
-const GEN_PROMPT_MAX = 2000 // 预填的提示词是一段话，不是一行（不吃 fsutil.text 的折行压平）
+export const GEN_PROMPT_MAX = 2000 // 预填的提示词是一段话，不是一行（不吃 fsutil.text 的折行压平）
 const GEN_LORA_MAX = 8
 const GEN_MODELS_MAX = 8
 const GEN_LORA_STRENGTH: [number, number] = [0.0, 2.0]
@@ -156,7 +156,7 @@ function toInt(value: unknown): number | null {
   return null
 }
 
-interface GenSeedResult {
+export interface GenSeedResult {
   seed: Record<string, unknown> | null
   note: string
 }
@@ -167,8 +167,9 @@ interface GenSeedResult {
  * 空预设不收：一张「只是开生成页」的卡不配占一格首页。
  * 超范围的值显式报问题，不夹逼 —— 预设是用户钉的那一发，静默改数等于按一个他没选过的参数出图。
  * 这里只认形状与范围，**不判本机跑不跑得起这一发**（家族在不在盘上是 caps 的事）。
+ * export 给生成预设库（plugins/gen_presets.ts）共用同一道形状门 —— 两库形状同，门只有一份。
  */
-function genSeed(raw: unknown): GenSeedResult {
+export function genSeed(raw: unknown): GenSeedResult {
   const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
     ? raw as Record<string, unknown>
     : {}

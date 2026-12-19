@@ -12,6 +12,8 @@ import {
 import { clear, el, toast } from "../ui";
 import { icon } from "../lib/icons";
 import { openPresetPicker, randomPromptText } from "../lib/preset-picker";
+import { myPresetsChip, stashGuideSeed } from "../lib/preset-guide";
+import { genPresetFits, readGenPresets } from "../lib/preset-store";
 import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
 import { takeVideoReverseHandoff } from "../lib/reverse-view";
 import { setCanvasHandoff } from "../lib/canvas-handoff";
@@ -308,6 +310,33 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     chips.chips.model, chips.chips.preset, modeChip.el, chips.chips.size,
     ...[chips.chips.duration, chips.chips.param].filter((c): c is HTMLElement => c !== null),
   );
+  /* 「我的预设」：只管用（引导入口 / 点行钉回）；存与删都在预设引导页。
+     引导页出片只到试装载（试跑出片成本高，分钟级起步）。 */
+  page.chips.append(myPresetsChip({
+    kind: "video",
+    families: fams,
+    chips,
+    promptField: page.prompt,
+    onNewPreset: () => {
+      stashGuideSeed(built?.values() ?? {});
+      location.hash = "#/preset-guide?kind=video";
+    },
+  }));
+
+  /* 引导页「存好并用」跳回来的这一发（#/video?use=<预设 id>）：现读库钉回本页 */
+  const useId = String(ctx?.query?.use ?? "");
+  if (useId) {
+    void readGenPresets(studio).then((rows) => {
+      const row = rows.find((r) => r.id === useId && r.page === "video");
+      if (!row) { toast(t("这条预设不在了")); return; }
+      if (!genPresetFits(row, fams)) { toast(t("这张预设钉的家族在本机出不了片：参数照出厂档")); return; }
+      const fam = String(row.seed.family ?? "");
+      if (fam && fam !== chips.family()) chips.model.setFamily(fam);
+      applyStoredValues({ chips, seed: row.seed });
+      if (String(row.prompt ?? "").trim()) page.prompt.value = row.prompt;
+      toast(tf("已应用预设「{0}」", row.name));
+    });
+  }
 
   if (preset && !presetSeed) {
     toast(t("这张卡钉的家族在本机出不了片：参数照出厂档"));

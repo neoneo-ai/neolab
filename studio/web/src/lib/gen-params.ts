@@ -199,15 +199,25 @@ export function rollSeed(seed: unknown, rand: () => number = Math.random): numbe
 
 /** 预设的一行摘要：自建卡的副标题、卡片表单里那行实时预览、编辑卡时的「已挑参数」全用这一份
  *  （两处各写一套，卡面就会与表单显两个数）。只说人一眼要认的四件：家族、DiT 档、步数、LoRA 颗数。 */
-export function seedSummary(seed: GenParamSeed | null | undefined): string {
+/** 关键参数摘要（不带家族 id）：码制 / 步数 / LoRA 颗数 —— 默认名与家族名片拼的时候用，
+ *  免得「Krea2 Turbo · krea2 · …」里家族说两遍。 */
+export function seedKeySummary(seed: GenParamSeed | null | undefined): string {
   const s = seed || {};
   const bits: string[] = [];
-  if (s.family) bits.push(s.family);
-  if (s.quant) bits.push(QUANT_LABEL[s.quant] || s.quant);
+  if (s.quant) bits.push(String(s.quant));
+  if (s.width && s.height) bits.push(`${s.width}×${s.height}`);
+  // 出片的时长才是尺寸那一格的决定因素：帧数回秒摆出来（5s 比 121 帧好读）
+  if (s.frames && s.fps) bits.push(`${secondsOfFrames(Number(s.frames), Number(s.fps))}s`);
   if (s.steps) bits.push(tf("{0} 步", s.steps));
   const loras = (s.loras || []).filter((l) => l && l.path).length;
   if (loras) bits.push(tf("{0} 颗 LoRA", loras));
   return bits.join(" · ");
+}
+
+export function seedSummary(seed: GenParamSeed | null | undefined): string {
+  const s = seed || {};
+  const key = seedKeySummary(s);
+  return [s.family ? s.family : "", key].filter(Boolean).join(" · ");
 }
 
 /** 帧网格（manifest 的 frames_rule = "17n+5"）上列出的合法帧数：UI 只列合法值，不让人填错的。 */

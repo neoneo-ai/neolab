@@ -21,12 +21,12 @@ import { renderPrompts } from "./views/prompts";
 import { renderSkills } from "./views/skills";
 import { renderModels } from "./views/models";
 import { renderMonitor } from "./views/monitor";
-import { renderWizard } from "./views/wizard";
 import { renderSettings } from "./views/settings";
 import { initQueuePanel, type QueuePanelHandle } from "./lib/queue-panel";
 import { applyThemeChoice, cachedThemeChoice, effectiveTheme, mirrorThemeChoice, watchSystemTheme } from "./lib/theme";
 import { renderCanvas } from "./views/canvas/page";
 import { renderAgent } from "./views/agent";
+import { renderPresetGuide } from "./lib/preset-guide";
 import { t, tf } from "./lib/i18n";
 
 /** 页实现按 id 点名：注册表里 ready 的页必须有这里的一项，缺一项就是「页签在、页不在」。
@@ -43,7 +43,7 @@ const RENDERERS: Record<string, (host: HTMLElement, ctx: PageContext) => Promise
   skills: renderSkills,
   models: renderModels,
   monitor: renderMonitor,
-  wizard: renderWizard,
+  "preset-guide": renderPresetGuide,
   canvas: renderCanvas,
   agent: renderAgent,
   settings: renderSettings,

@@ -13,6 +13,9 @@ import {
   clearFamilyCache, invalidateListing, listingCached,
 } from '../core/model_families.ts'
 import { scan } from '../core/model_catalog.ts'
+import { estimateFamilyRam } from '../core/family_ram.ts'
+import { fitVerdict } from '../core/family_fit.ts'
+import * as sysinfo from '../core/sysinfo.ts'
 
 export const modelsPlugin = {
   name: 'studio-models',
@@ -34,6 +37,31 @@ export const modelsPlugin = {
         ? null
         : await svc.engine.manifest().catch(() => null) as { families?: Record<string, unknown> } | null
       sendJson(reply, scan(listingPayload, undefined, manifest?.families ?? null))
+    })
+
+    // 「本机跑得动吗」（引导里的 fit 徽标）：预估（family_ram）× 读数（sysinfo）→ 四态。
+    // 引擎没起 / 家族认不出 / 读数读不出 = unknown，明账不猜；source 原样透出（NVML 优先）。
+    svc.http.get('/studio/models/fit', async (req, reply) => {
+      const query = (req.query ?? {}) as Record<string, unknown>
+      const family = String(query.family ?? '').trim()
+      const quant = String(query.quant ?? '').trim()
+      const dit = String(query.dit ?? '').trim()
+      const est = await estimateFamilyRam(svc.engine, family, quant, dit)
+      const readings = await sysinfo.gpuReadings()
+      const dev = readings.devices[0]
+      const vramFree = dev !== undefined && dev.mem_total_mb !== null && dev.mem_used_mb !== null
+        ? dev.mem_total_mb - dev.mem_used_mb : null
+      const mem = sysinfo.memoryPair()
+      const hostFree = mem !== null ? Math.max(0, mem[1] - mem[0]) : null
+      const verdict = fitVerdict(est, vramFree, hostFree)
+      sendJson(reply, {
+        need_mib: verdict.need_mib,
+        vram_free_mib: vramFree,
+        host_free_mib: hostFree,
+        verdict: verdict.verdict,
+        basis: verdict.basis,
+        source: readings.source,
+      })
     })
 
     svc.http.post('/studio/models/scan', async (req, reply) => {

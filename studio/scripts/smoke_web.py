@@ -201,6 +201,29 @@ def main() -> int:
     check("POST /studio/home/layout/reset 回默认版式",
           status == 200 and body["layout"]["custom"] == [])
 
+    # --- 生成预设库（gen_presets.json，与首页卡预设两库并存）---
+    status, body, _ = call("/studio/gen/presets")
+    check("GET /studio/gen/presets 缺文件回空表",
+          status == 200 and body.get("presets") == [])
+    status, body, _ = call("/studio/gen/presets", "POST",
+                            {"name": "冒烟预设", "page": "image", "seed": {"family": "qwen21", "steps": 8}})
+    pid = body.get("preset", {}).get("id", "") if isinstance(body, dict) and status == 200 else ""
+    check("POST /studio/gen/presets 落盘 + 回 id（slug + 时间戳）",
+          status == 200 and pid.startswith("preset_"), f"id={pid}")
+    status, body, _ = call("/studio/gen/presets", "POST",
+                            {"name": "x", "page": "image", "seed": {"steps": 999}})
+    check("POST /studio/gen/presets 越界 seed 显式拒绝（不夹逼）",
+          status == 400 and body.get("code") == "preset_seed_invalid")
+    status, body, _ = call(f"/studio/gen/presets/{pid}", "DELETE")
+    check("DELETE /studio/gen/presets/{id} 单条删除", status == 200 and body.get("ok") is True)
+    status, body, _ = call(f"/studio/gen/presets/{pid}", "DELETE")
+    check("DELETE /studio/gen/presets/{missing} 404 显式码",
+          status == 404 and body.get("code") == "preset_not_found")
+    status, body, _ = call("/studio/models/fit?family=qwen21")
+    check("GET /studio/models/fit 回 verdict 四态 + source 明账",
+          status == 200 and body.get("verdict") in ("fits", "may_run_slower", "won't_fit", "unknown"),
+          f"verdict={body.get('verdict')} source={body.get('source')}")
+
     status, body, _ = call("/studio/canvas/project", "POST",
                            {"title": "冒书画布", "nodes": [{"id": "n1", "type": "gen"}],
                             "viewport": {"x": 1, "y": 2, "k": 99}})

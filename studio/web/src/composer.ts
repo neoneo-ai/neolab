@@ -1464,7 +1464,7 @@ export function modelPanel(o: {
     if (!dl0) return null;
     const cands = loraCandidates(rows, fam);
     const norm = (w: string) => w.replace(/\\/g, "/").toLowerCase();
-    const hitOf = (w: string) => cands.find((r) => norm(String(r.path ?? "")).endsWith("/" + w));
+    const hitOf = (want: string) => cands.find((r) => norm(String(r.path ?? "")).endsWith("/" + want));
     const v = variantOf(String(roleSelect["dit"]?.value ?? ""));
     const dlV = v === "ref2va" ? dl0.replace(/fl2va/i, "ref2va") : dl0;
     return hitOf(norm(dlV)) ?? hitOf(norm(dl0)) ?? null;
@@ -2596,6 +2596,8 @@ export function genParamChips(o: {
    *  （清单到手才判得了）。换家族 / 清单到手重铺（fillPresets）：现值还选得住就留着，
    *  选不住落默认档 —— 应用预设是用户的显式意图，不替用户做主。 */
   let presetCur = "";
+  /** 用户点过加速预设浮层没有（含「默认（不加速）」）：没点过 = 没显式意图，家族出厂加速可代选 */
+  let presetTouched = false;
   /** 预设壳值文本：空 = 默认档（不加速），其余取词表 label */
   const presetLabel = (id: string): string =>
     id === "" ? t("默认（不加速）") : GEN_PRESETS.find((x) => x.id === id)?.label ?? "";
@@ -2622,7 +2624,7 @@ export function genParamChips(o: {
         text: op.label,
       }) as HTMLButtonElement;
       row.disabled = op.disabled;
-      row.addEventListener("click", () => { presetChip.close(); applyPreset(op.value, false); });
+      row.addEventListener("click", () => { presetTouched = true; presetChip.close(); applyPreset(op.value, false); });
       return row;
     }));
     presetChip.setValue(presetLabel(presetCur));
@@ -2634,7 +2636,21 @@ export function genParamChips(o: {
       .filter((def) => !def.videoOnly || isVideo)
       .filter((def) => !presetOptionOf(def, fam, ditRows, libLoaded, model.family()).disabled)
       .map((def) => def.id)].includes(keep);
-    if (!hit) presetCur = "";
+    /** 家族出厂加速（pika 那套：sampling.default_lora 在场且可用）的 id。 */
+    const factoryOf = (): string => {
+      const dl = String(((fam?.sampling ?? {}) as Record<string, unknown>).default_lora ?? "");
+      if (!dl) return "";
+      const def = GEN_PRESETS.find((x) => x.defaultLora
+        && !presetOptionOf(x, fam, ditRows, libLoaded, model.family()).disabled);
+      return def?.id ?? "";
+    };
+    // 默认档选中家族出厂加速（用户口径「默认就是 pika」）：没显式点过浮层才代选；
+    // 显式点过「默认（不加速）」则尊重，不再代选
+    if (!hit || (keep === "" && !presetTouched)) {
+      const factory = factoryOf();
+      if (factory && applyPreset(factory, true)) return;
+      presetCur = "";
+    }
     fillPresetList();
     syncPresetVisibility();
   }

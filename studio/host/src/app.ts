@@ -12,6 +12,7 @@ import { settingsPlugin } from './plugins/settings_routes.ts'
 import { staticPlugin } from './plugins/static.ts'
 import { libraryPlugin } from './plugins/library.ts'
 import { homeLayoutPlugin } from './plugins/home_layout.ts'
+import { genPresetsPlugin } from './plugins/gen_presets.ts'
 import { filesPlugin } from './plugins/files.ts'
 import { modelsPlugin } from './plugins/models.ts'
 import { tasksPlugin } from './plugins/tasks.ts'
@@ -52,6 +53,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(settingsPlugin),
     root.plugin(libraryPlugin),
     root.plugin(homeLayoutPlugin),
+    root.plugin(genPresetsPlugin),
     root.plugin(filesPlugin),
     root.plugin(modelsPlugin),
     root.plugin(tasksPlugin),

@@ -161,6 +161,10 @@ export class HttpApi {
     this.app.post(path, handler)
   }
 
+  delete(path: string, handler: RouteHandler): void {
+    this.app.delete(path, handler)
+  }
+
   /** 404 兜底接管（静态回退用）：对齐 Python 最后挂的 `/{path:.*}` 兜底。 */
   setNotFound(handler: RouteHandler): void {
     this.app.setNotFoundHandler(handler)

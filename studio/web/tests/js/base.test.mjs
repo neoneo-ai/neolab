@@ -58,7 +58,8 @@ ok("页签顺序钉死：注册表派生不能把已落地页的顺序改散", (
   // 监控页：进顶栏最右的一组（系统），诊断页不给首页卡。
   // M24 续：开机向导进系统组（monitor 之后），也是不给首页卡的诊断 / 装机页。
   // M30：Agent 循环进系统组（wizard 之后），不给首页卡 —— 与监控 / 向导同一档。
-  assert.deepEqual(tabAppIds(), ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "wizard", "agent"]);
+  // 2026-12-19：开机向导并入生成预设引导页（wizard 页删除）；预设引导进系统组顶栏一格。
+  assert.deepEqual(tabAppIds(), ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "preset-guide", "agent"]);
 });
 
 ok("页签分组：核心链在左、取用与配置在右，组与组之间只落一条线", () => {

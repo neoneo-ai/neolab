@@ -631,7 +631,7 @@ ok("注册表把画布置为已落地，主入口据此映射 renderCanvas（页
   assert.ok(/canvas:\s*renderCanvas/.test(mainSrc), "main.ts 没把 canvas 映射到 renderCanvas");
   assert.ok(mainSrc.includes('from "./views/canvas/page"'), "main.ts 没引画布页");
   assert.deepEqual(tabAppIds(),
-    ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "wizard", "agent"]);
+    ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "preset-guide", "agent"]);
   assert.equal(appById("canvas").ready, true);
   assert.equal(appById("canvas").section, "create", "画布是创作板块的一张直连卡");
   assert.equal(appById("skills").ready, true, "技能页 M11 已落地");

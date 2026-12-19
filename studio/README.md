@@ -16,12 +16,12 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | 模块 | 验收要点 | 状态 |
 | --- | --- | --- |
 | 桌面壳（Tauri 2） | 开窗（WebView2）/ sidecar 拉起 Node 宿主 + Job Object 回收 / handoff 发现 / 单实例 / 无边框拖动 / 就绪原地接上 / 关窗收宿主与引擎 / `open_url` scheme 门 | 完成 |
-| 应用服务（Node 宿主） | `/engine/*` 引擎契约（HTTP 子进程代理 + 三态闸门）+ `/studio/*`（首页版式 / 素材 / 画布 / 配方 / 提示词 / 技能 / LLM / 设置 / 任务 / 模型库 / 遥测）+ 产物文件服务 + 参考上传 + SSE 进度流 + handoff token 鉴权 + 48MB 请求体上限；`npm test` 全绿、`smoke_web.py` 全路由通 | 完成 |
+| 应用服务（Node 宿主） | `/engine/*` 引擎契约（HTTP 子进程代理 + 三态闸门）+ `/studio/*`（首页版式 / 生成预设库 `gen_presets.json` / 素材 / 画布 / 配方 / 提示词 / 技能 / LLM / 设置 / 任务 / 模型库（含 `models/fit` 跑得动判据）/ 遥测）+ 产物文件服务 + 参考上传 + SSE 进度流 + handoff token 鉴权 + 48MB 请求体上限；`npm test` 全绿、`smoke_web.py` 全路由通 | 完成 |
 | Web 端 | 同一份 `web/dist` 由 Node 宿主托管，浏览器直连 + 局域网监听 + 手机配对二维码 | 完成（`smoke_pair.py` 13 项全 PASS） |
 | 前端基座 | `registry` / `lib-modal` / `media-slot` / `preset-picker` / `lightbox` / `icons` / `cache` + `engine.ts` 全路由封装；`tsc --noEmit` 零错、`vite build` 成功 | 完成 |
 | 首页 | 意图卡页 + 原地编辑（卡片增删 / 排序 / 改字 / 列数）落 `home_layout.json`；坏文件回落默认版式不空屏；口径见 [docs/home-cards.md](docs/home-cards.md) | 完成 |
-| 出图页 | 文生图全链路 + 提示词入口 + 结果区灯箱看大图 + 记住最近用的家族与参数 | 完成 |
-| 出片页 | 双流视频 + 帧网格 `17n+5` + 首尾帧锚点 + 记住最近用的家族与参数 | 完成 |
+| 出图页 | 文生图全链路 + 提示词入口 + 结果区灯箱看大图 + 记住最近用的家族与参数 + 「我的预设」chip 钉回（只管用；存 / 删在预设引导页） | 完成 |
+| 出片页 | 双流视频 + 帧网格 `17n+5` + 首尾帧锚点 + 记住最近用的家族与参数 + 「我的预设」chip 钉回（只管用；引导只到试装载） | 完成 |
 | 外部提供方（P2 双家） | neolab 缺省 / tela（CLI·serve）/ ComfyUI（只客户端连 8188）；显式选永不自动路由；同卡不并发闸（409 provider_busy）；任务卡 provider 列 + 降级明账；判据见 [docs/third-party-providers.md](docs/third-party-providers.md) | 完成（host 386 测试全绿；web 选择器 + 设置档；真机各一发待 P2.7） |
 | 编辑页 | 九发出图（多图编辑 / 机位 / 融合 / 局部重绘带 mask / 姿势 / 删除 / 扩图 / 换头 / 换身）；LoRA 三发钉家族（`loraFamilyFor`）；能力位不足显式 `capability_unsupported` 原码上屏 | 完成 |
 | 画布页 | 纯前端：节点 / 连线 / 生成 / 手势四层 + 撤销；离线可铺可存可重开（逐位还原）、连跑两节点各自收流、400 节点 / 800 连线越限上屏、带 `recipe` 的画布不崩；拖素材落点 + 结果板「摆到画布」 | 完成 |
@@ -36,7 +36,7 @@ Python 服务栈（`app/neostudio`，aiohttp）已于阶段 2 退役，冻结历
 | LLM 链 | 五条链（增强 / 图片反推 / 视频反推 / 故事板 / 自由对话）走 OpenAI 兼容端点，密钥只进不出（读侧只有掩码）；设置页供应商元数据驱动；增强 / 反推不在生图输入框；strata 档本机但鉴权（`requires_api_key: true` 压过「本机不要密钥」启发式，实测无 key 回 401） | 完成 |
 | LLM 显存窗口 | 引擎作业前腾本机 LLM 显存与宿主内存（Strata / LM Studio / Ollama 三家适配器）、作业终态后必恢复；生成三条腿 + agent 生成腿全吃窗口（提交前开、终态收账，机器级 sharedManager 一本账，外部词表 completed→succeeded 在进账处映射）；**缺省 `auto` = 全卸载，家族预估放得进则跳过保活**（保证出片成功率：同机 LLM 常驻时引擎 D4 要宿主内存 ≥ ~25 GiB，一般用户内存没这么多）；off/auto/elastic/unload 热生效；能力探测承重（弹性 = opt-in 启动参数 `--vram-elastic`，400 → unsupported → 显式回落卸载落码；弹性只缩显存不还宿主内存，空闲低于门槛显式回落全卸载；**弹性档 N = DiT 全驻显存**——N = max(ditMib, W − hostFree)（DiT 主生成角色全进显存采样才快、TE/VAE 卸内存；内存装不下 TE/VAE 时溢出回显存），被卡总量封顶（腾不出比卡还多）；blanket 20000 作废，用户口径 2026-12-16；判据按**家族装载体量预估**（`core/family_ram.ts` 三个量：**fileSumMib** = 每角色出厂码制件之和（manifest `default_quant` 优先、查不到回落每角色最大件、LoRA/adapter 不计）= 总 footprint；**ditMib** = DiT 主生成角色（dit/main）出厂码制件大小——全进显存速度才快、弹性预留吃它；**residentMib** = 引擎实测峰预算优先（`budget_by_quant[tier] ?? budget_peak_mib`，与引擎 `budget_advisory` 同口径）、没声明回落文件求和；+ 系统底线 = floorMib。预估优先吃请求码制（`quant`）与点名 DiT 文件（`models.dit`）——用户只选文件、码制由文件 header 派生，点名件优先于码制匹配、直接用其 `size_gb`，用户口径 2026-12-16；点名 LoRA 计进三个量（basis `+lora(N)` 明账，注入 DiT 加驻留）。**auto 判据 = 池化：(显存空闲 + 内存空闲) ≥ fileSumMib** —— 权重可拆驻显存与内存（卸载/分页/部分驻留），纯显存 ≥ 模型大小太严（装不下的部分本可以去内存），用户口径 2026-12-16；池不够 → 全卸载（`POST /unload` 两样一起让）；auto 本机无 LLM = 显式落 off 不拦生成；在飞计数归零才恢复；elastic 恢复门 cache ≥60% 同 harness 口径；判据见 `engine/reports/llm_providers/` | 完成 |
 | 监控页 | 引擎 / 显存 / 驻留 / 逐段耗时 / 近期作业（含提供方列）/ 日志（诊断日志环：引擎 stderr 与外部 provider 错误，自带引擎标识）；`nvidia-smi` → `unavailable` 兜底（Node 侧 NVML 腿恒 null），明账不编数 | 完成 |
-| 开机向导 | 缺口 · 取件 · 预装载，一路走到底 | 完成 |
+| 预设引导（原开机向导并入） | `#/preset-guide` 步数按内容定（出图没有可用加速就不摆加速步）、一步一个动作、无弹窗、键盘可操（↑↓/Enter/←→/Esc）：家族候选表（出图出片并排，缺 / 需 / 判 + 推荐）→ 模型逐行挑（出厂档带文件名）→ LoRA → 加速方式（选中明账受影响参数）→ 尺寸 / 采样 / 高级 → 验证（试装载 / 试跑出图）→ 保存（末步含管理：已存预设列表 / 删除）；家族步顶部「现有预设」入口点一行载入跳验证；缺口不单列一步，模型 / LoRA 步自报基座与 LoRA 的缺，加速角色选中对应加速方式才报；生成页「我的预设」chip 一键钉回 + 内联直接存当前参数 | 完成 |
 | 设置页 | 数据目录旋钮 + 路径与界面 + 手机连接 + 本机能力（能力矩阵）+ 模型（LLM）供应商；入口 = 顶栏齿轮图标位 + 首页直连卡 | 完成 |
 | Agent 面（MCP） | Streamable HTTP `/mcp` + 27 枚工具（12 只读同构剥 token + 6 生成作业与会话 detach + 9 写操作 `agent_writes` 总闸）+ 审计 jsonl + `API_PATHS` 闸门；生成工具对齐出图 / 出片页输入面：`model` 点名 DiT、`quant` 码制、`lora` 注入表、视频 `mode`（t2va / fl2va / ref2va，契约无 mode 位——校验与意图声明，发出前摘除）与首尾帧 / 全参考素材位；dsh 只是客户端之一（studio 依赖图不进 dsh）；判据见 [docs/phase3-agent-design.md](docs/phase3-agent-design.md) | 完成（3.1–3.3；设置卡 / stdio shim 未开工） |
 | Agent 循环（程序内自主） | 目标驱动自主循环：会话（⊇ run）+ 统一 JSON 动作协议 + 复用 27 枚工具注册表（`agent_writes` 闸与审计同面；生成腿同吃 LLM 显存窗口）+ SSE 步骤流（补发 + live tail，流式决策逐段上屏）+ 全局单活跃运行 + 步数缺省不限；持久化 `<数据根>/agent/`；重启 interrupted 明账；判据见 [docs/agent-loop.md](docs/agent-loop.md) | 完成（host 三批 + web 两批判据；真机 GPU 手动判据待跑） |

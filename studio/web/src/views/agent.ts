@@ -478,7 +478,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     skillChip.setDisabled(running);
     modelChip.setDisabled(running);
     reasoningChip.setDisabled(running);
-    planToggle.disabled = running;
+    (planToggle as HTMLButtonElement).disabled = running;
     setIconLabel(runBtn, running ? "stop" : "send", running ? t("停止") : t("发起"));
   }
 
