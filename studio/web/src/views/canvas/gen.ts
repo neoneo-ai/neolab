@@ -436,6 +436,9 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
       st.error = msg;
       ctx.renderNodes();
       ctx.setStatus(msg);
+    }, {
+      // 断线退避重连（engine.openJobEvents 兜底）：全局状态行显式标「重连中」，卡面进度停在最后一格
+      onReconnecting: (n) => ctx.setStatus(tf("进度流断开 · 重连中（第 {0} 次）", n)),
     });
   }
 

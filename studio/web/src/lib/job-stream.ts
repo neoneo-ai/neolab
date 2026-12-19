@@ -69,6 +69,78 @@ export function pickMediaNames(fromEvent: unknown, fromJob: unknown): string[] {
   return names.length ? names : mediaNamesOf(fromJob);
 }
 
+/* ---------------- 进度流断线兜底（ref: FreeVideo web/progress_connection.js，Apache-2.0） ----------------
+ *
+ * SSE 丢线不再等于作业失明：`engine.ts openJobEvents` 按这里的退避表重连，重连成功后先拉一发
+ * `engine.job` 快照对账（终态 / 产物以快照为准），事件过下面这枚闸门再去页面 —— 重连前后
+ * 重复投递的同一格进度不重放，终态之后的陈旧进度不倒灌。模式借鉴自 FreeVideo 的
+ * 「WS + 快照合并去重」， neolab 壳的事件不带 sequence，去重键退到 `(status, stage, step)` 元组。 */
+
+/** 重连退避：1s / 2s / 4s ……封顶 30s；连败这么多次后放弃并报错（不无限重试吊着页面）。 */
+export const RECONNECT_BASE_MS = 1000;
+export const RECONNECT_MAX_MS = 30_000;
+export const RECONNECT_MAX_ATTEMPTS = 6;
+
+/** 第 `attempt` 次重连前等多久（attempt 从 1 起；畸形值按 1 算，封顶 30s）。 */
+export function reconnectDelayMs(attempt: number): number {
+  const n = Math.max(1, Math.floor(Number(attempt) || 1));
+  return Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** (n - 1));
+}
+
+/** 事件闸门：去重 + 终态锁。
+ *
+ *  - 带 `sequence`（单调递增数值）的事件按 sequence 去重；neolab 壳的事件不带，退到
+ *    `(status, stage, step)` 元组 —— 与上一格完全相同的事件是重连重放，丢掉；
+ *  - 终态锁：收过一条终态之后，非终态事件一律拒（重连对账快照与流上重放的进度
+ *    都不能把「已完成」倒灌回「采样中」）；
+ *  - `final` / `timeout` 是收口判据事件，永不参与去重（`runOutcome` 靠它们收口）。
+ *
+ * 重连成功后调一次 `rearm()`：放行断开前那一格的重显（状态行刷新用），终态锁不受影响。 */
+export interface ProgressGate {
+  /** 收一条事件：true = 新信息（交给页面），false = 重复 / 陈旧（丢）。 */
+  accept(kind: string, payload: Record<string, unknown>): boolean;
+  /** 重连后放行一次同元组重显。 */
+  rearm(): void;
+  /** 最近收下的状态（对账与展示用；没收到过给空串）。 */
+  lastStatus(): string;
+}
+
+export function makeProgressGate(): ProgressGate {
+  let lastSeq: number | null = null;
+  let lastKey: string | null = null;
+  let lastStatus = "";
+  let terminal = false;
+  const keyOf = (p: Record<string, unknown>): string =>
+    `${String(p.status ?? "")}|${String(p.stage ?? "")}|${String(p.step ?? 0)}`;
+  return {
+    accept(kind: string, payload: Record<string, unknown>): boolean {
+      const p = payload ?? {};
+      const ev = String(kind ?? "");
+      const st = String(p.status ?? "");
+      if (ev === "final" || ev === "timeout") {
+        if (isTerminalStatus(st)) { terminal = true; lastStatus = st; }
+        return true;
+      }
+      const seq = typeof p.sequence === "number" && Number.isFinite(p.sequence) ? p.sequence : null;
+      // 终态锁两种模式都生效：序号再新，也不能把终态倒灌回运行中
+      if (terminal && !isTerminalStatus(st)) return false;
+      if (seq !== null) {
+        if (lastSeq !== null && seq <= lastSeq) return false;
+        lastSeq = seq;
+      } else {
+        const key = keyOf(p);
+        if (key === lastKey) return false;
+        lastKey = key;
+      }
+      lastStatus = st;
+      if (isTerminalStatus(st)) terminal = true;
+      return true;
+    },
+    rearm(): void { lastKey = null; },
+    lastStatus(): string { return lastStatus; },
+  };
+}
+
 /* ---------------- 结果区的滚动档 ---------------- */
 
 /** 结果区留最近几发（一发 = 一次作业交回的那一批）。 */

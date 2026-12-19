@@ -23,6 +23,9 @@ import { renderModels } from "./views/models";
 import { renderMonitor } from "./views/monitor";
 import { renderSettings } from "./views/settings";
 import { initQueuePanel, type QueuePanelHandle } from "./lib/queue-panel";
+import { initNotifications } from "./lib/notifications";
+import { installGlobalShortcuts, shortcuts } from "./lib/shortcuts";
+import { openPalette, openShortcutHelp } from "./lib/palette";
 import { applyThemeChoice, cachedThemeChoice, effectiveTheme, mirrorThemeChoice, watchSystemTheme } from "./lib/theme";
 import { renderCanvas } from "./views/canvas/page";
 import { renderAgent } from "./views/agent";
@@ -366,6 +369,24 @@ queue = initQueuePanel({
   caps: () => capsCache,
   go: (page) => { location.hash = `/${page}`; },
 });
+// 顶栏「完成通知」（B3）：铃铛 + 下拉列表；自带 5s 慢轮兜住面板收起时的终态（agent 驱动的作业也在内）。
+initNotifications({
+  caps: () => capsCache,
+  go: (page) => { location.hash = `/${page}`; },
+});
+/* 命令面板 + 快捷键表（B2）：Ctrl+K 开面板、? 开快捷键表、g 前缀跳页。
+   全局动作进注册表（打开队列 / 跳页三发）；页面动作（生成 / 取消 / 停止全部）由各页自己登记，
+   重渲染同 id 替换不叠。g 前缀三发标 noPalette：面板里的页面跳转由 registry 的 STUDIO_APPS
+   派生（带全名与副题、去当前页），同一目的地不再摆两行 —— g 序列只喂键落与快捷键表。 */
+shortcuts.register([
+  { id: "palette.open", title: t("命令面板"), keys: "ctrl+k", page: "", run: () => openPalette() },
+  { id: "help.shortcuts", title: t("快捷键表"), keys: "?", page: "", run: () => openShortcutHelp() },
+  { id: "queue.open", title: t("打开队列"), page: "", run: () => queue?.open() },
+  { id: "nav.home", title: t("去首页"), keys: "g h", page: "", noPalette: true, run: () => { location.hash = "/home"; } },
+  { id: "nav.image", title: t("去绘图"), keys: "g i", page: "", noPalette: true, run: () => { location.hash = "/image"; } },
+  { id: "nav.video", title: t("去视频"), keys: "g v", page: "", noPalette: true, run: () => { location.hash = "/video"; } },
+]);
+installGlobalShortcuts(shortcuts);
 // 输入卡上的「素材库」入口在启动时就接好：编辑页先渲染、素材库页一次没进过也不影响挑素材。
 installMaterialPicker();
 // 设置页换了深浅：页面、标题栏与那圈缩放边框一起跟上（壳里落盘给下次开机）。

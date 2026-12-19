@@ -44,6 +44,7 @@ import {
 import { acceptsPick, createLibraryModal, type PickAccept } from "../lib/lib-modal";
 import { errText, setMaterialPicker, type SlotItem } from "../composer";
 import { PROVENANCE_EXTS, sharePackage, showRequestJson } from "../lib/result-actions";
+import { pickForCompare } from "../lib/compare-view";
 import { setGenReuseHandoff } from "../lib/gen-reuse-handoff";
 import { t, tf } from "../lib/i18n";
 
@@ -533,12 +534,24 @@ export function createAssetsPanel(o: AssetsPanelOptions = {}): AssetsPanel {
       }));
       acts.appendChild(el("button", {
         class: "btn", text: t("复用参数"), attrs: { type: "button" },
-        on: { click: () => reuseFromLibrary(item) },
+        on: { click: () => void reuseFromLibrary(item) },
       }));
       acts.appendChild(el("button", {
         class: "btn", text: t("分享打包"), attrs: { type: "button" },
         on: { click: () => void sharePackage(item.id) },
       }));
+      // 加入对比（B4）：A/B 对比的第一选 —— 再点第二张（同库或结果卡都行）开并排 viewer
+      if (item.kind === "image" || item.kind === "video") {
+        const kind = item.kind;   // 收进局部：闭包里属性收窄不跟（item.kind 是可变的访问路径）
+        acts.appendChild(el("button", {
+          class: "btn", text: t("加入对比"), attrs: { type: "button" },
+          on: {
+            click: () => void pickForCompare({
+              mediaId: item.id, url: item.src, title: item.basename, kind,
+            }),
+          },
+        }));
+      }
     }
     // 云端坐标是只读根：详情里不铺「删除这条」（卡片上同一发，见 gallery-grid.ts）。
     // 认的是这一条的坐标，不是「当前在哪一层」—— 归类视图里云端条目与本机条目混着铺。

@@ -565,6 +565,9 @@ export async function renderEdit(host: HTMLElement, ctx: PageContext): Promise<v
     }, (msg) => {
       page.setStatus(msg);
       page.endRun();
+    }, {
+      // 断线退避重连（engine.openJobEvents 兜底）：状态行显式标「重连中」，不静默装没事
+      onReconnecting: (n) => page.setStatus(tf("进度流断开 · 重连中（第 {0} 次）", n)),
     });
   }
 

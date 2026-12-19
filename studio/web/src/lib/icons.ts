@@ -79,6 +79,10 @@ const PATHS: Record<string, string> = {
   "orient-land": '<rect width="18" height="12" x="3" y="6" rx="2"/>',
   "orient-port": '<rect width="12" height="18" x="6" y="3" rx="2"/>',
   "orient-sq": '<rect width="14" height="14" x="5" y="5" rx="2"/>',
+  /* 顶栏「完成通知」铃铛（lib/notifications.ts）：作业终态的铃铛中心入口。 */
+  bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+  /* A/B 对比（lib/compare-view.ts）：结果卡「加入对比」与素材库灯箱同一枚。 */
+  compare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>',
 };
 
 /** 可用的图标名：给「选一枚图标」这类界面当候选表（首页自建卡的图标选择走这里）。 */

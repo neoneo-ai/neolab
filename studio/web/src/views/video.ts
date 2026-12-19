@@ -12,6 +12,8 @@ import {
 import { clear, el, toast } from "../ui";
 import { icon } from "../lib/icons";
 import { openPresetPicker, randomPromptText } from "../lib/preset-picker";
+import { getPreloadGate, warmPreload } from "../lib/preload-gate";
+import { shortcuts } from "../lib/shortcuts";
 import { myPresetsChip, stashGuideSeed } from "../lib/preset-guide";
 import { genPresetFits, readGenPresets } from "../lib/preset-store";
 import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
@@ -209,9 +211,13 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
         paintProviderNote();
       },
     },
-    // 面板里任何一格动了就进档（攒一档再落盘）；adapter 进出还要重铺模式档
+    // 面板里任何一格动了就进档（攒一档再落盘）；adapter 进出还要重铺模式档；
+    // 顺路静默预热（B5）：家族 / DiT 档 / 点名权重一动就把权重先装进常驻会话（门闸节流去重）
     onChanged: () => {
-      if (built) rememberGenMemory("video", built.values());
+      if (built) {
+        rememberGenMemory("video", built.values());
+        void warmPreload(getPreloadGate(), built);
+      }
       const sel = model.models().adapter ?? "";
       const dit = model.dit();
       if (sel !== lastAdapter) {
@@ -259,6 +265,10 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   const model = chips.model;
   const { width, height, steps, seed } = chips.controls;
   const rows = chips.rows;
+
+  // 静默预热（B5）：页面一开就把恢复出来的家族先装进常驻会话 —— 首发生成的装载空窗
+  // 挪到用户挑参数的时候；模式 / 家族 / 参数变化由 applyMode 与 onChanged 接（门闸节流去重）
+  void warmPreload(getPreloadGate(), chips);
 
   /* 模式 chip 也走 chipPanel 浮层（Kilo 式悬浮切换要整行都是浮层：原生 select 程序化
      开不了）。档表由 applyMode 按家族能力位派生（t2va / fl2va / ref2va 三档），开层时
@@ -333,6 +343,8 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       const fam = String(row.seed.family ?? "");
       if (fam && fam !== chips.family()) chips.model.setFamily(fam);
       applyStoredValues({ chips, seed: row.seed });
+      // 预设钉回的家族 / 权重就是一发意图：预热跟着钉（门闸同参数不重发）
+      void warmPreload(getPreloadGate(), chips);
       if (String(row.prompt ?? "").trim()) page.prompt.value = row.prompt;
       toast(tf("已应用预设「{0}」", row.name));
     });
@@ -464,11 +476,15 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     refAudios.el.hidden = !(refs && caps.ref_audios !== false);
     rows.keyframeNoise.hidden = !anchors;
     rows.audio.hidden = !caps.audio;
-    host.controls.audio.value = caps.audio ? "true" : "false";   // 双流家族恒出音轨；不出音轨的家族默认静音
+    host.controls.audio.value = caps.audio ? "true" : "false";   // dual-stream families always produce an audio track; families that don't produce audio tracks default to muted
     rows.negative.hidden = !caps.negative_cfg;
-    // 按模式收完行（锚点噪声 / 音轨 / 负向）：分组标题的显隐跟着走一遍
-    // （donor 投影已随模型面板扩展档走，能力位门控在 modelPanel 里，不在这一份）
+    // After collapsing rows per mode (anchor noise / audio track / negative prompt): group title show/hide follows along once
+    // (donor projection already follows the model panel extension slot, capability bit gating is inside modelPanel, not in this piece)
     host.syncGroups();
+    // Silent prewarm (B5): mode switch = DiT variant swap (fl2va / ref2va / hybrid weights differ),
+    // family switch (onFamily re-flows) and initial display (onLoaded microtask) all pass through here — warm up one shot,
+    // the gate handles throttling and dedup for same-params
+    void warmPreload(getPreloadGate(), chips);
   }
 
   let jobId: string | null = null;
@@ -761,6 +777,9 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     }, (msg) => {
       page.setStatus(msg);
       page.endRun();
+    }, {
+      // 断线退避重连（engine.openJobEvents 兜底）：状态行显式标「重连中」，不静默装没事
+      onReconnecting: (n) => page.setStatus(tf("进度流断开 · 重连中（第 {0} 次）", n)),
     });
   }
 
@@ -1000,6 +1019,12 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
       if (!page.run.disabled) void submit();
     }
   });
+  /* 命令面板（B2）：本页两发 —— 提交 / 取消（重渲染同 id 替换，不叠）。
+     走钮的 .click()：取消钮自己分得出外部 provider 轨与引擎轨，disabled 点不动。 */
+  shortcuts.register([
+    { id: "video.submit", page: "video", title: t("生成"), run: () => page.run.click() },
+    { id: "video.cancel", page: "video", title: t("取消生成"), run: () => page.cancel.click() },
+  ]);
 
   void restoreResults();
   page.prompt.focus();

@@ -23,6 +23,7 @@ import { icon } from "./icons";
 import { t, tf } from "./i18n";
 import { mediaKindOf, mediaArtifacts } from "./media-kind";
 import { Lightbox } from "./lightbox";
+import { noteJobTerminal, notePanelOpen } from "./notifications";
 import {
   EMPTY_JOB_FILTER, filterJobs, formatElapsed, isTerminal, jobElapsedMs, jobEmptyText,
   jobFamilyLabel, jobKindLabel, jobPollMs, jobProgress, jobPromptOf, jobStatusLabel, jobStatusChips,
@@ -180,10 +181,21 @@ export function initQueuePanel(opts: {
     for (const job of rows) {
       /* 引擎交回的产物是 `[png, sidecar.json]` 这样一对（api.py:109）：面板实时这条不吃 mediaArtifacts
          就会把 sidecar 数成第二张——历史那条后端已滤过（task_center.py:83），两条腿必须说同一个数。 */
+      const prev = jobs.get(job.id);
       jobs.set(job.id, { ...job, artifacts: mediaArtifacts(job.artifacts) });
       // 引擎说这一发现在有哪些产物 = 现值：历史那一条「成片已不在」的判断被现值顶掉
       missingArtifacts.delete(job.id);
+      noteIfTerminal(prev, jobs.get(job.id));
     }
+  }
+
+  /** 活跃作业进终态的那一拍：完成通知落账（B3）。与 notifications 自带的 5s 慢轮同一本账
+   *  （jobId:status 去重），面板开着时这一发即时，不等慢轮。 */
+  function noteIfTerminal(prev: JobSnapshot | undefined, job: JobSnapshot | undefined): void {
+    if (!prev || !job) return;
+    if (!ACTIVE.includes(prev.status)) return;
+    if (!isTerminal(job.status)) return;
+    noteJobTerminal(job, pages.get(job.id) ?? "");
   }
 
   function sorted(): JobSnapshot[] {
@@ -647,6 +659,7 @@ export function initQueuePanel(opts: {
           started: snap.started ?? hit.started,
           finished: snap.finished ?? hit.finished,
         });
+        noteIfTerminal(hit, jobs.get(job.id));
       } catch {
         /* 瞬态轮询失败：行留上一发状态，下一 tick 再补；宿主重启后的终态由历史重读兜（stale 清理） */
       }
@@ -702,6 +715,9 @@ export function initQueuePanel(opts: {
   }
 
   function armTimers(on: boolean): void {
+    // 面板轮询的真起停都过这里（setOpen / setOnline 两条腿）：notifications 的慢轮照着让位，
+    // 同一份 /engine/jobs 不养两个轮询（面板开着时它自己的轮询 + 终态挂接已覆盖落账）。
+    notePanelOpen(on);
     if (!on) {
       if (pollTimer !== null) { window.clearInterval(pollTimer); pollTimer = null; }
       if (memTimer !== null) { window.clearInterval(memTimer); memTimer = null; }

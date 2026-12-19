@@ -17,10 +17,14 @@ if (!dir) {
 }
 
 const SPEC_RE = /(\bfrom\s*")(\.[^"]*)(")/g;
+/** 动态 import（`await import("../engine")` 这类）同一口径补扩展名：Node 的 ESM 解析不认无扩展名。 */
+const DYNAMIC_RE = /(\bimport\s*\(")(\.[^"]*)("\))/g;
 
 function fixFile(file) {
   const src = readFileSync(file, "utf8");
-  const out = src.replace(SPEC_RE, (_m, head, spec, tail) =>
+  let out = src.replace(SPEC_RE, (_m, head, spec, tail) =>
+    (spec.endsWith(".js") ? `${head}${spec}${tail}` : `${head}${spec}.js${tail}`));
+  out = out.replace(DYNAMIC_RE, (_m, head, spec, tail) =>
     (spec.endsWith(".js") ? `${head}${spec}${tail}` : `${head}${spec}.js${tail}`));
   if (out !== src) writeFileSync(file, out);
 }

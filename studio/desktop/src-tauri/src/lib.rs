@@ -502,6 +502,7 @@ pub fn run() {
             chrome: Mutex::new(win_chrome::Chrome::default()),
         })
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             let root = win_frameless::data_root();
             for sub in ["logs", "run", "input", "output"] {

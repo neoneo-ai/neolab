@@ -997,11 +997,12 @@ body.shell-native #win-controls {
 .ns-gen-place:hover,
 .ns-gen-cont:hover { border-color: var(--ns-accent); }
 
-/* 删掉 / 复用参数 / 查看 request / 分享打包：动作组里那几枚图标小钮（`.ns-gen-clip-actions`
-   带 margin-left:auto 把整组推到右端）。删除是危险动作：常态压成暗字，hover 才吃红 */
+/* 删掉 / 复用参数 / 查看 request / 加入对比 / 分享打包：动作组里那几枚图标小钮
+   （`.ns-gen-clip-actions` 带 margin-left:auto 把整组推到右端）。删除是危险动作：常态压成暗字，hover 才吃红 */
 .ns-gen-del,
 .ns-gen-reuse,
 .ns-gen-req,
+.ns-gen-compare,
 .ns-gen-share {
   flex: none;
   display: inline-flex;
@@ -1016,6 +1017,7 @@ body.shell-native #win-controls {
 
 .ns-gen-reuse:hover,
 .ns-gen-req:hover,
+.ns-gen-compare:hover,
 .ns-gen-share:hover { color: var(--ns-accent); border-color: var(--ns-line); }
 
 .ns-gen-del:hover { color: var(--ns-err); border-color: var(--ns-err); }
@@ -1918,6 +1920,18 @@ body.shell-native #win-controls {
   margin-bottom: 6px;
 }
 
+/* 结果区（选中 LoRA）行：flex 排布 —— 名字 / 体量 / 强度格 / 取消钮从左挨着排，
+   不撑满整行拉远（基础行的 row-text 是 flex:1 1 auto 会顶到右端，这里收掉伸展）。
+   名字过长仍截断（min-width:0 + ellipsis 继承基础行），强度格是内联 input，flex 才对得齐基线。 */
+.ns-guide-selarea .ns-chip-list-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ns-guide-selarea .ns-chip-list-row-text {
+  flex: 0 1 auto;
+}
+
 /* 候选按码制分小档的档标题 / 高级步分组标题 */
 .ns-guide-modellist-quant {
   font-size: 11px;
@@ -1968,6 +1982,56 @@ body.shell-native #win-controls {
   font-size: 11px;
   color: var(--ns-muted);
   padding: 2px 6px;
+}
+
+/* 角色小 tab：一次只摆一个角色的候选（全角色竖着叠一堵墙太高），默认主模型 */
+.ns-guide-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ns-guide-tab {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--ns-muted);
+  background: transparent;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ns-guide-tab.on {
+  color: var(--ns-accent);
+  border-color: var(--ns-accent);
+  background: var(--ns-sunken);
+}
+
+/* 过滤格收进段标题行（space-between 右对齐），不再独占一行 */
+.ns-guide-sec-filter {
+  flex: none;
+  width: 150px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+/* 保存步输入框（名字 / 预填提示词都是可选档，不是这步的主动作）：参数面板同档
+ * 弱化 —— 填充与边框撤到透明，悬浮 / 聚焦才浮出一档 */
+.ns-guide-quiet {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ns-guide-quiet:hover,
+.ns-guide-quiet:focus {
+  background: var(--ns-field);
+  border-color: var(--ns-field-bd);
+}
+
+/* 保存步提示词框默认一行（用户口径）：rows=1 并收掉 .textarea 的 68px 下限，
+ * 纵向拖拽放大照旧（resize: vertical 在基件上） */
+textarea.ns-guide-prompt {
+  min-height: 0;
 }
 
 /* 家族 / 权重候选表（STRATA 式）：表头一行 + 行按钮（选中档高亮）+ 底部明细行 */
@@ -5142,6 +5206,180 @@ body.shell-native #win-controls {
   .ns-queue { position: fixed; top: 48px; right: 8px; left: 8px; width: auto; max-height: 62vh; }
   .ns-queue-thumb { display: none; }
   .ns-queue-row { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* ==================== B3 · 顶栏「完成通知」：铃铛 + 下拉列表（lib/notifications.ts） ====================
+   形态与队列面板同一档（钮 + 顶栏下方浮层）；钮面复用 .ns-queue-toggle，这里只加通知自己的行形态。
+   未读行左侧一条主色竖条 + 加粗标题；降级说明常驻一行（系统通知不可用时显式上屏）。 */
+.ns-notif {
+  position: absolute; top: 100%; right: 12px; z-index: 9690;
+  width: 380px; max-width: calc(100vw - 24px); max-height: min(70vh, 560px);
+  display: flex; flex-direction: column;
+  background: var(--ns-panel); border: 1px solid var(--ns-border); border-radius: 10px;
+  box-shadow: var(--ns-pop-shadow); overflow: hidden;
+}
+.ns-notif[hidden] { display: none; }
+.ns-notif-degrade {
+  padding: 6px 12px; border-bottom: 1px solid var(--ns-border-3);
+  font-size: 11px; color: var(--ns-warn);
+}
+.ns-notif-degrade[hidden] { display: none; }
+.ns-notif-tools {
+  display: flex; justify-content: flex-end; gap: 6px;
+  padding: 6px 12px; border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-notif-list {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+}
+.ns-notif-row {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+  width: 100%; padding: 6px 8px; text-align: left;
+  background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer;
+}
+.ns-notif-row:hover { background: var(--ns-raised); border-color: var(--ns-border); }
+.ns-notif-unread { border-left: 2px solid var(--ns-primary); }
+.ns-notif-unread .ns-notif-title { font-weight: 600; color: var(--ns-fg-strong); }
+.ns-notif-ico { display: inline-flex; align-items: center; }
+.ns-notif-ico-succeeded { color: var(--ns-ok); }
+.ns-notif-ico-failed { color: var(--ns-err); }
+.ns-notif-ico-cancelled { color: var(--ns-dim); }
+.ns-notif-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ns-notif-title { font-size: 12px; color: var(--ns-fg); }
+.ns-notif-body {
+  font-size: 11px; color: var(--ns-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-notif-time { font-size: 10px; color: var(--ns-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 720px) {
+  .ns-notif { position: fixed; top: 48px; right: 8px; left: 8px; width: auto; max-height: 62vh; }
+}
+
+/* ==================== B2 · 命令面板 + 快捷键表（lib/palette.ts） ====================
+   Ctrl+K 浮层：遮罩 + 居中搜索框 + 命令列（↑↓/Enter/Esc）。快捷键表复用同一副壳（静态行）。
+   颜色只吃 :root 的 --ns-* token；kbd 键位块与队列面板的动作钮同一档。 */
+.ns-palette-backdrop {
+  position: fixed; inset: 0; z-index: 9790;
+  background: color-mix(in srgb, var(--ns-bg) 55%, transparent);
+}
+.ns-palette {
+  position: fixed; top: 12vh; left: 50%; transform: translateX(-50%); z-index: 9791;
+  width: 560px; max-width: calc(100vw - 32px); max-height: 64vh;
+  display: flex; flex-direction: column;
+  background: var(--ns-panel); border: 1px solid var(--ns-border); border-radius: 12px;
+  box-shadow: var(--ns-pop-shadow); overflow: hidden;
+}
+.ns-palette-input {
+  flex: none; padding: 12px 14px; font-size: 14px;
+  background: transparent; border: none; border-bottom: 1px solid var(--ns-border-3);
+  color: var(--ns-fg-strong); outline: none;
+}
+.ns-palette-input::placeholder { color: var(--ns-muted); }
+.ns-palette-list {
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+}
+.ns-palette-row {
+  display: flex; align-items: baseline; gap: 8px; width: 100%;
+  padding: 7px 10px; text-align: left;
+  background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer;
+}
+.ns-palette-row.is-on { background: var(--ns-raised); border-color: var(--ns-border); }
+.ns-palette-title { flex: none; font-size: 13px; color: var(--ns-fg); }
+.ns-palette-row.is-on .ns-palette-title { color: var(--ns-fg-strong); }
+.ns-palette-sub {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; color: var(--ns-dim);
+}
+.ns-palette-keys {
+  flex: none; padding: 1px 7px; font-size: 10px; font-family: inherit;
+  background: var(--ns-field); border: 1px solid var(--ns-field-bd); border-radius: 5px;
+  color: var(--ns-dim);
+}
+.ns-palette-empty { padding: 18px 12px; text-align: center; color: var(--ns-muted); font-size: 12px; }
+.ns-palette-empty[hidden] { display: none; }
+/* 快捷键表：与面板同一副壳，行 = 键位块 + 文案（+ 归属页） */
+.ns-palette-help { max-height: 70vh; }
+.ns-palette-help-head {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-palette-help-row {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 7px 14px; border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-palette-help-row:last-child { border-bottom: none; }
+.ns-palette-help { overflow: auto; }
+
+/* ==================== B4 · 结果 A/B 对比（lib/compare-view.ts） ====================
+   整屏遮罩 + 左右两格（媒体 + 题）+ 底部参数差异表（只列不同的键）。
+   媒体变换（缩放 / 平移）两侧同步 —— transform 落在媒体元素上，格本身不动。 */
+.ns-compare {
+  position: fixed; inset: 0; z-index: 9780;
+  display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--ns-bg) 88%, transparent);
+}
+.ns-compare-head {
+  flex: none; display: flex; align-items: baseline; gap: 10px;
+  padding: 10px 16px; border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-compare-title { font-size: 14px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-compare-sub { flex: 1 1 auto; font-size: 11px; color: var(--ns-dim); }
+.ns-compare-close {
+  flex: none; display: inline-flex; align-items: center; padding: 4px 8px;
+  background: var(--ns-field); border: 1px solid var(--ns-field-bd); border-radius: 6px;
+  color: var(--ns-fg); cursor: pointer;
+}
+.ns-compare-close:hover { background: var(--ns-field-hover); color: var(--ns-fg-strong); }
+.ns-compare-panes {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px;
+}
+.ns-compare-pane {
+  position: relative; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--ns-sunken); border: 1px solid var(--ns-border); border-radius: 10px;
+  overflow: hidden;
+}
+.ns-compare-pane-tag {
+  position: absolute; top: 8px; left: 8px; z-index: 1;
+  padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: var(--ns-field); border: 1px solid var(--ns-field-bd); color: var(--ns-fg-strong);
+}
+.ns-compare-pane-name {
+  flex: none; padding: 8px 12px 6px 44px; font-size: 11px; color: var(--ns-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-compare-stage {
+  flex: 1 1 auto; min-height: 0; display: grid; place-items: center; overflow: hidden;
+}
+.ns-compare-stage img, .ns-compare-stage video {
+  max-width: 100%; max-height: 100%; object-fit: contain;
+  cursor: grab; user-select: none;
+}
+.ns-compare-stage img:active, .ns-compare-stage video:active { cursor: grabbing; }
+.ns-compare-diff {
+  flex: none; max-height: 34vh; overflow: auto;
+  border-top: 1px solid var(--ns-border-3); padding: 8px 16px 12px;
+}
+.ns-compare-diff-head {
+  display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px;
+  font-size: 12px; color: var(--ns-fg-strong);
+}
+.ns-compare-count { font-size: 11px; color: var(--ns-dim); }
+.ns-compare-note { padding: 6px 0; font-size: 12px; color: var(--ns-dim); }
+.ns-compare-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ns-compare-table th {
+  text-align: left; padding: 4px 8px; color: var(--ns-dim); font-weight: 500;
+  border-bottom: 1px solid var(--ns-border-3);
+}
+.ns-compare-table td {
+  padding: 4px 8px; color: var(--ns-fg); border-bottom: 1px solid var(--ns-border-3);
+  max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-compare-table td:first-child { color: var(--ns-dim); width: 1%; }
+@media (max-width: 720px) {
+  .ns-compare-panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
 }
 
 /* ================= M24 开机向导（views/wizard.ts） =================

@@ -11,6 +11,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+# 作业完成通知（B3）：web 侧 lib/notifications.ts 走 raw invoke（plugin:notification|notify），
+# 壳不养 npm 依赖；权限在 capabilities/default.json（notification:default + allow-*）。
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.2"

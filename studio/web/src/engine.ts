@@ -1,6 +1,9 @@
 import { t, tf } from "./lib/i18n";
 import { setPromptUrlToken } from "./lib/prompt-urls";
 import { familyShortName } from "./lib/gen-params";
+import {
+  RECONNECT_MAX_ATTEMPTS, makeProgressGate, reconnectDelayMs,
+} from "./lib/job-stream";
 import type { GenParamSeed, GenPreset } from "./lib/gen-params";
 /**
  * 引擎契约客户端 —— 前端唯一网络出口。
@@ -1529,27 +1532,91 @@ export async function importPackageUpload(
 }
 
 
-/** 作业进度流：终态后服务端主动收流，这里负责把订阅关掉。 */
+/** 作业进度流的重连口径（ref: FreeVideo web/progress_connection.js，Apache-2.0）：
+ *  onerror 不关流，指数退避重连（1s/2s/4s……封顶 30s，`lib/job-stream.reconnectDelayMs`），
+ *  重连成功后先拉一发 `engine.job` 快照对账（终态 / 产物以快照为准），事件过
+ *  `makeProgressGate` 去重（sequence 或 `(status, stage, step)` 元组）+ 终态锁 ——
+ *  重连前后重复投递的同一格进度不重放，终态之后的陈旧进度不倒灌。
+ *  连败 `RECONNECT_MAX_ATTEMPTS` 次才放弃（onError 报「断开 + 重连几次未恢复」），显式不静默。 */
+export interface JobEventsOptions {
+  /** 断线进入退避重连（attempt 从 1 起）：页面把状态行标成「重连中」，不装没事。 */
+  onReconnecting?: (attempt: number) => void;
+}
+
+/** 作业进度流：终态后服务端主动收流，这里负责把订阅关掉；断线走退避重连 + 快照对账。 */
 export function openJobEvents(
   jobId: string,
   onEvent: (kind: string, payload: Record<string, unknown>) => void,
   onError?: (message: string) => void,
+  opts: JobEventsOptions = {},
 ): () => void {
-  const source = new EventSource(`/engine/jobs/${encodeURIComponent(jobId)}/events${qs()}`);
-  source.addEventListener("progress", (e: MessageEvent) => onEvent("progress", JSON.parse(e.data)));
-  source.addEventListener("final", (e: MessageEvent) => {
-    onEvent("final", JSON.parse(e.data));
-    source.close();
-  });
-  source.addEventListener("timeout", () => {
-    onError?.(t("进度流超时"));
-    source.close();
-  });
-  source.onerror = () => {
-    onError?.(t("进度流断开"));
-    source.close();
+  const gate = makeProgressGate();
+  let source: EventSource | null = null;
+  let stopped = false;   // 页面退订 / 已收口（final、timeout、放弃）：不再重连
+  let backoff = 0;       // 连败次数（驱动退避时长与「重连中」标注）
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const stopAll = (): void => {
+    stopped = true;
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    source?.close();
+    source = null;
   };
-  return () => source.close();
+
+  /** 重连成功后先对账一发全快照：终态与产物以它为准（事件只作进度）；
+   *  对账失败不挡正事 —— 流自己 reconnect 后的首发 progress 就是一份快照。 */
+  const reconcile = (): void => {
+    engine.job(jobId)
+      .then((job) => {
+        if (stopped) return;
+        const snap = job as unknown as Record<string, unknown>;
+        if (gate.accept("snapshot", snap)) onEvent("snapshot", snap);
+      })
+      .catch(() => { /* 见上 */ });
+  };
+
+  const open = (): void => {
+    if (stopped) return;
+    const es = new EventSource(`/engine/jobs/${encodeURIComponent(jobId)}/events${qs()}`);
+    source = es;
+    es.addEventListener("progress", (e: MessageEvent) => {
+      const payload = JSON.parse(e.data) as Record<string, unknown>;
+      if (gate.accept("progress", payload)) onEvent("progress", payload);
+    });
+    es.addEventListener("final", (e: MessageEvent) => {
+      const payload = JSON.parse(e.data) as Record<string, unknown>;
+      if (gate.accept("final", payload)) onEvent("final", payload);
+      stopAll();
+    });
+    es.addEventListener("timeout", () => {
+      onError?.(t("进度流超时"));
+      stopAll();
+    });
+    es.onopen = () => {
+      if (stopped || backoff === 0) return;
+      backoff = 0;
+      // 放行断开前那一格的重显（状态行刷新），终态锁不受影响
+      gate.rearm();
+      reconcile();
+    };
+    es.onerror = () => {
+      // 断线不关流：先掐死这条旧连接（不让浏览器内建重试跟退避抢），再按退避表重连；
+      // 次数用尽放弃报错 —— 显式，不静默吞掉。
+      es.close();
+      if (source === es) source = null;
+      if (stopped) return;
+      backoff += 1;
+      if (backoff > RECONNECT_MAX_ATTEMPTS) {
+        onError?.(tf("进度流断开，重连 {0} 次未恢复", RECONNECT_MAX_ATTEMPTS));
+        return;
+      }
+      opts.onReconnecting?.(backoff);
+      timer = setTimeout(open, reconnectDelayMs(backoff));
+    };
+  };
+
+  open();
+  return stopAll;
 }
 
 /* ============ M11：LLM 链与技能（app/neostudio/llm.py · skills.py） ============ */

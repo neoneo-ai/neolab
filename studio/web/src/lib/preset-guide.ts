@@ -29,7 +29,7 @@ import {
 import {
   applyStoredValues, chipPanel, errText, genParamChips, paramRow, type GenParamChips,
 } from "../composer";
-import { button, clear, el, panel, textInput, textarea, toast } from "../ui";
+import { button, clear, el, numberInput, panel, textInput, textarea, toast } from "../ui";
 import { t, tf } from "./i18n";
 import { libraryRows } from "./model-cache";
 import { POLL_MS, downloadOf, isBrowseOnly } from "./model-hub";
@@ -42,6 +42,7 @@ import {
   VIDEO_SIZE_CHOICES, type GenParamSeed,
 } from "./gen-params";
 import { GEN_PRESETS, presetOptionOf, resolveRoleModel, type PresetFamilyInfo } from "./gen-presets";
+import { getPreloadGate, warmPreload } from "./preload-gate";
 import {
   deleteGenPreset, genPresetFits, presetRowOf, presetsOfPage, readGenPresets, saveGenPreset,
 } from "./preset-store";
@@ -200,6 +201,8 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   let touchedRow: { role: string; name: string } | null = null;
   /** LoRA 步点过的那一行下标：重画后光标跟到它（多选没有单一「选中行」） */
   let touchedLoraIdx = -1;
+  /** 模型步 tab 选中位（组 id）：默认主模型，换家族回默认 */
+  let weightsRole = "";
   /** 每段的键盘行集合（stepId → rows + 光标初位） */
   const rowSets = new Map<string, { rows: HTMLElement[]; idx: number }>();
   function registerRows(id: string, rows: HTMLElement[], idx: number): void {
@@ -271,6 +274,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   function selectFamily(id: string): void {
     const nextKind = manifest?.media[id] === "video" ? "video" : "image";
     family = id;
+    weightsRole = "";
     if (nextKind !== kind) {
       kind = nextKind;
       chips?.dispose();
@@ -441,56 +445,94 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     void rowsP.then((rows) => {
       if (!sec.isConnected) return;
       clear(sec);
-      sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("模型（逐行挑）") })]));
       const fam = built.family();
       const spec = manifest?.families[fam];
       const current = built.model.models();
+      // 这步摆的角色：LoRA 单独一步（多选 toggles），加速角色（adapter / vdn_stage /
+      // tae / upscaler）归加速步 —— 只摆基座权重
+      const baseRoles = (spec?.roles ?? []).filter((r) => r.role !== "lora" && !isAccelRole(r.role));
+      // tab 分组：两个解码器并成一枚「解码器」tab（各自一枚又多空一行），其余角色各一枚
+      const groups: { id: string; label: string; members: string[] }[] = [];
+      for (const r of baseRoles) {
+        const id = r.role === "video_vae" || r.role === "audio_vae" || r.role === "vae"
+          ? "vae" : r.role;
+        let g = groups.find((x) => x.id === id);
+        if (!g) {
+          g = { id, label: id === "vae" ? t("解码器") : plainRole(r.role), members: [] };
+          groups.push(g);
+        }
+        g.members.push(r.role);
+      }
+      // 默认主模型；这发家族没声明 dit 就退第一组
+      const active = groups.find((g) => g.id === weightsRole)
+        ?? groups.find((g) => g.id === "dit") ?? groups[0];
       let any = false;
       const kbRows: HTMLElement[] = [];
       const onFlags: boolean[] = [];
       const filterEntries: { row: HTMLElement; box?: HTMLElement; text: string }[] = [];
-      sec.appendChild(makeFilter(t("按名字过滤"), filterEntries));
-      for (const role of spec?.roles ?? []) {
-        if (role.role === "lora") continue; // LoRA 单独一步（多选 toggles）
-        // 加速角色（adapter / vdn_stage / tae / upscaler）归加速步：这步只摆基座权重
-        if (isAccelRole(role.role)) continue;
-        const list = rows.filter((r) => roleMatches(r.role ?? "", role.role, String(r.name ?? ""))
-          && familyMatch(r, fam));
-        if (!list.length) continue;
-        any = true;
-        const box = el("div", { class: "ns-guide-modellist" });
-        box.appendChild(el("div", { class: "ns-guide-modellist-role", text: plainRole(role.role) }));
-        // 出厂档把家族声明的那一发文件名也摆出来（不用点开猜出厂是哪颗），体积照带
-        const defName = String((spec?.roles ?? []).find((r) => r.role === role.role)?.default ?? "");
-        const defHit = rows.find((r) => String(r.name ?? "") === defName);
-        const autoRow = modelRow(
-          `${t("自动")}${defName ? ` · ${defName}` : ""}${defHit ? ` · ${sizeText(defHit.size_gb)}` : ""}`,
-          "", (current[role.role] ?? "") === "", "", () => {
-            // 默认档取消不了：它已经是基态，再点不做事
-            if ((current[role.role] ?? "") === "") return;
-            built.model.setRole(role.role, "");
-            touchedRow = { role: role.role, name: "" };
+      const filterEl = makeFilter(t("按名字过滤"), filterEntries);
+      filterEl.classList.add("ns-guide-sec-filter");
+      sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [
+        el("span", { text: t("模型（逐行挑）") }), filterEl,
+      ]));
+      // 角色小 tab：一次只摆一组的候选（全角色竖着叠一堵墙太高）
+      if (groups.length > 1) {
+        const tabs = el("div", { class: "ns-guide-tabs" });
+        for (const g of groups) {
+          const tab = el("button", {
+            class: active && g.id === active.id ? "ns-guide-tab on" : "ns-guide-tab",
+            attrs: { type: "button" },
+            text: g.label,
+          });
+          tab.addEventListener("click", () => {
+            if (weightsRole === g.id) return;
+            weightsRole = g.id;
             draw();
-          }, { role: role.role, name: "" });
-        kbRows.push(autoRow);
-        onFlags.push((current[role.role] ?? "") === "");
-        filterEntries.push({ row: autoRow, box, text: `${t("自动")}${defName}` });
-        box.appendChild(autoRow);
-        for (const r of list.slice(0, 16)) {
-          const name = String(r.name ?? "");
-          const on = current[role.role] === name;
-          // 再点一次选中行 = 取消恢复默认（回自动档）；默认档取消不了（见上）
-          const fileRow = modelRow(name, name, on, [quantOf(r), sizeText(r.size_gb)].filter(Boolean).join(" · "), () => {
-            built.model.setRole(role.role, on ? "" : name);
-            touchedRow = { role: role.role, name: on ? "" : name };
-            draw();
-          }, { role: role.role, name });
-          kbRows.push(fileRow);
-          onFlags.push(on);
-          filterEntries.push({ row: fileRow, box, text: name });
-          box.appendChild(fileRow);
+          });
+          tabs.appendChild(tab);
         }
-        sec.appendChild(box);
+        sec.appendChild(tabs);
+      }
+      if (active) {
+        for (const role of active.members) {
+          const list = rows.filter((r) => roleMatches(r.role ?? "", role, String(r.name ?? ""))
+            && familyMatch(r, fam));
+          if (!list.length) continue;
+          any = true;
+          const box = el("div", { class: "ns-guide-modellist" });
+          box.appendChild(el("div", { class: "ns-guide-modellist-role", text: plainRole(role) }));
+          // 出厂档把家族声明的那一发文件名也摆出来（不用点开猜出厂是哪颗），体积照带
+          const defName = String((spec?.roles ?? []).find((r) => r.role === role)?.default ?? "");
+          const defHit = rows.find((r) => String(r.name ?? "") === defName);
+          const autoRow = modelRow(
+            `${t("自动")}${defName ? ` · ${defName}` : ""}${defHit ? ` · ${sizeText(defHit.size_gb)}` : ""}`,
+            "", (current[role] ?? "") === "", "", () => {
+              // 默认档取消不了：它已经是基态，再点不做事
+              if ((current[role] ?? "") === "") return;
+              built.model.setRole(role, "");
+              touchedRow = { role, name: "" };
+              draw();
+            }, { role, name: "" });
+          kbRows.push(autoRow);
+          onFlags.push((current[role] ?? "") === "");
+          filterEntries.push({ row: autoRow, box, text: `${t("自动")}${defName}` });
+          box.appendChild(autoRow);
+          for (const r of list.slice(0, 16)) {
+            const name = String(r.name ?? "");
+            const on = current[role] === name;
+            // 再点一次选中行 = 取消恢复默认（回自动档）；默认档取消不了（见上）
+            const fileRow = modelRow(name, name, on, [quantOf(r), sizeText(r.size_gb)].filter(Boolean).join(" · "), () => {
+              built.model.setRole(role, on ? "" : name);
+              touchedRow = { role, name: on ? "" : name };
+              draw();
+            }, { role, name });
+            kbRows.push(fileRow);
+            onFlags.push(on);
+            filterEntries.push({ row: fileRow, box, text: name });
+            box.appendChild(fileRow);
+          }
+          sec.appendChild(box);
+        }
       }
       if (!any) {
         sec.appendChild(el("div", {
@@ -550,7 +592,8 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     });
   }
 
-  /** LoRA 步：本机候选逐行 toggles（多选；strength 固定 1，强度在生成页调）。 */
+  /** LoRA 步：本机候选逐行 toggles（多选）；强度在结果区（选中行）逐行调 —— 默认 1，
+   *  引擎窗口 [-2, 2]（越界运行期 lora_strength_invalid 显式拒）。新勾上的发默认强度 1。 */
   function paintLora(sec: HTMLElement, built: GenParamChips): void {
     clear(sec);
     sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("LoRA") })]));
@@ -559,7 +602,12 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     void rowsP.then((rows) => {
       if (!sec.isConnected) return;
       clear(sec);
-      sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("LoRA") })]));
+      const filterEntries: { row: HTMLElement; box?: HTMLElement; text: string }[] = [];
+      const filterEl = makeFilter(t("按名字过滤"), filterEntries);
+      filterEl.classList.add("ns-guide-sec-filter");
+      sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [
+        el("span", { text: t("LoRA") }), filterEl,
+      ]));
       const fam = built.family();
       const on = new Set(built.model.loras().map((l) => String(l.path ?? "")));
       const list = loraCandidates(rows, fam);
@@ -579,9 +627,24 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
       for (const l of selRows) {
         const path = String(l.path ?? "");
         const hitRow = rows.find((r) => String(r.path ?? "") === path);
+        // 强度格：引擎窗口 [-2, 2]、默认 1；change 时写回面板 LoRA 行（clear + applySeed，
+        // 与取消同一道），输入框自持值 —— 不 draw() 重画（免得丢焦点 / 候选列表跳位）。
+        const strengthInput = numberInput(Number(l.strength) || 1, { min: "-2", max: "2", step: "0.05" });
+        strengthInput.className = "input ns-lora-strength";
+        strengthInput.title = t("强度（-2 ~ 2，默认 1）");
+        strengthInput.addEventListener("change", () => {
+          const raw = Number(strengthInput.value);
+          const v = Number.isFinite(raw) ? Math.max(-2, Math.min(2, raw)) : 1;
+          strengthInput.value = String(v);
+          const next = built.model.loras().map((x) =>
+            (String(x.path ?? "") === path ? { path, strength: v } : x));
+          built.model.clearLoras();
+          built.model.applySeed({ models: built.model.models(), loras: next, platoKey: built.model.platoKey() });
+        });
         const row = el("div", { class: "ns-chip-list-row" }, [
           el("span", { class: "ns-chip-list-row-text", text: path.replace(/^.*[\\/]/, "") }),
-          el("span", { class: "ns-wizard-note", text: [hitRow ? sizeText(hitRow.size_gb) : "", `× ${Number(l.strength) || 1}`].filter(Boolean).join(" · ") }),
+          hitRow ? el("span", { class: "ns-wizard-note", text: sizeText(hitRow.size_gb) }) : null,
+          strengthInput,
           el("button", {
             class: "ns-chip-list-del", attrs: { type: "button", title: t("取消这发") }, text: "×",
           }),
@@ -596,8 +659,6 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
         selBox.appendChild(row);
       }
       const vlist = el("div", { class: "ns-guide-vlist" });
-      const filterEntries: { row: HTMLElement; box?: HTMLElement; text: string }[] = [];
-      sec.appendChild(makeFilter(t("按名字过滤"), filterEntries));
       for (const r of list.slice(0, 40)) {
         const path = String(r.path ?? "");
         const idx = kbRows.length;
@@ -1053,6 +1114,11 @@ function plainRole(role: string): string {
     try {
       const row = await saveGenPreset(studio, { name, page: kind, seed, prompt, ...(verify ? { verify } : {}) });
       toast(tf("已存预设「{0}」", row.name));
+      // 存完就替用户把缺的排进队列（Strata launch 式）：进度去队列面板 / 缺口段看
+      const queued = await autoFetchAfterSave();
+      // 预设后预热也是好时机（用户口径，保存步的勾默认开）：缺件排队中预了也是白预
+      // 还白占门闸键位，权重都在盘上才预；门闸会话级共用，生成页起手同参数不会重发
+      if (!queued && preloadToggle.checked) await warmPreloadAfterSave(seed);
       // 存好并用：跳回生成页带 ?use=<id>，页面起手钉回；只存：直接回生成页
       leave(apply ? `?use=${encodeURIComponent(row.id)}` : "");
     } catch (exc) {
@@ -1062,12 +1128,59 @@ function plainRole(role: string): string {
     }
   }
 
+  /** 保存后即开取（缺的才取）：基座权重 + LoRA + 选中加速预设要的角色，跟「一键补缺」
+   *  同批同口径排进 hub 队列；本机已有候选的不取（与缺口自报同一判据），清单读不到
+   *  不挡保存 —— 缺口段自会说破。 */
+  async function autoFetchAfterSave(): Promise<number> {
+    if (!gaps) return 0;
+    const rows = await (rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]));
+    const presetId = chips?.preset() ?? "";
+    const accelDef = GEN_PRESETS.find((d) => d.id === presetId);
+    const ids: string[] = [];
+    for (const item of missingItems(gapItemsOf(gaps, family))) {
+      // 本地/标定产物（Plato donor key）没有下载源：取件面不碰，也进不了批量
+      if (item.local_only) continue;
+      if (isAccelRole(item.role)) {
+        if (!accelDef?.roles.includes(item.role)) continue;
+        if (resolveRoleModel(item.role, family, rows)) continue;
+      } else if (item.role !== "lora" && rows.some((r) => roleMatches(r.role ?? "", item.role, String(r.name ?? ""))
+        && familyMatch(r, family))) {
+        continue;
+      }
+      if (isBrowseOnly(item)) continue;
+      const d = downloadOf(hubState, item.id);
+      if (d && ["queued", "running", "verifying"].includes(d.state)) continue;
+      ids.push(item.id);
+    }
+    if (!ids.length) return 0;
+    try {
+      hubState = await engine.modelHubStartBatch(ids);
+      toast(tf("已存预设 · 缺的 {0} 项已排进取件", ids.length));
+    } catch (exc) {
+      toast(tf("已存预设 · 取件没排上：{0}", errText(exc)));
+    }
+    return ids.length;
+  }
+
+  /** 存预设后顺手预热门闸一发（用户口径：预设后是预加载的好时机）：会话级门闸同款
+   *  节流 / 去重 / 容量预判 / 静默纪律；预热炸了不挡保存也不弹错。 */
+  async function warmPreloadAfterSave(seed: GenParamSeed): Promise<void> {
+    try {
+      await warmPreload(getPreloadGate(), {
+        payload: () => seed as unknown as Record<string, unknown>,
+      });
+    } catch { /* 静默是口径 */ }
+  }
+
   let nameBox: HTMLInputElement;
   let promptBox: HTMLTextAreaElement;
   /** 提示词值走变量：重画（轮询/换步）重建 textarea 也不丢输入 */
   let promptVal = "";
   const loadToggle = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
   const runToggle = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
+  /** 存后预热默认勾（用户口径 2026-12-19）：存完顺手把权重预进常驻会话 */
+  const preloadToggle = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
+  preloadToggle.checked = true;
 
   /** 加速方式步：出厂加速预设逐行（可用性 presetOptionOf 判：没声明 / 没候选不装绿），点一行钉整套。 */
   function paintAccel(sec: HTMLElement, built: GenParamChips): void {
@@ -1288,17 +1401,28 @@ function plainRole(role: string): string {
     sec.appendChild(summaryRow(built));
     sec.appendChild(verifyBlock());
     nameBox = textInput(nameTouched ? nameBox?.value ?? "" : defaultName(), { maxlength: "40" });
+    nameBox.classList.add("ns-guide-quiet");
     nameBox.addEventListener("input", () => { nameTouched = true; });
     sec.appendChild(el("div", { class: "ns-wizard-row" }, [
       el("span", { class: "ns-wizard-label", text: t("名字") }), nameBox,
     ]));
     // 没碰过就把默认提示词落进变量（试跑 payload 读的是变量，不是壳上的值）
     if (!promptTouched && !promptVal) promptVal = DEFAULT_PROMPT[kind];
-    promptBox = textarea(promptVal, 2);
+    promptBox = textarea(promptVal, 1);
+    promptBox.classList.add("ns-guide-quiet", "ns-guide-prompt");
     promptBox.addEventListener("input", () => { promptVal = promptBox.value; promptTouched = true; });
     sec.appendChild(el("div", { class: "ns-wizard-row" }, [
       el("span", { class: "ns-wizard-label", text: t("预填提示词（可选）") }), promptBox,
     ]));
+    // 存后预热摆出来、默认勾：静默纪律照旧（失败不弹错不挡保存），勾不勾用户看得见
+    const preloadRow = el("div", { class: "ns-wizard-row" }, [
+      preloadToggle,
+      el("span", {
+        text: t("存后预热"),
+        attrs: { title: t("静默把权重装进常驻会话（生成页预热同款纪律：失败不弹错、不挡保存；缺件排队中不发）") },
+      }),
+    ]);
+    sec.appendChild(preloadRow);
     const saveRow = el("div", { class: "ns-wizard-row" });
     saveRow.appendChild(button(t("保存"), () => void doSave(false)));
     const applyBtn = button(t("存好并用"), () => void doSave(true), "primary") as HTMLButtonElement;
@@ -1473,6 +1597,9 @@ export function myPresetsChip(o: {
   function fillList(): void {
     const list = listBody.querySelector(".ns-chip-list") as HTMLElement;
     list.replaceChildren(el("div", { class: "ns-wizard-note", text: t("读取中…") }));
+    // 列表是异步铺的：place() 那一下 reposition 量到的是「读取中…」一行的高度，
+    // 铺完得重新锚一次（与 chipList 的 onFilter 重锚同一条规矩）—— 否则浮层停在
+    // 占位行的高度上，行多了就垂到 chip 底下 / 出视口，看着就是「列表被裁了」。
     void readGenPresets(studio).then((rows) => {
       const mine = presetsOfPage(rows, o.kind);
       const head: HTMLElement[] = [];
@@ -1484,9 +1611,11 @@ export function myPresetsChip(o: {
           class: "ns-wizard-note",
           text: t("还没有预设：点「＋ 新建预设…」走一遍引导"),
         }));
+        if (!chip.panel.hidden) chip.reposition();
         return;
       }
       list.replaceChildren(...head, ...mine.map((row) => presetRow(row)));
+      if (!chip.panel.hidden) chip.reposition();
     });
   }
 

@@ -32,6 +32,9 @@
       <!-- 顶栏「队列」：一颗钮 + 挂在顶栏下方的弹出面板（参考端 studio/web/queue-panel.js 同形态）。
            图标与徽标由 lib/queue-panel.ts 填；离线时整块 hidden（参考端 setQueueOnline 同口径）。 -->
       <button id="ns-queue-toggle" class="ns-queue-toggle" type="button" hidden></button>
+      <!-- 顶栏「完成通知」（B3）：铃铛 + 未读角标 + 下拉列表（lib/notifications.ts 填内容与账）。
+           有通知才露面（与队列钮同一收法）；桌面系统通知走 tauri-plugin-notification / Notification API。 -->
+      <button id="ns-notif-toggle" class="ns-queue-toggle ns-notif-toggle" type="button" hidden></button>
       <!-- 顶栏「设置」图标位（参考端 index.html 的 #ns-settings-btn 同形态）：与队列同一档图标位，
            不吃页签宽度；字形 15px 由 main.ts 的 initSettingsEntry 注入（与窗口控件同一轮，不等页模块图），
            落在设置页时点亮 .ns-head-btn-on。入口是锚点：路由由 hashchange 接管。 -->

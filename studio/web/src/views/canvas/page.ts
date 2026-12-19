@@ -40,6 +40,7 @@ import type { NodeHooks } from "./nodes";
 import { attachCanvasInteractions } from "./interactions";
 import type { DropPayload, InteractionHost } from "./interactions";
 import { createGenCtl } from "./gen";
+import { shortcuts } from "../../lib/shortcuts";
 import type { CanvasCtx } from "./context";
 
 const LAST_KEY = "neo_studio_canvas_last";
@@ -215,6 +216,10 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
   const nodeEls = new Map<string, HTMLElement>();
   const ctx = {} as CanvasCtx;
   const gen = createGenCtl(ctx);
+  /* 命令面板（B2）：本页一发 —— 停止全部生成（与页内停止钮同一入口；重渲染同 id 替换）。 */
+  shortcuts.register([
+    { id: "canvas.stop-all", page: "canvas", title: t("停止全部生成"), run: () => gen.stopAll() },
+  ]);
 
   function centerWorld(): Vec {
     const rect = stage.getBoundingClientRect();

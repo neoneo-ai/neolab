@@ -14,6 +14,8 @@ import {
 } from "../composer";
 import { clear, el, toast } from "../ui";
 import { openPresetPicker, randomPromptText } from "../lib/preset-picker";
+import { getPreloadGate, warmPreload } from "../lib/preload-gate";
+import { shortcuts } from "../lib/shortcuts";
 import { myPresetsChip, stashGuideSeed } from "../lib/preset-guide";
 import { genPresetFits, readGenPresets } from "../lib/preset-store";
 import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
@@ -27,6 +29,7 @@ import type { HandoffItem } from "../lib/canvas-handoff";
 import type { PageContext } from "../lib/registry";
 import { queueTrack } from "../lib/queue-panel";
 import { deleteOutputFile, reuseParams, sharePackage, showRequestJson } from "../lib/result-actions";
+import { pickForCompare } from "../lib/compare-view";
 import { t, tf } from "../lib/i18n";
 
 function codeOf(exc: unknown): string {
@@ -92,14 +95,24 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     manifest,
     seed: presetSeed ?? memorySeed ?? undefined,
     title: t("内核自定义：生成家族 + 各角色权重 + LoRA（只发你改过的那几格）"),
-    // 面板里任何一格动了就进档（攒一档再落盘，见 lib/gen-memory 的 coalesce）
-    onChanged: () => { if (built) rememberGenMemory("image", built.values()); },
+    // 面板里任何一格动了就进档（攒一档再落盘，见 lib/gen-memory 的 coalesce）；
+    // 顺路静默预热（B5）：家族 / DiT 档 / 点名权重一动就把权重先装进常驻会话（门闸节流去重）
+    onChanged: () => {
+      if (built) {
+        rememberGenMemory("image", built.values());
+        void warmPreload(getPreloadGate(), built);
+      }
+    },
     // 记忆 / 预设带着加速预设而清单那时没到手（候选判不出）：到手补钉一发
     onLoaded: () => { queueMicrotask(() => { if (memorySeed?.preset) built.applyPreset(memorySeed.preset, true); }); },
   });
   chips = built;
   const model = chips.model;
   const { width, height, steps, cfg, seed } = chips.controls;
+
+  // 静默预热（B5）：页面一开就把恢复出来的家族先装进常驻会话 —— 首发生成的装载空窗
+  // 挪到用户挑参数的时候；后续参数变化由 onChanged 接（门闸节流 + 同参数不重发）
+  void warmPreload(getPreloadGate(), built);
 
   // 加速预设胶囊不出图页不铺：出图家族没有 adapter / vdn_stage 这些加速角色（词表判不出可用档）
   page.chips.append(chips.chips.model, chips.chips.size, chips.chips.param);
@@ -125,6 +138,8 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
       const fam = String(row.seed.family ?? "");
       if (fam && fam !== chips.family()) chips.model.setFamily(fam);
       applyStoredValues({ chips, seed: row.seed });
+      // 预设钉回的家族 / 权重就是一发意图：预热跟着钉（门闸同参数不重发）
+      void warmPreload(getPreloadGate(), chips);
       if (String(row.prompt ?? "").trim()) page.prompt.value = row.prompt;
       toast(tf("已应用预设「{0}」", row.name));
     });
@@ -249,6 +264,11 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
         .catch((exc) => toast(errText(exc))),
       // 查看 request：内嵌的完整请求摊开看（产物就是契约）
       onViewRequest: () => void showRequestJson(artifactMediaId(name)),
+      // 加入对比：A/B 对比的第一选 —— 再点第二张开并排 viewer + 参数差异表（lib/compare-view）
+      onCompare: () => void pickForCompare({
+        mediaId: artifactMediaId(name), url: artifactUrl(name),
+        title: artifactName(name), kind: "image",
+      }),
       // 分享打包：产物 + 参考素材 + 清单一个 zip —— 对面解包后「复用参数」连素材一起回来
       onShare: () => void sharePackage(artifactMediaId(name)),
       // 删掉这张：产物根里真删（后端连画布引用一起摘），卡与档里那一发随文件一起收
@@ -352,6 +372,9 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     }, (msg) => {
       page.setStatus(msg);
       page.endRun();
+    }, {
+      // 断线退避重连（engine.openJobEvents 兜底）：状态行显式标「重连中」，不静默装没事
+      onReconnecting: (n) => page.setStatus(tf("进度流断开 · 重连中（第 {0} 次）", n)),
     });
   }
 
@@ -409,6 +432,12 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
       if (!page.run.disabled) void submit();
     }
   });
+  /* 命令面板（B2）：本页两发 —— 提交 / 取消（重渲染同 id 替换，不叠）。
+     走钮的 .click()：disabled 的钮点不动，与用户手点同一套语义。 */
+  shortcuts.register([
+    { id: "image.submit", page: "image", title: t("生成"), run: () => page.run.click() },
+    { id: "image.cancel", page: "image", title: t("取消生成"), run: () => page.cancel.click() },
+  ]);
 
   void restoreResults();
   page.prompt.focus();

@@ -15,6 +15,7 @@ import {
   frameGridOf, framesForSeconds, rollSeed, secondsOfFrames, type GenParamSeed,
 } from "./lib/gen-params";
 import { t, tf } from "./lib/i18n";
+import { errText } from "./lib/engine-error";
 import { icon, setIcon } from "./lib/icons";
 import { llmEnabled } from "./lib/llm-view";
 
@@ -24,10 +25,9 @@ export function onPageLeave(fn: () => void): void {
 }
 
 /** 引擎错误码原样上屏：码与文案同框，不翻译成「生成失败」。 */
-export function errText(exc: unknown): string {
-  const err = exc instanceof EngineError ? exc : null;
-  return `${err?.code ?? "unknown"} · ${err?.message ?? String(exc)}`;
-}
+/* errText 的真身在 lib/engine-error.ts（鸭舌折 EngineError 形状，纯判据 lib 也吃得上）——
+   这里转出去：出图 / 出片 / 改图 / 队列各页的 `from "../composer"` 导入不动。 */
+export { errText };
 
 export function errToast(exc: unknown): void {
   toast(errText(exc));
@@ -731,6 +731,9 @@ export function resultCard(o: {
   onReuse?: () => void;
   /** 「查看 request」：给了才铺 —— 弹内嵌 request 的完整 JSON（产物就是契约） */
   onViewRequest?: () => void;
+  /** 「加入对比」：给了才铺 —— A/B 对比的第一选（动作本体在 lib/compare-view.ts 的 pickForCompare，
+   *  再点第二张即开并排 viewer + 参数差异表） */
+  onCompare?: () => void;
   /** 「分享打包」：给了才铺 —— 产物 + 参考素材 + 清单一个 zip（动作本体在 lib/result-actions.ts） */
   onShare?: () => void;
   /** 「续接此段」：给了才铺 —— 把这一段的 continuation 记录 id 自动带进出片页「续接自」，
@@ -788,6 +791,14 @@ export function resultCard(o: {
             attrs: { type: "button", title: t("查看内嵌 request") },
             on: { click: () => o.onViewRequest?.() },
           }, [icon("eye", 12)])
+          : null,
+        // 加入对比：A/B 对比的第一选 —— 再点第二张开并排 viewer + 参数差异表
+        o.onCompare
+          ? el("button", {
+            class: "ns-gen-compare",
+            attrs: { type: "button", title: t("加入对比（选两张开 A/B 并排）") },
+            on: { click: () => o.onCompare?.() },
+          }, [icon("compare", 12)])
           : null,
         // 分享打包：产物 + 参考素材 + 清单一个 zip —— 对面机器解包后「复用参数」连素材一起回来
         o.onShare

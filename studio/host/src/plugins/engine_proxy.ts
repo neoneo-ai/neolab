@@ -36,6 +36,7 @@ import {
   fetchJobSnapshot, forwardEngine, gateBlocked, pollJobEvents,
 } from '../core/engine_forward.ts'
 import * as llmWindow from '../core/llm_window.ts'
+import { logLine } from '../core/diag_log.ts'
 
 function queryPage(req: FastifyRequest): string {
   const url = String(req.url ?? '')
@@ -158,8 +159,36 @@ export const engineProxyPlugin = {
     svc.http.post('/engine/video/generate', (req, reply) => void forward(req, reply, 'video/generate', (body, r) => {
       taskCenter.recordSnapshot((body ?? {}) as Parameters<typeof taskCenter.recordSnapshot>[0], queryPage(r))
     }))
+    /* 预装载明账（B5 预热）：每发一行进诊断环（监控页日志面板 + studio.log）——
+     * family / quant / 点名 DiT + 作业 id 或拒绝码，英文 ASCII（日志代码页纪律）。
+     * 频次有界：前端门闸 2s 节流 + 同参数不重发（web lib/preload-gate）；被门闸拦下的
+     * 预热（容量 won't_fit / 节流 / 停发）到不了这一层，那边的账在面板 console 的 [preload] 行。 */
     svc.http.post('/engine/session/load', (req, reply) => void forward(req, reply, 'session/load', (body, r) => {
       taskCenter.recordSnapshot((body ?? {}) as Parameters<typeof taskCenter.recordSnapshot>[0], queryPage(r))
+      let family = ''
+      let quant = ''
+      let dit = ''
+      try {
+        const parsed: unknown = JSON.parse(rawText(r))
+        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const row = parsed as Record<string, unknown>
+          family = String(row.family ?? '')
+          quant = String(row.quant ?? '')
+          const models = row.models
+          if (models !== null && typeof models === 'object' && !Array.isArray(models)) {
+            dit = String((models as Record<string, unknown>).dit ?? '')
+          }
+        }
+      } catch { /* 畸形体引擎显式拒：账落拒绝码那行 */ }
+      const snap = (body ?? {}) as Record<string, unknown>
+      const err = snap.error as { code?: unknown } | null | undefined
+      if (err !== null && typeof err === 'object') {
+        logLine('warn', 'preload',
+          `preload rejected: family=${family || 'n/a'} quant=${quant || 'n/a'} dit=${dit || 'n/a'} code=${String(err.code ?? 'unknown')}`)
+      } else {
+        logLine('info', 'preload',
+          `preload submitted: family=${family || 'n/a'} quant=${quant || 'n/a'} dit=${dit || 'n/a'} job=${String(snap.id ?? 'n/a')} status=${String(snap.status ?? '')}`)
+      }
     }))
 
     // 读侧落库：面板每 2s 轮 jobs 这一发就是历史唯一的写入时机（签名去重，没动不写库）。
