@@ -71,6 +71,23 @@ describe('family_ram：家族装载体量预估', () => {
     expect(String(est?.basis ?? '')).toBe('engine-budget-peak')
   })
 
+  it('显式点码制 / 文件：引擎没给该码制实测预算时所选件求和优先于峰预算（2026-12-20 口径）', async () => {
+    const entries = [
+      { engine_family: 'moss', role: 'dit', quant: 'int8', size_gb: 5 },
+      { engine_family: 'moss', role: 'dit', quant: 'bf16', size_gb: 10 },
+    ]
+    // 点了 int8（峰预算是默认 bf16 那套的口径）：求和吃 int8 件，basis 明账 req(int8)
+    const req = await estimateFamilyRam(fakeApi(entries, { families: { moss: { default_quant: 'bf16', budget_peak_mib: 22000 } } }), 'moss', 'int8')
+    expect(req?.residentMib).toBe(Math.round(5 * 1024))
+    expect(String(req?.basis ?? '')).toContain('req(int8)')
+    // 点名 dit 文件同理：用点名件的确切尺寸，不落峰预算
+    const named = await estimateFamilyRam(fakeApi(entries, { families: { moss: { default_quant: 'bf16', budget_peak_mib: 22000 } } }), 'moss', '', 'bf16.safetensors')
+    expect(named?.residentMib).toBe(Math.round(10 * 1024))
+    // 没点东西（默认配置）：峰预算照旧优先 —— 所选口径不波及默认
+    const plain = await estimateFamilyRam(fakeApi(entries, { families: { moss: { default_quant: 'bf16', budget_peak_mib: 22000 } } }), 'moss')
+    expect(plain?.residentMib).toBe(22000)
+  })
+
   it('residentMib budget_by_quant[tier] 优先于 budget_peak_mib', async () => {
     const est = await estimateFamilyRam(fakeApi([
       { engine_family: 'krea2', role: 'dit', quant: 'int8', size_gb: 13 },

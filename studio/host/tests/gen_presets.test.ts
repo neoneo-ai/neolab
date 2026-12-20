@@ -75,10 +75,11 @@ describe('生成预设库（gen_presets.json）', () => {
     expect(after.json().presets).toHaveLength(0)
   })
 
-  it('越界显式拒：seed 超范围 / quant 认不出 / 空 seed / 落点页认不出 / 名字空', async () => {
+  it('越界显式拒：seed 超范围 / quant 认不出 / provider 认不出 / 空 seed / 落点页认不出 / 名字空', async () => {
     const cases: Array<[unknown, string]> = [
       [{ name: 'a', page: 'image', seed: { steps: 999 } }, 'preset_seed_invalid'],
       [{ name: 'a', page: 'image', seed: { quant: 'int9' } }, 'preset_seed_invalid'],
+      [{ name: 'a', page: 'video', seed: { provider: 'nope' } }, 'preset_seed_invalid'],
       [{ name: 'a', page: 'image', seed: {} }, 'preset_seed_invalid'],
       [{ name: 'a', page: 'audio', seed: goodSeed }, 'preset_page_invalid'],
       [{ name: '', page: 'image', seed: goodSeed }, 'preset_name_required'],
@@ -90,6 +91,17 @@ describe('生成预设库（gen_presets.json）', () => {
     }
     // 拒了的就是没落盘
     expect((await inject('GET', '/studio/gen/presets')).json().presets).toHaveLength(0)
+  })
+
+  it('provider 档随 seed 往返（外部提供方的预设钉得回提供方）', async () => {
+    const post = await inject('POST', '/studio/gen/presets', {
+      name: 'tela 出片', page: 'video',
+      seed: { family: 'minimax_h3', provider: 'tela', steps: 20, width: 864, height: 480 },
+    })
+    expect(post.statusCode).toBe(200)
+    expect(post.json().preset.seed.provider).toBe('tela')
+    const get = await inject('GET', '/studio/gen/presets')
+    expect(get.json().presets[0].seed.provider).toBe('tela')
   })
 
   it('verify：合法收下（tuned 词表内）；mode / tuned key 非法整字段显式拒', async () => {

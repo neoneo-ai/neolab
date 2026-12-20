@@ -1540,6 +1540,18 @@ export const EN: Record<string, string> = {
   "可选": "optional",
   "必需": "required",
   "缺": "missing",
+  "本机有": "on this machine",
+  "缺 · 必需": "missing · required",
+  "取件中": "Fetching",
+  "tela 兼容受台架实测规则约束：DiT 认 pruned int8 convrot（全件缺 fused qkv key 必炸）；quant 参数钉死 dit / text = int8（音频 VAE 缺省 fp32）；serve 首版只吃 t2va。选了不认的件或码制提交时显式失败，不静默换件。":
+    "tela compatibility is bound by bench-measured rules: DiT must be pruned int8 convrot (full files lack the fused qkv key and always crash); the quant flags are pinned to dit/text = int8 (audio VAE defaults to fp32); serve v1 accepts t2va only. Picking a file or quant it does not recognize fails explicitly at submit - no silent swap.",
+  "tela serve 首版只吃文生视频（t2va）：素材模式（首尾帧 / 全参考）走 cli 形态 —— 把上面「tela 形态」切回 cli 并保存再用。":
+    "tela serve v1 accepts text-to-video (t2va) only: conditioning modes (first/last frame, reference) run through the cli form - switch the mode above back to cli and save.",
+  "删除这枚提供商": "Remove this provider",
+  "模型清单没读到（新机或扫描不可用）：按 catalog 摆需求，缺什么看下方缺口段":
+    "Model list unreadable (fresh machine or scan unavailable): requirements laid out from the catalog - see the gap section below for what is missing",
+  "缺口清单读不到：缺什么先按 catalog 说破，取件等清单恢复":
+    "Gap list unreadable: what is missing is stated from the catalog first; fetching waits for the list to come back",
   "回模型列表：本机有什么、怎么分组": "Back to the model list: what this machine has and how it groups",
   "看缺什么：缺口清单认得的必需件 / 可选件，逐条给落点与双源": "See what is missing: required / optional files from the catalog, each with its target folder and both sources",
   "回模型列表": "Model list",
@@ -1922,6 +1934,78 @@ export const EN: Record<string, string> = {
   "外部提供方首版不吃加速 adapter：去掉 adapter 或换 neolab":
     "The first version of external providers does not take the acceleration adapter: remove the adapter or switch to neolab",
 
+  /* ---- 预设引导：提供方步（出片首步：显式选家 + 引擎设置 + 模型路径） ---- */
+  "外部提供方目前只支持 MiniMax H3 家族（先定家族、再选提供方）；只作出片。显式选、永不自动路由：不可用的家生成时后端按显式失败码拒（不静默换家）。":
+    "External providers currently only support the MiniMax H3 family (family first, then provider); video-output only. Pick explicitly, never auto-routed: an unavailable pick is rejected with an explicit failure code at generation time (no silent switching).",
+  "探测中…": "Probing…",
+  "可用 · {0}": "Available · {0}",
+  "外部作业只吃提示词 / 尺寸 / 时长 / 步数 / 种子：家族 / 权重 / LoRA / 加速不随外部作业发（生成页也显式拒加速 adapter）。":
+    "External jobs only take prompt / size / duration / steps / seed: family / weights / LoRA / acceleration are not sent with external jobs (the video page also explicitly rejects the acceleration adapter).",
+  "设置读不到": "Settings unreadable",
+  "读取设置中…": "Reading settings…",
+  "引擎设置": "Engine settings",
+  "读取模型路径…": "Reading model paths…",
+  "模型路径": "Model paths",
+  "没读到模型件": "No model files resolved",
+  "模型路径读不到": "Model paths unreadable",
+  "tela 吃绝对路径：模型根下按角色目录解析（缺省 t2va 变体；首尾帧 / 全参考在生成页选，件口径见 docs/third-party-providers.md）。":
+    "tela takes absolute paths: resolved by role directory under the model root (default t2va variant; first/last-frame and full-reference are picked on the video page - see docs/third-party-providers.md for the file conventions).",
+  "ComfyUI 件名喂用户实例的 extra_model_paths 平面（台架基线同件）；实例自己的模型树才是权威。":
+    "ComfyUI file names are fed to the user instance's extra_model_paths plane (bench-baseline same files); the instance's own model tree is authoritative.",
+  "外部提供方的验证不在引导页里（作业走外部进程的轮询轨）：存好后用，到出片页真发一发。":
+    "Verification for external providers is not on the guide page (jobs run on the external process's polling track): save and apply, then run a real one on the video page.",
+  "LLM 可选：不配不影响出图出片；但 Agent 与提示词增强 / 反推这些功能必须配这条链。配置与设置页「模型（LLM）」是同一份；本机 LLM 与生成同卡时，显存窗口在生成前自动腾让、终态后自动恢复。":
+    "LLM is optional: skipping it does not affect image or video generation; but the Agent and prompt enhancement / back-inversion features require this chain to be configured. The form is the same one as Model (LLM) in settings; when a local LLM shares the card with generation, the VRAM window frees it automatically before a job and restores it at the terminal state.",
+  "自研引擎（缺省）：家族 / 权重 / LoRA / 加速都走后面的步":
+    "In-house engine (default): family / weights / LoRA / acceleration all go through the later steps",
+  "用户自装的外部引擎（BUSL-1.1）：cli / serve 两形态，模型由外部进程从模型根解析":
+    "User-installed external engine (BUSL-1.1): cli / serve modes; models are resolved by the external process from the model root",
+  "用户自装的外部引擎（GPL-3.0）：只作客户端连接用户实例，件名喂实例的 extra_model_paths":
+    "User-installed external engine (GPL-3.0): connects to the user instance as a client only; file names are fed to the instance's extra_model_paths",
+  /* ---- ComfyUI 常驻管理腿（未启动可以主动起） ---- */
+  "未启动": "Not started",
+  "启动中…": "Starting…",
+  "启动 ComfyUI": "Start ComfyUI",
+  "ComfyUI 未启动": "ComfyUI not started",
+  "ComfyUI 未启动 · 启动入口未设：先在上方填「ComfyUI 启动入口」并保存":
+    "ComfyUI not started · launch entry not set: fill in \"ComfyUI launch entry\" above and save first",
+  "ComfyUI 已启动（Studio 拉起）· 就绪": "ComfyUI started (by Studio) · ready",
+  "ComfyUI 启动中（Studio 拉起）· 等就绪": "ComfyUI starting (by Studio) · waiting for ready",
+  "ComfyUI 进程活着但探测不通（端口 {0}）：看启动入口与日志":
+    "ComfyUI process is alive but the probe fails (port {0}): check the launch entry and the log",
+  "ComfyUI 90 秒还没就绪：看日志与探测明细":
+    "ComfyUI still not ready after 90s: see the log and the probe details",
+  "ComfyUI 已停（杀了我们拉起的整棵进程树）":
+    "ComfyUI stopped (killed the whole process tree we launched)",
+  "没有 Studio 拉起的 ComfyUI 进程": "No Studio-launched ComfyUI process",
+  /* ---- tela serve 常驻管理腿（serve 形态未启动可以主动起；cli 一发一个进程不占这格） ---- */
+  "tela serve 未启动": "tela serve not started",
+  "启动 tela serve": "Start tela serve",
+  "tela serve 已启动（Studio 拉起）· 就绪": "tela serve started (by Studio) · ready",
+  "tela serve 启动中（Studio 拉起）· 等就绪": "tela serve starting (by Studio) · waiting for ready",
+  "tela serve 进程活着但探测不通（端口 {0}）：看路径与日志":
+    "tela serve process is alive but the probe fails (port {0}): check the path and the log",
+  "tela serve 未启动 · 找不到 tela.exe：先在上方填「tela 路径」并保存":
+    "tela serve not started · tela.exe not found: fill in \"tela path\" above and save first",
+  "tela serve 已停（杀了我们拉起的整棵进程树）":
+    "tela serve stopped (killed the whole process tree we launched)",
+  "没有 Studio 拉起的 tela serve 进程": "No Studio-launched tela serve process",
+  "tela serve 90 秒还没就绪：看日志与探测明细":
+    "tela serve still not ready after 90s: see the log and the probe details",
+  /* ---- 引导步整合（权重 / 参数合并）与模型根格 ---- */
+  "模型根不能为空": "Model root cannot be empty",
+  "已保存 · 重启后生效（模型清单与模型路径按新根重解析）":
+    "Saved · takes effect after restart (model list and model paths re-resolve from the new root)",
+  "当前来源：{0}": "Current source: {0}",
+  "没选权重或 LoRA": "No weights or LoRA selected",
+  "总结": "Summary",
+  "管理": "Manage",
+  "换模型件": "Swap model files",
+  "更多尺寸（{0}）": "More sizes ({0})",
+  "更多时长（{0}）": "More durations ({0})",
+  "模型权重唯一真源（R6）：模型清单、模型路径、缺口判定都从它解析；新机器自动探测认不出就在这钉值。改要重启才生效。":
+    "The single source of truth for model weights (R6): model list, model paths and gap checks all resolve from it; when auto-probe on a fresh machine does not recognize it, pin the value here. Changing it takes effect after a restart.",
+
   "下一步": "Next",
   "上一步": "Back",
   "跳过": "Skip",
@@ -2248,7 +2332,8 @@ export const EN: Record<string, string> = {
   "未标码制": "no quant label",
   "采样相关": "Sampling",
   "退出引导": "Exit guide",
-  "↑↓ 选行 · Enter 确认 / 下一步 · ←→ 换步 · Esc 退出": "↑↓ pick row · Enter confirm / next · ←→ change step · Esc exit",
+  "↑↓ 选行 · Tab 切换步内 tab · Enter 确认 / 下一步 · ←→ 换步 · Esc 退出":
+    "↑↓ pick row · Tab switch in-step tabs · Enter confirm / next · ←→ change step · Esc exit",
   "挑参数：直接铺开，与生成页同一词表": "Parameters: laid out inline, same vocabulary as the gen page",
   "宽高 / 采样 / 负向提示全部摆面上；家族 / DiT 文件动了会重算 fit 徽标": "Width / height / sampling / negative prompt all visible; changing family / DiT file recomputes the fit badge",
   "这张预设钉的家族在本机出不了图：参数照出厂档": "The family pinned by this preset cannot render images here: falling back to factory params",

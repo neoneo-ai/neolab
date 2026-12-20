@@ -276,7 +276,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       {
         comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '',
         ...COMFY_MODEL_DEFAULTS,
-        telaMode: 'cli', telaExe: '', telaServePort: 18890,
+        telaMode: 'cli', telaExe: '', telaServePort: 18890, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '',
       },
       modelRoot, tmp,
     )
@@ -358,7 +358,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       {
         comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: wf,
         ...COMFY_MODEL_DEFAULTS,
-        telaMode: 'cli', telaExe: '', telaServePort: 18890,
+        telaMode: 'cli', telaExe: '', telaServePort: 18890, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '',
       },
       modelRoot, tmp,
     )
@@ -376,7 +376,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', () => resolve()))
     const port = (server.address() as AddressInfo).port
     const adapter = new ComfyUiAdapter(
-      { comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890 },
+      { comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '' },
       modelRoot, tmp,
     )
     const detail = await adapter.probe()
@@ -397,7 +397,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', () => resolve()))
     const port = (server.address() as AddressInfo).port
     const adapter = new TelaAdapter(
-      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'serve', telaExe: '', telaServePort: port },
+      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'serve', telaExe: '', telaServePort: port, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '' },
       modelRoot, tmp,
     )
     expect(await adapter.probe()).toBeNull()
@@ -432,7 +432,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', () => resolve()))
     const port = (server.address() as AddressInfo).port
     const adapter = new TelaAdapter(
-      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'serve', telaExe: '', telaServePort: port },
+      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'serve', telaExe: '', telaServePort: port, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '' },
       modelRoot, tmp,
     )
     const submitted = await adapter.submit({
@@ -450,7 +450,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
 
   it('TelaAdapter：cli 形态 exe 不在 = 显式不可用（不装成功）', async () => {
     const adapter = new TelaAdapter(
-      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: path.join(tmp, 'nope', 'tela.exe'), telaServePort: 18890 },
+      { comfyuiBaseUrl: '', comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: path.join(tmp, 'nope', 'tela.exe'), telaServePort: 18890, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '' },
       modelRoot, tmp,
     )
     const detail = await adapter.probe()
@@ -526,7 +526,7 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', () => resolve()))
     const port = (server.address() as AddressInfo).port
     const adapter = new ComfyUiAdapter(
-      { comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890 },
+      { comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '', ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '' },
       modelRoot, tmp,
     )
     const snap = await adapter.poll('job-x')
@@ -587,6 +587,125 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
       expect(list.statusCode).toBe(200)
       const ids = (list.json() as { providers: Array<{ id: string }> }).providers.map((p) => p.id)
       expect(ids).toEqual(['neolab', 'tela', 'comfyui'])
+    } finally {
+      await host.close()
+    }
+  })
+
+  it('路由：/studio/providers/models 摆两家实际吃的模型件；tela 缺的显式列出不静默', async () => {
+    makeFakeModels('int8')
+    const host = await createStudioHost({})
+    try {
+      const inject = host.studio.http.app.inject.bind(host.studio.http.app)
+      const res = await inject({ method: 'GET', url: '/studio/providers/models' })
+      expect(res.statusCode).toBe(200)
+      const body = res.json() as {
+        model_root: string
+        tela: { roles: Record<string, string>; missing: string[] }
+        comfyui: { names: Record<string, string>; missing: string[] }
+      }
+      expect(body.model_root).toBe(modelRoot)
+      // tela：角色解析成绝对路径（缺省 t2va 变体 = fl2va pruned），与适配器同一判据
+      expect(body.tela.missing).toEqual([])
+      expect(body.tela.roles.dit).toContain('minimax_h3_fl2va_pruned_int8_convrot.safetensors')
+      expect(body.tela.roles.text_encoder).toContain('qwen3vl_32b_minimax_h3_int8_convrot.safetensors')
+      expect(body.tela.roles.video_vae).toContain('minimax_h3_video_vae_int8_convrot.safetensors')
+      expect(body.tela.roles.audio_vae).toContain('minimax_h3_audio_vae_fp32.safetensors')
+      // comfyui：件名与适配器同一解析口（providerConfig 的台架基线缺省短路 needle 走盘，
+      // 这里摆的就是提交侧实际喂给实例的那几枚 —— 不另算一份）
+      expect(body.comfyui.names.unet).toBe(COMFY_MODEL_DEFAULTS.comfyuiUnet)
+      expect(body.comfyui.names.clip).toBe(COMFY_MODEL_DEFAULTS.comfyuiClip)
+      expect(body.comfyui.names.vae).toBe(COMFY_MODEL_DEFAULTS.comfyuiVae)
+      expect(body.comfyui.names.audio_vae).toBe(COMFY_MODEL_DEFAULTS.comfyuiAudioVae)
+      expect(body.comfyui.missing).toEqual([])
+    } finally {
+      await host.close()
+    }
+    // 空模型根：tela 目录缺显式报（roles 空 + missing 点名）；comfyui 件名走缺省不依赖盘
+    const emptyRoot = path.join(tmp, 'empty-models')
+    fs.mkdirSync(emptyRoot, { recursive: true })
+    process.env.NEO_MODEL_ROOT = emptyRoot
+    paths.resetPathCache()
+    const host2 = await createStudioHost({})
+    try {
+      const res = await host2.studio.http.app.inject({ method: 'GET', url: '/studio/providers/models' })
+      expect(res.statusCode).toBe(200)
+      const body = res.json() as {
+        tela: { roles: Record<string, string>; missing: string[] }
+        comfyui: { names: Record<string, string>; missing: string[] }
+      }
+      expect(body.tela.roles).toEqual({})
+      expect(body.tela.missing.length).toBeGreaterThan(0)
+      expect(body.comfyui.names.unet).toBe(COMFY_MODEL_DEFAULTS.comfyuiUnet)
+    } finally {
+      await host2.close()
+    }
+  })
+
+  it('路由：注册表 comfyui 行带常驻管理腿态；start / stop 腿缺入口与起不来都显式拒', async () => {
+    // 探测目标钉到死端口：本机用户 ComfyUI 起没起不该改这条判据的结果
+    paths.saveConfig({ comfyui_base_url: 'http://127.0.0.1:9' })
+    const host = await createStudioHost({})
+    try {
+      const inject = host.studio.http.app.inject.bind(host.studio.http.app)
+      // 注册表行：comfyui 带 proc（未启动 / 入口未设）；tela / neolab 不占这一格
+      const list = await inject({ method: 'GET', url: '/studio/providers' })
+      expect(list.statusCode).toBe(200)
+      const rows = (list.json() as { providers: Array<{ id: string; proc?: Record<string, unknown> }> }).providers
+      expect(rows.find((r) => r.id === 'comfyui')?.proc).toMatchObject({ running: false, exe_set: false })
+      expect(rows.find((r) => r.id === 'tela')?.proc).toBeUndefined()
+      expect(rows.find((r) => r.id === 'neolab')?.proc).toBeUndefined()
+      // start：入口未设 = 400 显式拒（不点亮按不动的钮）
+      const start = await inject({ method: 'POST', url: '/studio/providers/comfyui/start', payload: {} })
+      expect(start.statusCode).toBe(400)
+      expect((start.json() as { error: { code: string } }).error.code).toBe('comfyui_exe_missing')
+      // start：入口指向不存在的目录 = 502 拉不起（有界等待，不把 HTTP 挂死）
+      paths.saveConfig({ comfyui_exe: path.join(tmp, 'no-such-dir', 'python.exe') })
+      const badStart = await inject({
+        method: 'POST', url: '/studio/providers/comfyui/start', payload: { ready_timeout_ms: 1000 },
+      })
+      expect(badStart.statusCode).toBe(502)
+      expect((badStart.json() as { error: { code: string } }).error.code).toBe('comfyui_spawn_failed')
+      // stop：没有我们拉起的进程 = 成功但 was_running=false（不假称「停了」）
+      const stop = await inject({ method: 'POST', url: '/studio/providers/comfyui/stop', payload: {} })
+      expect(stop.statusCode).toBe(200)
+      expect((stop.json() as { was_running: boolean }).was_running).toBe(false)
+      // 就绪等待越界 = 400 显式拒
+      const badTimeout = await inject({
+        method: 'POST', url: '/studio/providers/comfyui/start', payload: { ready_timeout_ms: 0 },
+      })
+      expect(badTimeout.statusCode).toBe(400)
+      expect((badTimeout.json() as { error: { code: string } }).error.code).toBe('shell_timeout_invalid')
+    } finally {
+      await host.close()
+    }
+  })
+
+  it('路由：tela serve 形态注册表行带常驻管理腿态；start 缺模型件显式拒；cli 形态不占这格', async () => {
+    paths.saveConfig({ tela_mode: 'serve', tela_exe: path.join(tmp, 'nope', 'tela.exe') })
+    const host = await createStudioHost({})
+    try {
+      const inject = host.studio.http.app.inject.bind(host.studio.http.app)
+      // 注册表行：serve 形态带 proc（exe 不在 → exe_set=false，界面说破不点亮钮）
+      const list = await inject({ method: 'GET', url: '/studio/providers' })
+      expect(list.statusCode).toBe(200)
+      const rows = (list.json() as { providers: Array<{ id: string; proc?: Record<string, unknown> }> }).providers
+      expect(rows.find((r) => r.id === 'tela')?.proc).toMatchObject({ running: false, exe_set: false })
+      // start：serve 启动要点名模型件 —— 缺件显式拒（与提交侧同一 503 纪律，不拉半截进程）
+      const start = await inject({
+        method: 'POST', url: '/studio/providers/tela/start', payload: { ready_timeout_ms: 1000 },
+      })
+      expect(start.statusCode).toBe(503)
+      expect((start.json() as { error: { code: string } }).error.code).toBe('provider_asset_missing')
+      // stop：没有我们拉起的进程 = 成功但 was_running=false（不假称「停了」）
+      const stop = await inject({ method: 'POST', url: '/studio/providers/tela/stop', payload: {} })
+      expect(stop.statusCode).toBe(200)
+      expect((stop.json() as { was_running: boolean }).was_running).toBe(false)
+      // 切回 cli 形态：一发一个进程、没有常驻可起 —— 行上不占 proc 这格
+      paths.saveConfig({ tela_mode: 'cli' })
+      const list2 = await inject({ method: 'GET', url: '/studio/providers' })
+      const rows2 = (list2.json() as { providers: Array<{ id: string; proc?: unknown }> }).providers
+      expect(rows2.find((r) => r.id === 'tela')?.proc).toBeUndefined()
     } finally {
       await host.close()
     }
@@ -839,7 +958,7 @@ describe('fillComfyWorkflow / loadComfyTemplate（ComfyUI 模板填格口径）'
       return new ComfyUiAdapter(
         {
           comfyuiBaseUrl: `http://127.0.0.1:${port}`, comfyuiWorkflowPath: '',
-          ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890,
+          ...COMFY_MODEL_DEFAULTS, telaMode: 'cli', telaExe: '', telaServePort: 18890, telaDit: '', telaTextEncoder: '', telaVideoVae: '', telaAudioVae: '',
         },
         dir, dir,
       )

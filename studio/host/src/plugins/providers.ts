@@ -32,8 +32,11 @@ import {
   PROVIDERS, PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI,
   ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf, normalizeProviderId,
   providerTaggedText, forwardNeolabVideo, ComfyUiAdapter, COMFY_YIELD_FREE_MIB,
+  resolveComfyNames, telaRolePaths, telaOverrides,
   type ProviderAdapter, type SubmitParams,
 } from '../core/providers/index.ts'
+import { comfyuiProcStatus, startComfyuiProc, stopComfyuiProc } from '../core/providers/comfyui_serve.ts'
+import { startTelaServe, stopTelaServe, telaServeStatus } from '../core/providers/tela_serve.ts'
 
 const gate = new ProviderGate()
 /** 外部作业登记：job id → provider 与提交时刻（闸的 in-flight 判据与取消口共用）。 */
@@ -135,11 +138,34 @@ export const providersPlugin = {
         const adapter = adapterFor(svc, id)
         try {
           const unavail = await adapter?.probe() ?? null
-          rows.push({
+          const row: Record<string, unknown> = {
             id, available: unavail === null, detail: unavail,
             degraded: ['metrics', 'provenance', 'determinism', 'session_ledger'],
             mode: id === PROVIDER_TELA ? cfg.telaMode : 'client',
-          })
+          }
+          // ComfyUI 行带常驻管理腿的状态：界面要把「未启动」（连不上 = 只是没起，可主动起）
+          // 与「不可用」（应答了但报错 / 起不来）分开说 —— 探测码本身分不出这两态。
+          if (id === PROVIDER_COMFYUI) {
+            const proc = await comfyuiProcStatus(cfg)
+            if (proc.ok) {
+              row.proc = {
+                running: proc.running, ready: proc.ready, port: proc.port,
+                started_at: proc.started_at, exe_set: Boolean(cfg.comfyuiExe),
+              }
+            }
+          }
+          // tela 只有 serve 形态有常驻进程：未启动可以主动起（与 comfyui 同一管理腿口径）；
+          // cli 形态一发一个进程、没有常驻可起，不占这一格（exe 缺 = 显式不可用，cli 照拒）。
+          if (id === PROVIDER_TELA && cfg.telaMode === 'serve') {
+            const st = await telaServeStatus(cfg)
+            if (st.ok) {
+              row.proc = {
+                running: st.running, ready: st.ready, port: st.port,
+                started_at: st.started_at, exe_set: fs.existsSync(cfg.telaExe),
+              }
+            }
+          }
+          rows.push(row)
         } catch (exc) {
           const text = providerTaggedText(id, String(exc))
           logLine('error', id, `探测失败：${text}`)
@@ -147,6 +173,113 @@ export const providersPlugin = {
         }
       }
       sendJson(reply, { providers: rows, external_in_flight: gate.inFlight })
+    })
+
+    // ---------------- 模型路径解析面（预设引导的提供方步要摆「外部引擎实际吃哪几枚件」） ----------------
+    // 模型根唯一真源（R6）：tela / ComfyUI 都从模型根解析 —— tela 解析成绝对路径喂子进程，
+    // ComfyUI 解析成共用库相对件名。缺的显式列出（与提交侧同一判据），不静默挑别的件。
+    svc.http.get('/studio/providers/models', async (_req, reply) => {
+      const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
+      const modelRoot = paths.modelRoot()
+      const telaRoles: Record<string, string> = {}
+      const telaMissing: string[] = []
+      try {
+        // 缺省 t2va 变体（fl2va / ref2va 在提交时按模式档换 DiT 件，件名口径见 telaRolePaths）；
+        // 设置里的逐角色覆盖照吃（显示与提交同一判据）
+        Object.assign(telaRoles, telaRolePaths(modelRoot, 't2va', telaOverrides(cfg)))
+      } catch (exc) {
+        telaMissing.push(exc instanceof ProviderError ? exc.message : String(exc))
+      }
+      const comfy = resolveComfyNames(modelRoot, cfg)
+      sendJson(reply, {
+        model_root: modelRoot,
+        tela: { roles: telaRoles, missing: telaMissing },
+        comfyui: {
+          names: { unet: comfy.unet, clip: comfy.clip, vae: comfy.vae, audio_vae: comfy.audioVae },
+          missing: comfy.missing,
+        },
+      })
+    })
+
+    // ---------------- ComfyUI 常驻管理腿（start / stop）：未启动可以主动起 ----------------
+    // 红线不变：只拉用户点名的启动入口（设置 comfyui_exe），Studio 零 vendor、永不替用户 bind；
+    // stop 杀的是我们拉起来的这棵进程树。start 就绪等待有界（缺省 30s、上限 300s）：
+    // 没就绪回 ready=false，界面接着轮询注册表看进程态，不把 HTTP 挂成无限。
+    svc.http.post('/studio/providers/comfyui/start', async (req, reply) => {
+      const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
+      let readyTimeoutMs = 30_000
+      try {
+        const body = JSON.parse(String(req.body ?? '')) as Record<string, unknown>
+        if (body.ready_timeout_ms !== undefined && body.ready_timeout_ms !== null) {
+          const n = Number(body.ready_timeout_ms)
+          if (!Number.isFinite(n) || n < 1 || n > 300_000) {
+            sendErr(reply, 'shell_timeout_invalid', `ready_timeout_ms 须为 1..300000 的数：${String(body.ready_timeout_ms)}`, 400)
+            return
+          }
+          readyTimeoutMs = Math.trunc(n)
+        }
+      } catch {
+        // 空体 / 坏体 = 缺省超时：按钮照发，不逼调用方凑 JSON
+      }
+      const result = await startComfyuiProc(cfg, readyTimeoutMs)
+      if (!result.ok) {
+        const status = result.code === 'comfyui_exe_missing' ? 400
+          : result.code === 'comfyui_already_running' ? 409 : 502
+        sendErr(reply, result.code, result.message, status, { provider: PROVIDER_COMFYUI })
+        return
+      }
+      sendJson(reply, result)
+    })
+
+    svc.http.post('/studio/providers/comfyui/stop', async (_req, reply) => {
+      const result = stopComfyuiProc()
+      if (!result.ok) {
+        sendErr(reply, result.code, result.message, 502, { provider: PROVIDER_COMFYUI })
+        return
+      }
+      sendJson(reply, result)
+    })
+
+    // ---------------- tela serve 常驻管理腿（start / stop）：serve 形态未启动可以主动起 ----------------
+    // 起进程参数与台架腿同口径（tela_serve.ts）；启动时点名模型件 —— 缺件显式拒（与提交侧同一 503 纪律）。
+    svc.http.post('/studio/providers/tela/start', async (req, reply) => {
+      const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
+      let readyTimeoutMs = 30_000
+      try {
+        const body = JSON.parse(String(req.body ?? '')) as Record<string, unknown>
+        if (body.ready_timeout_ms !== undefined && body.ready_timeout_ms !== null) {
+          const n = Number(body.ready_timeout_ms)
+          if (!Number.isFinite(n) || n < 1 || n > 300_000) {
+            sendErr(reply, 'shell_timeout_invalid', `ready_timeout_ms 须为 1..300000 的数：${String(body.ready_timeout_ms)}`, 400)
+            return
+          }
+          readyTimeoutMs = Math.trunc(n)
+        }
+      } catch {
+        // 空体 / 坏体 = 缺省超时：按钮照发，不逼调用方凑 JSON
+      }
+      try {
+        const result = await startTelaServe(cfg, paths.modelRoot(), paths.outRoot(), readyTimeoutMs)
+        if (!result.ok) {
+          const status = result.code === 'tela_serve_already_running' ? 409 : 502
+          sendErr(reply, result.code, result.message, status, { provider: PROVIDER_TELA })
+          return
+        }
+        sendJson(reply, result)
+      } catch (exc) {
+        // serve 启动要点名模型件：缺件 = provider_asset_missing（与提交侧同一显式拒）
+        const err = exc instanceof ProviderError ? exc : null
+        sendErr(reply, err?.code ?? 'tela_serve_start_failed', err?.message ?? String(exc), 503, { provider: PROVIDER_TELA })
+      }
+    })
+
+    svc.http.post('/studio/providers/tela/stop', async (_req, reply) => {
+      const result = stopTelaServe()
+      if (!result.ok) {
+        sendErr(reply, result.code, result.message, 502, { provider: PROVIDER_TELA })
+        return
+      }
+      sendJson(reply, result)
     })
 
     // ---------------- 视频生成（显式选家） ----------------

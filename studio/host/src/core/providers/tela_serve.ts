@@ -15,7 +15,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import * as paths from '../paths.ts'
 import { asciiOnly, logLine } from '../diag_log.ts'
 import { httpJson } from './http.ts'
-import { telaChildEnv, telaRolePaths } from './tela.ts'
+import { telaChildEnv, telaRolePaths, telaOverrides } from './tela.ts'
 import { PROVIDER_TELA } from './types.ts'
 import type { ProviderConfig } from './config.ts'
 
@@ -68,7 +68,7 @@ export async function startTelaServe(
   if (serveChild !== null && serveChild.exitCode === null) {
     return { ok: false, code: 'tela_serve_already_running', message: `tela serve 已在飞：端口 ${servePort}` }
   }
-  const jobs = telaRolePaths(modelRoot, 't2va')
+  const jobs = telaRolePaths(modelRoot, 't2va', telaOverrides(cfg))
   servePort = cfg.telaServePort
   serveLogFile = path.join(paths.logsDir(), 'tela-serve.log')
   fs.mkdirSync(paths.logsDir(), { recursive: true })
@@ -131,9 +131,12 @@ export async function startTelaServe(
     await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS))
   }
   if (!ready && spawnError !== '') {
+    // 拉不起不留僵尸账：死进程不该被 stop / 下一发 start 当成在飞
+    serveChild = null
     return { ok: false, code: 'tela_serve_spawn_failed', message: `tela serve 拉不起来：${spawnError}` }
   }
   if (!ready && child.exitCode !== null) {
+    serveChild = null
     return {
       ok: false, code: 'tela_serve_exited_early',
       message: `tela serve 没就绪就退了（exit=${child.exitCode}）；日志尾见 ${serveLogFile}`,

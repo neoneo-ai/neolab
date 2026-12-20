@@ -28,10 +28,15 @@ import type { ProviderConfig } from './config.ts'
  *  会按目录序先撞全件必炸。pruned 与台架同件（单卡常驻件）。
  *  模式档定 dit 变体：t2va / fl2va 同吃 fl2va pruned（台架基线件跑的就是它）；
  *  ref2va 吃 ref2va pruned（全参考变体件；fp8_scaled 那枚不认 int8 needle，不会撞进来）。 */
-export function telaRolePaths(modelRoot: string, mode = 't2va'): Record<string, string> {
+export function telaRolePaths(
+  modelRoot: string,
+  mode = 't2va',
+  overrides: Record<string, string> = {},
+): Record<string, string> {
   const ditNeedle = mode === 'ref2va' ? 'ref2va_pruned' : 'fl2va_pruned'
   return resolveModelPaths({
     modelRoot,
+    overrides,
     roles: [
       ['dit', 'diffusion_models/MiniMaxH3', ditNeedle, 'int8'],
       ['text_encoder', 'text_encoders', 'minimax_h3', 'int8'],
@@ -39,6 +44,16 @@ export function telaRolePaths(modelRoot: string, mode = 't2va'): Record<string, 
       ['audio_vae', 'vae', 'audio_vae'],
     ],
   })
+}
+
+/** 设置里的逐角色覆盖 → resolveModelPaths 的 overrides（角色键口径一致）。 */
+export function telaOverrides(cfg: ProviderConfig): Record<string, string> {
+  return {
+    dit: cfg.telaDit,
+    text_encoder: cfg.telaTextEncoder,
+    video_vae: cfg.telaVideoVae,
+    audio_vae: cfg.telaAudioVae,
+  }
 }
 
 /** tela 子进程环境：与 Phase 1 台架（engine/scripts/perf/provider_ab.py）同口径钉死 ——
@@ -194,7 +209,7 @@ export class TelaAdapter implements ProviderAdapter {
     const now = Date.now() / 1000
     const mode = String(params.mode ?? 't2va').trim() || 't2va'
     if (this.cfg.telaMode === 'serve') return this.submitServe(params, now, mode)
-    const jobs = telaRolePaths(this.modelRoot, mode)
+    const jobs = telaRolePaths(this.modelRoot, mode, telaOverrides(this.cfg))
     return this.submitCli(params, jobs, now, mode)
   }
 

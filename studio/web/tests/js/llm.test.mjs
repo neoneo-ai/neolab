@@ -248,8 +248,8 @@ ok("状态行报来源与数量；没去取时那句人话说清缺哪一格", (
   assert.equal(llmModelsSkipNote("http://localhost:1234/v1", false), "");
 });
 
-ok("设置页自动那一发：进页就取、地址改过就取、只认最后一发、取回就自动填", () => {
-  const settings = srcOf("../../src/views/settings.ts");
+ok("设置页自动那一发：进页就取、地址改过就取、只认最后一发、取回就自动填（表单住共用件，两处同一份）", () => {
+  const settings = srcOf("../../src/lib/llm-settings.ts");
   assert.ok(settings.includes("void doModels(true)"), "进页不自动取，模型名就得手填");
   assert.ok(settings.includes("scheduleModels()"), "换档 / 改地址不去取列表");
   assert.ok(settings.includes("seq !== modelsSeq"), "地址连改几回时，旧端点的回包会把列表铺错");
@@ -258,6 +258,9 @@ ok("设置页自动那一发：进页就取、地址改过就取、只认最后�
   assert.ok(!settings.includes("vision_model"), "设置页不再有视觉模型名这一格（参考端同样没有）");
   assert.ok(!settings.includes("视觉模型名"), "设置页不出现「视觉模型名」这句文案");
   assert.ok(settings.includes("llmVisionNote"), "视觉能力要在设置页上报（只上报不校验）");
+  // 设置页与引导页「LLM 设置」步落同一份共用件（不写第二份）
+  assert.ok(srcOf("../../src/views/settings.ts").includes("llmSettingsForm()"), "设置页 LLM 档要落共用件");
+  assert.ok(srcOf("../../src/lib/preset-guide.ts").includes("llmSettingsForm()"), "引导页 LLM 设置步要落共用件");
 });
 
 ok("推理强度第一档是「不送这一位」：空串 = 请求体不带这一字段", () => {
@@ -370,8 +373,8 @@ ok("技能正文取不到时说明白「系统位只剩任务模板」", () => {
 
 /* ---------------- 页面契约 ---------------- */
 
-ok("设置页走 studio 的 LLM 四发，密钥输入框是 password 型且不回写", () => {
-  const settings = srcOf("../../src/views/settings.ts");
+ok("LLM 表单走 studio 的 LLM 四发，密钥输入框是 password 型且不回写", () => {
+  const settings = srcOf("../../src/lib/llm-settings.ts");
   for (const call of ["studio.llmConfig(", "studio.llmSaveConfig(", "studio.llmTest(", "studio.llmModels("]) {
     assert.ok(settings.includes(call), `设置页缺 ${call}`);
   }

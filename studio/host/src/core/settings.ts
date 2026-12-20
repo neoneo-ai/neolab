@@ -12,9 +12,16 @@ import { MODES as LLM_WINDOW_MODES_LIST } from './llm_window.ts'
 export const EDITABLE = ['model_root', 'data_dir', 'engine_repo', 'python', 'node', 'port',
   'listen', 'listen_host', 'theme', 'language', 'frameless', 'agent_writes', 'agent_shell',
   'comfyui_base_url', 'comfyui_exe', 'comfyui_workflow_path',
-  'tela_mode', 'tela_exe', 'tela_serve_port', 'llm_window',
+  'comfyui_unet', 'comfyui_clip', 'comfyui_vae', 'comfyui_audio_vae',
+  'tela_mode', 'tela_exe', 'tela_serve_port',
+  'tela_dit', 'tela_text_encoder', 'tela_video_vae', 'tela_audio_vae', 'llm_window',
   'plugins_dir', 'ext_watch'] as const
 export const LISTEN_MODES = new Set(['loopback', 'lan'])
+/** 逐角色模型件覆盖格（comfyui 件名 / tela 相对路径）：模型步是配置界面，写它热生效。 */
+export const MODEL_FILE_KEYS: readonly string[] = [
+  'comfyui_unet', 'comfyui_clip', 'comfyui_vae', 'comfyui_audio_vae',
+  'tela_dit', 'tela_text_encoder', 'tela_video_vae', 'tela_audio_vae',
+]
 // LLM 显存窗口的档（llm_window.ts 的 MODES 同源）：off = 不协调；auto = 全卸载（缺省语义）；
 // elastic = 显式要弹性（不支持/不够时显式回落卸载，落码）；unload = 强制全卸载。
 export const LLM_WINDOW_MODES = new Set<string>(LLM_WINDOW_MODES_LIST)
@@ -112,9 +119,18 @@ export function current(boot?: SettingsSnapshot | null): Record<string, unknown>
     comfyui_exe: String(cfg.comfyui_exe ?? '').trim(),
     // ComfyUI 模板与模型件名四格：页面保存要读回，current 原样透出（空 = 走台架基线缺省）。
     comfyui_workflow_path: String(cfg.comfyui_workflow_path ?? '').trim(),
+    comfyui_unet: String(cfg.comfyui_unet ?? '').trim(),
+    comfyui_clip: String(cfg.comfyui_clip ?? '').trim(),
+    comfyui_vae: String(cfg.comfyui_vae ?? '').trim(),
+    comfyui_audio_vae: String(cfg.comfyui_audio_vae ?? '').trim(),
     tela_mode: String(cfg.tela_mode ?? '').trim() === 'serve' ? 'serve' : 'cli',
     tela_exe: String(cfg.tela_exe ?? '').trim(),
     tela_serve_port: String(cfg.tela_serve_port ?? '').trim(),
+    // tela 逐角色模型件覆盖（模型根下相对路径；空 = 台架目录 needle 解析）：页面保存要读回。
+    tela_dit: String(cfg.tela_dit ?? '').trim(),
+    tela_text_encoder: String(cfg.tela_text_encoder ?? '').trim(),
+    tela_video_vae: String(cfg.tela_video_vae ?? '').trim(),
+    tela_audio_vae: String(cfg.tela_audio_vae ?? '').trim(),
     // LLM 显存窗口（热生效：生成路由每请求读，不进重启族）。缺省 auto = 全卸载
     // （保证出片成功率：同机 LLM 常驻时 D4 要宿主内存 ≥ ~25 GiB，一般用户内存没这么多）；
     // 存了认不出的值落回 auto（读侧不炸，写侧显式拒见 update）。
@@ -257,6 +273,15 @@ export function update(patch: Record<string, unknown>): Record<string, unknown> 
         throw new SettingError('settings_tela_mode_invalid', `tela 形态只认 cli / serve：${String(value)}`)
       }
       clean[key] = value
+    } else if (MODEL_FILE_KEYS.includes(key)) {
+      // 逐角色模型件覆盖（模型步逐行挑写它，2026-12-20 口径）：模型根 / 平面下的相对件名
+      // 或相对路径；空串 = 清掉覆盖回台架基线解析；绝对路径显式拒（根是唯一真源 R6）。
+      const text = String(value).trim()
+      if (text && path.isAbsolute(text)) {
+        throw new SettingError('settings_model_override_absolute',
+          `模型件覆盖必须是模型根下的相对路径：${text}`)
+      }
+      clean[key] = text
     } else if (key === 'tela_serve_port') {
       const text = String(value).trim()
       if (text) {

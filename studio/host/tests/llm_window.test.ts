@@ -659,7 +659,10 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
       },
     })
     const mgr = new lw.LlmWindowManager()
-    const rec = await mgr.open({ mode: 'elastic', adapter, jobId: 'j' })
+    const rec = await mgr.open({
+      mode: 'elastic', adapter, jobId: 'j',
+      ramReader: () => [70 * 1024, 96 * 1024],  // 钉住宿主空闲，不随真机浮动（同族其余 elastic 用例同款）
+    })
     expect(rec.modeUsed).toBe('elastic')
     const report = await mgr.noteSnapshots({ id: 'j', status: 'succeeded' })
     expect(report?.ok).toBe(true)

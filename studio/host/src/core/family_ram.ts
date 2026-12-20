@@ -81,11 +81,18 @@ export async function estimateFamilyRam(
     ? Number((byQuant as Record<string, unknown>)[effQuant])
     : Number.NaN
   const peakMib = Number(famDecl.budget_peak_mib)
+  // 显式点了码制 / 文件（2026-12-20 用户口径：跑得动要按所选模型算）而引擎又没给该码制的
+  // 实测预算时，所选件求和比家族峰预算更接近真值 —— 峰预算是默认配置那套码制的口径；
+  // by_quant 有值时照旧优先（引擎实测比文件求和更准）。basis 明账不混口径。
+  const selected = reqQuant !== '' || ditName !== ''
   let residentMib: number
   let basis: string
   if (Number.isFinite(byQuantMib) && byQuantMib > 0) {
     residentMib = Math.round(byQuantMib) + loraMib
     basis = `engine-budget-by-quant(${effQuant})`
+  } else if (selected && summed !== null) {
+    residentMib = summed.residentMib + loraMib
+    basis = summed.basis
   } else if (Number.isFinite(peakMib) && peakMib > 0) {
     residentMib = Math.round(peakMib) + loraMib
     basis = 'engine-budget-peak'

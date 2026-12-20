@@ -9,11 +9,28 @@ export interface ModelResolveOptions {
   modelRoot: string
   /** 每项 = [角色名, 角色目录（相对模型根，'/' 分隔）, 文件名必含子串（小写比较）, 可选 quant_form]。 */
   roles: Array<[string, string, string, string?]>
+  /** 角色 → 模型根下相对路径覆盖（2026-12-20：逐角色件可配置）：给了就用覆盖件，
+   *  不走 needle 解析；覆盖件不存在显式拒（与缺件同一纪律，不静默挑别的件）。 */
+  overrides?: Record<string, string>
 }
 
 export function resolveModelPaths(opts: ModelResolveOptions): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [role, dir, needle, quantForm] of opts.roles) {
+    const override = String(opts.overrides?.[role] ?? '').trim()
+    if (override) {
+      const abs = path.join(opts.modelRoot, ...override.split(/[\\/]+/))
+      if (!fs.existsSync(abs)) {
+        throw new ProviderError({
+          code: 'provider_asset_missing',
+          message: `覆盖件不存在：${override}`,
+          detail: `角色 = ${role}；模型根 = ${opts.modelRoot}`,
+          remedy: '覆盖件填模型根下的相对路径；模型根不对就在设置「模型根」填权重库绝对路径',
+        }, PROVIDER_TELA)
+      }
+      out[role] = abs
+      continue
+    }
     const base = path.join(opts.modelRoot, ...dir.split('/'))
     if (!fs.existsSync(base) || !fs.statSync(base).isDirectory()) {
       throw new ProviderError({

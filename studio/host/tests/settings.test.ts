@@ -88,17 +88,14 @@ describe('settings（参照实现 settings.py 的判据镜像）', () => {
     expect(() => update({ language: 'fr' })).toThrow(/语言不认识/)
   })
 
-  it('update：ComfyUI 模板格校验显式；模型件名四格不再收（共用库自动解析）', () => {
+  it('update：ComfyUI 模板格校验显式；件名四格与 tela 逐角色格可写（模型步是配置界面，2026-12-20）', () => {
     expect(() => update({ comfyui_workflow_path: 'wf.json' })).toThrow(/绝对路径/)
     expect(() => update({ comfyui_workflow_path: path.join(tmp, 'nope.json') })).toThrow(/workflow 模板不是存在的文件/)
-    // 件名四格退出白名单：再写显式拒（件名住共用库解析，不单独设置）。
-    for (const key of ['comfyui_unet', 'comfyui_clip', 'comfyui_vae', 'comfyui_audio_vae']) {
-      try {
-        update({ [key]: 'x.safetensors' })
-        expect.unreachable(`${key} 应被拒`)
-      } catch (exc) {
-        expect((exc as SettingError).code).toBe('settings_field_unknown')
-      }
+    // 件名四格 + tela 逐角色四格进白名单：模型步逐行挑写它们（热生效；留空 = 台架解析）
+    for (const key of ['comfyui_unet', 'comfyui_clip', 'comfyui_vae', 'comfyui_audio_vae',
+      'tela_dit', 'tela_text_encoder', 'tela_video_vae', 'tela_audio_vae']) {
+      update({ [key]: 'x.safetensors' })
+      expect(current()[key]).toBe('x.safetensors')
     }
     const wf = path.join(tmp, 'wf.api.json')
     fs.writeFileSync(wf, '{}', 'utf8')

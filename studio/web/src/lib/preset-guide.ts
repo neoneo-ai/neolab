@@ -6,6 +6,20 @@
  * 2 权重 → 3 LoRA → 4 加速方式 → 5 尺寸 → 6 采样 → 7 进阶 → 8 附加 → 9 验证（试装载 /
  * 试跑出图）→ 10 保存。**缺口不是单独一步**：权重 / LoRA / 加速三步各自报自己的缺
  * （逐条列 + 一键补缺 + 取件进度；加速依赖 = adapter / vdn_stage 也在加速步自报）。
+ * 出片在家族步后摆**引擎**（12-20 口径：外部引擎纳入引导；先家族再引擎 —— 目前只有
+ * MiniMax H3 一个家族支持多引擎；步名用户口径叫引擎不叫提供方）：显式选 neolab / tela /
+ * ComfyUI（永不自动路由），选中外部家摆引擎设置（与设置页同一份共用件
+ * lib/provider-settings.ts，按引擎拆格：只摆那家的格、保存只写那家的键）；neolab
+ * 专属的步（模型权重 / LoRA / 加速 / 高级）跟着收掉 —— 外部作业只吃提示词 / 尺寸 /
+ * 时长 / 步数 / 种子，摆着就是误导。
+ * 步数整合（12-20 二次口径：十步太多）；模型配置不拆步（三次口径：不管什么引擎就这个界面）：
+ * 家族 → 引擎（出片）→ **模型**（模型根格 + 角色逐行挑 —— neolab 写预设 seed、外部家同一
+ * 界面写覆盖设置 tela_* / comfyui_*（热生效）；LoRA 段外部家收掉；步名口径：叫模型不叫权重）
+ * → 参数（步内 tab：出片三 tab 加速 / 采样（含高级）/ 尺寸；出图两 tab 采样（含
+ * 高级）/ 尺寸）→ LLM（步名口径：就叫 LLM）→ 保存。
+ * 步内 tab 切换（12-20 口径）：参数步（出片三 tab / 出图两 tab）、保存步（总结 / 验证 /
+ * 管理，名字 / 提示词 / 保存行恒摆不藏 tab 后）与权重步角色 tab 用 tab 切区域；
+ * Tab 键循环的是这些步的 tab，↑↓ 照旧行光标。
  * 生成页输入框下面本来就选了各种参数，「我的预设」浮层顶部内联保存行直接存当前这一发。
  * 同日原「开机向导」页并入本页。复用现成件，不写第二份：
  *  - 落点切换钮样式 = ns-wizard-step（原向导页那套 CSS）；
@@ -15,7 +29,9 @@
  *  - 试装载 = engine.sessionLoad（家族出厂默认角色权重）+ openJobEvents SSE 收口。
  *
  * 「跑得动」引导：host 的 /studio/models/fit（预估 × 读数 → fits / may_run_slower / won't_fit /
- * unknown 四态，source 明账）。fit 只是引导参考，执行权在引擎（真不够运行期 vram_oom 显式拒）。
+ * unknown 四态，source 明账）；quant / dit / lora（逗号分隔路径）点名了就按所选模型精算
+ * （2026-12-20 用户口径：跑得动要按所选模型算，不吃默认配置的峰预算）。
+ * fit 只是引导参考，执行权在引擎（真不够运行期 vram_oom 显式拒）。
  *
  * 试跑 + 自动调优（可选档，仅出图页）：探针尺寸真发一发出图；仅 vram_oom 触发有界降档（≤2 次：
  * 先降 DiT 码制档 —— 家族 quant_formats 里更省的一档，int8 优先 —— 再减半画布，32 对齐、下限 512），
@@ -46,6 +62,8 @@ import { getPreloadGate, warmPreload } from "./preload-gate";
 import {
   deleteGenPreset, genPresetFits, presetRowOf, presetsOfPage, readGenPresets, saveGenPreset,
 } from "./preset-store";
+import { providerSettingsForm } from "./provider-settings";
+import { llmSettingsForm } from "./llm-settings";
 import type { PageContext } from "./registry";
 
 /** 试跑的固定种子：对账用（每一发探针同一发，变了就说不清是参数还是种子的事）。 */
@@ -55,6 +73,23 @@ const ACCEL_ROLES = ["adapter", "vdn_stage", "tae", "upscaler"];
 function isAccelRole(role: string): boolean {
   return ACCEL_ROLES.includes(role);
 }
+
+/** 引擎提供方三档（出片专属）：标签与出片页模型面板那颗下拉同一份口径（显式选、永不自动路由）。 */
+const PROVIDER_CHOICES: { value: string; label: string; title: string }[] = [
+  { value: "neolab", label: t("neolab · 默认引擎"), title: t("自研引擎（缺省）：家族 / 权重 / LoRA / 加速都走后面的步") },
+  { value: "tela", label: "tela", title: t("用户自装的外部引擎（BUSL-1.1）：cli / serve 两形态，模型由外部进程从模型根解析") },
+  { value: "comfyui", label: "ComfyUI", title: t("用户自装的外部引擎（GPL-3.0）：只作客户端连接用户实例，件名喂实例的 extra_model_paths") },
+];
+/** 外部两家的逐角色覆盖设置键（2026-12-20 用户口径：不管什么引擎，模型配置就模型步
+ *  这个界面 —— 同一份挑选也配 tela / ComfyUI）：tela 给模型根下相对路径；comfyui 给
+ *  实例平面下相对件名（存前剥掉首段目录）。留空 = 台架基线 / 台架目录解析。 */
+const PROVIDER_ROLE_SETTING: Record<string, { tela: string; comfyui: string }> = {
+  dit: { tela: "tela_dit", comfyui: "comfyui_unet" },
+  te: { tela: "tela_text_encoder", comfyui: "comfyui_clip" },
+  video_vae: { tela: "tela_video_vae", comfyui: "comfyui_vae" },
+  audio_vae: { tela: "tela_audio_vae", comfyui: "comfyui_audio_vae" },
+  vae: { tela: "tela_video_vae", comfyui: "comfyui_vae" },
+};
 
 /** 角色对候选行的匹配：目录把视频 VAE 归在 `vae` 角色下、家族声明用 `video_vae` ——
  *  跨角色按名字认（video…vae），其余照原角色等。 */
@@ -82,13 +117,18 @@ const QUANT_CHEAP_FIRST = ["int8", "fp8", "nvfp4", "bf16"];
 /* ---------- fit 徽标（家族去重缓存） ---------- */
 const fitCache = new Map<string, FitVerdict>();
 
-function fetchFit(family: string, quant = "", dit = ""): Promise<FitVerdict | null> {
+/** 选中的 LoRA 件路径（逗号分隔，host 同口径拆开加驻留）：跑得动按所选模型算（2026-12-20 口径）。 */
+function loraPathsOf(built: GenParamChips): string {
+  return built.model.loras().map((l) => String(l.path ?? "")).filter(Boolean).join(",");
+}
+
+function fetchFit(family: string, quant = "", dit = "", lora = ""): Promise<FitVerdict | null> {
   const fam = String(family ?? "").trim();
   if (!fam) return Promise.resolve(null);
-  const key = `${fam}|${quant}|${dit}`;
+  const key = `${fam}|${quant}|${dit}|${lora}`;
   const hit = fitCache.get(key);
   if (hit) return Promise.resolve(hit);
-  return studio.modelsFit({ family: fam, quant: quant || undefined, dit: dit || undefined })
+  return studio.modelsFit({ family: fam, quant: quant || undefined, dit: dit || undefined, lora: lora || undefined })
     .then((v) => { fitCache.set(key, v); return v; })
     .catch(() => null);
 }
@@ -150,6 +190,12 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   let fams: string[] = [];
   let gaps: ModelGaps | null = null;
   let gapsErr = "";
+  /** 模型清单（实扫）读失败的明账：软注记一行 + title 全文，不把引擎原样 dump 摆成行 */
+  let rowsErr = "";
+  /** 实扫唯一入口：失败把明账记进 rowsErr（软注记上屏），候选回空不炸步 */
+  function freshRows(): Promise<ModelLibraryRow[]> {
+    return libraryRows(true).catch((exc) => { rowsErr = errText(exc); return [] as ModelLibraryRow[]; });
+  }
   let hubState: HubState | null = null;
   let family = "";
   let chips: GenParamChips | null = null;
@@ -162,22 +208,40 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   let runRun: { status: string; verify: GenPresetVerify | null; code: string; notes: string[] } =
     { status: "idle", verify: null, code: "", notes: [] };
   let hubTimer: ReturnType<typeof setInterval> | null = null;
+  /* 提供方步（出片专属）：注册表探测态与设置现值都是懒读（探测有 HTTP 超时，不摆在别的步上白等）。 */
+  let providersState: Array<{
+    id: string; available: boolean; mode: string;
+    proc?: { running: boolean; ready: boolean | null; port: number; started_at: number; exe_set: boolean };
+  }> | null = null;
+  let providersErr = "";
+  let settingsCur: Record<string, unknown> | null = null;
+  let settingsErr = "";
+  /* 引擎设置 / LLM 设置的表单壳建一回就用同一枚：draw() 重画（异步探测落定 / 换步）不把
+   * 用户填了一半的输入顶掉 —— 值住在元素上，重 append 不丢。 */
+  let providerFormEl: HTMLElement | null = null;
+  let providerFormSettings: Record<string, unknown> | null = null;
+  /** 表单壳按选中引擎拆格（2026-12-20 口径）：换引擎要重拆，壳跟着换 */
+  let providerFormProvider = "";
+  let llmFormEl: HTMLElement | null = null;
 
   const stepsBar = el("div", { class: "ns-wizard-steps" });
   const body = el("div", { class: "ns-preset-guide-body" });
   // 顶行：落点 + 上一步/退出；步骤条在其下 —— 步骤只作键盘定位/滚动锚点，
   // 鼠标点击不受步骤限制：全部段落一次展开在页上
   const topBar = el("div", { class: "ns-wizard-row ns-preset-kind-bar" });
+  /** 键盘操作提示（顶栏一行与页底提示同一口径）：↑↓ 行光标 / Tab 步内 tab /
+   *  Enter 确认 / ←→ 换步 / Esc 退出 —— 滚到底顶栏提示看不见，页底补同一句。 */
+  const KBD_HINT = t("↑↓ 选行 · Tab 切换步内 tab · Enter 确认 / 下一步 · ←→ 换步 · Esc 退出");
   page.body.appendChild(topBar);
   page.body.appendChild(stepsBar);
   page.body.appendChild(body);
-  let stepId = "family";
+  let stepId = "";
 
   function paintTopBar(): void {
     topBar.replaceChildren(
       el("span", { class: "ns-wizard-label", text: t("落点") }),
       el("span", { text: kind === "image" ? t("出图") : t("出片") }),
-      el("span", { class: "ns-wizard-note ns-guide-kbd-hint", text: t("↑↓ 选行 · Enter 确认 / 下一步 · ←→ 换步 · Esc 退出") }),
+      el("span", { class: "ns-wizard-note ns-guide-kbd-hint", text: KBD_HINT }),
       el("div", { class: "ns-wizard-nav-gap" }),
       el("button", {
         class: "btn btn-ghost",
@@ -203,7 +267,8 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   let touchedLoraIdx = -1;
   /** 模型步 tab 选中位（组 id）：默认主模型，换家族回默认 */
   let weightsRole = "";
-  /** 每段的键盘行集合（stepId → rows + 光标初位） */
+  /** 每段的键盘行集合（stepId → rows + 光标初位）：一步一注册（LoRA 已是权重段的角色 tab，
+   *  不再有两段）。 */
   const rowSets = new Map<string, { rows: HTMLElement[]; idx: number }>();
   function registerRows(id: string, rows: HTMLElement[], idx: number): void {
     rowSets.set(id, { rows, idx: idx >= 0 ? idx : (rows.length ? 0 : -1) });
@@ -256,6 +321,18 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
       else if (stepId !== "save") { const ids = stepIds(); gotoStep(ids[ids.indexOf(stepId) + 1] ?? stepId); }
       else void doSave(false);
       e.preventDefault();
+    } else if (e.key === "Tab") {
+      // 步内 tab 切换（2026-12-20 口径）：Tab 循环当前步的 tab（权重角色 tab / 参数 /
+      // 保存 / 提供方外部段），Shift+Tab 反向；↑↓ 照旧是行光标，两套键各管各的。
+      // 没 tab 的步不 preventDefault：Tab 留给浏览器焦点导航。
+      const list = subTabLists.get(stepId);
+      if (list && list.length > 1) {
+        const i = list.findIndex((x) => x.id === subTabCurrent(stepId));
+        const next = list[(i + (e.shiftKey ? -1 : 1) + list.length) % list.length];
+        setSubTab(stepId, next.id);
+        draw();
+        e.preventDefault();
+      }
     } else if (e.key === "ArrowRight") {
       if (stepId !== "save") { const ids = stepIds(); gotoStep(ids[ids.indexOf(stepId) + 1] ?? stepId); }
       e.preventDefault();
@@ -308,10 +385,10 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     draw();
   }
 
-  function refreshFit(fam: string, quant = "", dit = ""): void {
+  function refreshFit(fam: string, quant = "", dit = "", lora = ""): void {
     fit = null;
     drawFitOnly();
-    void fetchFit(fam, quant, dit).then((v) => { fit = v; drawFitOnly(); });
+    void fetchFit(fam, quant, dit, lora).then((v) => { fit = v; drawFitOnly(); });
   }
   /** fit 徽标那一格单独重画（不整面重画：面板开着时重画会把输入焦点顶掉）。 */
   let fitSlot: HTMLElement | null = null;
@@ -320,11 +397,172 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     fitSlot.replaceChildren(fitBadge(fit));
   }
 
+  /* ---------- 提供方步（出片专属）：显式选家 + 外部两家的引擎设置与模型路径 ---------- */
+  /** 外部引擎选中没有（tela / comfyui）：选中时 neolab 专属的步（模型 / LoRA / 加速 / 高级）不摆。 */
+  function externalSelected(): boolean {
+    const p = chips?.model.provider() ?? "";
+    return kind === "video" && (p === "tela" || p === "comfyui");
+  }
+
+  /** 注册表探测懒读（探测有 HTTP 超时，不在别的步上白等）：读一回缓存住，失败说破不装绿。 */
+  function ensureProviders(): void {
+    if (providersState !== null || providersErr) return;
+    void engine.providers().then((res) => {
+      providersState = res.providers.map((p) => ({
+        id: p.id, available: p.available, mode: p.mode, proc: p.proc,
+      }));
+      if (stepId === "provider") draw();
+    }).catch((exc) => {
+      providersErr = errText(exc);
+      if (stepId === "provider") draw();
+    });
+  }
+  /** 设置现值懒读（提供方步的引擎设置表单与模型步的模型根格都要现值打底）。 */
+  function ensureSettings(): void {
+    if (settingsCur !== null || settingsErr) return;
+    void engine.settings().then((s) => {
+      settingsCur = s;
+      if (stepId === "provider" || stepId === "weights") draw();
+    }).catch((exc) => {
+      settingsErr = errText(exc);
+      if (stepId === "provider" || stepId === "weights") draw();
+    });
+  }
+
+  /** 模型根格（模型步最前，2026-12-20 用户口径：模型配置统一摆模型步、根是第一格）：根是唯一真源（R6）——
+   *  模型清单、模型路径、缺口判定都从它解析；新机器自动探测认不出就在这钉值。根错了下面
+   *  缺 / 需 / 判全错，先配根再挑件。改要重启才生效（RESTART_KEYS），注记说破不假装当场；
+   *  存后模型清单与 fit 徽标跟新根重解析。写侧显式拒（ROOT_KEYS：填了要真实存在）。
+   *  一行摆完（2026-12-20 用户口径：精简，一行足够）：R6 那段进 title，不占行。 */
+  function paintModelRootBox(built: GenParamChips): HTMLElement {
+    ensureSettings();
+    const box = el("div", {});
+    if (settingsErr) {
+      box.appendChild(el("div", { class: "ns-wizard-bad", text: `${t("设置读不到")}：${settingsErr}` }));
+      return box;
+    }
+    if (settingsCur === null) {
+      box.appendChild(el("div", { class: "ns-wizard-note", text: t("读取设置中…") }));
+      return box;
+    }
+    const input = textInput(String(settingsCur.model_root ?? ""));
+    input.classList.add("ns-guide-quiet");
+    const saveBtn = button(t("保存"), async () => {
+      const value = input.value.trim();
+      if (!value) { toast(t("模型根不能为空")); return; }
+      try {
+        await engine.saveSettings({ model_root: value });
+        toast(t("已保存 · 重启后生效（模型清单与模型路径按新根重解析）"));
+        // 模型清单与 fit 徽标跟新根重解析：清单重读、徽标重评
+        rowsErr = "";
+        rowsPromise = freshRows();
+        const quant = built.rows.quant.hidden ? "" : built.controls.quant.value;
+        const dit = built.model.dit().split(/[\\/]/).pop() ?? "";
+        refreshFit(built.family(), quant, dit, loraPathsOf(built));
+        draw();
+      } catch (exc) {
+        toast(errText(exc));
+      }
+    }, "primary");
+    box.appendChild(el("div", {
+      class: "ns-wizard-row",
+      attrs: { title: t("模型权重唯一真源（R6）：模型清单、模型路径、缺口判定都从它解析；新机器自动探测认不出就在这钉值。改要重启才生效。") },
+    }, [
+      el("span", { class: "ns-wizard-label", text: t("模型根") }),
+      input,
+      saveBtn,
+      el("span", { class: "ns-wizard-note", text: tf("当前来源：{0}", String(settingsCur.model_root_source ?? "-")) }),
+    ]));
+    return box;
+  }
+
+  /** 提供方步：三行显式选（永不自动路由）；选中外部家时摆引擎设置（共用件）与模型路径
+   *  （外部进程实际吃哪几枚件，host 同一判据解析）。neolab 不摆设置与外部路径 —— 它吃的是
+   *  后面几步钉的权重。 */
+  function paintProvider(sec: HTMLElement, built: GenParamChips): void {
+    ensureProviders();
+    ensureSettings();
+    sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("引擎提供方") })]));
+    sec.appendChild(el("div", {
+      class: "ns-wizard-note",
+      text: t("外部提供方目前只支持 MiniMax H3 家族（先定家族、再选提供方）；只作出片。显式选、永不自动路由：不可用的家生成时后端按显式失败码拒（不静默换家）。"),
+    }));
+    const cur = built.model.provider() || "neolab";
+    const kbRows: HTMLElement[] = [];
+    for (const opt of PROVIDER_CHOICES) {
+      const st = providersState?.find((p) => p.id === opt.value);
+      const on = cur === opt.value;
+      const rowEl = el("button", {
+        class: "ns-chip-list-row",
+        attrs: { type: "button", title: opt.title },
+      }, [
+        el("span", {
+          class: on ? "ns-chip-list-row-text ns-wizard-ok" : "ns-chip-list-row-text",
+          text: opt.label,
+        }),
+        el("span", {
+          class: on ? "ns-wizard-ok" : "ns-wizard-note",
+          // 只说可用 / 不可用，不摆 cli / serve 形态徽标（2026-12-20 用户口径：
+          // 摆 cli 看着像只能用 cli；两形态的口径在行 title 里说破）
+          text: providersErr ? t("探测失败")
+            : st === undefined ? t("探测中…")
+              : st.available ? t("可用")
+                // comfyui 连不上 = 未启动（只是没起，可主动起），不叫不可用
+                : st.proc && !st.proc.running ? t("未启动")
+                  : st.proc?.running ? t("启动中…")
+                    : t("不可用"),
+        }),
+      ]);
+      rowEl.addEventListener("click", () => {
+        if (built.model.provider() === opt.value) return;
+        built.model.setProvider(opt.value);
+        // 换家要重收步数（外部家收掉 neolab 专属步）与设置 / 路径段：整面重画
+        draw();
+      });
+      kbRows.push(rowEl);
+      sec.appendChild(rowEl);
+    }
+    registerRows("provider", kbRows, PROVIDER_CHOICES.findIndex((o) => o.value === cur));
+    if (cur === "neolab") {
+      // neolab 不摆引擎设置 / 模型路径（它吃的是后面几步钉的权重）：设置段整块不摆
+      return;
+    }
+
+    sec.appendChild(el("div", {
+      class: "ns-guide-detail",
+      text: t("外部作业只吃提示词 / 尺寸 / 时长 / 步数 / 种子：家族 / 权重 / LoRA / 加速不随外部作业发（生成页也显式拒加速 adapter）。"),
+    }));
+
+    // 引擎设置（设置页同一份共用件，按选中引擎拆格：只摆那家的格 + 那家的模型路径 + 保存 +
+    // 状态行；热生效，存完 provider 缝下一发就认）。模型路径并进设置里统一摆（2026-12-20
+    // 用户口径），不再单独一枚 tab
+    const settingsBox = el("div", {});
+    sec.appendChild(settingsBox);
+    if (settingsErr) {
+      settingsBox.appendChild(el("div", { class: "ns-wizard-bad", text: `${t("设置读不到")}：${settingsErr}` }));
+    } else if (settingsCur === null) {
+      settingsBox.appendChild(el("div", { class: "ns-wizard-note", text: t("读取设置中…") }));
+    } else {
+      // 表单壳建一回就用同一枚（settingsCur 只赋值一次）：重画不重建，填了一半的输入不丢；
+      // 换引擎重拆格（providerFormProvider 跟着换）
+      if (providerFormEl === null || providerFormSettings !== settingsCur
+        || providerFormProvider !== cur) {
+        providerFormEl = providerSettingsForm(
+          settingsCur, cur === "tela" || cur === "comfyui" ? cur : undefined,
+        ).el;
+        providerFormSettings = settingsCur;
+        providerFormProvider = cur;
+      }
+      settingsBox.appendChild(providerFormEl);
+    }
+  }
+
   /* ---------- 一步一个动作：家族表 / 权重表 / 缺口 / 尺寸 / 采样 / 验证 / 保存 ---------- */
   /** 家族步行上徽标的判（出厂档）：明细行跟它同源，省得行与明细打自己脸 */
   const rowFit = new Map<string, FitVerdict>();
   /** 家族步：候选表（家族 | 缺 | 需 | 判），点一行换家族；底部明细行说破选中那一家的口径。
-   *  顶部「现有预设」入口（STRATA 式 Start from a saved preset）：点一行载进流程跳验证步。 */
+   *  顶部「现有预设」入口（STRATA 式 Start from a saved preset）：点一行载进流程跳验证步。
+   *  模型根格不在这里（2026-12-20 用户口径：模型配置统一摆模型步，根摆最前）。 */
   function paintFamily(sec: HTMLElement, built: GenParamChips): void {
     clear(sec);
     sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("家族") })]));
@@ -436,20 +674,83 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     registerRows("family", kbRows, fams.indexOf(cur));
   }
 
-  /** 模型步：该家族本机候选逐行展开（角色 | 文件 | 体积 | 状态），点一行钉进角色格。 */
+  /** 参数步（2026-12-20 口径收敛：还是 tab 形式）：出片三 tab = 加速 / 采样（含高级）/
+   *  尺寸；出图两 tab = 采样（含高级）/ 尺寸。高级参数跟采样同块（灰组标题当子标签）；
+   *  外部家选中时加速 tab 与高级收掉（外部作业不吃这套）。 */
+  function paintParamsStep(sec: HTMLElement, built: GenParamChips): void {
+    const tabs: { id: string; label: string }[] = [];
+    if (kind === "video" && !externalSelected() && accelApplicable()) tabs.push({ id: "accel", label: t("加速方式") });
+    tabs.push({ id: "sampling", label: t("采样") });
+    tabs.push({ id: "size", label: t("尺寸") });
+    sec.appendChild(subTabBar("params", tabs));
+    const active = subTabActive("params", tabs);
+    if (active === "accel") {
+      paintAccel(sec, built);
+      return;
+    }
+    if (active === "size") {
+      paintSize(sec, built);
+      return;
+    }
+    // 采样 tab：采样行 + 高级参数同块（采样相关 / 出片专属 / 负向折叠当子标签）
+    paintSampling(sec, built);
+    if (!externalSelected()) paintAdvanced(sec, built);
+  }
+
+  /** 模型步（基座权重 + LoRA 角色 tab；步名用户口径 2026-12-20 叫模型，大家更熟悉）：
+   *  角色 tab 一面摆 —— 基座角色逐行挑钉、LoRA tab 多选；各自报自己的缺；
+   *  选中区统一摆基座当前钉 + 选中的 LoRA（切不切 tab 都看得见选了什么）。 */
+  /** 模型步（2026-12-20 用户口径：不管什么引擎，模型配置就这个界面）：根格最前 + 角色
+   *  逐行挑；neolab 的挑选写预设 seed，外部家同一界面写覆盖设置（tela_* / comfyui_*，
+   *  热生效）；LoRA 段外部家收掉（作业不吃 LoRA）。 */
   function paintWeights(sec: HTMLElement, built: GenParamChips): void {
-    clear(sec);
-    sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("模型（逐行挑）") })]));
-    sec.appendChild(el("div", { class: "ns-wizard-note", text: t("读取模型清单…") }));
+    // 模型根格摆最前（根错了下面缺 / 需 / 判全错，先配根再挑件）
+    sec.appendChild(paintModelRootBox(built));
+    // tela 的兼容边界说破（台架实测口径，Studio 没有逐件检测）：选了不认的件提交显式失败
+    if (built.model.provider() === "tela") {
+      sec.appendChild(el("div", {
+        class: "ns-wizard-note",
+        text: t("tela 兼容受台架实测规则约束：DiT 认 pruned int8 convrot（全件缺 fused qkv key 必炸）；quant 参数钉死 dit / text = int8（音频 VAE 缺省 fp32）；serve 首版只吃 t2va。选了不认的件或码制提交时显式失败，不静默换件。"),
+      }));
+    }
+    const ext = externalSelected();
+    // 这段自有壳：读取 placeholder 换掉时只清这壳 —— 合并步里清共享 sec 会把邻段擦掉
+    const wrap = el("div", {});
+    sec.appendChild(wrap);
+    wrap.appendChild(el("div", { class: "ns-wizard-note", text: t("读取模型清单…") }));
     const rowsP: Promise<ModelLibraryRow[]> = rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]);
     void rowsP.then((rows) => {
-      if (!sec.isConnected) return;
-      clear(sec);
+      if (!wrap.isConnected) return;
+      clear(wrap);
       const fam = built.family();
       const spec = manifest?.families[fam];
       const current = built.model.models();
-      // 这步摆的角色：LoRA 单独一步（多选 toggles），加速角色（adapter / vdn_stage /
-      // tae / upscaler）归加速步 —— 只摆基座权重
+      const providerOf = built.model.provider();
+      /** 当前选中：neolab 读面板（预设 seed）；外部读覆盖设置（同一界面、不同存储）。 */
+      const curOf = (role: string): string => {
+        if (!ext) return current[role] ?? "";
+        const m = PROVIDER_ROLE_SETTING[role];
+        return m ? String(settingsCur?.[providerOf === "tela" ? m.tela : m.comfyui] ?? "") : "";
+      };
+      /** 写选中：neolab 写面板；外部写覆盖设置（热生效；comfyui 剥首段目录给相对件名）。 */
+      const setCur = (role: string, name: string, rel: string): void => {
+        if (!ext) {
+          built.model.setRole(role, name);
+          touchedRow = { role, name };
+          draw();
+          return;
+        }
+        const m = PROVIDER_ROLE_SETTING[role];
+        const key = m ? (providerOf === "tela" ? m.tela : m.comfyui) : "";
+        if (!key) return;
+        const value = rel ? (providerOf === "comfyui" ? rel.replace(/^[^/\\]+[\\/]/, "") : rel) : "";
+        void engine.saveSettings({ [key]: value }).then((res) => {
+          settingsCur = res.settings;
+          draw();
+        }).catch((exc) => toast(errText(exc)));
+      };
+      // 基座角色：LoRA 是权重段里的一枚角色 tab（用户口径 2026-12-20：LoRA 也是「挑哪几枚件」，
+      // 挂在基座角色旁边当 tab）；加速角色（adapter / vdn_stage / tae / upscaler）归加速步
       const baseRoles = (spec?.roles ?? []).filter((r) => r.role !== "lora" && !isAccelRole(r.role));
       // tab 分组：两个解码器并成一枚「解码器」tab（各自一枚又多空一行），其余角色各一枚
       const groups: { id: string; label: string; members: string[] }[] = [];
@@ -463,16 +764,19 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
         }
         g.members.push(r.role);
       }
+      // LoRA tab 恒在尾上（仅 neolab：外部作业不吃 LoRA，tab 收掉）
+      if (!ext) groups.push({ id: "lora", label: t("LoRA"), members: ["lora"] });
+      // Tab 循环的账本：角色 tab 清单登记（画不画条都登记，单组时循环自然 no-op）
+      subTabLists.set("weights", groups.map((g) => ({ id: g.id, label: g.label })));
       // 默认主模型；这发家族没声明 dit 就退第一组
       const active = groups.find((g) => g.id === weightsRole)
         ?? groups.find((g) => g.id === "dit") ?? groups[0];
-      let any = false;
       const kbRows: HTMLElement[] = [];
       const onFlags: boolean[] = [];
       const filterEntries: { row: HTMLElement; box?: HTMLElement; text: string }[] = [];
       const filterEl = makeFilter(t("按名字过滤"), filterEntries);
       filterEl.classList.add("ns-guide-sec-filter");
-      sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [
+      wrap.appendChild(el("div", { class: "ns-guide-sec-title" }, [
         el("span", { text: t("模型（逐行挑）") }), filterEl,
       ]));
       // 角色小 tab：一次只摆一组的候选（全角色竖着叠一堵墙太高）
@@ -491,14 +795,84 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           });
           tabs.appendChild(tab);
         }
-        sec.appendChild(tabs);
+        wrap.appendChild(tabs);
       }
-      if (active) {
+      // LoRA tab：候选多选 toggles（新勾上的发默认强度 1），lora 的缺自报；
+      // 选中区是统一的（基座 + LoRA 一面摆，见下面 selBox）—— 切不切 tab 都看得见选了什么
+      if (active && active.id === "lora") {
+        const on = new Set(built.model.loras().map((l) => String(l.path ?? "")));
+        const list = loraCandidates(rows, fam);
+        if (!list.length) {
+          wrap.appendChild(el("div", { class: "ns-wizard-note", text: t("这一家在本机还没有 LoRA：到模型库补") }));
+        }
+        const vlist = el("div", { class: "ns-guide-vlist" });
+        for (const r of list.slice(0, 40)) {
+          const path = String(r.path ?? "");
+          const idx = kbRows.length;
+          const row = modelRow(
+            String(r.name ?? ""), path, on.has(path),
+            [quantOf(r), sizeText(r.size_gb)].filter(Boolean).join(" · "),
+            () => {
+              touchedLoraIdx = idx;
+              // applySeed 只加不删：取消 = 先算好剩下那几发，清行后钉回剩下（只取消点中的这行）
+              if (on.has(path)) {
+                const next = built.model.loras().filter((l) => String(l.path ?? "") !== path);
+                built.model.clearLoras();
+                built.model.applySeed({ models: built.model.models(), loras: next, platoKey: built.model.platoKey() });
+              } else {
+                built.model.applySeed({
+                  models: built.model.models(),
+                  loras: [{ path, strength: 1 }],
+                  platoKey: built.model.platoKey(),
+                });
+              }
+              draw();
+            },
+          );
+          kbRows.push(row);
+          onFlags.push(on.has(path));
+          filterEntries.push({ row, box: vlist, text: String(r.name ?? "") });
+          vlist.appendChild(row);
+        }
+        wrap.appendChild(vlist);
+        // 这一段自己报缺：LoRA 的缺项逐条列 + 一键补缺
+        const missBox = el("div", {});
+        wrap.appendChild(missBox);
+        paintMissingInto(missBox, (item) => item.role === "lora");
+        registerRows(stepId, kbRows, touchedLoraIdx >= 0 ? touchedLoraIdx : onFlags.indexOf(true));
+      } else if (active) {
+        // 角色组照 catalog 摆（2026-12-20 用户口径：引导在新机没模型时也要能用）——
+        // 不依赖实扫：catalog 每个角色一组、自动档（家族出厂件）恒在；扫描只是
+        // 「可钉候选」的增强层，扫不动 / 还没下载 = 候选空，组照摆，缺的由缺口段按 catalog 自报
+        if (rowsErr) {
+          const note = el("div", {
+            class: "ns-wizard-note",
+            text: t("模型清单没读到（新机或扫描不可用）：按 catalog 摆需求，缺什么看下方缺口段"),
+          });
+          note.setAttribute("title", rowsErr);
+          wrap.appendChild(note);
+        }
+        const catItems = gaps ? gapItemsOf(gaps, fam).filter((i) => !isAccelRole(i.role)) : [];
+        // tela 选中时候选按码制过滤（台架实测口径：DiT = pruned+int8，TE / 视频 VAE =
+        // int8，音频 VAE 不限）—— 摆着跑不了的 fp8 / int4 就是误导；neolab / comfyui 不收
+        const telaQuantOk = (role: string, name: string): boolean => {
+          if (!ext || providerOf !== "tela") return true;
+          const n = name.toLowerCase();
+          if (role === "dit") return n.includes("pruned") && n.includes("int8");
+          if (role === "te" || role === "text_encoder" || role === "video_vae" || role === "vae") {
+            return n.includes("int8");
+          }
+          return true;
+        };
         for (const role of active.members) {
           const list = rows.filter((r) => roleMatches(r.role ?? "", role, String(r.name ?? ""))
-            && familyMatch(r, fam));
-          if (!list.length) continue;
-          any = true;
+            && familyMatch(r, fam)
+            && telaQuantOk(role, String(r.name ?? "")));
+          // STRATA 式逐件明账（2026-12-20 用户口径）：catalog 每条摆「本机有 / 缺」，
+          // 缺的行给取件（选择后下载）—— 新机一发没下也看得到整份需求清单；
+          // 缺口清单读不到才回落实扫候选
+          const items = catItems.filter((i) => roleMatches(i.role ?? "", role, i.files[0] ?? "")
+            && telaQuantOk(role, (i.found?.name || i.files[0]) ?? ""));
           const box = el("div", { class: "ns-guide-modellist" });
           box.appendChild(el("div", { class: "ns-guide-modellist-role", text: plainRole(role) }));
           // 出厂档把家族声明的那一发文件名也摆出来（不用点开猜出厂是哪颗），体积照带
@@ -506,129 +880,132 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           const defHit = rows.find((r) => String(r.name ?? "") === defName);
           const autoRow = modelRow(
             `${t("自动")}${defName ? ` · ${defName}` : ""}${defHit ? ` · ${sizeText(defHit.size_gb)}` : ""}`,
-            "", (current[role] ?? "") === "", "", () => {
+            "", curOf(role) === "", "", () => {
               // 默认档取消不了：它已经是基态，再点不做事
-              if ((current[role] ?? "") === "") return;
-              built.model.setRole(role, "");
-              touchedRow = { role, name: "" };
-              draw();
+              if (curOf(role) === "") return;
+              setCur(role, "", "");
             }, { role, name: "" });
           kbRows.push(autoRow);
-          onFlags.push((current[role] ?? "") === "");
+          onFlags.push(curOf(role) === "");
           filterEntries.push({ row: autoRow, box, text: `${t("自动")}${defName}` });
           box.appendChild(autoRow);
-          for (const r of list.slice(0, 16)) {
+          // 候选 = catalog 命中 + 本机实扫（按件名去重，截 16）：盘上其他码制 / 变体都
+          // 能钉 —— 外部引擎同一界面写覆盖，不挑着给（2026-12-20 用户口径：不管什么
+          // 引擎，模型配置就这个界面）；catalog 缺的另摆行带取件（选择后下载）
+          const seen = new Set<string>();
+          const cands: { name: string; rel: string; meta: string }[] = [];
+          if (gaps) {
+            for (const item of items) {
+              if (!item.present) continue;
+              const name = item.found?.name || item.files[0];
+              if (seen.has(name)) continue;
+              seen.add(name);
+              cands.push({
+                name,
+                rel: item.found?.rel ?? "",
+                meta: [item.found?.quant_form ?? "", sizeText(item.found?.size_gb ?? item.size_gb), t("本机有")]
+                  .filter(Boolean).join(" · "),
+              });
+            }
+          }
+          for (const r of list) {
             const name = String(r.name ?? "");
-            const on = current[role] === name;
+            if (seen.has(name)) continue;
+            seen.add(name);
+            cands.push({
+              name,
+              rel: String(r.rel ?? ""),
+              meta: [quantOf(r), sizeText(r.size_gb)].filter(Boolean).join(" · "),
+            });
+          }
+          for (const c of cands.slice(0, 16)) {
+            const on = curOf(role) === c.rel;
             // 再点一次选中行 = 取消恢复默认（回自动档）；默认档取消不了（见上）
-            const fileRow = modelRow(name, name, on, [quantOf(r), sizeText(r.size_gb)].filter(Boolean).join(" · "), () => {
-              built.model.setRole(role, on ? "" : name);
-              touchedRow = { role, name: on ? "" : name };
-              draw();
-            }, { role, name });
+            const fileRow = modelRow(c.name, c.name, on, c.meta,
+              () => setCur(role, on ? "" : c.name, on ? "" : c.rel), { role, name: c.name });
             kbRows.push(fileRow);
             onFlags.push(on);
-            filterEntries.push({ row: fileRow, box, text: name });
+            filterEntries.push({ row: fileRow, box, text: c.name });
             box.appendChild(fileRow);
           }
-          sec.appendChild(box);
+          if (gaps) {
+            for (const item of items.slice(0, 16)) {
+              if (item.present) continue;
+              const dl = downloadOf(hubState, item.id);
+              const running = dl !== null && ["queued", "running", "verifying"].includes(dl.state);
+              const row = el("div", { class: "ns-chip-list-row" }, [
+                el("span", { class: "ns-chip-list-row-text", text: item.files[0] }),
+                el("span", { class: "ns-wizard-note", text: sizeText(item.size_gb) }),
+                el("span", { class: "ns-wizard-bad", text: item.required ? t("缺 · 必需") : t("缺") }),
+              ]);
+              if (running) {
+                row.appendChild(el("span", { class: "ns-wizard-note", text: t("取件中") }));
+              } else if (!item.local_only && item.sources.length) {
+                row.appendChild(button(t("取件"), () => {
+                  void engine.modelHubStart({ item_id: item.id })
+                    .then((st) => { hubState = st; draw(); })
+                    .catch((exc) => toast(errText(exc)));
+                }));
+              }
+              kbRows.push(row);
+              onFlags.push(false);
+              filterEntries.push({ row, box, text: item.files[0] });
+              box.appendChild(row);
+            }
+          }
+          wrap.appendChild(box);
         }
+        // 这一段自己报缺：只报基座角色的缺，且本机已有候选就不算缺
+        //（引擎缺口清单的在场判据跟本机候选判据不同源，以候选为准）
+        const missBox = el("div", {});
+        wrap.appendChild(missBox);
+        paintMissingInto(missBox, (item) => item.role !== "lora" && !isAccelRole(item.role)
+          && !rows.some((r) => roleMatches(r.role ?? "", item.role, String(r.name ?? ""))
+            && familyMatch(r, fam)));
+        // 光标跟到点过的那行；没点过跟到选中行（高亮 = 光标 = 选中位置）
+        const tr = touchedRow;
+        const ti = tr
+          ? kbRows.findIndex((r) => r.getAttribute("data-role") === tr.role
+            && r.getAttribute("data-name") === tr.name)
+          : onFlags.indexOf(true);
+        registerRows(stepId, kbRows, ti);
       }
-      if (!any) {
-        sec.appendChild(el("div", {
-          class: "ns-wizard-note",
-          text: t("这一家在本机还没有权重：去「缺口」补，或到模型库看全量"),
-        }));
-      }
-      // 这一步自己报缺：只报基座角色的缺，且本机已有候选就不算缺
-      //（引擎缺口清单的在场判据跟本机候选判据不同源，以候选为准）
-      const missBox = el("div", {});
-      sec.appendChild(missBox);
-      paintMissingInto(missBox, (item) => item.role !== "lora" && !isAccelRole(item.role)
-        && !rows.some((r) => roleMatches(r.role ?? "", item.role, String(r.name ?? ""))
-          && familyMatch(r, fam)));
-      // 结果区摆最下：各角色当前钉的那发（或自动）列出来，行尾 × 回自动；
+      // 统一选中区（用户口径 2026-12-20：选中要把 LoRA 加上）：基座角色当前钉的那发（或自动，
+      // 行尾 × 回自动）+ 选中的 LoRA（逐行强度格）一面摆 —— 切不切 tab 都看得见选了什么；
       // toggle 增减只往下撑，候选行不上下跳
       const selBox = el("div", { class: "ns-guide-selarea" });
       selBox.appendChild(el("div", { class: "ns-guide-selarea-title", text: t("选中") }));
       let selAny = false;
       for (const role of spec?.roles ?? []) {
         if (role.role === "lora" || isAccelRole(role.role)) continue;
-        const curName = current[role.role] ?? "";
-        // 结果区摆具体值：自动 = 家族声明的那发出厂文件（谁都知道「自动」指啥才怪）
+        const curVal = curOf(role.role);
+        // 结果区摆具体值：自动 = 家族声明的那发出厂文件（谁都知道「自动」指啥才怪）；
+        // 外部的覆盖存相对路径，显示取文件名
         const defName = String((spec?.roles ?? []).find((r) => r.role === role.role)?.default ?? "");
-        const shown = curName || defName || "";
+        const shown = curVal ? (curVal.split(/[\\/]/).pop() ?? curVal) : defName;
         const hitRow = rows.find((r) => String(r.name ?? "") === shown);
         selAny = true;
         const row = el("div", { class: "ns-chip-list-row" }, [
           el("span", { class: "ns-guide-modellist-role", text: plainRole(role.role) }),
           el("span", { class: "ns-chip-list-row-text", text: shown || t("未声明") }),
           el("span", { class: "ns-wizard-note", text: hitRow ? sizeText(hitRow.size_gb) : "" }),
-          curName
+          curVal
             ? el("button", {
               class: "ns-chip-list-del", attrs: { type: "button", title: t("回自动") }, text: "×",
             })
             : null,
         ]);
         const delBtn = row.lastElementChild as HTMLElement | null;
-        if (delBtn && curName) {
-          delBtn.addEventListener("click", () => {
-            touchedRow = { role: role.role, name: "" };
-            built.model.setRole(role.role, "");
-            draw();
-          });
+        if (delBtn && curVal) {
+          delBtn.addEventListener("click", () => setCur(role.role, "", ""));
         }
         selBox.appendChild(row);
       }
-      if (!selAny) selBox.appendChild(el("div", { class: "ns-wizard-note", text: t("没选权重") }));
-      sec.appendChild(selBox);
-      // 光标跟到点过的那行；没点过跟到选中行（高亮 = 光标 = 选中位置）
-      const tr = touchedRow;
-      const ti = tr
-        ? kbRows.findIndex((r) => r.getAttribute("data-role") === tr.role
-          && r.getAttribute("data-name") === tr.name)
-        : onFlags.indexOf(true);
-      registerRows("models", kbRows, ti);
-    });
-  }
-
-  /** LoRA 步：本机候选逐行 toggles（多选）；强度在结果区（选中行）逐行调 —— 默认 1，
-   *  引擎窗口 [-2, 2]（越界运行期 lora_strength_invalid 显式拒）。新勾上的发默认强度 1。 */
-  function paintLora(sec: HTMLElement, built: GenParamChips): void {
-    clear(sec);
-    sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("LoRA") })]));
-    sec.appendChild(el("div", { class: "ns-wizard-note", text: t("读取模型清单…") }));
-    const rowsP: Promise<ModelLibraryRow[]> = rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]);
-    void rowsP.then((rows) => {
-      if (!sec.isConnected) return;
-      clear(sec);
-      const filterEntries: { row: HTMLElement; box?: HTMLElement; text: string }[] = [];
-      const filterEl = makeFilter(t("按名字过滤"), filterEntries);
-      filterEl.classList.add("ns-guide-sec-filter");
-      sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [
-        el("span", { text: t("LoRA") }), filterEl,
-      ]));
-      const fam = built.family();
-      const on = new Set(built.model.loras().map((l) => String(l.path ?? "")));
-      const list = loraCandidates(rows, fam);
-      const kbRows: HTMLElement[] = [];
-      const onFlags: boolean[] = [];
-      if (!list.length) {
-        sec.appendChild(el("div", { class: "ns-wizard-note", text: t("这一家在本机还没有 LoRA：到模型库补") }));
-      }
-      // 结果区单独摆：选中的列在上面（不用在长候选里滚着找哪几发选着），行尾 × 取消；
-      // 带框带底跟候选列表区分开（一眼认出「这就是选中的」）
-      const selRows = built.model.loras();
-      const selBox = el("div", { class: "ns-guide-selarea" });
-      selBox.appendChild(el("div", { class: "ns-guide-selarea-title", text: tf("选中（{0}）", selRows.length) }));
-      if (!selRows.length) {
-        selBox.appendChild(el("div", { class: "ns-wizard-note", text: t("没选 LoRA") }));
-      }
-      for (const l of selRows) {
+      for (const l of built.model.loras()) {
         const path = String(l.path ?? "");
         const hitRow = rows.find((r) => String(r.path ?? "") === path);
-        // 强度格：引擎窗口 [-2, 2]、默认 1；change 时写回面板 LoRA 行（clear + applySeed，
-        // 与取消同一道），输入框自持值 —— 不 draw() 重画（免得丢焦点 / 候选列表跳位）。
+        // 强度格：change 时写回面板 LoRA 行（clear + applySeed，与取消同一道），
+        // 输入框自持值 —— 不 draw() 重画（免得丢焦点 / 候选列表跳位）
         const strengthInput = numberInput(Number(l.strength) || 1, { min: "-2", max: "2", step: "0.05" });
         strengthInput.className = "input ns-lora-strength";
         strengthInput.title = t("强度（-2 ~ 2，默认 1）");
@@ -642,6 +1019,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           built.model.applySeed({ models: built.model.models(), loras: next, platoKey: built.model.platoKey() });
         });
         const row = el("div", { class: "ns-chip-list-row" }, [
+          el("span", { class: "ns-guide-modellist-role", text: t("LoRA") }),
           el("span", { class: "ns-chip-list-row-text", text: path.replace(/^.*[\\/]/, "") }),
           hitRow ? el("span", { class: "ns-wizard-note", text: sizeText(hitRow.size_gb) }) : null,
           strengthInput,
@@ -656,46 +1034,11 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           built.model.applySeed({ models: built.model.models(), loras: next, platoKey: built.model.platoKey() });
           draw();
         });
+        selAny = true;
         selBox.appendChild(row);
       }
-      const vlist = el("div", { class: "ns-guide-vlist" });
-      for (const r of list.slice(0, 40)) {
-        const path = String(r.path ?? "");
-        const idx = kbRows.length;
-        const row = modelRow(
-          String(r.name ?? ""), path, on.has(path),
-          [quantOf(r), sizeText(r.size_gb)].filter(Boolean).join(" · "),
-          () => {
-            touchedLoraIdx = idx;
-            // applySeed 只加不删：取消 = 先算好剩下那几发，清行后钉回剩下（只取消点中的这行）
-            if (on.has(path)) {
-              const next = built.model.loras().filter((l) => String(l.path ?? "") !== path);
-              built.model.clearLoras();
-              built.model.applySeed({ models: built.model.models(), loras: next, platoKey: built.model.platoKey() });
-            } else {
-              built.model.applySeed({
-                models: built.model.models(),
-                loras: [{ path, strength: 1 }],
-                platoKey: built.model.platoKey(),
-              });
-            }
-            draw();
-          },
-        );
-        kbRows.push(row);
-        onFlags.push(on.has(path));
-        filterEntries.push({ row, box: vlist, text: String(r.name ?? "") });
-        vlist.appendChild(row);
-      }
-      sec.appendChild(vlist);
-      // 这一步自己报缺：LoRA 的缺项逐条列 + 一键补缺
-      const missBox = el("div", {});
-      sec.appendChild(missBox);
-      paintMissingInto(missBox, (item) => item.role === "lora");
-      // 结果区摆最下：toggle 增减它的高度不顶得候选行/缺口段上下跳
-      sec.appendChild(selBox);
-      // 光标跟到点过的那行；没点过跟到第一个选中行（不钉死第一行）
-      registerRows("lora", kbRows, touchedLoraIdx >= 0 ? touchedLoraIdx : onFlags.indexOf(true));
+      if (!selAny) selBox.appendChild(el("div", { class: "ns-wizard-note", text: t("没选权重或 LoRA") }));
+      wrap.appendChild(selBox);
     });
   }
 
@@ -718,7 +1061,12 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     clear(sec);
     sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("缺口") })]));
     if (gapsErr) {
-      sec.appendChild(el("div", { class: "ns-wizard-bad", text: `${t("缺口清单读不到")}：${gapsErr}` }));
+      const note = el("div", {
+        class: "ns-wizard-note",
+        text: t("缺口清单读不到：缺什么先按 catalog 说破，取件等清单恢复"),
+      });
+      note.setAttribute("title", gapsErr);
+      sec.appendChild(note);
       return;
     }
     if (!gaps) {
@@ -791,7 +1139,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   /* ---------- 第 2 步：参数（直接展开：与生成页同一词表的控件铺成面） ---------- */
   function ensureChips(): GenParamChips {
     if (chips) return chips;
-    if (!rowsPromise) rowsPromise = libraryRows(true).catch(() => [] as ModelLibraryRow[]);
+    if (!rowsPromise) rowsPromise = freshRows();
     // 起点 = 生成页交棒过来的当前值；换落点重建时没交棒了，落回选中那家
     const seedIn = takeGuideSeed() ?? (family ? { family } : undefined);
     chips = genParamChips({
@@ -800,15 +1148,22 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
       manifest: manifest as Manifest,
       modelRows: rowsPromise,
       seed: seedIn,
+      // 出片才有提供方档（外部引擎只作出片）：seed.provider 随这一档落（存预设 / 钉回都认它）；
+      // 出图不铺（模型面板那颗下拉引导页不摆，提供方步才是入口）。
+      provider: kind === "video" ? {
+        options: PROVIDER_CHOICES.map(({ value, label }) => ({ value, label })),
+        value: String(seedIn?.provider ?? "neolab"),
+        defaultValue: "neolab",
+      } : undefined,
       title: t("生成家族 + 各角色权重 + LoRA（这一发存进预设的就是你钉过的那几格）"),
       onChanged: () => {
         if (!chips) return;
         family = chips.family();
         const quant = chips.rows.quant.hidden ? "" : chips.controls.quant.value;
         const dit = chips.model.dit().split(/[\\/]/).pop() ?? "";
-        refreshFit(family, quant, dit);
-        // 家族换了：报缺的三步跟着重画
-        if (stepId === "models" || stepId === "lora" || stepId === "accel") draw();
+        refreshFit(family, quant, dit, loraPathsOf(chips));
+        // 家族换了：报缺的步跟着重画（权重 / 参数两步里都有报缺段）
+        if (stepId === "weights" || stepId === "params") draw();
       },
     });
     // seed 里的加速档建控件时不自动钉（applyStoredValues 才钉）：起手补一发。
@@ -864,35 +1219,83 @@ function plainRole(role: string): string {
     return hit ? (GEN_PRESETS.find((d) => d.defaultLora)?.id ?? "") : "";
   }
 
-  /** 尺寸步：列表直接展开铺在面上（不点开才见）：二十档行按钮 + 朝向记号，选中行变绿；
-   *  当前宽高不在档里时补一行「自定义」说破现状。 */
+  /** 常用档数（2026-12-20 口径：一下看到太多）：尺寸前 6 档、时长前 3 秒直接摆，
+   *  其余收进「更多」默认收起。 */
+  const COMMON_SIZE_COUNT = 6;
+  const COMMON_SECOND_COUNT = 3;
+
+  /** 「更多」折叠：默认收起；summary 带枚数，不点开也知道里面收着什么。 */
+  function moreFold(label: string, children: HTMLElement[]): HTMLElement {
+    return el("details", { class: "ns-guide-more" }, [
+      el("summary", { text: label }),
+      ...children,
+    ]);
+  }
+
+  /** 步内 tab 态（stepKey → 活跃 tab id）：同步内重画保住，内容没摆时落回头一枚。 */
+  const subTabState = new Map<string, string>();
+  /** 步内 tab 清单（stepKey → 当前摆出来的 tab）：画 tab 条时登记 —— Tab 键循环靠它，
+   *  权重步的角色 tab 在 .then 里画，也走这一本账。 */
+  const subTabLists = new Map<string, { id: string; label: string }[]>();
+  /** 当前活跃 tab id（Tab 循环的起点）：权重步跟 weightsRole（认不出落主模型 / 第一组，
+   *  跟画时同口径）；其余步跟 subTabState。 */
+  function subTabCurrent(stepKey: string): string {
+    const list = subTabLists.get(stepKey) ?? [];
+    if (!list.length) return "";
+    if (stepKey === "weights") {
+      return list.find((g) => g.id === weightsRole)?.id
+        ?? list.find((g) => g.id === "dit")?.id ?? list[0].id;
+    }
+    return subTabState.get(stepKey) ?? list[0].id;
+  }
+  function setSubTab(stepKey: string, id: string): void {
+    if (stepKey === "weights") weightsRole = id;
+    else subTabState.set(stepKey, id);
+  }
+  function subTabActive(stepKey: string, tabs: { id: string; label: string }[]): string {
+    const saved = subTabState.get(stepKey);
+    return tabs.find((x) => x.id === saved)?.id ?? tabs[0]?.id ?? "";
+  }
+  /** 步内 tab 条（2026-12-20 口径：步内多段不再竖着叠一长页，tab 切换、只摆活跃段；
+   *  跟权重步角色 tab 同一套口径（ns-guide-tabs））。Tab / Shift+Tab 循环（onKey），
+   *  ↑↓ 照旧是行光标 —— 两套键各管各的。 */
+  function subTabBar(stepKey: string, tabs: { id: string; label: string }[]): HTMLElement {
+    subTabLists.set(stepKey, tabs);
+    const active = subTabActive(stepKey, tabs);
+    const bar = el("div", { class: "ns-guide-tabs" });
+    for (const tab of tabs) {
+      const btn = el("button", {
+        class: tab.id === active ? "ns-guide-tab on" : "ns-guide-tab",
+        attrs: { type: "button" },
+        text: tab.label,
+      });
+      btn.addEventListener("click", () => {
+        if (subTabState.get(stepKey) === tab.id) return;
+        subTabState.set(stepKey, tab.id);
+        draw();
+      });
+      bar.appendChild(btn);
+    }
+    return bar;
+  }
+
+  /** 尺寸步：常用档直接展开铺在面上（行按钮 + 朝向记号，选中行变绿）；其余档收进
+   *  「更多尺寸」默认收起（2026-12-20 口径：一下看到太多）。当前宽高不在常用档里时
+   *  常用区补一行「自定义」说破现状 —— 选中的永远看得见，其余点开才见。 */
   function paintSize(sec: HTMLElement, built: GenParamChips): void {
     const choices = kind === "video" ? VIDEO_SIZE_CHOICES : IMAGE_SIZE_CHOICES;
     const cur = `${built.controls.width.value},${built.controls.height.value}`;
+    // 选中的档若落在「更多」里就提出来排常用区头一位（选中的永远看得见，不藏折叠里；
+    // 合法档不摆「自定义」行）；真不在档表里的才补「自定义」行说破现状
+    const curHit = choices.find(([w, h]) => `${w},${h}` === cur) ?? null;
+    const shown0 = choices.slice(0, COMMON_SIZE_COUNT);
+    const shown = curHit && !shown0.includes(curHit) ? [curHit, ...shown0] : shown0;
+    const rest = choices.filter(([w, h]) => !shown.some(([w2, h2]) => `${w2},${h2}` === `${w},${h}`));
     const grid = el("div", { class: "ns-guide-sizelist" });
-    for (const [w, h, label] of choices) {
-      const on = `${w},${h}` === cur;
-      const row = el("button", {
-        class: "ns-chip-list-row",
-        attrs: { type: "button", title: tf("{0} · 比例 {1}", `${w}×${h}`, label) },
-        on: {
-          click: () => {
-            built.controls.width.value = String(w);
-            built.controls.height.value = String(h);
-            draw();
-          },
-        },
-      }, [
-        el("span", {
-          class: on ? "ns-chip-list-row-text ns-wizard-ok" : "ns-chip-list-row-text",
-          text: `${w}×${h}`,
-        }),
-        // 朝向用图标记号（横 / 竖 / 方），比例字不进行 —— 进悬浮
-        icon(w > h ? "orient-land" : w < h ? "orient-port" : "orient-sq"),
-      ]);
-      grid.appendChild(row);
+    for (const [w, h, label] of shown) {
+      grid.appendChild(sizeRow(w, h, label, `${w},${h}` === cur, built));
     }
-    if (!choices.some(([w, h]) => `${w},${h}` === cur)) {
+    if (!curHit) {
       grid.appendChild(el("div", {
         class: "ns-chip-list-row",
         attrs: {},
@@ -901,7 +1304,15 @@ function plainRole(role: string): string {
         el("span", { class: "ns-wizard-note", text: cur.replace(",", "×") }),
       ]));
     }
-    // 时长单独一列摆右侧（跟尺寸列表分家），同样展开铺面不点开
+    const sizeCol = el("div", {}, [grid]);
+    if (rest.length) {
+      const restGrid = el("div", { class: "ns-guide-sizelist" });
+      for (const [w, h, label] of rest) {
+        restGrid.appendChild(sizeRow(w, h, label, `${w},${h}` === cur, built));
+      }
+      sizeCol.appendChild(moreFold(tf("更多尺寸（{0}）", rest.length), [restGrid]));
+    }
+    // 时长单独一列摆右侧（跟尺寸列表分家），同样常用档铺开 + 其余收起
     const side = kind === "video"
       ? el("div", { class: "ns-guide-size-side" }, [
         el("div", { class: "ns-param-group-title", text: t("时长") }),
@@ -909,21 +1320,50 @@ function plainRole(role: string): string {
       ])
       : null;
     sec.appendChild(side
-      ? el("div", { class: "ns-guide-sizewrap" }, [grid, side])
-      : grid);
+      ? el("div", { class: "ns-guide-sizewrap" }, [sizeCol, side])
+      : sizeCol);
   }
 
-  /** 时长档（出片）：秒数行直接展开（帧数按家族 frames_rule 网格取最近合法值），选中行变绿。 */
+  /** 尺寸档行按钮（常用区与「更多」区同一行，选中高亮跟当前值）。 */
+  function sizeRow(w: number, h: number, label: string, on: boolean, built: GenParamChips): HTMLElement {
+    return el("button", {
+      class: "ns-chip-list-row",
+      attrs: { type: "button", title: tf("{0} · 比例 {1}", `${w}×${h}`, label) },
+      on: {
+        click: () => {
+          built.controls.width.value = String(w);
+          built.controls.height.value = String(h);
+          draw();
+        },
+      },
+    }, [
+      el("span", {
+        class: on ? "ns-chip-list-row-text ns-wizard-ok" : "ns-chip-list-row-text",
+        text: `${w}×${h}`,
+      }),
+      // 朝向用图标记号（横 / 竖 / 方），比例字不进行 —— 进悬浮
+      icon(w > h ? "orient-land" : w < h ? "orient-port" : "orient-sq"),
+    ]);
+  }
+
+  /** 时长档（出片）：常用秒数直接展开（帧数按家族 frames_rule 网格取最近合法值），
+   *  选中行变绿；其余秒数收进「更多时长」默认收起；当前秒数不在常用档里时常用区
+   *  补一行「自定义」说破。 */
   function durationList(built: GenParamChips): HTMLElement {
     const spec = manifest?.families[built.family()];
     const grid = frameGridOf(spec?.video_sampling).values;
     const cur = built.controls.duration.value || "";
     const fps = Number(built.controls.fps.value);
-    const box = el("div", { class: "ns-guide-sizelist" });
-    for (const sec of SECOND_CHOICES) {
+    const shown0 = SECOND_CHOICES.slice(0, COMMON_SECOND_COUNT);
+    const rest0 = SECOND_CHOICES.slice(COMMON_SECOND_COUNT);
+    // 选中的秒数档若落在「更多」里就提出来排常用区头一位（跟尺寸同口径）
+    const curInRest = rest0.find((sec) => String(framesForSeconds(sec, fps, grid)) === cur) ?? null;
+    const shown = curInRest !== null ? [curInRest, ...shown0] : shown0;
+    const rest = curInRest !== null ? rest0.filter((sec) => sec !== curInRest) : rest0;
+    const row = (sec: number): HTMLElement => {
       const frames = framesForSeconds(sec, fps, grid);
       const on = String(frames) === cur;
-      box.appendChild(el("button", {
+      return el("button", {
         class: "ns-chip-list-row",
         attrs: {
           type: "button",
@@ -936,18 +1376,37 @@ function plainRole(role: string): string {
           text: tf("{0} 秒", sec),
         }),
         el("span", { class: "ns-wizard-note", text: tf("{0} 帧", frames) }),
+      ]);
+    };
+    const box = el("div", { class: "ns-guide-sizelist" });
+    for (const sec of shown) box.appendChild(row(sec));
+    if (!SECOND_CHOICES.some((sec) => String(framesForSeconds(sec, fps, grid)) === cur)) {
+      box.appendChild(el("div", { class: "ns-chip-list-row", attrs: {} }, [
+        el("span", { class: "ns-chip-list-row-text ns-wizard-ok", text: t("自定义") }),
+        el("span", { class: "ns-wizard-note", text: secondsOfFrames(Number(cur) || 0, fps) }),
       ]));
     }
-    return box;
+    const wrap = el("div", {}, [box]);
+    if (rest.length) {
+      const restGrid = el("div", { class: "ns-guide-sizelist" });
+      for (const sec of rest) restGrid.appendChild(row(sec));
+      wrap.appendChild(moreFold(tf("更多时长（{0}）", rest.length), [restGrid]));
+    }
+    return wrap;
   }
 
-  /** 采样步 / 进阶步：生成页参数面板那套行式（灰组标题 + 标签左 / 控件右），单列铺开不并排。 */
+  /** 采样段：生成页参数面板那套行式（灰组标题 + 标签左 / 控件右）；
+   *  常用行（步数 / 种子）两列格摆，次级旋钮（采样核 / 调度器）收进「更多参数」默认收起。 */
   function paintSampling(sec: HTMLElement, built: GenParamChips): void {
     const box = el("div", { class: "ns-param-group" });
-    box.appendChild(paramRow(t("步数"), built.controls.steps));
-    box.appendChild(paramRow(t("种子"), built.controls.seed));
-    box.appendChild(paramRow(t("采样核"), built.controls.sampler));
-    box.appendChild(paramRow(t("调度器"), built.controls.scheduler));
+    const grid = el("div", { class: "ns-guide-paramgrid" });
+    grid.appendChild(paramRow(t("步数"), built.controls.steps));
+    grid.appendChild(paramRow(t("种子"), built.controls.seed));
+    box.appendChild(grid);
+    const moreGrid = el("div", { class: "ns-guide-paramgrid" });
+    moreGrid.appendChild(paramRow(t("采样核"), built.controls.sampler));
+    moreGrid.appendChild(paramRow(t("调度器"), built.controls.scheduler));
+    box.appendChild(moreFold(t("更多参数"), [moreGrid]));
     sec.appendChild(box);
   }
 
@@ -956,26 +1415,41 @@ function plainRole(role: string): string {
     const c = built.controls;
     const sampBox = el("div", { class: "ns-param-group" });
     sampBox.appendChild(el("div", { class: "ns-param-group-title", text: t("采样相关") }));
-    sampBox.appendChild(paramRow("CFG", c.cfg));
-    sampBox.appendChild(paramRow("shift", c.shift));
-    if (!built.rows.attn.hidden) sampBox.appendChild(paramRow(t("注意力"), c.attn));
-    if (!built.rows.quant.hidden) sampBox.appendChild(paramRow(t("DiT 档"), c.quant));
+    const sampGrid = el("div", { class: "ns-guide-paramgrid" });
+    sampGrid.appendChild(paramRow("CFG", c.cfg));
+    sampGrid.appendChild(paramRow("shift", c.shift));
+    sampBox.appendChild(sampGrid);
+    // 注意力 / DiT 档是次级旋钮：收进「更多参数」默认收起（家族词表收掉的格不进折叠）
+    const sampMore = el("div", { class: "ns-guide-paramgrid" });
+    if (!built.rows.attn.hidden) sampMore.appendChild(paramRow(t("注意力"), c.attn));
+    if (!built.rows.quant.hidden) sampMore.appendChild(paramRow(t("DiT 档"), c.quant));
+    if (sampMore.childElementCount) sampBox.appendChild(moreFold(t("更多参数"), [sampMore]));
     sec.appendChild(sampBox);
     if (kind === "video") {
       /* 步间缓存归出片专属：只有 H3 声明 off/tea（出图家族保持 ("off",) 收掉） */
       const vidBox = el("div", { class: "ns-param-group" });
       vidBox.appendChild(el("div", { class: "ns-param-group-title", text: t("出片专属") }));
-      vidBox.appendChild(paramRow("fps", c.fps));
-      if (!built.rows.audio.hidden) vidBox.appendChild(paramRow(t("音轨"), c.audio));
-      if (!built.rows.keyframeNoise.hidden) vidBox.appendChild(paramRow(t("锚点噪声"), c.keyframeNoise));
-      if (!built.rows.twoPass.hidden) vidBox.appendChild(paramRow("Two Pass", c.twoPass));
-      if (!built.rows.stepCache.hidden) vidBox.appendChild(paramRow(t("步间缓存"), c.stepCache));
+      const vidGrid = el("div", { class: "ns-guide-paramgrid" });
+      vidGrid.appendChild(paramRow("fps", c.fps));
+      vidBox.appendChild(vidGrid);
+      const vidMore = el("div", { class: "ns-guide-paramgrid" });
+      if (!built.rows.audio.hidden) vidMore.appendChild(paramRow(t("音轨"), c.audio));
+      if (!built.rows.keyframeNoise.hidden) vidMore.appendChild(paramRow(t("锚点噪声"), c.keyframeNoise));
+      if (!built.rows.twoPass.hidden) vidMore.appendChild(paramRow("Two Pass", c.twoPass));
+      if (!built.rows.stepCache.hidden) vidMore.appendChild(paramRow(t("步间缓存"), c.stepCache));
+      if (vidMore.childElementCount) vidBox.appendChild(moreFold(t("更多参数"), [vidMore]));
       sec.appendChild(vidBox);
     }
-    if (!built.rows.negative.hidden) sec.appendChild(paramRow(t("负向提示"), c.negative));
+    // 负向提示是长 textarea：收进折叠默认收起，summary 就是它的名
+    if (!built.rows.negative.hidden) {
+      sec.appendChild(el("details", { class: "ns-guide-more" }, [
+        el("summary", { text: t("负向提示") }),
+        paramRow(t("负向提示"), c.negative),
+      ]));
+    }
     const quant = built.rows.quant.hidden ? "" : built.controls.quant.value;
     const dit = built.model.dit().split(/[\\/]/).pop() ?? "";
-    refreshFit(built.family(), quant, dit);
+    refreshFit(built.family(), quant, dit, loraPathsOf(built));
   }
 
   /* ---------- 第 3 步：保存（名字 / 提示词 / 试装载 / 试跑 / 存） ---------- */
@@ -992,6 +1466,9 @@ function plainRole(role: string): string {
     const fam = familyShortName(manifest?.families[String(s.family ?? "")]?.display) || String(s.family ?? "");
     // 关键信息按重要性逐段加，加不下整段就不加（不在词中间砍：「1 颗 L」这种残句不要）
     const bits: string[] = [];
+    // 外部引擎进名字（名字是用户记忆里那一格：看见 tela / ComfyUI 就知道这一发是外部家）
+    const prov = String(s.provider ?? "");
+    if (prov && prov !== "neolab") bits.push(prov);
     if (s.quant) bits.push(String(s.quant));
     if (s.width && s.height) bits.push(`${s.width}×${s.height}`);
     if (s.frames && s.fps) bits.push(`${secondsOfFrames(Number(s.frames), Number(s.fps))}s`);
@@ -1184,17 +1661,16 @@ function plainRole(role: string): string {
 
   /** 加速方式步：出厂加速预设逐行（可用性 presetOptionOf 判：没声明 / 没候选不装绿），点一行钉整套。 */
   function paintAccel(sec: HTMLElement, built: GenParamChips): void {
-    const title = () => el("div", { class: "ns-guide-sec-title" }, [el("span", { text: t("加速方式") })]);
-    clear(sec);
-    sec.appendChild(title());
-    sec.appendChild(el("div", { class: "ns-wizard-note", text: t("读取模型清单…") }));
+    // 这段自有壳：读取 placeholder 换掉时只清这壳 —— 合并步里清共享 sec 会把前一段擦掉
+    const wrap = el("div", {});
+    sec.appendChild(wrap);
+    wrap.appendChild(el("div", { class: "ns-wizard-note", text: t("读取模型清单…") }));
     const famId = built.family();
     const fam = manifest?.families[famId] as PresetFamilyInfo | undefined;
     const rowsP: Promise<ModelLibraryRow[]> = rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]);
     void rowsP.then((rows) => {
-      if (!sec.isConnected) return;
-      clear(sec);
-      sec.appendChild(title());
+      if (!wrap.isConnected) return;
+      clear(wrap);
       const cur = built.preset();
       const kbRows: HTMLElement[] = [];
       const vlist = el("div", { class: "ns-guide-vlist" });
@@ -1223,7 +1699,7 @@ function plainRole(role: string): string {
         }
         vlist.appendChild(row);
       }
-      sec.appendChild(vlist);
+      wrap.appendChild(vlist);
       // 选中之后的明账：这套加速动了哪几格（角色 / 采样核 / 调度器 / 步数 / 步间缓存），
       // 以及受影响的是哪几步 —— 不用翻步猜「我刚钉了什么」
       const curDef = GEN_PRESETS.find((d) => d.id === cur);
@@ -1238,15 +1714,19 @@ function plainRole(role: string): string {
         if (curDef.scheduler) bits.push(`scheduler=${curDef.scheduler}`);
         bits.push(`${t("步数")}=${built.controls.steps.value}`);
         if (curDef.stepCache) bits.push(`${t("步间缓存")}=${curDef.stepCache}`);
-        sec.appendChild(el("div", {
+        wrap.appendChild(el("div", {
           class: "ns-guide-detail",
           text: `${t("受影响参数")}：${bits.join(" · ")} · ${t("受影响步：模型 / 采样 / 高级")}`,
         }));
         // 选中之后还能换：这套要的角色（adapter / vdn_stage 等）本机有几发候选就摆几行，
-        // 点一行换钉（预设只保证「有得钉」，钉哪发由用户定）
+        // 点一行换钉（预设只保证「有得钉」，钉哪发由用户定）。默认收起：换钉格是次级修正
+        // （主选择在上面那行明账里），展开摆参数页太长（2026-12-20 口径）
+        const swapBox = el("div", {});
+        let swapAny = false;
         for (const role of curDef.roles) {
           const list = rows.filter((r) => (r.role ?? "") === role && familyMatch(r, famId));
           if (!list.length) continue;
+          swapAny = true;
           const box = el("div", { class: "ns-guide-modellist" });
           box.appendChild(el("div", { class: "ns-guide-modellist-role", text: `${ROLE_LABEL[role] ?? role}（${t("可换")}）` }));
           for (const r of list.slice(0, 12)) {
@@ -1257,18 +1737,24 @@ function plainRole(role: string): string {
               draw();
             }));
           }
-          sec.appendChild(box);
+          swapBox.appendChild(box);
+        }
+        if (swapAny) {
+          wrap.appendChild(el("details", {}, [
+            el("summary", { text: t("换模型件") }),
+            swapBox,
+          ]));
         }
       }
       // 加速缺口自报：只报选中那套加速预设要的角色（adapter / vdn_stage 等）——没选就不报；
       // 本机已有候选（resolveRoleModel 钉得到）就不算缺（引擎缺口清单的在场判据跟候选判据不同源）
       if (curDef) {
         const missBox = el("div", {});
-        sec.appendChild(missBox);
+        wrap.appendChild(missBox);
         paintMissingInto(missBox, (item) => curDef.roles.includes(item.role)
           && !resolveRoleModel(item.role, famId, rows));
       }
-      registerRows("accel", kbRows, -1);
+      registerRows(stepId, kbRows, -1);
     });
   }
 
@@ -1287,16 +1773,24 @@ function plainRole(role: string): string {
       ]));
     };
     line(t("家族"), familyShortName(spec?.display) || built.family());
-    line(t("模型"), built.model.dit() || t("自动"));
-    const others = Object.entries(built.model.models()).filter(([, v]) => v);
-    if (others.length) line(t("权重"), others.map(([k, v]) => `${ROLE_LABEL[k] ?? k} ${v}`).join(" · "));
-    const loras = built.model.loras();
-    if (loras.length) {
-      line(t("LoRA"), loras.map((l) => `${l.path.split(/[\\/]/).pop() ?? l.path} ${l.strength}`).join(" · "));
+    // 提供方档：neolab 缺省不占行；外部家选中时这是总结里最关键的一格 ——
+    // 外部作业不吃权重 / LoRA / 加速那套，摆它们就是谎报这一发真会发什么
+    const prov = String(s.provider ?? "");
+    const external = kind === "video" && (prov === "tela" || prov === "comfyui");
+    if (external) {
+      line(t("引擎"), prov);
+    } else {
+      line(t("模型"), built.model.dit() || t("自动"));
+      const others = Object.entries(built.model.models()).filter(([, v]) => v);
+      if (others.length) line(t("权重"), others.map(([k, v]) => `${ROLE_LABEL[k] ?? k} ${v}`).join(" · "));
+      const loras = built.model.loras();
+      if (loras.length) {
+        line(t("LoRA"), loras.map((l) => `${l.path.split(/[\\/]/).pop() ?? l.path} ${l.strength}`).join(" · "));
+      }
+      // 没有加速方式就不摆这行（出图没可用预设时「无」只是噪声）
+      const acc = GEN_PRESETS.find((d) => d.id === (String(s.preset ?? "") || built.preset()))?.label;
+      if (acc) line(t("加速方式"), acc);
     }
-    // 没有加速方式就不摆这行（出图没可用预设时「无」只是噪声）
-    const acc = GEN_PRESETS.find((d) => d.id === (String(s.preset ?? "") || built.preset()))?.label;
-    if (acc) line(t("加速方式"), acc);
     line(t("尺寸"), s.width && s.height ? `${s.width}×${s.height}` : "—");
     if (kind === "video" && s.frames && s.fps) line(t("时长"), `${secondsOfFrames(Number(s.frames), Number(s.fps))}s`);
     line(t("采样"), [
@@ -1304,17 +1798,30 @@ function plainRole(role: string): string {
       `${t("种子")} ${c.seed.value}`,
       `${c.sampler.value} / ${c.scheduler.value}`,
     ].join(" · "));
-    if (!built.rows.quant.hidden) line(t("量化"), c.quant.value);
-    if (!built.rows.attn.hidden) line(t("注意力"), c.attn.value);
-    if (!built.rows.stepCache.hidden) line(t("步间缓存"), c.stepCache.value);
+    if (!external) {
+      if (!built.rows.quant.hidden) line(t("量化"), c.quant.value);
+      if (!built.rows.attn.hidden) line(t("注意力"), c.attn.value);
+      if (!built.rows.stepCache.hidden) line(t("步间缓存"), c.stepCache.value);
+    }
     return box;
   }
 
-  /** 验证块（并进保存步，跟总结分家）：试装载 / 试跑两个可选开关，明账上屏。 */
+  /** 验证块（并进保存步，跟总结分家）：试装载 / 试跑两个可选开关，明账上屏。
+   *  外部引擎不摆验证：试装载 / 试跑都走 neolab 引擎轨，拿它验外部家就是验错了对象 ——
+   *  外部作业在外部进程的轮询轨上（没有 SSE），存好后用、到出片页真发一发。 */
   function verifyBlock(): HTMLElement {
     const box = el("div", { class: "ns-guide-verify" }, [
       el("div", { class: "ns-param-group-title", text: t("验证（可选）") }),
     ]);
+    const external = externalSelected();
+    if (external) {
+      box.appendChild(el("div", {
+        class: "ns-wizard-note",
+        text: t("外部提供方的验证不在引导页里（作业走外部进程的轮询轨）：存好后用，到出片页真发一发。"),
+      }));
+    }
+    loadToggle.disabled = external;
+    runToggle.disabled = external;
     const loadLine = el("div", { class: "ns-wizard-row" }, [
       loadToggle,
       el("span", { text: t("试装载（把家族权重装进常驻会话验一发；向导同款口径）") }),
@@ -1396,10 +1903,35 @@ function plainRole(role: string): string {
     return box;
   }
 
-  /** 保存步（验证并入）：总结 + 可选试装载 / 试跑 + 名字 / 预填提示词 / 保存 + 存好并用。 */
+  /** LLM 步（可选档，2026-12-20 口径）：不配不影响出图出片；Agent 与提示词增强 / 反推
+   *  这些功能才必须配这条链。生成页的增强 / 反推吃这条链，本机 LLM 与生成同卡时显存窗口
+   *  在生成前自动腾让、终态后自动恢复 —— 装机 / 换机时常要补，摆在保存步前头一次配齐。表单是设置页同一份
+   *  共用件（lib/llm-settings.ts），壳建一回就用同一枚（重画不重建，填了一半的输入不丢）。
+   *  步名就叫 LLM（2026-12-20 口径：这里都是设置，加「设置」二字多余）。 */
+  function paintLlm(sec: HTMLElement): void {
+    sec.appendChild(el("div", { class: "ns-guide-sec-title" }, [el("span", { text: "LLM" })]));
+    sec.appendChild(el("div", {
+      class: "ns-wizard-note",
+      text: t("LLM 可选：不配不影响出图出片；但 Agent 与提示词增强 / 反推这些功能必须配这条链。配置与设置页「模型（LLM）」是同一份；本机 LLM 与生成同卡时，显存窗口在生成前自动腾让、终态后自动恢复。"),
+    }));
+    if (llmFormEl === null) llmFormEl = llmSettingsForm();
+    sec.appendChild(llmFormEl);
+  }
+
+  /** 保存步（验证并入）：步内 tab（总结 / 验证 / 管理）+ 名字 / 预填提示词 / 保存行恒摆。
+   *  步内 tab 口径（2026-12-20）：总结 / 验证 / 管理不再竖着叠；保存动作不藏 tab 后 ——
+   *  名字 / 提示词 / 保存行恒摆，切 tab 看段。 */
   function paintSave(sec: HTMLElement, built: GenParamChips): void {
-    sec.appendChild(summaryRow(built));
-    sec.appendChild(verifyBlock());
+    const tabs = [
+      { id: "summary", label: t("总结") },
+      { id: "verify", label: t("验证") },
+      { id: "manage", label: t("管理") },
+    ];
+    sec.appendChild(subTabBar("save", tabs));
+    const active = subTabActive("save", tabs);
+    if (active === "summary") sec.appendChild(summaryRow(built));
+    else if (active === "verify") sec.appendChild(verifyBlock());
+    else paintManage(sec);
     nameBox = textInput(nameTouched ? nameBox?.value ?? "" : defaultName(), { maxlength: "40" });
     nameBox.classList.add("ns-guide-quiet");
     nameBox.addEventListener("input", () => { nameTouched = true; });
@@ -1429,7 +1961,10 @@ function plainRole(role: string): string {
     applyBtn.disabled = busy;
     saveRow.appendChild(applyBtn);
     sec.appendChild(saveRow);
-    // 预设管理在这一页：本落点已存的列出来（删除 / 改名都在这，别处只管用）
+  }
+
+  /** 管理段（保存步的步内 tab）：本落点已存的列出来（删除 / 改名都在这，别处只管用）。 */
+  function paintManage(sec: HTMLElement): void {
     const manageSec = el("div", {});
     sec.appendChild(manageSec);
     void readGenPresets(studio).then((rows) => {
@@ -1468,16 +2003,23 @@ function plainRole(role: string): string {
     });
   }
 
+  /** 步数按内容定（2026-12-20 二次口径整合；模型配置统一摆模型步、不拆步）：
+   *  家族 → 引擎（出片才有）→ 模型（根格 + 两家解析路径 + 权重 / LoRA；外部家收掉权重段）
+   *  → 参数 → LLM → 保存。参数步里加速 / 进阶外部家也收掉（不吃这套）。 */
   function stepIds(): string[] {
-    const ids = ["family", "models", "lora"];
-    if (accelApplicable()) ids.push("accel");
-    ids.push("size", "sampling", "advanced", "save");
+    const ids: string[] = [];
+    ids.push("family");
+    if (kind === "video") ids.push("provider");
+    ids.push("weights");
+    ids.push("params");
+    // LLM 步排在保存步前：装机 / 换机时常要补的一格，配完就存
+    ids.push("llm", "save");
     return ids;
   }
 
   const STEP_LABEL_BY_ID: Record<string, string> = {
-    family: t("家族"), models: t("模型"), lora: t("LoRA"), accel: t("加速方式"),
-    size: t("尺寸"), sampling: t("采样"), advanced: t("高级"), save: t("保存"),
+    provider: t("引擎"), family: t("家族"), weights: t("模型"), params: t("参数"),
+    llm: "LLM", save: t("保存"),
   };
 
   function draw(): void {
@@ -1492,6 +2034,9 @@ function plainRole(role: string): string {
       }));
       return;
     }
+    const built = ensureChips();
+    family = built.family();
+    // 步数先收（提供方步要看 chips 里的 provider 档）：chips 没建就谈不了外部家选没选
     const ids = stepIds();
     if (!ids.includes(stepId)) stepId = ids[0];
     const curIdx = ids.indexOf(stepId);
@@ -1513,8 +2058,6 @@ function plainRole(role: string): string {
     });
     clear(body);
     rowSets.clear();
-    const built = ensureChips();
-    family = built.family();
     const quant = built.rows.quant.hidden ? "" : built.controls.quant.value;
     const dit = built.model.dit().split(/[\\/]/).pop() ?? "";
     fitSlot = el("div", { class: "ns-wizard-row" });
@@ -1522,13 +2065,11 @@ function plainRole(role: string): string {
     drawFitOnly();
     // 一步一屏；步骤条随便跳（点击不受「已走过」限制），步内直接展开
     const sec = el("section", { class: "ns-guide-sec" });
-    if (stepId === "family") paintFamily(sec, built);
-    else if (stepId === "models") paintWeights(sec, built);
-    else if (stepId === "lora") paintLora(sec, built);
-    else if (stepId === "accel") paintAccel(sec, built);
-    else if (stepId === "size") paintSize(sec, built);
-    else if (stepId === "sampling") paintSampling(sec, built);
-    else if (stepId === "advanced") paintAdvanced(sec, built);
+    if (stepId === "provider") paintProvider(sec, built);
+    else if (stepId === "family") paintFamily(sec, built);
+    else if (stepId === "weights") paintWeights(sec, built);
+    else if (stepId === "params") paintParamsStep(sec, built);
+    else if (stepId === "llm") paintLlm(sec);
     else paintSave(sec, built);
     body.appendChild(sec);
     // 每步右下角摆上一步 / 下一步（ghost 档，不强化）：鼠标流不用回顶部步骤条
@@ -1543,7 +2084,12 @@ function plainRole(role: string): string {
         if (i < ids.length - 1) { stepId = ids[i + 1]; draw(); }
       }),
     ]));
-    refreshFit(family, quant, dit);
+    // 最下面键盘操作提示（2026-12-20 口径）：滚到底顶栏提示看不见，页底补同一句
+    body.appendChild(el("div", {
+      class: "ns-wizard-note ns-guide-kbd-hint ns-guide-kbd-bottom",
+      text: KBD_HINT,
+    }));
+    refreshFit(family, quant, dit, loraPathsOf(built));
     applyCursor();
     // 取件在跑 / 在队：轮询重画当前步（名字/提示词值走变量保住，不丢输入）
     if (hubTimer !== null) { clearInterval(hubTimer); hubTimer = null; }
@@ -1656,9 +2202,10 @@ export function myPresetsChip(o: {
       toast(tf("已应用预设「{0}」", row.name));
       chip.close();
     });
-    // fit 徽标按家族去重异步补（缓存命中就不多打请求）
+    // fit 徽标按家族去重异步补（缓存命中就不多打请求）；seed 钉了 LoRA 就按钉的算
     if (row.seed.family) {
-      void fetchFit(String(row.seed.family), String(row.seed.quant ?? ""), "").then((v) => {
+      const seedLora = (row.seed.loras ?? []).map((l) => String(l.path ?? "")).filter(Boolean).join(",");
+      void fetchFit(String(row.seed.family), String(row.seed.quant ?? ""), "", seedLora).then((v) => {
         if (!v || !fitSlot.isConnected) return;
         fitSlot.textContent = v.verdict === "fits" ? t("跑得动")
           : v.verdict === "may_run_slower" ? t("可能慢")

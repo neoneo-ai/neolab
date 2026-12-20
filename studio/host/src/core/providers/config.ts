@@ -20,6 +20,11 @@ export interface ProviderConfig {
   telaExe: string
   /** tela serve 监听端口段基准（缺省 18890，宿主端口段顺延；避开 8765/18866+）。 */
   telaServePort: number
+  /** tela 逐角色模型件覆盖（模型根下相对路径）：空 = 台架目录 needle 解析（telaRolePaths）。 */
+  telaDit: string
+  telaTextEncoder: string
+  telaVideoVae: string
+  telaAudioVae: string
 }
 
 export function providerConfig(cfg: Record<string, unknown> = {}): ProviderConfig {
@@ -40,6 +45,10 @@ export function providerConfig(cfg: Record<string, unknown> = {}): ProviderConfi
     telaMode: String(cfg.tela_mode ?? '').trim() === 'serve' ? 'serve' : 'cli',
     telaExe: String(cfg.tela_exe ?? '').trim() || defaultExe,
     telaServePort: port > 0 ? port : 18890,
+    telaDit: String(cfg.tela_dit ?? '').trim(),
+    telaTextEncoder: String(cfg.tela_text_encoder ?? '').trim(),
+    telaVideoVae: String(cfg.tela_video_vae ?? '').trim(),
+    telaAudioVae: String(cfg.tela_audio_vae ?? '').trim(),
   }
 }
 

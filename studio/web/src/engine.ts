@@ -385,8 +385,27 @@ export const engine = {
   sessionLoad: (payload: { family: string; models: Record<string, unknown>; quant?: string }) =>
     call<JobSnapshot>("/engine/session/load", { method: "POST", body: JSON.stringify(payload) }),
   settings: () => call<Record<string, unknown>>("/studio/settings"),
-  /** 外部 provider 注册表状态面（可用性 + 降级明账）；探测失败不炸这一发。 */
-  providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string }>; external_in_flight: boolean }>("/studio/providers"),
+  /** 外部 provider 注册表状态面（可用性 + 降级明账）；探测失败不炸这一发。
+   *  comfyui 行带 proc（常驻管理腿态）：界面把「未启动」与「不可用」分开说。 */
+  providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string; proc?: { running: boolean; ready: boolean | null; port: number; started_at: number; exe_set: boolean } }>; external_in_flight: boolean }>("/studio/providers"),
+  /** ComfyUI 常驻管理腿：起（就绪等待有界，没就绪回 ready=false，界面轮询注册表看进程态）/ 停（杀我们拉起的进程树）。 */
+  comfyuiStart: (readyTimeoutMs?: number) =>
+    call<{ port: number; ready: boolean; started_at: number }>("/studio/providers/comfyui/start", { method: "POST", body: JSON.stringify(readyTimeoutMs ? { ready_timeout_ms: readyTimeoutMs } : {}) }),
+  comfyuiStop: () =>
+    call<{ ok: true; was_running: boolean }>("/studio/providers/comfyui/stop", { method: "POST" }),
+  /** tela serve 常驻管理腿（serve 形态才有常驻；cli 一发一个进程不占这格）：口径与 comfyui 同款。 */
+  telaStart: (readyTimeoutMs?: number) =>
+    call<{ port: number; ready: boolean; started_at: number }>("/studio/providers/tela/start", { method: "POST", body: JSON.stringify(readyTimeoutMs ? { ready_timeout_ms: readyTimeoutMs } : {}) }),
+  telaStop: () =>
+    call<{ ok: true; was_running: boolean }>("/studio/providers/tela/stop", { method: "POST" }),
+  /** 外部 provider 模型路径解析面（预设引导的提供方步）：模型根 + 两家实际吃的模型件；
+   *  tela 解析成绝对路径（缺的显式列），comfyui 给件名（实例 extra_model_paths 平面下的相对名）。 */
+  providerModels: () =>
+    call<{
+      model_root: string;
+      tela: { roles: Record<string, string>; missing: string[] };
+      comfyui: { names: Record<string, string>; missing: string[] };
+    }>("/studio/providers/models"),
   /** 显式选家的视频生成（neolab 缺省）；外部家在途时第二家 409 provider_busy。 */
   submitProviderVideo: (payload: Record<string, unknown>) =>
     call<{ id: string; provider: string; status: string; degraded: string[] }>("/studio/providers/video/generate", { method: "POST", body: JSON.stringify(payload) }),
@@ -680,9 +699,9 @@ export const studio = {
     studioPost<{ success: boolean; preset: GenPresetRow }>("/studio/gen/presets", payload as Record<string, unknown>),
   genPresetDelete: (id: string) =>
     call<{ success: boolean; ok: boolean }>(`/studio/gen/presets/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /** 本机跑得动吗（引导里的 fit 徽标）：quant / dit 给了就按它精算 */
-  modelsFit: (opts: { family: string; quant?: string; dit?: string }) =>
-    call<FitVerdict>(`/studio/models/fit${q({ family: opts.family, quant: opts.quant, dit: opts.dit })}`),
+  /** 本机跑得动吗（引导里的 fit 徽标）：quant / dit / lora（逗号分隔路径）给了就按它精算 */
+  modelsFit: (opts: { family: string; quant?: string; dit?: string; lora?: string }) =>
+    call<FitVerdict>(`/studio/models/fit${q({ family: opts.family, quant: opts.quant, dit: opts.dit, lora: opts.lora })}`),
 
   /* ---- 画布 ---- */
   canvasList: () => call<{ projects: CanvasSummary[] }>("/studio/canvas/list"),

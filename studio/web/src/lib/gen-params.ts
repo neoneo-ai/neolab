@@ -90,12 +90,12 @@ export const CANVAS_SIZE_CHOICES: [number, number, string][] = [
 export const GEN_PARAM_DEFAULTS = { width: 1024, height: 1024, steps: 25, cfg: 4, fps: 24, duration: 5 };
 
 /* 共用参数胶囊的出厂档（出图 / 出片各一份）：家族声明没覆盖到的格才落这一位。
-   出片短边 768 是引擎 canvas 规则；步数 20 是部署口径（8 步只对 turbo 权重或加 LoRA 成立，
-   turbo 家族如 krea2 用自己的声明档 8）。
+   出片缺省档 480×832 低显竖（用户口径 2026-12-20，原 768×768 方档）；步数 20 是部署口径
+   （8 步只对 turbo 权重或加 LoRA 成立，turbo 家族如 krea2 用自己的声明档 8）。
    画布卡面摘要与胶囊共用同一份 —— 两处各写一份，卡面就会与胶囊显两个数。 */
 export const GEN_KIND_DEFAULTS = {
   image: { width: 1024, height: 1024, steps: 25 },
-  video: { width: 768, height: 768, steps: 20 },
+  video: { width: 480, height: 832, steps: 20 },
 } as const;
 
 /** DiT 档的观感名：值就是引擎契约里的 quant 字面量，标签只说这一档换来什么 */

@@ -306,7 +306,9 @@ ok("设置页页签 + 深链落点：档表是唯一来源，写链接不自循�
   assert.ok(!/getElementById\("settings-/.test(settingsSrc), "面板 id 走档表，不在页里散着写字符串");
   assert.ok(!settingsSrc.includes('t("POST /studio/settings'), "接口串不当界面文案（注释里留档不算）");
   assert.ok(!settingsSrc.includes('t("GET/POST /studio/llm'), "接口串不当界面文案（注释里留档不算）");
-  assert.ok(settingsSrc.includes("type: \"password\""), "M11 那几发密钥输入框照旧是 password 型");
+  // 密钥输入框住共用件（设置页与引导页同一份）：password 型跟着表单走，页里落的是共用件入口
+  assert.ok(settingsSrc.includes("llmSettingsForm()"), "设置页 LLM 档要落共用件");
+  assert.ok(srcOf("../../src/lib/llm-settings.ts").includes('type: "password"'), "M11 那几发密钥输入框照旧是 password 型");
 });
 
 ok("左栏 tab 的段间线由档表派生：换段才插线，线里不写字", () => {
@@ -839,9 +841,11 @@ ok("时长档只列秒数：帧数按家族网格算出来，档位就是 5 / 8 
   assert.ok(!/\[1280, 720/.test(gp) && !/\[1920, 1080/.test(gp) && !/\[480, 854/.test(gp)
     && !/\[3072, 2048/.test(gp) && !/\[1280, 736/.test(gp) && !/\[1280, 544/.test(gp),
     "出图尺寸档还铺着引擎跑不动（非 32 对齐 / 超窗）或旧参照口径的分辨率");
-  // 出片默认落短边 768 的方档、出图落 1024 方档：出厂档只有 lib/gen-params 那一份（画布卡面共用同一份）
-  assert.ok(/video:\s*\{\s*width:\s*768,\s*height:\s*768/.test(gp),
-    "共用件的出厂尺寸没按档分（出片 768 方档）");
+  // 出片默认 480×832 低显竖档（用户口径 2026-12-20，原 768×768 方档；档表里本就有
+  // [480, 832, "3:5.2"]，选中档落在「更多」里会被提出来排常用区头一位）、出图落 1024 方档：
+  // 出厂档只有 lib/gen-params 那一份（画布卡面共用同一份）
+  assert.ok(/video:\s*\{\s*width:\s*480,\s*height:\s*832/.test(gp),
+    "共用件的出厂尺寸没按档分（出片 480×832 低显竖档）");
   assert.ok(composer.includes("GEN_KIND_DEFAULTS") && gp.includes("export const GEN_KIND_DEFAULTS"),
     "出厂档没收成一份 —— 共用件与画布卡面各写一份就会显两个数");
   assert.ok(gp.includes('"17n+5"'), "共用件的帧网格出厂口径丢了（17n+5）");

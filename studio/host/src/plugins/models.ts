@@ -46,7 +46,12 @@ export const modelsPlugin = {
       const family = String(query.family ?? '').trim()
       const quant = String(query.quant ?? '').trim()
       const dit = String(query.dit ?? '').trim()
-      const est = await estimateFamilyRam(svc.engine, family, quant, dit)
+      // 点名 LoRA（逗号分隔路径）也吃进预估：注入 DiT 加驻留（estimateFamilyRam 同口径）
+      const lora = String(query.lora ?? '').trim()
+      const est = await estimateFamilyRam(
+        svc.engine, family, quant, dit,
+        lora ? lora.split(',').map((s) => s.trim()).filter(Boolean) : [],
+      )
       const readings = await sysinfo.gpuReadings()
       const dev = readings.devices[0]
       const vramFree = dev !== undefined && dev.mem_total_mb !== null && dev.mem_used_mb !== null

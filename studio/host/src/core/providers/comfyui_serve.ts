@@ -121,9 +121,12 @@ export async function startComfyuiProc(
     await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS))
   }
   if (!ready && spawnError !== '') {
+    // 拉不起不留僵尸账：死进程不该被 stop / 下一发 start 当成在飞
+    procChild = null
     return { ok: false, code: 'comfyui_spawn_failed', message: `ComfyUI 拉不起来：${spawnError}` }
   }
   if (!ready && child.exitCode !== null) {
+    procChild = null
     return {
       ok: false, code: 'comfyui_exited_early',
       message: `ComfyUI 没就绪就退了（exit=${child.exitCode}）；日志尾见 ${procLogFile}`,

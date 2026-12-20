@@ -14,6 +14,7 @@ import path from 'node:path'
 import * as fsutil from './fsutil.ts'
 import * as paths from './paths.ts'
 import { pyRound } from './sysinfo.ts'
+import { PROVIDER_COMFYUI, PROVIDER_NEOLAB, PROVIDER_TELA } from './providers/types.ts'
 
 // 空版式 = 首页按前端注册表的默认卡片与默认文案渲染：文件缺失、文件坏掉、
 // 前端读到一半认不出的键，全都落回这里，首页不空屏。
@@ -53,11 +54,14 @@ const GEN_ROLE_MAX = 32
 const GEN_PATH_MAX = 300
 // 参数键白名单与前端 `GenParamSeed`（web/src/lib/gen-params.ts）逐字一致：
 // 多收一键就是往请求体里塞一颗内核不认的键。范围照引擎契约给。
-const GEN_TEXT_KEYS = ['family', 'sampler', 'scheduler', 'attn', 'quant', 'negative', 'plato_key', 'step_cache', 'preset']
+const GEN_TEXT_KEYS = ['family', 'sampler', 'scheduler', 'attn', 'quant', 'negative', 'plato_key', 'step_cache', 'preset', 'provider']
 const GEN_TEXT_MAX: Record<string, number> = {
   negative: 800, family: 64, sampler: 32, scheduler: 32, attn: 16,
-  quant: 16, plato_key: GEN_PATH_MAX, step_cache: 8, preset: 16,
+  quant: 16, plato_key: GEN_PATH_MAX, step_cache: 8, preset: 16, provider: 16,
 }
+// 提供方词表唯一真源在 providers/types.ts（PROVIDERS）：预设里钉的 provider 必须是认得的值，
+// 认不出的显式拒（与 quant 同一道门）—— 存下去一条谁也钉不回的预设比不收更坑。
+const GEN_PROVIDERS = [PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI] as readonly string[]
 const GEN_NUM_KEYS: Record<string, [number, number, number]> = {
   width: [64, 2048, 0], height: [64, 2048, 0],
   steps: [1, 100, 0], cfg: [0.0, 30.0, 2], seed: [-1, 9000000000000000, 0],
@@ -180,6 +184,9 @@ export function genSeed(raw: unknown): GenSeedResult {
     if (!value) continue
     if (key === 'quant' && !GEN_QUANTS.includes(value)) {
       return { seed: null, note: `DiT 档认不出：${value}（只认 ${GEN_QUANTS.join(' / ')}）` }
+    }
+    if (key === 'provider' && !GEN_PROVIDERS.includes(value)) {
+      return { seed: null, note: `提供方认不出：${value}（只认 ${GEN_PROVIDERS.join(' / ')}）` }
     }
     seed[key] = value
   }

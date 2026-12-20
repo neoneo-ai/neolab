@@ -1799,10 +1799,11 @@ body.shell-native #win-controls {
   gap: 8px 14px;
 }
 
-/* 尺寸步展开列表：档行铺成面（单列）；出片时长另起右列，不跟档行挤 */
+/* 尺寸步展开列表：档行铺成面、多列压高度（参数步页面太长，2026-12-20 口径）；
+   出片时长另起右列，不跟档行挤 */
 .ns-guide-sizelist {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 4px;
 }
 
@@ -1811,6 +1812,30 @@ body.shell-native #win-controls {
   grid-template-columns: 1fr 1fr;
   gap: 14px;
   align-items: start;
+}
+
+/* 参数格：参数行两列摆（参数步页面太长，压高度，2026-12-20 口径）；
+   textarea 行不进格，照旧吃满 */
+.ns-guide-paramgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 6px 14px;
+}
+
+/* 「更多」折叠：常用摆、其余默认收起（2026-12-20 口径）；summary  muted 小字带枚数 */
+.ns-guide-more {
+  margin-top: 6px;
+}
+
+.ns-guide-more > summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ns-faint);
+}
+
+/* 页底键盘操作提示：跟顶栏一行同 muted 口径，页底留呼吸 */
+.ns-guide-kbd-bottom {
+  margin: 10px 0 6px;
 }
 
 .ns-guide-size-side {
@@ -4934,6 +4959,30 @@ textarea.ns-guide-prompt {
 .ns-llm-custom { display: flex; flex-direction: column; gap: 6px; }
 .ns-llm-custom-row { display: flex; align-items: center; gap: 6px; }
 .ns-llm-custom-row .input { flex: 1; min-width: 0; }
+/* 输入格 / 下拉不撑满整行（2026-12-20 用户反馈：不用那么长）：限宽保持行式布局 */
+.ns-llm-settings .field :is(select, input) { max-width: 460px; }
+.ns-llm-settings .ns-llm-custom > button { align-self: flex-start; }
+/* 供应商列表盒（Kilo Code 口径：选 / 改名 / 删 / 添都在列表里）：trigger + 浮层，
+ * 浮层形态与队列 / 通知那两枚下拉同一档（panel 底 + 边框 + 投影） */
+.ns-llm-picker { position: relative; max-width: 460px; }
+.ns-llm-picker-trigger { width: 100%; text-align: left; }
+.ns-llm-picker-list {
+  position: absolute; z-index: 9690; top: calc(100% + 4px); left: 0; right: 0;
+  max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 2px;
+  padding: 4px; background: var(--ns-panel); border: 1px solid var(--ns-border);
+  border-radius: 10px; box-shadow: var(--ns-pop-shadow);
+}
+.ns-llm-picker-list[hidden] { display: none; }
+.ns-llm-picker-row { display: flex; align-items: center; gap: 6px; border-radius: 6px; }
+.ns-llm-picker-row.on { background: var(--ns-hover); }
+.ns-llm-picker-pick {
+  flex: 1; min-width: 0; text-align: left; padding: 5px 8px;
+  background: transparent; border: 0; color: var(--ns-fg); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-llm-picker-pick:hover { color: var(--ns-fg-strong); }
+.ns-llm-picker-row .btn { flex: none; }
+.ns-llm-picker-list > .btn { align-self: flex-start; margin-top: 2px; }
 
 /* ================= 提示词库 · 写侧（M11） ================= */
 .ns-pl-editor { display: flex; flex-direction: column; gap: 10px; }
