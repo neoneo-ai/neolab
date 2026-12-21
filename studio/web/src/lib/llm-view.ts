@@ -12,7 +12,7 @@
  * 这一层不吃 DOM、不吃 fetch —— 判据能在 Node 里跑（tests/js/m11-llm.test.mjs）。
  */
 import { t, tf } from "./i18n";
-import type { Caps, LlmConfigView, LlmFrame, LlmModelRow, LlmProviderSpec, SkillRow } from "../engine";
+import type { Caps, LlmConfigView, LlmFrame, LlmLocalService, LlmModelRow, LlmProviderSpec, SkillRow } from "../engine";
 import { SKILL_GEN_CATEGORIES, groupSkillRows, skillCategoryOf } from "./skills-view";
 
 /** 五条任务的入口名（与后端 `llm.py` 的 TASK_SYSTEMS 同名单）。 */
@@ -249,6 +249,13 @@ export function llmModelsSkipNote(base_url: string, hasKey: boolean): string {
     return t("远程接口要有密钥：填好密钥才去取模型列表（本机端点不用）");
   }
   return "";
+}
+
+/** 自动检测切档那句：本机有服务在跑、当前档不是它 → 把表单切过去并说清（只动表单这一发，
+ *  保存后才落盘）。要密钥的档（Strata）补一句，免得用户切过去才发现缺密钥。 */
+export function llmDetectSwitchNote(row: LlmLocalService): string {
+  const note = tf("检测到本机 {0} 在跑，已切到这一档（保存后生效）", row.label);
+  return row.needs_key ? `${note}${t("（要密钥）")}` : note;
 }
 
 

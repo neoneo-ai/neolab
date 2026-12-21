@@ -816,6 +816,9 @@ export const studio = {
    *  本机端点（LM Studio / Ollama）不吃密钥；`api_key` 只吃这一发，后端不落盘、不回显。 */
   llmModels: (req: { base_url?: string; api_key?: string } = {}) =>
     studioPost<LlmModelsResult>("/studio/llm/models", req),
+  /** 自动检测本机 LLM 服务：哪几家在跑（LM Studio / Ollama / Strata / 自建本地端点）。
+   *  只问「在不在」，不发 chat；设置页据此自动切到在跑的那一档。 */
+  llmDetect: () => call<LlmDetectResult>("/studio/llm/detect"),
   llmTest: (prompt = "ping") =>
     studioPost<{ model: string; reply: string; usage: Record<string, unknown>; latency_ms: number }>(
       "/studio/llm/test", { prompt }),
@@ -1712,6 +1715,22 @@ export interface LlmModelsResult {
   models: LlmModelRow[];
   source: string;
   endpoint: string;
+}
+
+/** 一枚本机 LLM 服务的探测结果（GET /studio/llm/detect）：`alive` 在跑；`needs_key` 要密钥才列得出
+ *  模型（Strata 本机但鉴权）；`models` 列到的条数，`-1` 是没列到。设置页据此自动切到在跑的那一档。 */
+export interface LlmLocalService {
+  id: string;
+  label: string;
+  base_url: string;
+  alive: boolean;
+  needs_key: boolean;
+  models: number;
+}
+
+export interface LlmDetectResult {
+  success?: boolean;
+  services: LlmLocalService[];
 }
 
 export interface LlmConfigView {

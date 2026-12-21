@@ -503,6 +503,62 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     }
   })
 
+  it('probeLocalService：本机服务在跑报 alive；Strata 无 key 回 401 → needs_key；拒连 → 不在跑', async () => {
+    // Strata 形态：/v1/models 无 key 回 401 —— 在跑但要密钥
+    const strata = await startFake((req, res) => {
+      if (req.url === '/v1/models') { res.writeHead(401); res.end('unauthorized'); return }
+      res.writeHead(404); res.end('{}')
+    })
+    try {
+      const probe = await llm.probeLocalService({ id: 'strata', label: 'Strata（本机）', base_url: strata.base })
+      expect(probe.alive).toBe(true)
+      expect(probe.needs_key).toBe(true)
+      expect(probe.models).toBe(-1)
+    } finally {
+      await strata.close()
+    }
+    // Ollama 形态：/api/tags 回已 pull 的模型
+    const ollama = await startFake((req, res) => {
+      if (req.url === '/api/tags') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ models: [{ name: 'llama3' }, { name: 'qwen' }] }))
+        return
+      }
+      res.writeHead(404); res.end('{}')
+    })
+    try {
+      const probe = await llm.probeLocalService({ id: 'ollama', label: 'Ollama（本机）', base_url: ollama.base })
+      expect(probe.alive).toBe(true)
+      expect(probe.needs_key).toBe(false)
+      expect(probe.models).toBe(2)
+    } finally {
+      await ollama.close()
+    }
+    // 拒连：不在跑
+    const dead = await startFake(() => undefined)
+    await dead.close()
+    const down = await llm.probeLocalService({ id: 'lmstudio', label: 'LM Studio（本机）', base_url: dead.base })
+    expect(down.alive).toBe(false)
+    expect(down.models).toBe(-1)
+  })
+
+  it('detectLocalServices：探住本机那几枚出厂档；自建档只收本机地址', async () => {
+    const probes = await llm.detectLocalServices(llm.DEFAULTS)
+    expect(probes.map((p) => p.id)).toEqual(['lmstudio', 'ollama', 'strata'])
+    for (const p of probes) {
+      expect(typeof p.alive).toBe('boolean')
+      expect(p.models).toBeGreaterThanOrEqual(-1)
+    }
+    // 自建档指本机：一并探
+    llm.saveConfig({ custom_providers: [{ id: 'vllm', label: 'My vLLM', base_url: 'http://127.0.0.1:9000/v1' }] })
+    const withLocal = await llm.detectLocalServices()
+    expect(withLocal.map((p) => p.id)).toContain('custom:vllm')
+    // 自建档指公网：不收
+    llm.saveConfig({ custom_providers: [{ id: 'gw', label: 'GW', base_url: 'https://gw.example/v1' }] })
+    const withRemote = await llm.detectLocalServices()
+    expect(withRemote.map((p) => p.id)).not.toContain('custom:gw')
+  })
+
   it('密钥闸门：要密钥的档没密钥 → 409 llm_key_missing（不发网络请求）', async () => {
     await expect(llm.chat(cfgOf({ base_url: 'https://api.deepseek.com/v1', api_key: '' }), []))
       .rejects.toMatchObject({ code: 'llm_key_missing', status: 409 })

@@ -899,6 +899,96 @@ export async function listModels(cfg: LlmConfig, baseUrl = ''): Promise<Record<s
     '取不到模型列表：' + failures.slice(0, 3).join(' ｜ '), 502)
 }
 
+// ---------- 本机 LLM 服务自动检测：哪几家在跑（LM Studio / Ollama / Strata / 自建本地端点） ----------
+
+/** 一枚本机服务的探测结果：`alive` 在跑；`needs_key` 要密钥才列得出模型（Strata 本机但鉴权）；
+ *  `models` 列到的条数，`-1` 是没列到（缺密钥 / 非 JSON / 形状不对）。 */
+export interface LocalServiceProbe {
+  id: string
+  label: string
+  base_url: string
+  alive: boolean
+  needs_key: boolean
+  models: number
+}
+
+/** 探测超时：本机服务不该慢，2 秒打不通就当没在跑。 */
+const DETECT_TIMEOUT_SEC = 2
+
+/** 出厂档里住本机的那几枚。Strata 本机但鉴权，靠档里 `requires_api_key` 区分，不在这里特判。 */
+const FACTORY_LOCAL_IDS = new Set(['lmstudio', 'ollama', 'strata'])
+
+/** 每家的健康口：LM Studio / Ollama 有自家管理口；其余（Strata / 自建档）走 OpenAI 兼容口。 */
+const DETECT_PATHS: Record<string, string> = {
+  lmstudio: '/api/v1/models',
+  ollama: '/api/tags',
+}
+
+function detectPathOf(id: string): string {
+  return DETECT_PATHS[id] || '/v1/models'
+}
+
+/**
+ * 探一枚本机服务：打它的健康口，任何 HTTP 响应都算「在跑」。
+ * 401 / 403 算「在跑但要密钥」（Strata 本机但鉴权：无 key 回 401）；拒连 / 超时算没在跑。
+ * 不带密钥探 —— 探测只问「在不在」，列不列得出模型是另一回事。也不走配置里的代理
+ * （localhost 过代理反而绕远）。
+ */
+export async function probeLocalService(
+  target: { id: string; label: string; base_url: string },
+): Promise<LocalServiceProbe> {
+  const out: LocalServiceProbe = {
+    id: target.id, label: target.label, base_url: target.base_url,
+    alive: false, needs_key: false, models: -1,
+  }
+  const url = `${serviceRoot(target.base_url)}${detectPathOf(target.id)}`
+  const probeCfg: LlmConfig = { ...DEFAULTS, base_url: target.base_url, api_key: '', proxy: '', timeout: DETECT_TIMEOUT_SEC }
+  let res: Response
+  try {
+    res = await fetchWithProxy(url, { signal: AbortSignal.timeout(DETECT_TIMEOUT_SEC * 1000) }, probeCfg)
+  } catch {
+    return out
+  }
+  out.alive = true
+  if (res.status === 401 || res.status === 403) {
+    out.needs_key = true
+    return out
+  }
+  if (res.status >= 400) return out
+  const raw = await res.text().catch(() => '')
+  try {
+    const data = JSON.parse(raw) as Record<string, unknown>
+    const rows = Array.isArray(data.models) ? data.models
+      : Array.isArray(data.data) ? data.data
+        : []
+    out.models = rows.length
+  } catch {
+    // 在跑但列表读不出（非 JSON / 形状不对）：models 留 -1，不影响 alive
+  }
+  return out
+}
+
+/**
+ * 自动检测：逐一探住本机的那几枚出厂档（LM Studio / Ollama / Strata）+ 配置里指向本机地址的自建档。
+ * 只问「在不在跑」，不发 chat；探不动的（拒连）算没在跑，不报错。自建档指公网的不收。
+ */
+export async function detectLocalServices(cfg?: LlmConfig | null): Promise<LocalServiceProbe[]> {
+  const row = cfg ?? loadConfig()
+  const targets: Array<{ id: string; label: string; base_url: string }> = []
+  for (const spec of PROVIDERS) {
+    if (FACTORY_LOCAL_IDS.has(spec.id)) {
+      targets.push({ id: spec.id, label: spec.label, base_url: spec.base_url })
+    }
+  }
+  for (const custom of row.custom_providers ?? []) {
+    const base = String(custom.base_url ?? '').trim()
+    if (base && isLocalEndpoint(base)) {
+      targets.push({ id: `custom:${custom.id}`, label: custom.label, base_url: base })
+    }
+  }
+  return Promise.all(targets.map((target) => probeLocalService(target)))
+}
+
 export interface StreamRow {
   kind: string
   text?: string

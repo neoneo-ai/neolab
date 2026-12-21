@@ -11,8 +11,8 @@ import type { FastifyReply } from 'fastify'
 import { studioOf } from '../kernel/seam.ts'
 import { sendJson } from '../kernel/http.ts'
 import {
-  LlmError, REPLY_CHARS_MAX, TASK_SYSTEMS, bodyOf, buildMessages, chat, listModels, requireKey,
-  loadConfig, normalizeReverseLang, promptOf, publicConfig, reverseCacheHit,
+  LlmError, REPLY_CHARS_MAX, TASK_SYSTEMS, bodyOf, buildMessages, chat, detectLocalServices,
+  listModels, requireKey, loadConfig, normalizeReverseLang, promptOf, publicConfig, reverseCacheHit,
   reverseInputs, reverseModelOf, reverseSave, reverseSidecars, reverseSystem,
   saveConfig, streamChat, systemFor,
 } from '../core/llm.ts'
@@ -82,6 +82,16 @@ export const llmPlugin = {
         if (key) cfg.api_key = key
         const out = await listModels(cfg, String(body.base_url ?? ''))
         sendJson(reply, { success: true, ...out })
+      } catch (exc) {
+        if (!respondLlmError(reply, exc)) throw exc
+      }
+    })
+
+    // 自动检测：哪家本机 LLM 服务在跑（LM Studio / Ollama / Strata / 自建本地端点）。
+    // 只问「在不在」，不发 chat；探不动的算没在跑，不报错。
+    svc.http.get('/studio/llm/detect', async (_req, reply) => {
+      try {
+        sendJson(reply, { success: true, services: await detectLocalServices() })
       } catch (exc) {
         if (!respondLlmError(reply, exc)) throw exc
       }

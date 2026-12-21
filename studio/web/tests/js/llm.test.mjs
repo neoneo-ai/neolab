@@ -17,11 +17,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   LLM_REASONING_OPTIONS, LLM_TASK_LABEL, applyLlmFrame, createLlmAccumulator, formatModelSize,
-  llmAdvancedState, llmConfigPatch, llmEnabled, llmGateNote, llmKeyPlaceholder, llmKeyWarn,
-  llmModelMode, llmModelOptions, llmModelsAutoNote, llmModelsSkipNote, llmModelsStatus,
-  llmProviderDefaults, llmProviderNote, llmProviderOf, llmProviderOptions, llmRequiresKey,
-  llmShowApiKey, llmStreamStatus, llmThinkingVisible, llmVisionNote, isCustomProviderId,
-  isLocalEndpointUrl, pickModelName, shouldFetchModels,
+  llmAdvancedState, llmConfigPatch, llmDetectSwitchNote, llmEnabled, llmGateNote,
+  llmKeyPlaceholder, llmKeyWarn, llmModelMode, llmModelOptions, llmModelsAutoNote,
+  llmModelsSkipNote, llmModelsStatus, llmProviderDefaults, llmProviderNote, llmProviderOf,
+  llmProviderOptions, llmRequiresKey, llmShowApiKey, llmStreamStatus, llmThinkingVisible,
+  llmVisionNote, isCustomProviderId, isLocalEndpointUrl, pickModelName, shouldFetchModels,
   skillOptions, skillSystemNote,
 } from "../../.tmp-m7/lib/llm-view.js";
 
@@ -248,6 +248,20 @@ ok("状态行报来源与数量；没去取时那句人话说清缺哪一格", (
   assert.equal(llmModelsSkipNote("http://localhost:1234/v1", false), "");
 });
 
+ok("自动检测切档那句：说清切到了在跑的本机档、保存才生效；要密钥的档补一句", () => {
+  const strata = { id: "strata", label: "Strata（本机）", base_url: "http://127.0.0.1:8080/v1",
+    alive: true, needs_key: true, models: -1 };
+  const note = llmDetectSwitchNote(strata);
+  assert.ok(note.includes("Strata（本机）"), "要把在跑的那一档名报出来");
+  assert.ok(note.includes("保存后生效"), "要说清这是表单切档、保存才落盘");
+  assert.ok(note.includes("要密钥"), "Strata 要密钥：切过去前就说清");
+  const ollama = { id: "ollama", label: "Ollama（本机）", base_url: "http://127.0.0.1:11434/v1",
+    alive: true, needs_key: false, models: 2 };
+  const plain = llmDetectSwitchNote(ollama);
+  assert.ok(!plain.includes("要密钥"), "不要密钥的档不报密钥");
+  assert.ok(plain.includes("Ollama（本机）"));
+});
+
 ok("设置页自动那一发：进页就取、地址改过就取、只认最后一发、取回就自动填（表单住共用件，两处同一份）", () => {
   const settings = srcOf("../../src/lib/llm-settings.ts");
   assert.ok(settings.includes("void doModels(true)"), "进页不自动取，模型名就得手填");
@@ -261,6 +275,18 @@ ok("设置页自动那一发：进页就取、地址改过就取、只认最后�
   // 设置页与引导页「LLM 设置」步落同一份共用件（不写第二份）
   assert.ok(srcOf("../../src/views/settings.ts").includes("llmSettingsForm()"), "设置页 LLM 档要落共用件");
   assert.ok(srcOf("../../src/lib/preset-guide.ts").includes("llmSettingsForm()"), "引导页 LLM 设置步要落共用件");
+});
+
+ok("设置页自动检测本机服务：进页探一趟、当前档不在跑之列就切过去、探测失败不打扰", () => {
+  const settings = srcOf("../../src/lib/llm-settings.ts");
+  assert.ok(settings.includes("studio.llmDetect("), "设置页要去探测本机服务");
+  assert.ok(settings.includes("autoDetectLocal"), "探测落进 autoDetectLocal");
+  assert.ok(settings.includes("void autoDetectLocal()"), "进页就探一趟");
+  assert.ok(settings.includes("pickProvider(target.id)"), "探到在跑的就切到那一档");
+  assert.ok(settings.includes("llmDetectSwitchNote"), "切档要说清（保存后生效）");
+  // 当前档就在跑时不动它；只切表单这一发，不静默落盘
+  assert.ok(/alive\.some\(\(row\) => row\.id === providerId\)/.test(settings), "当前档在跑就不动");
+  assert.ok(!/autoDetectLocal[\s\S]*llmSaveConfig\(/.test(settings), "自动检测不静默落盘（保存才写）");
 });
 
 ok("推理强度第一档是「不送这一位」：空串 = 请求体不带这一字段", () => {

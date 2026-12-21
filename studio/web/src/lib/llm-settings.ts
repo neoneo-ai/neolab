@@ -18,6 +18,7 @@ import {
   studio,
   type Caps,
   type LlmConfigView,
+  type LlmLocalService,
   type LlmModelRow,
 } from "../engine";
 import {
@@ -25,10 +26,10 @@ import {
 } from "../ui";
 import { t, tf } from "./i18n";
 import {
-  LLM_REASONING_OPTIONS, llmAdvancedState, llmConfigPatch, llmEnabled, llmGateNote, llmKeyPlaceholder,
-  llmKeyWarn, llmModelMode, llmModelOptions, llmModelsAutoNote, llmModelsSkipNote, llmModelsStatus,
-  llmProviderDefaults, llmProviderNote, llmShowApiKey, llmVisionNote,
-  pickModelName, shouldFetchModels,
+  LLM_REASONING_OPTIONS, llmAdvancedState, llmConfigPatch, llmDetectSwitchNote, llmEnabled,
+  llmGateNote, llmKeyPlaceholder, llmKeyWarn, llmModelMode, llmModelOptions, llmModelsAutoNote,
+  llmModelsSkipNote, llmModelsStatus, llmProviderDefaults, llmProviderNote, llmShowApiKey,
+  llmVisionNote, pickModelName, shouldFetchModels,
 } from "./llm-view";
 
 /** 地址边打字边取列表的去抖：逐字打地址就是逐字发请求，停手 700ms 才发那一发。 */
@@ -423,6 +424,24 @@ async function build(box: HTMLElement): Promise<void> {
     }
   }
 
+  // 自动检测本机 LLM 服务（哪几家在跑）：进页探一趟。当前档不在跑之列、而有本机服务在跑 →
+  // 把表单切到那一档并去取它的模型列表。只动表单这一发，不静默落盘（按保存才写进配置）；
+  // 探测失败不打扰（表单照常用当前档）。
+  async function autoDetectLocal(): Promise<void> {
+    let services: LlmLocalService[];
+    try {
+      services = (await studio.llmDetect()).services || [];
+    } catch {
+      return;
+    }
+    const alive = services.filter((row) => row.alive);
+    if (!alive.length) return;
+    if (alive.some((row) => row.id === providerId)) return; // 当前档就在跑：不动它
+    const target = alive[0];
+    pickProvider(target.id);
+    status.textContent = llmDetectSwitchNote(target);
+  }
+
   // 进页就取一发；地址边打字边取（停手 700ms 才发，逐字打地址就是逐字发请求）；
   // 密钥改动也重拉一发 —— 参考端同口径：云厂商鉴权接口，换档时首次拉取通常还没有密钥
   urlIn.addEventListener("input", scheduleModels);
@@ -433,4 +452,5 @@ async function build(box: HTMLElement): Promise<void> {
   modelIn.addEventListener("input", paintVisionNote);
   modelSel.addEventListener("change", paintVisionNote);
   void doModels(true);
+  void autoDetectLocal();
 }

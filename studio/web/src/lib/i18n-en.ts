@@ -1079,6 +1079,9 @@ export const EN: Record<string, string> = {
   "模型名已选 {0}": "model name set to {0}",
   "接口地址要 http:// 打头：填好地址才去取模型列表": "The base URL must start with http://: fill it in to fetch the model list",
   "远程接口要有密钥：填好密钥才去取模型列表（本机端点不用）": "A remote endpoint needs an API key: fill it in to fetch the model list (local endpoints do not need one)",
+  /* 本机 LLM 服务自动检测（lib/llm-view.ts 的 llmDetectSwitchNote） */
+  "检测到本机 {0} 在跑，已切到这一档（保存后生效）": "Detected a local {0} running; switched to it (takes effect on save)",
+  "（要密钥）": " (needs a key)",
   /* 参考端形态（llm-setting.js）：分组标题、折叠端点、密钥格提示语、模型名下拉文案 */
   "服务商与模型": "Provider & model",
   "远程连接": "Remote connection",
