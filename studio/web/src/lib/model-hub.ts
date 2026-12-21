@@ -113,7 +113,7 @@ export function fetchPlan(item: ModelGapItem, st: HubState | null): FetchPlan {
   // 本地/标定产物（出厂默认 LoRA / Plato key）：没有下载源，只报在缺不摆取件动作。
   if (item.local_only) return { kind: "local", actionable: false, label: t("本地产物") };
   if (isBrowseOnly(item)) return { kind: "browse", actionable: true, label: t("挑文件") };
-  return { kind: "fetch", actionable: true, label: t("取件") };
+  return { kind: "fetch", actionable: true, label: t("下载") };
 }
 
 /** 整仓浏览条目：清单里两个源都没有精确路径（引擎重打包名，公开双源没有那一发） */
@@ -153,7 +153,7 @@ export function progressLine(d: HubDownload): string {
 
 /** 队列与已补的汇总话术（进度条右上角那一行） */
 export function hubSummary(st: HubState | null): string {
-  if (!st) return t("取件状态读不到");
+  if (!st) return t("下载状态读不到");
   const queue = (st.queue ?? []).length;
   const done = (st.history ?? []).length;
   const bits = [queue > 0 ? tf("队列 {0} 条", queue) : t("无排队")];

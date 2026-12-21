@@ -1539,9 +1539,19 @@ export function modelPanel(o: {
 
   function addLoraRow(seedPath = "", strength = 1, auto = false): void {
     const line = el("div", { class: "ns-lora-row" });
-    if (auto) line.dataset.auto = "1";   // 出厂/预设自动钉扎的行：变体换配对只动带标记的
+    if (auto) line.dataset.auto = "1";
     const sel = select(loraCandidates(rows, fam).map(loraOption));
-    if (seedPath) sel.value = seedPath;
+    if (seedPath) {
+      // 候选里没有（刚落位、清单还是旧份）：补「已存」一格再钉 —— 与 setRole 同一处理，
+      // 否则 sel.value 认不到选项会落空（加速预设落位自动钉出厂 LoRA 这一路）。
+      if (!Array.from(sel.options).some((op) => op.value === seedPath)) {
+        sel.appendChild(el("option", {
+          text: `${t("已存 · 不在候选")} · ${seedPath.split(/[\\/]/).pop() ?? seedPath}`,
+          attrs: { value: seedPath },
+        }));
+      }
+      sel.value = seedPath;
+    }
     const strengthInput = numberInput(strength, { min: "-10", max: "10", step: "0.05" });
     strengthInput.className = "input ns-lora-strength";
     const del = el("button", {
@@ -2647,16 +2657,22 @@ export function genParamChips(o: {
       .filter((def) => !def.videoOnly || isVideo)
       .filter((def) => !presetOptionOf(def, fam, ditRows, libLoaded, model.family()).disabled)
       .map((def) => def.id)].includes(keep);
-    /** 家族出厂加速（pika 那套：sampling.default_lora 在场且可用）的 id。 */
+    /** 默认加速：用户口径 2026-12-21「默认就是 vdn」——出片家声明了 vdn_stage 就用 VDN；
+     *  否则退回家族出厂（pika 那套 default_lora）。 */
     const factoryOf = (): string => {
+      if (isVideo) {
+        const vdn = GEN_PRESETS.find((x) => x.id === "vdn"
+          && !presetOptionOf(x, fam, ditRows, libLoaded, model.family()).disabled);
+        if (vdn) return vdn.id;
+      }
       const dl = String(((fam?.sampling ?? {}) as Record<string, unknown>).default_lora ?? "");
       if (!dl) return "";
       const def = GEN_PRESETS.find((x) => x.defaultLora
         && !presetOptionOf(x, fam, ditRows, libLoaded, model.family()).disabled);
       return def?.id ?? "";
     };
-    // 默认档选中家族出厂加速（用户口径「默认就是 pika」）：没显式点过浮层才代选；
-    // 显式点过「默认（不加速）」则尊重，不再代选
+    // 默认档选中默认加速（用户口径「默认就是 vdn」，VDN 不可用退回家族出厂 pika）：
+    // 没显式点过浮层才代选；显式点过「默认（不加速）」则尊重，不再代选
     if (!hit || (keep === "" && !presetTouched)) {
       const factory = factoryOf();
       if (factory && applyPreset(factory, true)) return;
@@ -2749,12 +2765,9 @@ export function genParamChips(o: {
     }
     for (const role of def.roles) {
       const name = resolveRoleModel(role, model.family(), ditRows);
-      if (!name) {
-        if (!silent) toast(tf("加速预设不适用：{0}", t("本机没有这个角色的候选权重")));
-        presetChip.setValue(presetLabel(presetCur));
-        return false;
-      }
-      model.setRole(role, name);
+      // 候选不在盘上（等下载）：不挡预设选中 —— 角色留空，缺口流取来后再钉；
+      // 权重落定时对选中预设再适用一发，自动把那一格钉上（VDN 默认加速这一路）。
+      if (name) model.setRole(role, name);
     }
     // donor 投影：候选裸名钉进扩展档那一格；预设不拥有这格就清掉（不带着上一家的 key 走）
     if (def.donorKey) {
@@ -2768,12 +2781,9 @@ export function genParamChips(o: {
     } else if (def.id !== "") {
       model.setPlatoKey("");
     }
-    // 出厂默认 LoRA 那一套（pika）：清完互斥行再钉回来（ensureDefaultLora 认不出候选就回退）
-    if (def.defaultLora && !model.ensureDefaultLora()) {
-      if (!silent) toast(tf("加速预设不适用：{0}", t("本机没有出厂默认 LoRA 的候选")));
-      presetChip.setValue(presetLabel(presetCur));
-      return false;
-    }
+    // 出厂默认 LoRA 那一套（pika）：清完互斥行再钉回来；候选不在盘上（等下载）不挡预设
+    // 选中 —— LoRA 行留空，缺口流取来后再钉回（与角色权重同一口径，2026-12-21）。
+    if (def.defaultLora) model.ensureDefaultLora();
     // t2va 风格预设：ref2va 变体是引擎显式拒的（vdn_pairing_violation）—— DiT 落回自动（家族出厂 pruned）
     if (def.t2vaOnly && variantOf(model.dit()) === "ref2va") model.setRole("dit", "");
     const s = (fam?.sampling || {}) as Record<string, unknown>;

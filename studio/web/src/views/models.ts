@@ -110,6 +110,8 @@ function startHubPoll(onTick: () => void): void {
           // 补完 2.1 GB 打开模型库还是那一发 = 骗人：旧清单（这一页那份 + 共用缓存那份）一起作废
           invalidateModelLibrary();
           cache = null;
+          // 缺口清单也要重扫：落位的件从「缺」翻成「本机有」，落定后重画一次
+          void engine.modelGaps().then((g) => { setGaps(g); onTick(); }).catch(() => {});
         }
         hubDoneSeen = done;
         hubState = d;
@@ -481,21 +483,21 @@ export async function renderModels(host: HTMLElement, ctx: PageContext = { query
     }, [el("span", { text: tf("一键补缺 {0} 条", batchIds.length) })]) as HTMLButtonElement;
     if (batchBusy(st)) {
       batchBtn.disabled = true;
-      batchBtn.title = t("有取件在跑 / 在队：这一批排不进第二条队列");
+      batchBtn.title = t("有下载在跑 / 在队：这一批排不进第二条队列");
     }
     const rows: HTMLElement[] = [el("div", { class: "ns-modelhub-hub-head" }, [
-      el("span", { class: "ns-modelhub-sec-title", text: t("取件进度") }),
+      el("span", { class: "ns-modelhub-sec-title", text: t("下载进度") }),
       el("span", { class: "ns-modelhub-hub-meta", text: hubSummary(st) }),
       batchBtn,
     ])];
     if (!st) {
-      rows.push(el("div", { class: "ns-modelhub-hub-note", text: t("取件状态读不到：本机服务没起来，或进度接口读失败") }));
+      rows.push(el("div", { class: "ns-modelhub-hub-note", text: t("下载状态读不到：本机服务没起来，或进度接口读失败") }));
       return el("section", { class: "ns-modelhub-hub" }, rows);
     }
     if (!active) {
       rows.push(el("div", {
         class: "ns-modelhub-hub-note",
-        text: t("没有进行中的取件：缺口行上点「取件」开始（一次一条，后点的排队，断点保留可续传）"),
+        text: t("没有进行中的下载：缺口行上点「下载」开始（一次一条，后点的排队，断点保留可续传）"),
       }));
       rows.push(hubSettings());
       return el("section", { class: "ns-modelhub-hub" }, rows);
@@ -545,7 +547,7 @@ export async function renderModels(host: HTMLElement, ctx: PageContext = { query
     actions.push(el("span", {
       class: "ns-modelhub-hub-meta mono",
       text: tf("落点根 {0}", st.model_root),
-      attrs: { title: t("模型根：取件只写这一根以内的路径，越界显式拒") },
+      attrs: { title: t("模型根：下载只写这一根以内的路径，越界显式拒") },
     }));
     rows.push(el("div", { class: "ns-modelhub-actions" }, actions));
     if (!shouldPoll(hubState)) rows.push(hubSettings());   // 在跑/排队时不收设置：重画会清掉输入
@@ -557,7 +559,7 @@ export async function renderModels(host: HTMLElement, ctx: PageContext = { query
     try {
       hubState = await run();
     } catch (exc) {
-      toast(`${t("取件操作失败")}：${errText(exc)}`);
+      toast(`${t("下载操作失败")}：${errText(exc)}`);
       try {
         hubState = await engine.modelHubState();
       } catch {
@@ -681,13 +683,13 @@ export async function renderModels(host: HTMLElement, ctx: PageContext = { query
     // 一格一发、建一次就够：保存读的是这两发格子，重建就读到空值
     const hfCell = tokenCell("HF Token", Boolean(settings?.hf_token_set));
     const msCell = tokenCell("ModelScope Token", Boolean(settings?.ms_token_set));
-    const save = button(t("保存取件设置"), () => void hubAct(async () => {
+    const save = button(t("保存下载设置"), () => void hubAct(async () => {
       const patch: Record<string, unknown> = { source: source.value, hf_endpoint: endpoint.value.trim() };
       // 只发敲了的那一发：留空是「不改」，不是清凭证（清除走下面的显式空串）
       if (hfCell[1].value.trim()) patch.hf_token = hfCell[1].value.trim();
       if (msCell[1].value.trim()) patch.ms_token = msCell[1].value.trim();
       await engine.modelHubSettings(patch);
-      toast(t("取件设置已写入"));
+      toast(t("下载设置已写入"));
       return engine.modelHubState();
     }), "primary");
     const rows: HTMLElement[] = [

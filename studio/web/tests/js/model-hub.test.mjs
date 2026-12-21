@@ -126,7 +126,7 @@ ok("downloadOf：当前条与队列里的那条都算「有它的活儿」", () 
   assert.equal(downloadOf(st, "z_image/vae"), null);
   assert.equal(downloadOf(null, "krea2/vae"), null);
 });
-ok("没活儿：精确条目给「取件」，整仓浏览给「挑文件」", () => {
+ok("没活儿：精确条目给「下载」，整仓浏览给「挑文件」", () => {
   const exact = fetchPlan(gapItem({}), stateOf({}));
   assert.deepEqual([exact.kind, exact.actionable], ["fetch", true], exact);
   const browse = fetchPlan(BROWSE_ITEM, stateOf({}));
@@ -138,7 +138,7 @@ ok("在跑 / 排队 / 已就位不摆可点钮（摆了就是骗人排第二发�
     assert.deepEqual([plan.kind, plan.actionable], [want, false], `${state}: ${plan}`);
   }
 });
-ok("暂停与中断给「续传」，取消后回到「取件」", () => {
+ok("暂停与中断给「续传」，取消后回到「下载」", () => {
   assert.equal(fetchPlan(gapItem({}), stateOf({ active: dl({ state: "paused" }) })).kind, "resume");
   assert.equal(fetchPlan(gapItem({}), stateOf({ active: dl({ state: "error" }) })).kind, "resume");
   assert.equal(fetchPlan(gapItem({}), stateOf({ active: dl({ state: "cancelled" }) })).kind, "fetch",
@@ -191,7 +191,7 @@ ok("汇总：队列条数 + 本次已补；快照读不到要明说", () => {
   assert.match(hubSummary(stateOf({ history: [{ item_id: "krea2/vae", rel: "vae/a.safetensors", size: 1, at: 0 }] })),
     /已补 1 项|1 items filled/);
   assert.match(hubSummary(stateOf({})), /无排队|nothing queued/);
-  assert.match(hubSummary(null), /取件状态读不到|unavailable/);
+  assert.match(hubSummary(null), /下载状态读不到|unavailable/);
 });
 
 /* ---------- 6. 页面与接口契约 ---------- */
@@ -234,7 +234,7 @@ ok("断点话术摆在判据层（暂停留断点 / 落位原子改名）", () =
             "落位与断点的话术要在判据层，不是散在视图里");
   assert.ok(VIEW.includes("取消这一条") && VIEW.includes("清队列"), "取消分「这一条」与「清队列」两发");
 });
-ok("取件设置一行：默认源 + HF 镜像端点，写侧走 hub/settings", () => {
+ok("下载设置一行：默认源 + HF 镜像端点，写侧走 hub/settings", () => {
   assert.ok(VIEW.includes("function hubSettings") && VIEW.includes("engine.modelHubSettings("),
             "没有设置行就是逼用户去改环境变量");
   assert.ok(VIEW.includes("if (!shouldPoll(hubState)) rows.push(hubSettings())"),

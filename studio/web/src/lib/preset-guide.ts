@@ -47,7 +47,7 @@ import {
 } from "../composer";
 import { button, clear, el, numberInput, panel, textInput, textarea, toast } from "../ui";
 import { t, tf } from "./i18n";
-import { libraryRows } from "./model-cache";
+import { invalidateModelLibrary, libraryRows } from "./model-cache";
 import { POLL_MS, downloadOf, isBrowseOnly } from "./model-hub";
 import { gapItemsOf, missingItems } from "./model-gaps";
 import { familyMatch, loraCandidates, quantOf, ROLE_LABEL, sizeText } from "./models-view";
@@ -182,7 +182,7 @@ function awaitJob(jobId: string): Promise<{ status: string; code: string; error:
 export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = { query: {} }): Promise<void> {
   clear(hostEl);
   let kind: "image" | "video" = ctx.query.kind === "video" ? "video" : "image";
-  const page = panel(t("新建预设（引导）"), t("选模型 → 挑参数 → 存成一发预设；存好并用跳回生成页钉上"));
+  const page = panel(t("新建预设（引导）"), t("选模型 → 挑参数 → 存成一发预设；存下即把缺的排进下载，留在本页看进度"));
   hostEl.appendChild(page.root);
 
   let manifest: Manifest | null = null;
@@ -197,6 +197,9 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     return libraryRows(true).catch((exc) => { rowsErr = errText(exc); return [] as ModelLibraryRow[]; });
   }
   let hubState: HubState | null = null;
+  /** 已看过的「已补几条」：变大 = 这一轮落位了一发 —— 缺口清单与实扫候选都要重读，
+   *  不重读这一步就停在旧缺口上（下完的件还摆「缺 · 必需」）。 */
+  let hubDoneSeen = 0;
   let family = "";
   let chips: GenParamChips | null = null;
   let rowsPromise: Promise<ModelLibraryRow[]> | null = null;
@@ -319,7 +322,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     } else if (e.key === "Enter") {
       if (rowEls.length && rowIdx >= 0) rowEls[rowIdx].click();
       else if (stepId !== "save") { const ids = stepIds(); gotoStep(ids[ids.indexOf(stepId) + 1] ?? stepId); }
-      else void doSave(false);
+      else void doSave();
       e.preventDefault();
     } else if (e.key === "Tab") {
       // 步内 tab 切换（2026-12-20 口径）：Tab 循环当前步的 tab（权重角色 tab / 参数 /
@@ -382,6 +385,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
   async function loadSide(): Promise<void> {
     try { gaps = await engine.modelGaps(); gapsErr = ""; } catch (exc) { gaps = null; gapsErr = errText(exc); }
     try { hubState = await engine.modelHubState(); } catch { hubState = null; }
+    hubDoneSeen = Number(hubState?.done_count ?? 0);
     draw();
   }
 
@@ -878,6 +882,10 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           // 出厂档把家族声明的那一发文件名也摆出来（不用点开猜出厂是哪颗），体积照带
           const defName = String((spec?.roles ?? []).find((r) => r.role === role)?.default ?? "");
           const defHit = rows.find((r) => String(r.name ?? "") === defName);
+          // 出厂档那一发自己的缺口件：缺时由自动档行带「缺 + 下载」——同一条不再另摆一行
+          // （候选与缺行都跳过 defName，2026-12-21 用户口径：未下载也合并）。
+          const defItem = defName ? items.find((i) => i.files[0] === defName) : undefined;
+          const defMissing = defItem !== undefined && !defItem.present;
           const autoRow = modelRow(
             `${t("自动")}${defName ? ` · ${defName}` : ""}${defHit ? ` · ${sizeText(defHit.size_gb)}` : ""}`,
             "", curOf(role) === "", "", () => {
@@ -885,14 +893,35 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
               if (curOf(role) === "") return;
               setCur(role, "", "");
             }, { role, name: "" });
+          if (defMissing && defItem !== undefined) {
+            const dl = downloadOf(hubState, defItem.id);
+            const running = dl !== null && ["queued", "running", "verifying"].includes(dl.state);
+            autoRow.appendChild(el("span", {
+              class: "ns-wizard-bad", text: defItem.required ? t("缺 · 必需") : t("缺"),
+            }));
+            if (running) {
+              autoRow.appendChild(el("span", { class: "ns-wizard-note", text: t("下载中") }));
+            } else if (!defItem.local_only && defItem.sources.length) {
+              const dlBtn = button(t("下载"), () => {
+                void engine.modelHubStart({ item_id: defItem.id })
+                  .then((st) => { hubState = st; draw(); })
+                  .catch((exc) => toast(errText(exc)));
+              });
+              // 钮内点不触发整行选中（选自动是行本身的活）
+              dlBtn.addEventListener("click", (ev) => ev.stopPropagation());
+              autoRow.appendChild(dlBtn);
+            }
+          }
           kbRows.push(autoRow);
           onFlags.push(curOf(role) === "");
           filterEntries.push({ row: autoRow, box, text: `${t("自动")}${defName}` });
           box.appendChild(autoRow);
           // 候选 = catalog 命中 + 本机实扫（按件名去重，截 16）：盘上其他码制 / 变体都
           // 能钉 —— 外部引擎同一界面写覆盖，不挑着给（2026-12-20 用户口径：不管什么
-          // 引擎，模型配置就这个界面）；catalog 缺的另摆行带取件（选择后下载）
-          const seen = new Set<string>();
+          // 引擎，模型配置就这个界面）；catalog 缺的另摆行带取件（选择后下载）。
+          // 出厂档那一发不重复当候选摆：自动档行已经代表它（自动与可选同一条仅摆一条，
+          // 2026-12-21 用户口径）—— seen 拿 defName 打底，两条候选分支都跳过同名件。
+          const seen = new Set<string>(defName ? [defName] : []);
           const cands: { name: string; rel: string; meta: string }[] = [];
           if (gaps) {
             for (const item of items) {
@@ -931,6 +960,8 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           if (gaps) {
             for (const item of items.slice(0, 16)) {
               if (item.present) continue;
+              // 出厂档那一发由自动档行带「缺 + 下载」（未下载也合并）——不再另摆一行
+              if (defName && item.files[0] === defName) continue;
               const dl = downloadOf(hubState, item.id);
               const running = dl !== null && ["queued", "running", "verifying"].includes(dl.state);
               const row = el("div", { class: "ns-chip-list-row" }, [
@@ -939,9 +970,9 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
                 el("span", { class: "ns-wizard-bad", text: item.required ? t("缺 · 必需") : t("缺") }),
               ]);
               if (running) {
-                row.appendChild(el("span", { class: "ns-wizard-note", text: t("取件中") }));
+                row.appendChild(el("span", { class: "ns-wizard-note", text: t("下载中") }));
               } else if (!item.local_only && item.sources.length) {
-                row.appendChild(button(t("取件"), () => {
+                row.appendChild(button(t("下载"), () => {
                   void engine.modelHubStart({ item_id: item.id })
                     .then((st) => { hubState = st; draw(); })
                     .catch((exc) => toast(errText(exc)));
@@ -1063,7 +1094,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     if (gapsErr) {
       const note = el("div", {
         class: "ns-wizard-note",
-        text: t("缺口清单读不到：缺什么先按 catalog 说破，取件等清单恢复"),
+        text: t("缺口清单读不到：缺什么先按 catalog 说破，下载等清单恢复"),
       });
       note.setAttribute("title", gapsErr);
       sec.appendChild(note);
@@ -1085,7 +1116,12 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
     }));
     const list = el("div", { class: "ns-wizard-list" });
     for (const item of missing.slice(0, 40)) {
-      list.appendChild(el("div", { class: "ns-wizard-gap-row" }, [
+      // 逐件下载口（与模型步缺行同一枚钮）：选中的加速预设要的角色 / 出厂 LoRA / 基座角色
+      // 缺哪件就能直接点哪件下 —— 不只靠底下那枚「一键补缺」。local_only（plato 标定产物）
+      // 无下载源不摆钮；在跑 / 在队的摆「下载中」。
+      const dl = downloadOf(hubState, item.id);
+      const running = dl !== null && ["queued", "running", "verifying"].includes(dl.state);
+      const row = el("div", { class: "ns-wizard-gap-row" }, [
         el("span", { class: "ns-wizard-gap-id mono", text: item.id }),
         el("span", { class: "ns-wizard-gap-role", text: item.role }),
         el("span", { class: "ns-wizard-gap-size", text: sizeText(item.size_gb) }),
@@ -1093,7 +1129,17 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
           class: `ns-wizard-gap-flag is-${item.required ? "required" : "optional"}`,
           text: item.required ? t("必需") : t("可选"),
         }),
-      ]));
+      ]);
+      if (running) {
+        row.appendChild(el("span", { class: "ns-wizard-note", text: t("下载中") }));
+      } else if (!item.local_only && item.sources.length) {
+        row.appendChild(button(t("下载"), () => {
+          void engine.modelHubStart({ item_id: item.id })
+            .then((st) => { hubState = st; draw(); })
+            .catch((exc) => toast(errText(exc)));
+        }));
+      }
+      list.appendChild(row);
     }
     sec.appendChild(list);
     const batchable = missing.filter((item) => {
@@ -1113,7 +1159,7 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
       const active = hubState?.active;
       if (active && ["queued", "running", "verifying"].includes(active.state)) {
         btn.disabled = true;
-        btn.title = t("有取件在跑 / 在队：这一批排不进第二条队列");
+        btn.title = t("有下载在跑 / 在队：这一批排不进第二条队列");
       }
       sec.appendChild(el("div", { class: "ns-wizard-row" }, [
         btn,
@@ -1167,9 +1213,9 @@ export async function renderPresetGuide(hostEl: HTMLElement, ctx: PageContext = 
       },
     });
     // seed 里的加速档建控件时不自动钉（applyStoredValues 才钉）：起手补一发。
-    // 没钉 preset 但挂着家族出厂默认 LoRA（= pika 那套的实况）也算选中 pika：
-    // 用户眼里「默认就是 pika 加速」，名字与加速步都该说破
-    const pid = String(seedIn?.preset ?? "") || factoryPresetIdOf(seedIn);
+    // 默认加速（用户口径 2026-12-21「默认就是 vdn」）：出片家声明 vdn_stage 就 VDN，
+    // 否则跟 seed 的出厂 LoRA（pika 那套）。名字与加速步都该说破
+    const pid = String(seedIn?.preset ?? "") || wizardDefaultAccel(seedIn);
     if (pid) {
       const tryApply = (): void => {
         if (!chips) return;
@@ -1217,6 +1263,17 @@ function plainRole(role: string): string {
     const hit = (s.loras ?? []).some((l) =>
       String((l as { path?: string })?.path ?? "").replace(/\\/g, "/").toLowerCase().endsWith("/" + want));
     return hit ? (GEN_PRESETS.find((d) => d.defaultLora)?.id ?? "") : "";
+  }
+
+  /** 默认加速（引导侧）：用户口径 2026-12-21「默认就是 vdn」——出片家声明了 vdn_stage 就用 VDN；
+   *  否则跟 seed 的出厂 LoRA（pika 那套）。VDN 的完整可用性（调度器 / 采样核 / 候选权重）由
+   *  applyPreset 执法；这里只看结构声明——建控件那一刻清单未必到手，且候选权重没落盘不禁用
+   *  （缺口流取来后再钉，见 applyPreset 与轮询里的再适用）。 */
+  function wizardDefaultAccel(seed: GenParamSeed | null | undefined): string {
+    const famId = String(seed?.family ?? family ?? "");
+    const fam = manifest?.families[famId];
+    if (kind === "video" && (fam?.roles ?? []).some((r) => r.role === "vdn_stage")) return "vdn";
+    return factoryPresetIdOf(seed);
   }
 
   /** 常用档数（2026-12-20 口径：一下看到太多）：尺寸前 6 档、时长前 3 秒直接摆，
@@ -1580,7 +1637,7 @@ function plainRole(role: string): string {
     return { verify: { mode: "run", ok: false, ms: Date.now() - t0, tuned }, code: "vram_oom", notes };
   }
 
-  async function doSave(apply: boolean): Promise<void> {
+  async function doSave(): Promise<void> {
     if (busy) return;
     const seed = seedNow();
     const name = nameBox.value.trim() || defaultName();
@@ -1591,26 +1648,25 @@ function plainRole(role: string): string {
     try {
       const row = await saveGenPreset(studio, { name, page: kind, seed, prompt, ...(verify ? { verify } : {}) });
       toast(tf("已存预设「{0}」", row.name));
-      // 存完就替用户把缺的排进队列（Strata launch 式）：进度去队列面板 / 缺口段看
+      // 存完就把缺的排进下载队列；不跳走（用户口径 2026-12-21）——留在保存步，
+      // 下载进度在队列面板与缺口段看得见，不再一存就回生成页。
       const queued = await autoFetchAfterSave();
       // 预设后预热也是好时机（用户口径，保存步的勾默认开）：缺件排队中预了也是白预
       // 还白占门闸键位，权重都在盘上才预；门闸会话级共用，生成页起手同参数不会重发
       if (!queued && preloadToggle.checked) await warmPreloadAfterSave(seed);
-      // 存好并用：跳回生成页带 ?use=<id>，页面起手钉回；只存：直接回生成页
-      leave(apply ? `?use=${encodeURIComponent(row.id)}` : "");
     } catch (exc) {
       toast(errText(exc));
     } finally {
       busy = false;
+      draw();
     }
   }
 
-  /** 保存后即开取（缺的才取）：基座权重 + LoRA + 选中加速预设要的角色，跟「一键补缺」
-   *  同批同口径排进 hub 队列；本机已有候选的不取（与缺口自报同一判据），清单读不到
-   *  不挡保存 —— 缺口段自会说破。 */
-  async function autoFetchAfterSave(): Promise<number> {
-    if (!gaps) return 0;
-    const rows = await (rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]));
+  /** 保存时会自动排进下载的那些件（缺的才取）：基座权重 + LoRA + 选中加速预设要的角色，
+   *  跟「一键补缺」同批同口径；本机已有候选的不取（与缺口自报同一判据）；在跑 / 在队的不
+   *  重复排；local_only / 整仓浏览不碰。保存动作与总结行共用这一份，不各算各的。 */
+  function autoFetchIds(rows: ModelLibraryRow[]): string[] {
+    if (!gaps) return [];
     const presetId = chips?.preset() ?? "";
     const accelDef = GEN_PRESETS.find((d) => d.id === presetId);
     const ids: string[] = [];
@@ -1618,9 +1674,19 @@ function plainRole(role: string): string {
       // 本地/标定产物（Plato donor key）没有下载源：取件面不碰，也进不了批量
       if (item.local_only) continue;
       if (isAccelRole(item.role)) {
+        // 加速角色权重：只取选中加速预设要的那枚（adapter / vdn_stage），别家的不囤
         if (!accelDef?.roles.includes(item.role)) continue;
         if (resolveRoleModel(item.role, family, rows)) continue;
-      } else if (item.role !== "lora" && rows.some((r) => roleMatches(r.role ?? "", item.role, String(r.name ?? ""))
+      } else if (item.role === "lora") {
+        // 出厂 LoRA 跟选中的加速方式走（用户口径 2026-12-21「根据选择的加速方式所需要的下载」）：
+        // 清 LoRA 又不钉回来的（VDN / Pi）不取；其余（Pika / Two Pass 的 defaultLora、Tea、
+        // 不加速基线）只取出厂那一发（sampling.default_lora 对名），别的变体不替用户囤。
+        if (accelDef && !accelDef.defaultLora && accelDef.clears.includes("lora")) continue;
+        const dl = String(((manifest?.families[family]?.sampling ?? {}) as Record<string, unknown>).default_lora ?? "").trim();
+        const dlBase = dl.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+        if (!dlBase) continue;
+        if (!item.files.concat(item.alt_files).some((f) => f.toLowerCase() === dlBase)) continue;
+      } else if (rows.some((r) => roleMatches(r.role ?? "", item.role, String(r.name ?? ""))
         && familyMatch(r, family))) {
         continue;
       }
@@ -1629,12 +1695,20 @@ function plainRole(role: string): string {
       if (d && ["queued", "running", "verifying"].includes(d.state)) continue;
       ids.push(item.id);
     }
+    return ids;
+  }
+
+  /** 保存后即开取（缺的才取）：与 autoFetchIds 同批同口径排进 hub 队列；清单读不到
+   *  不挡保存 —— 缺口段自会说破。 */
+  async function autoFetchAfterSave(): Promise<number> {
+    const rows = await (rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]));
+    const ids = autoFetchIds(rows);
     if (!ids.length) return 0;
     try {
       hubState = await engine.modelHubStartBatch(ids);
-      toast(tf("已存预设 · 缺的 {0} 项已排进取件", ids.length));
+      toast(tf("已存预设 · 缺的 {0} 项已排进下载", ids.length));
     } catch (exc) {
-      toast(tf("已存预设 · 取件没排上：{0}", errText(exc)));
+      toast(tf("已存预设 · 下载没排上：{0}", errText(exc)));
     }
     return ids.length;
   }
@@ -1746,13 +1820,28 @@ function plainRole(role: string): string {
           ]));
         }
       }
-      // 加速缺口自报：只报选中那套加速预设要的角色（adapter / vdn_stage 等）——没选就不报；
-      // 本机已有候选（resolveRoleModel 钉得到）就不算缺（引擎缺口清单的在场判据跟候选判据不同源）
+      // 加速缺口自报：选中那套加速预设要的权重——角色（adapter / vdn_stage 等）+ 出厂默认
+      // LoRA（pika / two_pass 的 defaultLora）——缺的都给下载口（用户口径 2026-12-21「其他
+      // 加速方式也要提供下载方式」）。本机已有候选就不算缺；plato 的 plato_key 是 local_only
+      // （标定产物、无下载源），下载面不碰。没选就不报。
       if (curDef) {
         const missBox = el("div", {});
         wrap.appendChild(missBox);
-        paintMissingInto(missBox, (item) => curDef.roles.includes(item.role)
-          && !resolveRoleModel(item.role, famId, rows));
+        const dlNeed = curDef.defaultLora
+          ? String(((fam?.sampling ?? {}) as Record<string, unknown>).default_lora ?? "").trim().replace(/\\/g, "/")
+          : "";
+        const dlBase = dlNeed.split("/").pop()?.toLowerCase() ?? "";
+        paintMissingInto(missBox, (item) => {
+          if (item.local_only) return false;
+          if (curDef.roles.includes(item.role) && !resolveRoleModel(item.role, famId, rows)) return true;
+          // 出厂 LoRA（pika / two_pass）：按 default_lora 对名 —— files 与 alt_files 都认
+          // （上游发布名 *_comfy 与本机 v1 名是同一发 release）；不在盘上（item.present）才报。
+          if (dlBase && item.role === "lora" && !item.present
+            && item.files.concat(item.alt_files).some((f) => f.toLowerCase() === dlBase)) {
+            return true;
+          }
+          return false;
+        });
       }
       registerRows(stepId, kbRows, -1);
     });
@@ -1802,6 +1891,25 @@ function plainRole(role: string): string {
       if (!built.rows.quant.hidden) line(t("量化"), c.quant.value);
       if (!built.rows.attn.hidden) line(t("注意力"), c.attn.value);
       if (!built.rows.stepCache.hidden) line(t("步间缓存"), c.stepCache.value);
+    }
+    // 未下载行：缺哪几件（与保存自动开取 autoFetchIds 同一份）——判据要实扫行，异步算，
+    // 落定补上；不缺一件就不摆（总结只说有，没缺是常态）。外部家不摆：外部作业不吃权重那套。
+    if (!external) {
+      const missSlot = el("div", {});
+      box.appendChild(missSlot);
+      const rowsP: Promise<ModelLibraryRow[]> = rowsPromise ?? Promise.resolve([] as ModelLibraryRow[]);
+      void rowsP.then((rows) => {
+        if (!missSlot.isConnected) return;
+        const ids = autoFetchIds(rows);
+        if (!ids.length) return;
+        missSlot.appendChild(el("div", { class: "ns-wizard-row" }, [
+          el("span", { class: "ns-wizard-label", text: t("未下载") }),
+          el("span", {
+            class: "ns-wizard-bad",
+            text: tf("{0} 项 · 保存时自动下载：{1}", ids.length, ids.join(" · ")),
+          }),
+        ]));
+      });
     }
     return box;
   }
@@ -1955,11 +2063,12 @@ function plainRole(role: string): string {
       }),
     ]);
     sec.appendChild(preloadRow);
+    // 只剩「保存」一枚（用户口径 2026-12-21 去「存好并用」）：存 + 把缺的排进下载 +
+    // 留在本页看进度。busy 时禁用，防连点。
     const saveRow = el("div", { class: "ns-wizard-row" });
-    saveRow.appendChild(button(t("保存"), () => void doSave(false)));
-    const applyBtn = button(t("存好并用"), () => void doSave(true), "primary") as HTMLButtonElement;
-    applyBtn.disabled = busy;
-    saveRow.appendChild(applyBtn);
+    const saveBtn = button(t("保存"), () => void doSave(), "primary") as HTMLButtonElement;
+    saveBtn.disabled = busy;
+    saveRow.appendChild(saveBtn);
     sec.appendChild(saveRow);
   }
 
@@ -2095,7 +2204,47 @@ function plainRole(role: string): string {
     if (hubTimer !== null) { clearInterval(hubTimer); hubTimer = null; }
     if (shouldPollHub(hubState)) {
       hubTimer = setInterval(() => {
-        void engine.modelHubState().then((st) => { hubState = st; draw(); }).catch(() => { hubState = null; });
+        void engine.modelHubState().then((st) => {
+          // done_count 变大 = 这一轮落位了一发：缺口清单重扫 + 共用模型库作废重扫 ——
+          // 落位的件要从「缺」翻成「本机有」，不重读这一步就停在旧缺口上。
+          const done = Number(st.done_count ?? 0);
+          if (done > hubDoneSeen) {
+            hubDoneSeen = done;
+            invalidateModelLibrary();
+            rowsPromise = freshRows();
+            void engine.modelGaps().then((g) => { gaps = g; gapsErr = ""; draw(); }).catch(() => {});
+            // 权重落位：用向导新清单把选中加速预设缺的角色 / 出厂 LoRA 直接钉回 ——
+            // VDN 默认加速的 vdn_stage、Pi 的 adapter、pika 那套的出厂 LoRA 都在这一发钉上。
+            // 走向导新清单（生成面板的 ditRows 是建控件那一刻的旧份，认不到刚落位的件）；
+            // setRole / applySeed 是程序侧钉扎，不触发 change 与冲突对账。
+            const pid = chips?.preset() ?? "";
+            const def = GEN_PRESETS.find((d) => d.id === pid);
+            if (def) {
+              void rowsPromise.then((rows) => {
+                if (!chips) return;
+                const models = chips.model.models();
+                for (const role of def.roles) {
+                  if (models[role]) continue;
+                  const name = resolveRoleModel(role, family, rows);
+                  if (name) chips.model.setRole(role, name);
+                }
+                if (def.defaultLora) {
+                  const dl = String(((manifest?.families[family]?.sampling ?? {}) as Record<string, unknown>).default_lora ?? "").trim();
+                  if (dl) {
+                    const want = dl.replace(/\\/g, "/").toLowerCase();
+                    const hit = loraCandidates(rows, family).find((r) =>
+                      String(r.path ?? "").replace(/\\/g, "/").toLowerCase().endsWith("/" + want));
+                    if (hit && !chips.model.loras().some((l) => String(l.path ?? "") === hit.path)) {
+                      chips.model.applySeed({ loras: [{ path: hit.path, strength: 1 }] });
+                    }
+                  }
+                }
+              });
+            }
+          }
+          hubState = st;
+          draw();
+        }).catch(() => { hubState = null; });
       }, POLL_MS);
     }
   }

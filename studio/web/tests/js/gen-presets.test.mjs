@@ -95,10 +95,11 @@ function main() {
     const c = presetPanelShows(defOf("tea"));
     assert.deepEqual(c, { adapter: false, vdn: false, plato: false, lora: true, chrome: false }, "TeaCache 不碰 LoRA：块照旧摆");
   });
-  ok("可用性：H3 形状四套全可用（角色声明 + 候选在 + 词表声明 + 出厂 LoRA 候选在）", () => {
+  ok("可用性：H3 形状四套全可用（角色声明 + 候选在 + 词表声明 + 出厂 LoRA 候选在），且无 pendingWeight", () => {
     for (const id of ["vdn", "pi", "tea", "pika"]) {
       const av = presetOptionOf(defOf(id), H3, ROWS, true, "minimax_h3");
       assert.equal(av.disabled, false, `${id} 应可用：${av.reason}`);
+      assert.equal(av.pendingWeight, false, `${id} 候选都在：不该标 pendingWeight`);
     }
   });
   ok("可用性：家族没声明角色 → 禁用并说破", () => {
@@ -107,25 +108,25 @@ function main() {
     assert.equal(av.disabled, true);
     assert.equal(av.reason, "这一家没有声明这个角色");
   });
-  ok("可用性：本机没候选（清单到手）→ 禁用并说破", () => {
+  ok("可用性：本机没角色候选（清单到手）→ 不禁用，标 pendingWeight（缺口流取来后再钉）", () => {
     const av = presetOptionOf(defOf("pi"), H3, [], true, "minimax_h3");
-    assert.equal(av.disabled, true);
-    assert.equal(av.reason, "本机没有这个角色的候选权重");
+    assert.equal(av.disabled, false, "缺候选不禁用：角色留空，缺口流报缺并下载");
+    assert.equal(av.pendingWeight, true);
   });
-  ok("可用性：adapter 候选过引擎签名闸（别家的 adapter 不算）", () => {
+  ok("可用性：adapter 候选过引擎签名闸（别家的 adapter 不算）→ pendingWeight", () => {
     const other = row({ ...ADAPTER, engine_family: "z_image", family: "z_image" });
     const av = presetOptionOf(defOf("pi"), H3, [other], true, "minimax_h3");
-    assert.equal(av.disabled, true);
-    assert.equal(av.reason, "本机没有这个角色的候选权重");
+    assert.equal(av.disabled, false);
+    assert.equal(av.pendingWeight, true, "别家 adapter 不算候选：标 pendingWeight，不禁用");
   });
-  ok("可用性：家族没声明出厂默认 LoRA / 本机没那一发候选 → pika 禁用并说破", () => {
+  ok("可用性：家族没声明出厂默认 LoRA → pika 禁用说破；本机没那一发候选 → 不禁用标 pendingWeight", () => {
     const noDl = { ...H3, sampling: { ...H3.sampling, default_lora: "" } };
     const a = presetOptionOf(defOf("pika"), noDl, ROWS, true, "minimax_h3");
     assert.equal(a.disabled, true);
     assert.equal(a.reason, "这一家没有声明出厂默认 LoRA");
     const b = presetOptionOf(defOf("pika"), H3, [ADAPTER, STAGE], true, "minimax_h3");
-    assert.equal(b.disabled, true);
-    assert.equal(b.reason, "本机没有出厂默认 LoRA 的候选");
+    assert.equal(b.disabled, false, "缺 LoRA 候选不禁用：行留空，缺口流取来后再钉");
+    assert.equal(b.pendingWeight, true);
   });
   ok("可用性：清单没到手 → 要权重的预设先禁用说「扫描中」，纯参数档照可用", () => {
     const vdn = presetOptionOf(defOf("vdn"), H3, [], false, "minimax_h3");

@@ -21,7 +21,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { EnvHttpProxyAgent } from 'undici'
+import { EnvHttpProxyAgent, fetch as hubFetch, type Dispatcher } from 'undici'
 import * as fsutil from './fsutil.ts'
 import * as modelCatalog from './model_catalog.ts'
 import * as modelFamilies from './model_families.ts'
@@ -241,13 +241,15 @@ export function unreachableHint(source: string): string {
 }
 
 // 系统代理：aiohttp `trust_env=True` 的同语义 —— 认环境变量里的代理（HF 那一路直连必挂）。
-// 类型收拢：npm undici 的 Dispatcher 与 @types/node 内置 undici-types 是两套宇宙，
-// 转换只在这一处发生，fetch 调用点拿 Node 自己的 RequestInit 类型。
-type NodeDispatcher = NonNullable<RequestInit['dispatcher']>
-let hubDispatcher: NodeDispatcher | null = null
+// fetch 走 npm undici 自家的 fetch（`hubFetch`）：与 EnvHttpProxyAgent 同一版本族，
+// dispatcher 原生收它的 Dispatcher，不再跨到 Node 内置 undici 的类型宇宙。
+// （2026-12-21 实机：Node 24 内置 undici 7.21 的 fetch handler 没有 onRequestStart，
+//  npm undici 8 的 Client 校验必拒 —— invalid onRequestStart method，hub 全腿挂。
+//  用自家 fetch 版本族自洽，不赌内置版本；Node 22–24（内置 undici 7）与 26（内置 8）都通。）
+let hubDispatcher: Dispatcher | null = null
 
-function dispatcher(): NodeDispatcher {
-  if (hubDispatcher === null) hubDispatcher = new EnvHttpProxyAgent() as unknown as NodeDispatcher
+function dispatcher(): Dispatcher {
+  if (hubDispatcher === null) hubDispatcher = new EnvHttpProxyAgent()
   return hubDispatcher
 }
 
@@ -466,7 +468,7 @@ export function resolveRequest(
   const wantedSource = String(payload.source ?? '').trim()
   const source = itemSource(item, wantedSource, settings)
   if (!(SOURCES as readonly string[]).includes(source)) {
-    throw new HubError('source_unknown', `这一条没有可用的取件源：${itemId}`, 400)
+    throw new HubError('source_unknown', `这一条没有可用的下载源：${itemId}`, 400)
   }
   if (wantedSource && wantedSource !== source) {
     const options = listOf(item.sources)
@@ -489,7 +491,7 @@ export function resolveRequest(
   } else {
     if (!declaredPath) {
       throw new HubError('path_missing',
-        `清单只认到仓库（${repo}）：先进仓库挑一个文件再取件`, 400)
+        `清单只认到仓库（${repo}）：先进仓库挑一个文件再下载`, 400)
     }
     filePath = validateRepoPath(declaredPath)
   }
@@ -576,7 +578,7 @@ async function getJson(
   const query = params ? `?${new URLSearchParams(params).toString()}` : ''
   let res: Response
   try {
-    res = await fetch(url + query, {
+    res = await hubFetch(url + query, {
       headers,
       signal: AbortSignal.timeout(timeoutSec * 1000),
       dispatcher: dispatcher(),
@@ -925,7 +927,7 @@ export async function startDownload(
     return snapshot()
   }
   if (queue.length >= MAX_QUEUE) {
-    throw new HubError('queue_full', `取件队列已满（${MAX_QUEUE} 条），先取消几条`, 409)
+    throw new HubError('queue_full', `下载队列已满（${MAX_QUEUE} 条），先取消几条`, 409)
   }
   queue.push(st)
   if (!workerRunning) {
@@ -950,7 +952,7 @@ export async function startBatch(
     if (text && !itemIds.includes(text)) itemIds.push(text)
   }
   if (!itemIds.length) {
-    throw new HubError('batch_empty', '批量取件要带 item_ids（缺口清单的条目 id）', 400)
+    throw new HubError('batch_empty', '批量下载要带 item_ids（缺口清单的条目 id）', 400)
   }
   const source = String(payload.source ?? '').trim()
   const plans: DownloadPlan[] = []
@@ -963,7 +965,7 @@ export async function startBatch(
   if (knownBytes) checkDisk(paths.modelRoot(), knownBytes)
   if (queue.length + plans.length > MAX_QUEUE) {
     throw new HubError('queue_full',
-      `取件队列放不下这一批（${plans.length} 条，上限 ${MAX_QUEUE}），先取消几条`, 409)
+      `下载队列放不下这一批（${plans.length} 条，上限 ${MAX_QUEUE}），先取消几条`, 409)
   }
   let first: DownloadState | null = null
   for (const plan of plans) {
@@ -1115,7 +1117,7 @@ async function attemptOnce(
 
   let fd: number | null = null
   try {
-    const res = await fetch(url, {
+    const res = await hubFetch(url, {
       headers,
       signal: abort.signal,
       dispatcher: dispatcher(),

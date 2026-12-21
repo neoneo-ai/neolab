@@ -157,6 +157,63 @@ ok("取件轮询只在 shouldPollHub 为真时开表，落定停表", () => {
   assert.ok(/setInterval\(/.test(GUIDE) && /clearInterval\(/.test(GUIDE), "轮询要能停");
   assert.ok(/neo:page-leave/.test(GUIDE), "离开页面要清轮询与作业流");
 });
+ok("轮询里 done_count 变大：缺口清单重扫 + 模型库作废重扫，落位的件翻成「本机有」", () => {
+  assert.ok(/done_count/.test(GUIDE), "done_count 是落位信号，轮询必须认它");
+  assert.ok(/invalidateModelLibrary\(\)/.test(GUIDE), "落位后共用模型库要作废重扫");
+  assert.ok(/rowsPromise = freshRows\(\)/.test(GUIDE), "实扫候选要重读，不许停在旧清单");
+  assert.ok(/engine\.modelGaps\(\)\.then\(\(g\) => \{ gaps = g/.test(GUIDE), "缺口清单要在轮询里重扫（loadSide 只读一回，落位后不许停在旧缺口）");
+});
+ok("候选去重拿出厂档打底：自动档与可选同一条仅摆一条，未下载也合并", () => {
+  assert.ok(/new Set<string>\(defName \? \[defName\] : \[\]\)/.test(GUIDE),
+    "seen 必须拿 defName 打底：出厂件由自动档行代表，候选不重复摆同名件");
+  assert.ok(/items\.find\(\(i\) => i\.files\[0\] === defName\)/.test(GUIDE),
+    "出厂档那一发的缺口件要点名：自动档行带「缺 + 下载」");
+  assert.ok(/item\.files\[0\] === defName\) continue/.test(GUIDE),
+    "缺行跳过出厂件：同一条不再另摆一行");
+  assert.ok(/stopPropagation/.test(GUIDE), "下载钮内点不触发整行选中（选自动是行本身的活）");
+});
+ok("总结行体现未下载件：与保存自动开取同一份判据（autoFetchIds 两边共用）", () => {
+  assert.ok(/function autoFetchIds\(/.test(GUIDE), "autoFetchIds 是判据唯一一份（总结行与保存动作共用）");
+  assert.ok((GUIDE.match(/const ids = autoFetchIds\(rows\)/g) || []).length >= 2,
+    "保存动作与总结行都走 autoFetchIds，不许另算");
+  assert.ok(/t\("未下载"\)/.test(GUIDE), "总结行摆「未下载」标签");
+  assert.ok(/保存时自动下载/.test(GUIDE), "总结行说破：保存时自动下载");
+});
+ok("保存自动开取按选中的加速方式取件：加速角色只取选中预设要的，出厂 LoRA 跟预设走", () => {
+  assert.ok(/accelDef\?\.roles\.includes\(item\.role\)/.test(GUIDE), "加速角色按选中预设的 roles 取（别家的不囤）");
+  assert.ok(/\} else if \(item\.role === "lora"\)/.test(GUIDE), "lora 单独按预设判（不再一律取）");
+  assert.ok(/accelDef\.clears\.includes\("lora"\)/.test(GUIDE), "清 LoRA 又不钉回来的（VDN / Pi）不取出厂 LoRA");
+  assert.ok(/default_lora/.test(GUIDE), "出厂 LoRA 按 sampling.default_lora 对名，只取那一发");
+});
+ok("默认加速是 VDN：出片家声明 vdn_stage 就用它，不可用退回家族出厂 pika", () => {
+  assert.ok(/function wizardDefaultAccel/.test(GUIDE), "引导侧有默认加速判据（wizardDefaultAccel）");
+  assert.ok(/kind === "video" && .*\.some\(\(r\) => r\.role === "vdn_stage"\)/.test(GUIDE),
+    "出片家声明 vdn_stage → VDN");
+  assert.ok(/return "vdn"/.test(GUIDE), "可用就回 vdn");
+  assert.ok(/wizardDefaultAccel\(seedIn\)/.test(GUIDE), "起手加速档走 wizardDefaultAccel（seed 加速档优先）");
+});
+ok("加速缺口自报盖选中预设的角色 + 出厂默认 LoRA：缺的都给下载口", () => {
+  assert.ok(/curDef\.defaultLora/.test(GUIDE), "出厂 LoRA（pika / two_pass）也报");
+  assert.ok(/dlNeed|dlBase/.test(GUIDE), "按 sampling.default_lora 对名");
+  assert.ok(/item\.role === "lora"/.test(GUIDE), "lora 缺口件报出来");
+  assert.ok(/item\.local_only\) return false/.test(GUIDE), "plato 的 plato_key（local_only、无下载源）不碰");
+});
+ok("缺口自报逐件给下载钮：缺哪件点哪件下，不只靠底下一键补缺", () => {
+  assert.ok(/row\.appendChild\(button\(t\("下载"\)/.test(GUIDE), "缺行摆逐件「下载」钮（modelHubStart 单件）");
+  assert.ok(/text: t\("下载中"\)/.test(GUIDE), "在跑 / 在队的摆「下载中」不摆钮");
+  assert.ok(/!item\.local_only && item\.sources\.length/.test(GUIDE), "local_only / 无源不摆钮");
+});
+ok("落位自动钉：选中加速预设缺的角色 / 出厂 LoRA 用向导新清单直接钉回", () => {
+  assert.ok(/chips\.model\.setRole\(role, name\)/.test(GUIDE), "角色权重走 setRole 钉（VDN vdn_stage / Pi adapter）");
+  assert.ok(/chips\.model\.applySeed\(\{ loras/.test(GUIDE), "出厂 LoRA 走 applySeed 钉（pika）");
+  assert.ok(/resolveRoleModel\(role, family, rows\)/.test(GUIDE), "走向导新清单（不是生成面板的旧 ditRows）");
+});
+ok("保存留在本页并触发下载：不再跳回生成页，「存好并用」钮去掉", () => {
+  assert.ok(!/leave\(apply/.test(GUIDE), "doSave 不再带 ?use= 跳回生成页");
+  assert.ok(/const queued = await autoFetchAfterSave\(\)/.test(GUIDE), "存完把缺的排进下载（autoFetchAfterSave）");
+  assert.ok(!/button\(t\("存好并用"\)/.test(GUIDE), "「存好并用」钮去掉，只剩「保存」");
+  assert.ok(/saveBtn\.disabled = busy/.test(GUIDE), "保存钮 busy 时禁用防连点");
+});
 ok("试装载 models 取家族出厂档，不替用户挑权重", () => {
   assert.ok(/roles/.test(GUIDE) && /\.default/.test(GUIDE), "models 必须来自 manifest.families[].roles[].default");
 });

@@ -152,6 +152,9 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   const logDirBtn = el("button", {
     class: "btn btn-ghost", attrs: { type: "button", title: t("在资源管理器里打开日志目录") }, text: t("打开日志目录"),
   });
+  const logCopyBtn = el("button", {
+    class: "btn btn-ghost", attrs: { type: "button", title: t("复制当前显示的日志行") }, text: t("复制日志"),
+  });
   const logSearch = el("input", {
     class: "ns-monitor-log-search",
     attrs: { type: "text", placeholder: t("搜索日志…") },
@@ -194,7 +197,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
       el("div", { class: "ns-monitor-panel-head" }, [
         el("h2", { class: "ns-monitor-panel-title", text: t("日志") }),
-        el("div", { class: "ns-monitor-log-actions" }, [logSearch, logDirBtn]),
+        el("div", { class: "ns-monitor-log-actions" }, [logSearch, logCopyBtn, logDirBtn]),
       ]),
       el("p", { class: "ns-monitor-panel-note", text: t("主机与引擎的诊断日志（引擎 stderr / 外部 provider 错误 / 生命周期）；错误自带引擎标识，一眼认得出是哪家") }),
       logView,
@@ -671,21 +674,28 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     ));
   }
 
-  /** 日志面板：时间序铺（新的在底），档位着色吃 `data-level`；脚注给落盘路径。
-   *  搜索过滤：logFilter 非空时只铺匹配的条目（大小写不敏感，匹配 text / source / level）。 */
-  function paintLogs(): void {
-    clear(logView);
+  /** 日志面板当前摆出来的条目（搜索过滤后的那份）：铺屏与复制共用同一份，不各算各的。
+   *  搜索过滤：logFilter 非空时只留匹配的条目（大小写不敏感，匹配 text / source / level）。 */
+  function visibleLogs(): StudioLogLine[] {
     const filter = state.logFilter.trim().toLowerCase();
-    const filtered = filter
+    return filter
       ? state.logs.filter((line) =>
           line.text.toLowerCase().includes(filter)
           || line.source.toLowerCase().includes(filter)
           || line.level.toLowerCase().includes(filter))
       : state.logs;
+  }
+
+  /** 日志面板：时间序铺（新的在底），档位着色吃 `data-level`；脚注给落盘路径。 */
+  function paintLogs(): void {
+    clear(logView);
+    const filtered = visibleLogs();
     if (!filtered.length) {
       logView.appendChild(el("p", {
         class: "ns-monitor-empty",
-        text: filter ? t("没有匹配的日志") : t("还没有日志：提交一发作业或出错时这里会出现记录"),
+        text: state.logFilter.trim()
+          ? t("没有匹配的日志")
+          : t("还没有日志：提交一发作业或出错时这里会出现记录"),
       }));
     } else {
       for (const line of filtered) {
@@ -775,6 +785,25 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     void tick();
   }
 
+  /** 日志面板的复制：把当前摆出来的条目（搜索过滤后那份）铺成可贴的几行——
+   *  时刻 + 来源 + 档位 + 正文，排查时贴一段就能说清是哪家、什么档、说了什么。 */
+  async function copyLogs(): Promise<void> {
+    const lines = visibleLogs();
+    if (!lines.length) {
+      toast(t("没有可复制的日志"));
+      return;
+    }
+    const text = lines
+      .map((line) => `[${clockOf(line.ts / 1000)}] ${line.source} ${line.level}: ${line.text}`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(tf("日志已复制：{0} 条", lines.length));
+    } catch {
+      toast(t("复制失败：浏览器没给剪贴板权限"));
+    }
+  }
+
   async function copySummary(): Promise<void> {
     const jobs = mergedJobs();
     const text = snapshotText({
@@ -831,6 +860,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       }
     })();
   });
+  logCopyBtn.addEventListener("click", () => void copyLogs());
   logSearch.addEventListener("input", () => {
     state.logFilter = (logSearch as HTMLInputElement).value;
     paintLogs();

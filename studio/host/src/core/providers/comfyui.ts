@@ -497,9 +497,23 @@ export class ComfyUiAdapter implements ProviderAdapter {
    * 连不上 / 非 200 / 字段缺 = null —— 读数是让卡判据的输入，缺了不让（不猜），也不阻断调用方。
    */
   async vram(): Promise<{ freeMib: number; totalMib: number } | null> {
+    const read = await this.vramRead()
+    return read.ok ? read.vram : null
+  }
+
+  /**
+   * vram() 的读数腿，保留「为什么读不到」：`absent` = 连不上（这家根本不在场 —— 缺省态：
+   * 没选 / 没起 ComfyUI）；`unreadable` = 在场但读数缺（非 200 / 字段缺 / 超时）。
+   * 两者是两本账：让卡巡检对 absent 静默（没东西可让），对 unreadable 落 warn（在场读不到）。
+   * 超时算 `unreadable`（服务器可能活着只是不应答，保守）；连接级失败（ECONNREFUSED 一类）才算 `absent`。
+   */
+  private async vramRead(): Promise<
+    | { ok: true; vram: { freeMib: number; totalMib: number } }
+    | { ok: false; reason: 'absent' | 'unreadable' }
+  > {
     try {
       const { status, body } = await httpJson(`${this.cfg.comfyuiBaseUrl}/api/system_stats`, { timeoutMs: 5_000 })
-      if (status !== 200 || !body) return null
+      if (status !== 200 || !body) return { ok: false, reason: 'unreadable' }
       const devices = Array.isArray(body.devices) ? body.devices : []
       for (const item of devices) {
         if (!item || typeof item !== 'object') continue
@@ -507,12 +521,13 @@ export class ComfyUiAdapter implements ProviderAdapter {
         const free = Number(rec.vram_free)
         const total = Number(rec.vram_total)
         if (Number.isFinite(free) && Number.isFinite(total)) {
-          return { freeMib: Math.round(free / (1024 * 1024)), totalMib: Math.round(total / (1024 * 1024)) }
+          return { ok: true, vram: { freeMib: Math.round(free / (1024 * 1024)), totalMib: Math.round(total / (1024 * 1024)) } }
         }
       }
-      return null
-    } catch {
-      return null
+      return { ok: false, reason: 'unreadable' }
+    } catch (exc) {
+      const timeout = exc instanceof DOMException && (exc.name === 'TimeoutError' || exc.name === 'AbortError')
+      return timeout ? { ok: false, reason: 'unreadable' } : { ok: false, reason: 'absent' }
     }
   }
 
@@ -545,15 +560,16 @@ export class ComfyUiAdapter implements ProviderAdapter {
    * → 让过且卡没更紧就不重复让。读数缺失 = 不动（不猜）。让失败**不吞**：抛出去交调用方落账。
    *
    * `skipped` 是**为什么没让**的明账（跟踪与调门槛用）：
-   *   `roomy` 卡够（不低于底线） / `unreadable` 读不到剩余显存 /
-   *   `already_freed` 让过了且卡没更紧。调用方据此落账，不必猜。
+   *   `roomy` 卡够（不低于底线） / `unreadable` 读不到剩余显存（在场读数缺） /
+   *   `already_freed` 让过了且卡没更紧 / `absent` 连不上（这家不在场：缺省态没选 / 没起，
+   *   调用方据此静默 —— 没东西可让，不该出 comfyui 的日志行）。调用方据此落账，不必猜。
    */
   async freeIfTight(thresholdMib: number = COMFY_YIELD_FREE_MIB): Promise<{
     checked: boolean; freed: boolean; freeMib: number | null; skipped: string
   }> {
-    const vram = await this.vram()
-    const freeMib = vram ? vram.freeMib : null
-    if (freeMib === null) return { checked: true, freed: false, freeMib, skipped: 'unreadable' }
+    const read = await this.vramRead()
+    if (!read.ok) return { checked: true, freed: false, freeMib: null, skipped: read.reason }
+    const freeMib = read.vram.freeMib
     if (!comfyYieldNeeded(freeMib, thresholdMib)) {
       return { checked: true, freed: false, freeMib, skipped: 'roomy' }
     }

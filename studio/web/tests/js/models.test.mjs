@@ -261,6 +261,14 @@ ok("页面契约：默认视图 / 摘要 / 家族卡 / 深链 / 家族识别窗�
   assert.ok(!page.includes("engine.models()"), "不再吃 GET /engine/models 的平铺全表");
 });
 
+ok("轮询里 done_count 变大：缺口清单重扫，落位的件翻成「本机有」", () => {
+  const page = srcOf("../../src/views/models.ts");
+  assert.ok(/done_count/.test(page), "done_count 是落位信号，轮询必须认它");
+  assert.ok(page.includes("invalidateModelLibrary()"), "落位后共用模型库要作废");
+  assert.ok(/engine\.modelGaps\(\)\.then\(\(g\) => \{ setGaps\(g\); onTick\(\)/.test(page),
+    "缺口清单要重扫并重画，不许停在旧缺口");
+});
+
 ok("验收徽标说真话：签名家报条数，认不出的家报「生成用不了」+ 失败码", () => {
   const page = srcOf("../../src/views/models.ts");
   assert.ok(page.includes("rows.filter(engineVerified).length"),
@@ -1007,7 +1015,7 @@ ok("补齐视图落在模型页里：view=fill 深链 + 家族卡徽标 + 读侧
     "类型接住阻塞位与内核认家位");
   const css = srcOf("../../src/styles.css");
   assert.ok(/\.ns-modelhub-gap\s*\{/.test(css) && css.includes(".ns-modelhub-src-link"),
-    "缺口徽标与双源取件口有样式落点");
+    "缺口徽标与双源下载口有样式落点");
 });
 
 ok("「扫描中…」是占位符：清单到手就摘掉，不留在盘上装一直在扫描", () => {

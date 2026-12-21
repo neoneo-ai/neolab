@@ -333,7 +333,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     },
   }));
 
-  /* 引导页「存好并用」跳回来的这一发（#/video?use=<预设 id>）：现读库钉回本页 */
+  /* ?use= 深链（#/video?use=<预设 id>）：现读库把这一发钉回本页 */
   const useId = String(ctx?.query?.use ?? "");
   if (useId) {
     void readGenPresets(studio).then((rows) => {

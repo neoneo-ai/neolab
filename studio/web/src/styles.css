@@ -5454,7 +5454,7 @@ textarea.ns-guide-prompt {
 .ns-wizard-bad { font-size: 13px; color: var(--ns-err); }
 .ns-wizard-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
 .ns-wizard-gap-row {
-  display: grid; grid-template-columns: 1fr 90px 80px 60px; gap: 8px; align-items: center;
+  display: grid; grid-template-columns: 1fr 90px 80px 60px auto; gap: 8px; align-items: center;
   padding: 5px 8px; border: 1px solid var(--ns-border); border-radius: 6px; font-size: 12px;
 }
 .ns-wizard-gap-id { color: var(--ns-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

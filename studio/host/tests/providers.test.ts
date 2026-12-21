@@ -1006,6 +1006,15 @@ describe('fillComfyWorkflow / loadComfyTemplate（ComfyUI 模板填格口径）'
       expect(noDevices.seen.some((s) => s === 'POST /api/free')).toBe(false)
     })
 
+    it('freeIfTight：absent = 连不上（这家不在场，缺省态没起 ComfyUI）；巡检据此静默', async () => {
+      // 端口 1 没有监听：连接级失败（ECONNREFUSED 一类），与「在场但读数缺」分开 ——
+      // 前者是没东西可让（调用方静默，不出 comfyui 日志行），后者才落 warn。
+      const dead = adapterAt(1)
+      expect(await dead.freeIfTight())
+        .toEqual({ checked: true, freed: false, freeMib: null, skipped: 'absent' })
+      expect(await dead.vram()).toBeNull()
+    })
+
     it('free()：非 200 = 显式失败（provider_free_failed），不静默当成功', async () => {
       const broken = await fakeComfy(4096, { freeStatus: 404 })
       await expect(adapterAt(broken.port).free()).rejects.toThrow(/provider_free_failed|HTTP 404/)

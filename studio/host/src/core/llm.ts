@@ -13,7 +13,7 @@
  * → `data: [DONE]`，出错给 `data: [ERROR] 码 · 人话`。
  *
  * 与参照实现的差异（记账）：
- * - HTTP 腿 aiohttp → Node fetch；代理走 undici ProxyAgent（每请求一枚，不碰全局环境）；
+ * - HTTP 腿 aiohttp → npm undici 自家 fetch；代理走 undici ProxyAgent（每请求一枚，不碰全局环境）；
  * - 超时语义对齐：AbortSignal.timeout → llm_timeout(504)，连接类错误 → llm_unreachable(502)；
  * - 异常类名进文案的一格（`接口连不上：{类名}: …`）是 Node 的类名，不是 aiohttp 的；
  * - Pillow → sharp（image_data_url / decode_reverse_frames 同口径：长边 768、JPEG q88）。
@@ -22,7 +22,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { ProxyAgent } from 'undici'
+import { ProxyAgent, fetch as llmFetch, type Dispatcher, type RequestInit as UndiciRequestInit } from 'undici'
 import * as cloud from './cloud.ts'
 import * as files from './files.ts'
 import * as fsutil from './fsutil.ts'
@@ -516,15 +516,17 @@ function payloadOf(
   return body
 }
 
-/** 每请求一枚代理（undici ProxyAgent）：不碰全局环境，配置清空即不走代理。 */
-function dispatcherFor(cfg: LlmConfig): object | undefined {
+/** 每请求一枚代理（undici ProxyAgent）：不碰全局环境，配置清空即不走代理。
+ *  fetch 用 npm undici 自家 fetch：与 ProxyAgent 同一版本族 —— Node 24 内置 undici 7 的
+ *  fetch handler 没有 onRequestStart，npm undici 8 的 Client 校验必拒（model_hub.ts 同账）。 */
+function dispatcherFor(cfg: LlmConfig): Dispatcher | undefined {
   const proxy = String(cfg.proxy ?? '').trim()
-  return proxy ? (new ProxyAgent(proxy) as unknown as object) : undefined
+  return proxy ? new ProxyAgent(proxy) : undefined
 }
 
 async function fetchWithProxy(url: string, init: Record<string, unknown>, cfg: LlmConfig): Promise<Response> {
   const dispatcher = dispatcherFor(cfg)
-  return fetch(url, { ...(dispatcher ? { dispatcher } : {}), ...init } as RequestInit)
+  return llmFetch(url, { ...(dispatcher ? { dispatcher } : {}), ...init } as UndiciRequestInit)
 }
 
 /** 响应体里那一句人话：压成一行、截到 400 字（码点口径）—— 网关的 HTML 错误页不摊到界面上。 */

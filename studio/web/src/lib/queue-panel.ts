@@ -235,7 +235,7 @@ export function initQueuePanel(opts: {
 
   function hubRowEl(d: HubDownload, firstQueued: boolean): HTMLElement {
     const pct = Math.max(0, Math.min(100, Math.round(d.pct ?? 0)));
-    const statusText = d.state === "running" ? tf("取件中 {0}/{1}", gib(d.done), gib(d.total))
+    const statusText = d.state === "running" ? tf("下载中 {0}/{1}", gib(d.done), gib(d.total))
       : d.state === "verifying" ? t("校验中")
         : d.state === "paused" ? t("暂停")
           : d.state === "error" ? (d.code || t("失败"))
@@ -258,10 +258,10 @@ export function initQueuePanel(opts: {
       }));
     }
     return el("div", { class: "ns-queue-row" }, [
-      el("div", { class: "ns-queue-thumb ns-queue-thumb-fetch", text: t("取件") }),
+      el("div", { class: "ns-queue-thumb ns-queue-thumb-fetch", text: t("下载") }),
       el("div", { class: "ns-queue-main" }, [
         el("div", { class: "ns-queue-top" }, [
-          el("span", { class: "ns-queue-kind", text: t("取件") }),
+          el("span", { class: "ns-queue-kind", text: t("下载") }),
           el("span", { class: "ns-queue-label", attrs: { title: d.dest_rel }, text: d.filename }),
         ]),
         el("div", { class: "ns-queue-meta" }, [

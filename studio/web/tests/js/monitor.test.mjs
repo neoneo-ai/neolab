@@ -531,12 +531,15 @@ async function main() {
     assert.ok(lib.includes('job.provider || "neolab"'), "provider 缺省不是 neolab 就是空串冒充");
   });
 
-  ok("日志面板：吃 /studio/logs、时间序铺、档位着色、滚动粘性、打开日志目录钮", () => {
+  ok("日志面板：吃 /studio/logs、时间序铺、档位着色、滚动粘性、复制钮、打开日志目录钮", () => {
     const view = srcOf("../../src/views/monitor.ts");
     assert.ok(view.includes("studio.logs("), "日志面板没接 /studio/logs");
     assert.ok(view.includes("ns-monitor-logview"), "日志容器类名不在");
     assert.ok(view.includes('"data-level"'), "日志档位着色不在");
     assert.ok(view.includes("logStick"), "滚动粘性不在（翻旧行会被下一拍拽回底部）");
+    assert.ok(view.includes("logCopyBtn"), "没有复制日志的钮");
+    assert.ok(view.includes("visibleLogs()"), "复制与铺屏没共用同一份过滤结果（各算各的会复制错）");
+    assert.ok(view.includes("copyLogs"), "复制钮没接复制逻辑");
     assert.ok(view.includes('openDir("logs")'), "没有打开日志目录的钮");
     assert.ok(view.includes("paintLogs()"), "paint 没铺日志");
     const css = srcOf("../../src/styles.css");

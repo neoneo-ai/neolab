@@ -133,8 +133,11 @@ export interface PresetFamilyInfo {
 export interface PresetOption {
   id: string;
   disabled: boolean;
-  /** 禁用原因（说破缺什么：没声明 / 没候选 / 还在扫描） */
+  /** 禁用原因（说破缺什么：没声明 / 还在扫描） */
   reason: string;
+  /** 结构声明齐备、但角色权重还没落盘：预设照选（默认加速可以是 VDN），角色留空，
+   *  缺口流取来后再钉（用户口径 2026-12-21「默认就是 vdn」）。 */
+  pendingWeight?: boolean;
 }
 
 /** 模型面板里这套预设拥有哪几行（2026-12-17 用户口径「选对应方案的时候，才出现对应的
@@ -191,9 +194,8 @@ export function presetOptionOf(def: GenPresetDef, fam: PresetFamilyInfo | undefi
     if (!(fam?.roles ?? []).some((r) => r.role === role)) {
       return { id: def.id, disabled: true, reason: t("这一家没有声明这个角色") };
     }
-    if (loaded && !resolveRoleModel(role, famId, rows)) {
-      return { id: def.id, disabled: true, reason: t("本机没有这个角色的候选权重") };
-    }
+    // 角色候选权重没落盘不禁用预设（用户口径 2026-12-21「默认就是 vdn」）：角色留空，
+    // 缺口流报「缺」并下载、落定后再钉 —— 预设行照选，能不能用由引擎 validate_request 执法。
   }
   if (def.scheduler && (!schedulers.includes(def.scheduler) || !winSteps.length)) {
     return { id: def.id, disabled: true, reason: t("这一家没有声明这个调度器档") };
@@ -201,15 +203,17 @@ export function presetOptionOf(def: GenPresetDef, fam: PresetFamilyInfo | undefi
   if (def.sampler && !kernels.includes(def.sampler)) {
     return { id: def.id, disabled: true, reason: t("这一家没有声明这个采样核") };
   }
+  let loraPending = false;
   if (def.defaultLora) {
-    // 出厂默认 LoRA（sampling.default_lora，模型根相对路径）：家族没声明 / 本机没候选都不摆
+    // 出厂默认 LoRA（sampling.default_lora，模型根相对路径）：家族没声明不摆；本机没候选
+    // 也不禁用（与角色权重同一口径，用户口径 2026-12-21「其他加速方式也要提供下载方式」）——
+    // LoRA 行留空，缺口流报「缺」并下载、落定后 ensureDefaultLora 钉回。
     const dl = String(fam?.sampling?.default_lora ?? "").trim();
     if (!dl) return { id: def.id, disabled: true, reason: t("这一家没有声明出厂默认 LoRA") };
     if (loaded) {
       const want = dl.replace(/\\/g, "/").toLowerCase();
-      const hit = loraCandidates(rows, "").find((r) =>
+      loraPending = !loraCandidates(rows, "").some((r) =>
         String(r.path ?? "").replace(/\\/g, "/").toLowerCase().endsWith("/" + want));
-      if (!hit) return { id: def.id, disabled: true, reason: t("本机没有出厂默认 LoRA 的候选") };
     }
   }
   if (def.id === "tea" && !(fam?.step_cache_modes ?? []).includes("tea")) {
@@ -227,5 +231,9 @@ export function presetOptionOf(def: GenPresetDef, fam: PresetFamilyInfo | undefi
   if (!loaded && (def.roles.length || def.defaultLora)) {
     return { id: def.id, disabled: true, reason: t("模型列表扫描中…") };
   }
-  return { id: def.id, disabled: false, reason: "" };
+  // 结构声明齐备；角色 / 出厂 LoRA 权重没落盘只标 pendingWeight（不禁用）——缺口流取来后再钉。
+  return {
+    id: def.id, disabled: false, reason: "",
+    pendingWeight: def.roles.some((role) => !resolveRoleModel(role, famId, rows)) || loraPending,
+  };
 }

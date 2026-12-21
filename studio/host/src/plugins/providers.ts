@@ -564,7 +564,8 @@ export const providersPlugin = {
       //
       // 日志按**状态变化**记（5 s 一轮，每轮都记会刷爆环）：让了 / 没让成（带原因）/
       // 从「该让」回到「够」都各记一条 —— 跟踪与调门槛要的是「为什么没让」与「什么时候好了」，
-      // 不是每 5 s 一条「够」。
+      // 不是每 5 s 一条「够」。`absent`（连不上 = 这家不在场）静默：没东西可让，
+      // 缺省态正是没选 / 没起 ComfyUI，不该出它的日志行；yieldState 照记，后续过渡带对上一态。
       if (externalJobs.size === 0) {
         const idle = adapterFor(svc, PROVIDER_COMFYUI)
         if (idle instanceof ComfyUiAdapter) {
@@ -576,6 +577,8 @@ export const providersPlugin = {
             if (out.freed) {
               logLine('info', PROVIDER_COMFYUI,
                 `闲置让卡：剩余 ${out.freeMib} MiB 低于底线，已发 /api/free（上一态 ${prev}）`)
+            } else if (out.skipped === 'absent') {
+              // 不在场：静默不落账（见上）
             } else if (out.skipped === 'unreadable') {
               logLine('warn', PROVIDER_COMFYUI, `闲置让卡：读不到剩余显存，本轮不动（不猜）`)
             } else if (prev === 'freed' || prev === 'unreadable') {
