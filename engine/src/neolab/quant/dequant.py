@@ -19,8 +19,8 @@ import torch
 warnings.filterwarnings("ignore", message=r"The given buffer is not writable.*",
                         category=UserWarning)
 
-from neolab.quant.header import (data_base, entry_span, is_nvfp4_entry, layer_spec,
-                                 nvfp4_full_precision_layers, parse_quant, quant_keys,
+from neolab.quant.header import (data_base, entry_span, grouped_weight_info, is_nvfp4_entry,
+                                 layer_spec, nvfp4_full_precision_layers, parse_quant, quant_keys,
                                  quant_layers_meta, read_header, strip_model_prefix,
                                  strip_prefix_key)
 from neolab.quant.sidecar import QUANT_SIDECAR, is_sidecar
@@ -117,26 +117,27 @@ def quantfunc_reject(path, header):
 
 def dequant_group(mm_read, header, key, out_dtype=torch.bfloat16):
     """单组反量化：自动识别 plain / int8 convrot / int8 tensorwise / fp8_scaled / nvfp4 /
-    convrot_w4a4 / asym_w4a8_int8。"""
+    convrot_w4a4 / asym_w4a8_int8 / w6a8_int8。"""
     base = key.removesuffix(".weight")
     layers = quant_layers_meta(header)
+    quant_key, scale_key = quant_keys(header, key)
+    quant = None
+    if quant_key is not None:
+        quant = json.loads(bytes(mm_read(quant_key).tolist()).decode("utf-8"))
+    spec = quant or layer_spec(header, key, layers)
     if base + ".weight_s_rel" in header:
-        spec = layer_spec(header, key, layers)
+        packed = grouped_weight_info(header, key, spec)
         return dequant_w4a8_weight(
             mm_read(key), mm_read(base + ".weight_s_rel"), mm_read(base + ".weight_s_channel"),
             codebook=(mm_read(base + ".weight_codebook").float()
                       if base + ".weight_codebook" in header else None),
             correction=(mm_read(base + ".weight_correction").float()
                         if base + ".weight_correction" in header else None),
-            group_size=spec.get("group_size", 16),
+            group_size=packed["group_size"],
             convrot_groupsize=spec.get("convrot_groupsize", 256), out_dtype=out_dtype)
     if is_nvfp4_entry(header, key):
         return dequant_nvfp4(mm_read(key), mm_read(base + ".weight_scale"),
                              mm_read(base + ".weight_scale_2"), out_dtype)
-    quant_key, scale_key = quant_keys(header, key)
-    quant = None
-    if quant_key is not None:
-        quant = json.loads(bytes(mm_read(quant_key).tolist()).decode("utf-8"))
     w = mm_read(key)
     if quant is None:
         # 层表系 int8（无逐键 `.comfy_quant`，scale 挂在去 `.weight` 的前缀上）：
@@ -275,14 +276,14 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
       ("fp8",   key, qdata fp8, scale float)                  # 仅 keep_fp8=True
       ("nvfp4", key, qdata uint8, block_scale fp8, global_scale float)  # 仅 keep_nvfp4=True
       ("w4a4",  key, qdata int8, scale float, convrot_groupsize)        # 仅 keep_int4=True
-      ("w4a8",  key, qdata int8, s_rel, s_channel, codebook, correction,
+      ("w4a8"/"w6a8", key, qdata int8, s_rel, s_channel, codebook, correction,
                group_size, convrot_groupsize)                           # 仅 keep_int4=True
       ("fp",    key, tensor dtype)                            # plain 或已反量化的量化码
 
     `dequant_int8=True`：int8 码也走反量化（请求档 bf16 = 反量化后前向，见家族 quant_formats）。
     `keep_nvfp4=False`：nvfp4 码反量化成 fp —— 层表 `full_precision_matrix_mult` 为真的层
     永远走这一条（ComfyUI 同口径：那些层用 fp 前向）。
-    `keep_int4=True`：int4 码（convrot_w4a4 / asym_w4a8_int8）留在量化域，False 时反量化成 fp。
+    `keep_int4=True`：grouped 码（convrot_w4a4 / asym_w4a8_int8 / w6a8_int8）留在量化域，False 时反量化成 fp。
     `strip_prefix=True`：ComfyUI repack 的 `model.diffusion_model.` 前缀剥掉后产出键名
     （家族按裸键建模，见 `quant/header.py:strip_model_prefix`）。默认不剥：TE 侧键名
     （`model.*`）与 2.1 的键映射都吃原键形，全局剥会撞车。
@@ -333,19 +334,23 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
                 key = strip_prefix_key(k, prefix)
                 base = k.removesuffix(".weight")
                 quant_key, scale_key = quant_keys(header, k)
+                quant = None
+                if quant_key is not None:
+                    quant = json.loads(bytes(read(quant_key).tolist()).decode("utf-8"))
                 if base + ".weight_s_rel" in header:
-                    # asym_w4a8_int8：打包 int4 + 逐组相对 scale + 逐行 scale + 16 级码表
-                    spec = layer_spec(header, k, layers)
+                    spec = quant or layer_spec(header, k, layers)
+                    packed = grouped_weight_info(header, k, spec)
                     w = read(k)
                     s_rel, s_ch = read(base + ".weight_s_rel"), read(base + ".weight_s_channel")
                     cb = (read(base + ".weight_codebook").float()
                           if base + ".weight_codebook" in header else None)
                     corr = (read(base + ".weight_correction").float()
                             if base + ".weight_correction" in header else None)
-                    gs = int(spec.get("group_size", 16))
+                    gs = packed["group_size"]
                     cg = int(spec.get("convrot_groupsize", 256))
                     if keep_int4:
-                        yield ("w4a8", key, w, s_rel, s_ch, cb, corr, gs, cg)
+                        kind = "w6a8" if packed["bits"] == 6 else "w4a8"
+                        yield (kind, key, w, s_rel, s_ch, cb, corr, gs, cg)
                     else:
                         yield ("fp", key, dequant_w4a8_weight(w, s_rel, s_ch, cb, corr,
                                                                gs, cg, dtype))
@@ -390,7 +395,6 @@ def iter_entries(path, dtype=torch.bfloat16, keep_fp8=False, dequant_int8=False,
                         continue
                     yield ("fp", key, plain.to(dtype))
                     continue
-                quant = json.loads(bytes(read(quant_key).tolist()).decode("utf-8"))
                 fmt, convrot, group = parse_quant(quant)
                 w = read(k)
                 scale = read(scale_key).float()

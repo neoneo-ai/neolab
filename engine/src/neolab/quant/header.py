@@ -213,14 +213,48 @@ def layer_spec(header, key, layers=None):
     return spec if isinstance(spec, dict) else {}
 
 
-def int4_packed_keys(path, header):
-    """int4 码的**打包存储**键集合（一个字节装两个码，行宽 = 逻辑宽度的一半）。
+def _quant_spec(path, header, key, layers=None):
+    quant_key, _ = quant_keys(header, key)
+    if quant_key is not None:
+        try:
+            return read_json_tensor(path, header, quant_key)
+        except (OSError, ValueError, KeyError):
+            return {}
+    return layer_spec(header, key, layers)
 
-    `convrot_w4a4`（逐键 `.comfy_quant` 的 format）与 `asym_w4a8_int8`（`weight_s_rel`
-    附属键）都是 K/2 字节的行：真机 int4 发实测 `weight` 是 I8 `[rows, cols/2]`，
-    逻辑形状是 `[rows, cols]`。骨架按逻辑形状建模，不还原就会把骨架建窄一半。
-    """
-    out = set()
+
+def grouped_weight_info(header, key, spec=None):
+    base = key.removesuffix(".weight")
+    rel_key = base + ".weight_s_rel"
+    if rel_key not in header:
+        return None
+    if spec is None:
+        spec = layer_spec(header, key)
+    group_size = int(spec.get("group_size", 16) or 16)
+    info = header[key]
+    rel = header[rel_key]
+    if len(info["shape"]) != 2 or len(rel["shape"]) != 2:
+        raise ValueError(f"grouped weight must be 2D: {key}")
+    rows, cols = info["shape"]
+    groups = rel["shape"][1]
+    logical_k = groups * group_size
+    if logical_k <= 0 or (cols * 8) % logical_k:
+        raise ValueError(f"invalid grouped row geometry: {key}")
+    bits = (cols * 8) // logical_k
+    if bits not in (4, 6) or logical_k * bits != cols * 8:
+        raise ValueError(f"invalid grouped row geometry: {key}")
+    declared = spec.get("format", "")
+    if declared == "w6a8_int8" and bits != 6:
+        raise ValueError(f"w6a8 metadata does not match packed row: {key}")
+    if declared == "asym_w4a8_int8" and bits != 4:
+        raise ValueError(f"w4a8 metadata does not match packed row: {key}")
+    form = "w6a8_int8" if bits == 6 else "w4a8_int8"
+    return {"form": form, "shape": (rows, logical_k), "group_size": group_size, "bits": bits}
+
+
+def int4_packed_keys(path, header):
+    out = {}
+    layers = quant_layers_meta(header)
     for key, info in header.items():
         if key == "__metadata__" or is_sidecar(key):
             continue
@@ -228,7 +262,7 @@ def int4_packed_keys(path, header):
             continue
         base = key.removesuffix(".weight")
         if base + ".weight_s_rel" in header:
-            out.add(key)
+            out[key] = grouped_weight_info(header, key, _quant_spec(path, header, key, layers))
             continue
         if info.get("dtype") not in ("I8", "U8"):
             continue
@@ -240,7 +274,8 @@ def int4_packed_keys(path, header):
         except (OSError, ValueError, KeyError):
             continue
         if fmt == "convrot_w4a4":
-            out.add(key)
+            out[key] = {"form": "convrot_w4a4",
+                        "shape": (info["shape"][0], info["shape"][1] * 2)}
     return out
 
 
@@ -266,17 +301,22 @@ def logical_weight_shape(header, key, packed=None):
     """header 声明的形状 -> 逻辑形状。
 
     nvfp4 的权重张量在文件里是**打包存储**（两个 E2M1 挤一个 byte，`[rows, cols/2]` 的 U8），
-    int4 码（`convrot_w4a4` / `asym_w4a8_int8`）同理是 `[rows, cols/2]` 的 I8：
-    骨架与 `QuantizedTensor.shape` 要的是 `[rows, cols]`，不还原就会把骨架建窄一半
+    grouped 码（`convrot_w4a4` / `asym_w4a8_int8` / `w6a8_int8`）也按各自位宽还原：
+    骨架与 `QuantizedTensor.shape` 要的是逻辑 `[rows, cols]`，不还原就会把骨架建窄一半
     （`krea2_cfg` 从 `tmlp.0.weight[1]` 这类键取宽度）。int8/fp8 码不打包，原样返回。
 
-    `packed` 是 `int4_packed_keys(path, header)` 的键集（打包判定要读 `.comfy_quant`，
+    `packed` 是 `int4_packed_keys(path, header)` 的打包信息表（打包判定要读 `.comfy_quant`，
     逐键读一次太贵，调用侧一次算好传进来）。
     """
     info = header[key]
     shape = list(info["shape"])
     base = key.removesuffix(".weight")
     if info.get("dtype") == "U8" and base + ".weight_scale_2" in header:
+        shape[-1] *= 2
+    elif isinstance(packed, dict) and key in packed:
+        packed_info = packed[key]
+        if packed_info.get("form") in ("w4a8_int8", "w6a8_int8"):
+            return tuple(packed_info["shape"])
         shape[-1] *= 2
     elif packed and key in packed:
         shape[-1] *= 2
@@ -288,39 +328,31 @@ def logical_weight_shape(header, key, packed=None):
 # 归 int8 档；gguf_fp = 纯 16 bit 直存，只有反量化档。
 FORM_QUANT = {"nvfp4": "nvfp4", "int8_convrot": "int8", "int8_tensorwise": "int8",
               "fp8_scaled": "fp8", "fp8": "fp8", "gguf_q8": "int8", "gguf_fp": "",
-              "convrot_w4a4": "int4", "w4a8_int8": "int4", "quantfunc": "",
-              "plain": ""}
-# convrot_w4a4 / w4a8_int8 = int4 码直挂档（comfy_kitchen 的 int4 核，sm_80 起）。
+              "convrot_w4a4": "int4", "w4a8_int8": "int4", "w6a8_int8": "int4",
+              "mixed_w4a8_w6a8": "", "quantfunc": "", "plain": ""}
+# convrot_w4a4 / w4a8_int8 / w6a8_int8 = int4 旧总档（comfy_kitchen 的 grouped 核，sm_80 起）。
 # quantfunc = ComfyUI-QuantFunc 的运行时码制（qweight + proj_up/proj_down + smooth_factor）：
 # 本引擎没有那个运行时，装载侧显式拒绝，形态侧只保证"看得见、不静默"。
 
 
-def detect_quant_form(path):
-    """量化形态从 header 判，不看文件名：文件名会骗人（真机 `..._fp8.safetensors` 实为 int8_tensorwise）。
-
-    认 nvfp4（`weight_scale_2` 在，或 `comfy_quant.format == "nvfp4"`）/ int8_convrot /
-    int8_tensorwise / convrot_w4a4 / w4a8_int8 / fp8_scaled / fp8（E4M3 码直存）/
-    quantfunc（`__metadata__.quantfunc_model_id`）/ plain。
-
-    层表（`_quantization_metadata.layers`）按**裸基键**记账，repack 前缀要先剥（`layer_spec`）：
-    真机 10Eros int8 发带 `model.diffusion_model.` 前缀，按带前缀的键查层表落空 = 误判 fp8。
-
-    GGUF 容器不走 safetensors header：张量表就是事实，交给 `quant/gguf.py:gguf_quant_form`。
-    """
+def detect_quant_forms(path):
+    """量化形态集合从 header 判，不看文件名。"""
     if str(path).lower().endswith(".gguf"):
-        from neolab.quant.gguf import gguf_quant_form   # 惰性 import：quant 层内不成环
-        return gguf_quant_form(path)
+        from neolab.quant.gguf import gguf_quant_form
+        form = gguf_quant_form(path)
+        return {form} if form else set()
     header = read_header(path)
     layers = quant_layers_meta(header)
     if "quantfunc_model_id" in header.get("__metadata__", {}):
-        return "quantfunc"
+        return {"quantfunc"}
     forms = set()
     for key, info in header.items():
         if key == "__metadata__" or key.endswith(QUANT_SIDECAR):
             continue
         base = key.removesuffix(".weight")
         if base + ".weight_s_rel" in header:
-            forms.add("w4a8_int8")
+            packed_info = grouped_weight_info(header, key, _quant_spec(path, header, key, layers))
+            forms.add(packed_info["form"])
             continue
         if is_nvfp4_entry(header, key):
             forms.add("nvfp4")
@@ -352,10 +384,33 @@ def detect_quant_form(path):
             continue
         if info.get("dtype") == "F8_E4M3":
             forms.add("fp8")
-    for form in ("nvfp4", "int8_convrot", "int8_tensorwise", "convrot_w4a4", "w4a8_int8"):
+    return forms
+
+
+def quant_form_from_forms(forms):
+    if not forms:
+        return "plain"
+    gguf = forms & {"gguf_q8", "gguf_fp"}
+    if gguf:
+        return next(iter(gguf))
+    if "quantfunc" in forms:
+        return "quantfunc"
+    if "w4a8_int8" in forms and "w6a8_int8" in forms:
+        return "mixed_w4a8_w6a8"
+    int8_forms = {"int8_convrot", "int8_tensorwise"}
+    if "w6a8_int8" in forms and forms & int8_forms:
+        return "w6a8_int8"
+    if "w4a8_int8" in forms and forms & int8_forms:
+        return "w4a8_int8"
+    for form in ("nvfp4", "int8_convrot", "int8_tensorwise", "convrot_w4a4", "w4a8_int8", "w6a8_int8"):
         if form in forms:
             return form
     for form in ("fp8_scaled", "fp8"):
         if form in forms:
             return form
     return "plain"
+
+
+def detect_quant_form(path):
+    """量化形态从 header 判，不看文件名：文件名会骗人。"""
+    return quant_form_from_forms(detect_quant_forms(path))

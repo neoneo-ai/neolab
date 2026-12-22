@@ -46,8 +46,8 @@ def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int
 
     装载档（`quant`，家族 quant_formats 的口径）：
       int8  = int8 码直挂 GEMM（plain 张量照常注入）；
-      int4  = convrot_w4a4 / asym_w4a8_int8 码直挂 int4 核；
-      nvfp4 = nvfp4 码直挂 fp4 核（Blackwell）；
+      int4  = convrot_w4a4 / asym_w4a8_int8 / w6a8_int8 的旧总档；
+      w4a8/w6a8 = 对应 grouped 码直挂；nvfp4 = fp4 核（Blackwell）；
       bf16  = 全量反量化后前向（任何码制都跑得动，显存换正确性）。
     `int8=True` 是旧口径别名（等价 quant="int8"），保留给已验脚本。
 
@@ -61,9 +61,10 @@ def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int
     params = dict(model.named_parameters())
     mode = str(quant or ("int8" if int8 else "bf16")).lower()
 
-    if mode in ("int8", "int4", "nvfp4"):
+    if mode in ("int8", "int4", "w4a8", "w6a8", "nvfp4"):
         injected, pruned_seen = _inject_quant(
-            model, path, dtype, keep_int4=(mode == "int4"), keep_nvfp4=(mode == "nvfp4"))
+            model, path, dtype, keep_int4=(mode in ("int4", "w4a8", "w6a8")),
+            keep_nvfp4=(mode == "nvfp4"))
     else:
         injected, pruned_seen = set(), []
         for comfy_key, tensor in iter_weights(path, out_dtype=dtype, strip_prefix=True):
@@ -200,7 +201,7 @@ def _qt_maker(entry, dtype):
             qdata if idx is None else qdata.index_select(0, idx),
             scale if idx is None else scale.index_select(0, idx),
             dtype, convrot_group)
-    if kind == "w4a8":
+    if kind in ("w4a8", "w6a8"):
         _, _, qdata, s_rel, s_ch, codebook, correction, group_size, convrot_group = entry
         return lambda idx: qt_w4a8_from(
             qdata if idx is None else qdata.index_select(0, idx),

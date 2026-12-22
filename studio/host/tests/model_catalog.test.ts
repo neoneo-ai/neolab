@@ -104,6 +104,18 @@ describe('model_catalog（参照实现 model_catalog.py 的判据镜像）', () 
     expect(item.sources.some((s) => s.source === 'ollama')).toBe(false)
   })
 
+  it('loadCatalog：保留大小写敏感的 url_path', () => {
+    writeCatalog({
+      version: 1,
+      items: [entry({
+        sources: [{ source: 'huggingface', repo: 'Org/Repo', path: 'Dir/Mixed.safetensors' }],
+      })],
+    })
+    const source = loadCatalog().items[0].sources[0]
+    expect(source.path).toBe('dir/mixed.safetensors')
+    expect(source.url_path).toBe('Dir/Mixed.safetensors')
+  })
+
   it('loadCatalog：坏 JSON → catalog_unreadable', () => {
     fs.writeFileSync(catalogPath(), '{oops', 'utf8')
     const payload = loadCatalog()

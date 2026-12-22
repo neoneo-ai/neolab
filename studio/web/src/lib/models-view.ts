@@ -92,7 +92,7 @@ export function defaultQuantOf(fam: QuantStageInfo | undefined): string {
 export const QUANT_FORM_STAGE: Record<string, string> = {
   nvfp4: "nvfp4", int8_convrot: "int8", int8_tensorwise: "int8",
   fp8_scaled: "fp8", fp8: "fp8", gguf_q8: "int8",
-  convrot_w4a4: "int4", w4a8_int8: "int4",
+  convrot_w4a4: "int4", w4a8_int8: "int4", w6a8_int8: "int4",
 };
 
 /** 一行清单直挂得了的请求档（空串 = 没有直挂码制档：plain / gguf_fp / quantfunc / header 判不出） */

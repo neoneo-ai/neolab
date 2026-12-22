@@ -58,7 +58,7 @@ export interface ModelRow {
   /** 文件名里的码制 hint（`..._int8_convrot...` 那串）：会骗人，事实看 quant_form */
   quant: string;
   /** header 判出来的码制形态：int8_convrot / int8_tensorwise / fp8_scaled / fp8 / nvfp4 /
-   *  convrot_w4a4（打包 int4，int4 核直挂）/ w4a8_int8（分组 int4 + 码表，int4 核直挂）/
+   *  convrot_w4a4（打包 int4，int4 核直挂）/ w4a8_int8 / w6a8_int8（grouped 核直挂）/
    *  quantfunc（ComfyUI-QuantFunc 运行时容器，引擎显式拒绝，只有"看得见形态"这一条路）/
    *  gguf_q8（GGUF 的 Q8_0，装载期重量化成 int8_convrot 直挂）/ gguf_fp / plain */
   quant_form: string;

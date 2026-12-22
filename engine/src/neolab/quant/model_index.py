@@ -6,7 +6,7 @@ from pathlib import Path
 
 MODELS_ROOT = Path(r"F:\models")  # 机器本地资产根，索引唯一来源
 FORMAT_IN_NAME = re.compile(
-    r"(int8_convrot|int4_convrot|int8_tensorwise|convrot_w4a4|fp8_scaled|nvfp4_awq|nvfp4|w4a8|w4a16|int8|fp8|fp16|bf16|fp32)")
+    r"(int8_convrot|int4_convrot|int8_tensorwise|convrot_w4a4|fp8_scaled|nvfp4_awq|nvfp4|w4a8|w6a8|w4a16|int8|fp8|fp16|bf16|fp32)")
 
 
 def classify(topdir: str, name: str) -> str:

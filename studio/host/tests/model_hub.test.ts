@@ -296,6 +296,18 @@ describe('model_hub（参照实现 model_hub.py 的判据镜像）', () => {
       .toThrow(/缺口清单里没有这一条/)
   })
 
+  it('resolveRequest：保留 url_path 的原始大小写', () => {
+    const catalog = hubCatalog([hubItem({
+      files: ['Mixed.safetensors'],
+      sources: [{ source: 'huggingface', repo: 'org/HubRepo', path: 'dir/mixed.safetensors',
+        url_path: 'Dir/Mixed.safetensors', sha256: '', size_bytes: 0, dest_name: 'Mixed.safetensors' }],
+    })])
+    const plan = hub.resolveRequest({ item_id: 'hub-1' },
+      hub.coerceSettings({ source: 'huggingface' }), catalog)
+    expect(plan.path).toBe('Dir/Mixed.safetensors')
+    expect(plan.filename).toBe('Mixed.safetensors')
+  })
+
   it('resolveRequest：整仓浏览条目 —— 没给 path 显式拒，给了走文件树关', async () => {
     const browse = hubCatalog([hubItem({
       files: ['weights.bin'],
@@ -423,6 +435,8 @@ describe('model_hub（参照实现 model_hub.py 的判据镜像）', () => {
     expect(hub.msFilesUrl('org/Repo')).toBe('https://modelscope.cn/api/v1/models/org/Repo/repo/files?Revision=master')
     expect(hub.msFilesUrl('org/Repo', 'sub')).toContain('&Root=sub')
     expect(hub.msResolveUrl('org/Repo', 'a/b.bin')).toBe('https://modelscope.cn/models/org/Repo/resolve/master/a/b.bin')
+    expect(hub.hfResolveUrl('https://huggingface.co', 'org/Repo', 'a/b.bin'))
+      .toBe('https://huggingface.co/org/Repo/resolve/main/a/b.bin')
     expect(hub.normalizeMsFiles([
       { Name: 'a.safetensors', Type: 'blob', Size: 3 },
       { Name: 'sub', Type: 'tree' },

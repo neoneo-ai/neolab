@@ -85,7 +85,7 @@ def test_int4_forms_are_first_class(tmp_path):
           "v.weight_codebook": torch.linspace(-1, 1, 16, dtype=torch.float32)}
     p8 = write_safetensors(tmp_path / "w4a8.safetensors", w8,
                            metadata={"_quantization_metadata": json.dumps(
-                               {"layers": {"v": {"format": "asym_w4a8_int8", "group_size": 8,
+                               {"layers": {"v": {"format": "asym_w4a8_int8", "group_size": 4,
                                                  "convrot": True, "convrot_groupsize": 256}}})})
     assert detect_quant_form(p8) == "w4a8_int8"
     assert FORM_QUANT[detect_quant_form(p8)] == "int4"
@@ -185,6 +185,51 @@ def test_w4a8_dequant_and_mount_parity(tmp_path):
                       kept[7], kept[8])
     assert tuple(qt.shape) == (8, 32)
     assert torch.allclose(qt.dequantize(), deq, atol=1e-5)
+
+
+def test_w6a8_mixed_dequant_and_mount_parity(tmp_path):
+    from comfy_kitchen.tensor.w4a8_int8 import quantize_w4a8_int8_weight
+    from neolab.core import registry
+    from neolab.errors import EngineError
+    from neolab.families import FAMILIES
+    from neolab.quant.mount import qt_w4a8_from
+
+    torch.manual_seed(0)
+    weight = torch.randn(8, 32, dtype=torch.bfloat16)
+    qdata, s_rel, s_channel, correction, codebook = quantize_w4a8_int8_weight(
+        weight, group_size=16, convrot_groupsize=16, bits=6)
+    tensors = {"w.weight": qdata,
+               "w.weight_s_rel": s_rel,
+               "w.weight_s_channel": s_channel,
+               "w.comfy_quant": json_tensor({"format": "w6a8_int8", "group_size": 16,
+                                             "convrot": True, "convrot_groupsize": 16}),
+               "t.weight": torch.full((4, 4), 3, dtype=torch.int8),
+               "t.weight_scale": torch.ones(4, 1, dtype=torch.float32),
+               "t.comfy_quant": json_tensor({"format": "int8_tensorwise", "convrot": True,
+                                             "convrot_groupsize": 256})}
+    p = write_safetensors(tmp_path / "w6a8.safetensors", tensors)
+    assert detect_quant_form(p) == "w6a8_int8"
+    assert registry.quant_forms_of(p) == ("int8_convrot", "w6a8_int8")
+    assert FORM_QUANT[detect_quant_form(p)] == "int4"
+    packed = int4_packed_keys(p, read_header(p))
+    assert logical_weight_shape(read_header(p), "w.weight", packed) == (8, 32)
+
+    entries = list(dq.iter_entries(p, torch.float32, keep_int4=True))
+    assert entries[0][0] == "w6a8"
+    kept = entries[0]
+    qt = qt_w4a8_from(kept[2], kept[3], kept[4], kept[5], kept[6], torch.float32,
+                      kept[7], kept[8])
+    assert tuple(qt.shape) == (8, 32)
+    deq = [e for e in dq.iter_entries(p, torch.float32) if e[1] == "w.weight"][0][2]
+    assert torch.allclose(qt.dequantize(), deq, atol=1e-5)
+
+    role = {r.role: r for r in FAMILIES["minimax_h3"].roles}["dit"]
+    registry.check_role_quant(role, p, "w6a8")
+    registry.check_role_quant(role, p, "int4")
+    with pytest.raises(EngineError):
+        registry.check_role_quant(role, p, "w4a8")
+    with pytest.raises(EngineError):
+        registry.check_role_quant(role, p, "int8")
 
 
 def test_layer_table_int8_dequant_uses_int8_path(tmp_path):
@@ -373,7 +418,10 @@ def test_real_family_gate():
     role = {r.role: r for r in FAMILIES["minimax_h3"].roles}["dit"]
     assert "int4_convrot" in role.quant_ok and "w4a8_int8" in role.quant_ok
     assert "int4" in FAMILIES["minimax_h3"].quant_formats
+    assert "w4a8" in FAMILIES["minimax_h3"].quant_formats
+    assert "w6a8" in FAMILIES["minimax_h3"].quant_formats
     cases = [(INT4_CONVROT, "int4", True), (W4A8_MIXED, "int4", True),
+             (W4A8_MIXED, "w4a8", True), (W4A8_MIXED, "w6a8", False),
              (INT8_REF, "int8", True), (INT4_CONVROT, "int8", False),
              (W4A8_MIXED, "int8", False)]
     for path, quant, ok in cases:

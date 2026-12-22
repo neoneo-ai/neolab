@@ -46,6 +46,10 @@ def _text(value, limit: int = 200) -> str:
     return str(value or "").strip()[:limit]
 
 
+def _path(value) -> str:
+    return _text(value, 200).replace("\\", "/").strip().strip("/")
+
+
 def _names(raw) -> list:
     out = []
     for value in (raw or []):
@@ -82,14 +86,16 @@ def _sources(raw) -> list:
             size_bytes = int(entry.get("size_bytes") or 0)
         except (TypeError, ValueError):
             size_bytes = 0
+        raw_path = _path(entry.get("path"))
+        norm_path = _norm(entry.get("path"))
         for source in names:
-            out.append({"source": source, "repo": repo, "path": _norm(entry.get("path")),
-                        "sha256": digest if _SHA256_RE.match(digest) else "",
-                        "size_bytes": max(0, size_bytes),
-                        # 可选落位名：HF 仓库子目录里 basename 常是通用的
-                        # `diffusion_pytorch_model.safetensors`，同 category 多条目会撞名；
-                        # 缺省 = 远端 basename（既有条目行为逐位不变），对账仍看 repo/path/sha256
-                        "dest_name": _text(entry.get("dest_name"), 200)})
+            src = {"source": source, "repo": repo, "path": norm_path,
+                   "sha256": digest if _SHA256_RE.match(digest) else "",
+                   "size_bytes": max(0, size_bytes),
+                   "dest_name": _text(entry.get("dest_name"), 200)}
+            if raw_path != norm_path:
+                src["url_path"] = raw_path
+            out.append(src)
     return out
 
 
@@ -283,8 +289,12 @@ def hint_for(family: str, role: str = "", catalog: dict | None = None) -> dict:
     if not items:
         return {}
     item = items[0]
-    sources = [{"source": src["source"], "repo": src["repo"], "path": src["path"]}
-               for src in item["sources"]]
+    sources = []
+    for src in item["sources"]:
+        row = {"source": src["source"], "repo": src["repo"], "path": src["path"]}
+        if "url_path" in src:
+            row["url_path"] = src["url_path"]
+        sources.append(row)
     suggested = ""
     if item["downloadable"]:
         suggested = f"neolab download {item['family']}"

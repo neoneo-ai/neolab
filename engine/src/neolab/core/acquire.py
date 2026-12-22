@@ -431,11 +431,12 @@ def plan_family(family, role="", all_roles=False, settings=None, root=None,
     plan = []
     for item in items:
         src = next((s for s in item["sources"] if s["source"] == settings.source), None)
+        source_path = (src.get("url_path") or src["path"]) if src else ""
         entry = {"id": item["id"], "family": item["family"], "role": item["role"],
                  "category": item["category"], "required": item["required"],
                  "source": settings.source,
                  "repo": src["repo"] if src else "",
-                 "repo_path": src["path"] if src else "",
+                 "repo_path": source_path,
                  "sha256": src["sha256"] if src else "",
                  "size_bytes": src["size_bytes"] if src else 0}
         if src is None or not src["path"]:
@@ -448,11 +449,11 @@ def plan_family(family, role="", all_roles=False, settings=None, root=None,
                                       "或从仓库取件后手动放进落点目录"})
             plan.append(entry)
             continue
-        landed = src.get("dest_name") or Path(src["path"]).name
+        landed = src.get("dest_name") or Path(source_path).name
         entry.update({"status": "planned",
                       "name": landed,
                       "factory_file": item["files"][0],
-                      "url": source_url(settings.source, src["repo"], src["path"],
+                      "url": source_url(settings.source, src["repo"], source_path,
                                         settings.hf_endpoint),
                       "dest": str(root / item["category"] / landed)})
         _check_dest(Path(entry["dest"]), root, item)

@@ -65,6 +65,7 @@ export interface CatalogSource {
   sha256: string
   size_bytes: number
   dest_name: string
+  url_path?: string
 }
 
 function sources(raw: unknown): CatalogSource[] {
@@ -83,15 +84,19 @@ function sources(raw: unknown): CatalogSource[] {
       : typeof rawSize === 'string' && /^[+-]?\d+$/.test(rawSize.trim()) ? parseInt(rawSize.trim(), 10)
         : NaN
     if (Number.isFinite(parsed)) sizeBytes = Math.trunc(parsed)
+    const rawPath = text(item.path, 200).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    const normalizedPath = norm(item.path)
     for (const source of list) {
-      out.push({
+      const row: CatalogSource = {
         source,
         repo,
-        path: norm(item.path),
+        path: normalizedPath,
         sha256: SHA256_RE.test(digest) ? digest : '',
         size_bytes: Math.max(0, sizeBytes),
         dest_name: text(item.dest_name, 200),
-      })
+      }
+      if (rawPath !== normalizedPath) row.url_path = rawPath
+      out.push(row)
     }
   }
   return out

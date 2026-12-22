@@ -24,7 +24,7 @@ from neolab.families.base import FAMILIES, detect_family
 from neolab.errors import EngineError
 from neolab.quant.model_index import scan
 from neolab.quant.sidecar import is_sidecar   # 通用量化附属键判定（不再借道家族键映射件）
-from neolab.quant.header import (FORM_QUANT, detect_quant_form, int4_packed_keys,
+from neolab.quant.header import (FORM_QUANT, detect_quant_form, detect_quant_forms, int4_packed_keys,
                                  logical_weight_shape, read_header, strip_model_prefix)
 
 # 模型根可配置（Neo-Studio 桌面端需要指向别的模型库）：不设环境变量时与现状逐位一致。
@@ -91,6 +91,7 @@ def weight_keys(path):
 
 
 _quant_form_cache = {}
+_quant_forms_cache = {}
 
 
 def quant_form_of(path, cache=True):
@@ -108,6 +109,19 @@ def quant_form_of(path, cache=True):
     if cache:
         _quant_form_cache[key] = form
     return form
+
+
+def quant_forms_of(path, cache=True):
+    key = str(Path(path))
+    if cache and key in _quant_forms_cache:
+        return _quant_forms_cache[key]
+    try:
+        forms = tuple(sorted(detect_quant_forms(key)))
+    except (EngineError, OSError, ValueError, KeyError):
+        forms = ()
+    if cache:
+        _quant_forms_cache[key] = forms
+    return forms
 
 
 def _cached_positive(cache, key):
@@ -303,7 +317,9 @@ def _model_error(role, name=None, extra=""):
 # 文件格式），核心只认"量化码直挂档要求权重就是那个码制"这一条通用规则：
 #   int8 / fp8 = 量化码直挂 GEMM，权重文件必须带对应格式串；
 #   bf16 = 反量化后前向，任何码制都能跑（反量化路恒成立），不设文件要求。
-QUANT_FILE_PREFIX = {"int8": "int8", "fp8": "fp8", "nvfp4": "nvfp4", "int4": "int4"}
+QUANT_FILE_PREFIX = {"int8": "int8", "fp8": "fp8", "nvfp4": "nvfp4", "int4": "int4",
+                     "w4a8": "w4a8", "w6a8": "w6a8"}
+EXPLICIT_QUANT_FORM = {"w4a8": "w4a8_int8", "w6a8": "w6a8_int8"}
 
 
 def check_role_quant(role_spec, path, quant):
@@ -312,7 +328,7 @@ def check_role_quant(role_spec, path, quant):
     码制的事实来源是 header（`.comfy_quant` 的 format 与卷积旋转位、`weight_scale`、
     `weight_scale_2` = nvfp4 全局 scale）—— 文件名会骗人：真机有发文件名叫
     `..._fp8.safetensors`，header 里实测是逐张量 int8 码（带卷积旋转）。
-    header 判得出码制就按 header 执法；
+    header 判得出码制就按 header 执法；混合文件按形态集合逐项校验。
     判不出（plain / 未知形态 / header 读不到）退回文件名标记执法（原口径不变）。
     """
     if not role_spec.quant_ok or not quant:
@@ -325,7 +341,35 @@ def check_role_quant(role_spec, path, quant):
         raise EngineError("quant_unsupported",
                           f"{role_spec.role} 声明 {list(role_spec.quant_ok)}，"
                           f"请求档 {str(quant)!r} 无对应文件格式")
+    forms = quant_forms_of(path)
     form = quant_form_of(path)
+    requested = str(quant)
+    if requested in EXPLICIT_QUANT_FORM:
+        required = EXPLICIT_QUANT_FORM[requested]
+        allowed = {required} | {f for f in forms if f.startswith("int8")}
+        if required not in forms or any(f not in allowed for f in forms):
+            raise EngineError("quant_file_mismatch",
+                              f"{requested} 档要求 {role_spec.role} 权重是 {required}，"
+                              f"header 形态是 {form}：{Path(path).name}",
+                              details={"role": role_spec.role, "quant": requested,
+                                       "header_form": form, "header_forms": list(forms),
+                                       "file": Path(path).name,
+                                       "quant_ok": list(role_spec.quant_ok)})
+        return
+    if len(forms) > 1:
+        grouped = {f for f in forms if FORM_QUANT.get(f) == "int4"}
+        if requested == "int4":
+            allowed = grouped | {f for f in forms if f.startswith("int8")}
+            if set(forms) <= allowed and grouped:
+                return
+        elif all(FORM_QUANT.get(f, "") == requested for f in forms):
+            return
+        raise EngineError("quant_file_mismatch",
+                          f"{requested} 档不能直接挂载混合码制文件：{Path(path).name}",
+                          details={"role": role_spec.role, "quant": requested,
+                                   "header_form": form, "header_forms": list(forms),
+                                   "file": Path(path).name,
+                                   "quant_ok": list(role_spec.quant_ok)})
     form_quant = FORM_QUANT.get(form, "")
     if form_quant and form_quant != "plain":
         if form_quant != str(quant):

@@ -644,17 +644,17 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                 assets["dit_fingerprint"] = content_fingerprint(str(paths["dit"]))
             except (OSError, ValueError):
                 assets["dit_fingerprint"] = None
-            # 装载档 = 家族 quant_formats：int8/int4/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
+            # 装载档 = 家族 quant_formats：int8/int4/w4a8/w6a8/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
             # 码制事实由 `registry.check_role_quant` 按 header 执法，装载器不嗅探文件名。
             quantized = quant != "bf16"
             if quant == "nvfp4" and not nvfp4_supported():
                 raise EngineError("quant_unsupported",
                                   "nvfp4 直挂需要 Blackwell（sm_100+）的 fp4 核，本机 GPU 不支持；"
                                   "改 quant=int8/int4 档（需对应码制文件），或走 quant=bf16 反量化档")
-            if quant == "int4" and not int4_supported():
+            if quant in ("int4", "w4a8", "w6a8") and not int4_supported():
                 raise EngineError("quant_unsupported",
-                                  "int4 直挂需要 sm_80 起的 int4/int8 分组核（convrot_w4a4 / "
-                                  "asym_w4a8_int8），本机 GPU 不支持；改走 quant=bf16 反量化档")
+                                  "int4/w4a8/w6a8 直挂需要 sm_80 起的 int4/int8 分组核（convrot_w4a4 / "
+                                  "asym_w4a8_int8 / w6a8_int8），本机 GPU 不支持；改走 quant=bf16 反量化档")
             try:
                 model, injected, _missing, pruned = load_transformer(
                     str(paths["dit"]), device="cpu", dtype=dtype, quant=quant, verify=True)
@@ -2055,7 +2055,7 @@ MINIMAXH3 = register(FamilySpec(
     # 全参考（ref2va）是另一条训练目标的腿，UI 切到全参考模式时按变体过滤另选一发，
     # CLI 要 ref2va 显式给 models.dit（参考 + fl2va 权重 = 内核显式拒，不静默换）。
     roles=(RoleSpec("dit", True, "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-                    ("int8_convrot", "fp8_scaled", "nvfp4", "int4_convrot", "w4a8_int8")),
+                    ("int8_convrot", "fp8_scaled", "nvfp4", "int4_convrot", "w4a8_int8", "w6a8_int8")),
            RoleSpec("te", True, "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
                     ("int8_convrot", "nvfp4", "int4_convrot")),
            RoleSpec("video_vae", True, VIDEO_VAE_FILE, ()),
@@ -2123,7 +2123,7 @@ MINIMAXH3 = register(FamilySpec(
                               vdn=True,
                               plato_keys=True,
                               edit_multi_ref=False),
-    quant_formats=("int8", "int4", "nvfp4", "bf16"),   # 请求档：int8/int4/fp4 码直挂 GEMM / bf16 反量化后前向
+    quant_formats=("int8", "int4", "w4a8", "w6a8", "nvfp4", "bf16"),   # 请求档：int8/int4/w4a8/w6a8/fp4 码直挂 GEMM / bf16 反量化后前向
     # attn 档词表（按优先级序，缺省取首个可用档 = default_attn_for）：flex = 原生最优
     # （默认；SDPA 同旧路，2026-12-12 长序列 768x1024/1344 实测干净）/ flex_fused = 融合
     # 处理器（显式请求才走；comfy_kitchen rms_rope_split_half_，长序列尚未验收）/ sage =

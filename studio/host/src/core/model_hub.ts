@@ -210,7 +210,7 @@ export function hfApiModelUrl(endpoint: string, repo: string): string {
 }
 
 export function hfResolveUrl(endpoint: string, repo: string, filePath: string): string {
-  return `${cleanEndpoint(endpoint)}/models/${repo}/resolve/main/${filePath}`
+  return `${cleanEndpoint(endpoint)}/${repo}/resolve/main/${filePath}`
 }
 
 export function msFilesUrl(repo: string, root = ''): string {
@@ -480,7 +480,7 @@ export function resolveRequest(
   }
   const entry = sourceEntry(item, source)
   const repo = validateRepo(entry.repo)
-  const declaredPath = String(entry.path ?? '').trim()
+  const declaredPath = String(entry.url_path ?? entry.path ?? '').trim()
   const picked = String(payload.path ?? '').trim()
   let filePath: string
   if (picked) {

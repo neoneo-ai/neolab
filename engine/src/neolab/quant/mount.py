@@ -352,20 +352,28 @@ def qt_w4a4_from(qdata, scale, dtype, convrot_groupsize=256, quant_group_size=64
 
 def qt_w4a8_from(qdata, s_rel, s_channel, codebook=None, correction=None, dtype=torch.bfloat16,
                  group_size=16, convrot_groupsize=256):
-    """asym_w4a8_int8 码直挂：打包 int4 + 逐组相对 scale + 逐行 scale（+ 16 级码表）。
+    """asym_w4a8_int8 / w6a8_int8 码直挂：打包权重 + 逐组相对 scale + 逐行 scale。
 
-    逻辑形状 = `[rows, cols*2]`（`AsymW4A8Int8Layout`，分组 int4/int8 核，sm_80 起）。
-    `s_rel` 是 `[rows, cols/group_size]` 的 fp8/fp32 逐组 scale，`s_channel` 是 `[rows]`。
+    逻辑形状由 `s_rel` 的分组数和 `group_size` 还原；4/6 bit 都共用同一 layout。
     """
     from comfy_kitchen.tensor.base import QuantizedTensor
     from comfy_kitchen.tensor.w4a8_int8 import AsymW4A8Int8Layout
 
+    group_size = int(group_size or 16)
+    logical_k = int(s_rel.shape[1]) * group_size
+    if logical_k <= 0:
+        raise ValueError("packed weight has an empty scale grid")
+    bits = (int(qdata.shape[1]) * 8) // logical_k
+    if bits not in (4, 6) or logical_k * bits != int(qdata.shape[1]) * 8:
+        raise ValueError("packed row width does not match W4A8/W6A8 geometry")
+    if bits == 6 and (codebook is not None or correction is not None):
+        raise ValueError("6-bit storage is uniform and symmetric")
     params = AsymW4A8Int8Layout.Params(
         scale=s_rel, s_channel=s_channel.float().reshape(-1),
         correction=(correction.float() if correction is not None else None),
         codebook=(codebook.float() if codebook is not None else None),
-        group_size=int(group_size or 16), convrot_groupsize=int(convrot_groupsize or 256),
-        orig_dtype=dtype, orig_shape=(int(qdata.shape[0]), int(qdata.shape[1]) * 2))
+        group_size=group_size, convrot_groupsize=int(convrot_groupsize or 256),
+        orig_dtype=dtype, orig_shape=(int(qdata.shape[0]), logical_k))
     return QuantizedTensor(qdata.contiguous(), "AsymW4A8Int8Layout", params)
 
 

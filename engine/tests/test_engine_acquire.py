@@ -98,6 +98,30 @@ def test_real_manifest_loads_clean():
             assert src["repo"]
 
 
+def test_real_catalog_includes_requested_quant_variants():
+    cat = model_catalog.load_catalog()
+    items = {item["id"]: item for item in cat["items"]}
+    expected = {
+        "minimax_h3/dit_singularity_ref2va_v13_w4a8":
+            "Minimax-h3_Singularity_ref2va_v1.3_Pruned_w4a8.safetensors",
+        "minimax_h3/dit_singularity_ref2va_v2_int8":
+            "Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors",
+        "minimax_h3/dit_ref2va_w6a8": "minimax_h3_ref2va_pruned_w6a8.safetensors",
+        "minimax_h3/dit_fl2va_w6a8": "minimax_h3_fl2va_pruned_w6a8.safetensors",
+        "minimax_h3/lora_fl2v_turbo_4step":
+            "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+        "minimax_h3/lora_fl2v_turbo_8step":
+            "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+    }
+    for ident, filename in expected.items():
+        item = items[ident]
+        assert item["files"] == [filename]
+        assert item["required"] is False
+        assert {s["source"] for s in item["sources"]} == {"modelscope", "huggingface"}
+        assert all(s["path"].endswith(filename.lower()) for s in item["sources"])
+        assert all(s["sha256"] and s["size_bytes"] for s in item["sources"])
+
+
 def test_catalog_bad_entries_skipped(tmp_path):
     """坏条目跳过并登记 warnings；重复 id 只留首条 —— 缺口面板不能装没缺口。"""
     good = fake_item()
@@ -272,6 +296,27 @@ def test_plan_family_hf_source_url(tmp_path):
                                catalog=fake_catalog(item))
     assert plan[0]["url"] == ("https://hf-mirror.com/org/repo/resolve/main/"
                               "vae/a.safetensors")
+
+
+def test_catalog_preserves_case_sensitive_url_path(tmp_path):
+    raw = {"version": 2, "items": [{
+        "id": "fam1/dit", "family": "fam1", "role": "dit", "kind": "main",
+        "category": "diffusion_models", "files": ["Minimax-h3_Test.safetensors"],
+        "sources": [{"source": ["modelscope", "huggingface"],
+                     "repo": "WarmBloodAban/TestRepo", "path": "Minimax-h3_Test.safetensors",
+                     "dest_name": "Minimax-h3_Test.safetensors"}],
+    }]}
+    file = tmp_path / "models.json"
+    file.write_text(json.dumps(raw), encoding="utf-8")
+    cat = model_catalog.load_catalog(file)
+    src = cat["items"][0]["sources"][0]
+    assert src["path"] == "minimax-h3_test.safetensors"
+    assert src["url_path"] == "Minimax-h3_Test.safetensors"
+    plan = acquire.plan_family("fam1", settings=acquire.AcquireSettings(source="huggingface"),
+                               root=tmp_path, catalog=cat)
+    assert plan[0]["repo_path"] == "Minimax-h3_Test.safetensors"
+    assert plan[0]["name"] == "Minimax-h3_Test.safetensors"
+    assert plan[0]["url"].endswith("/Minimax-h3_Test.safetensors")
 
 
 def test_plan_family_dest_guard(tmp_path):
