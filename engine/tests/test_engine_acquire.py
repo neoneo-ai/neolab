@@ -106,6 +106,7 @@ def test_real_catalog_includes_requested_quant_variants():
             "Minimax-h3_Singularity_ref2va_v1.3_Pruned_w4a8.safetensors",
         "minimax_h3/dit_singularity_ref2va_v2_int8":
             "Minimax-h3_Singularity_ref2va_v2_pruned_int8.safetensors",
+        "minimax_h3/dit_ref2va_int8": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "minimax_h3/dit_ref2va_w6a8": "minimax_h3_ref2va_pruned_w6a8.safetensors",
         "minimax_h3/dit_fl2va_w6a8": "minimax_h3_fl2va_pruned_w6a8.safetensors",
         "minimax_h3/lora_fl2v_turbo_4step":
