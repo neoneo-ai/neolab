@@ -23,6 +23,7 @@
 | POST | `/engine/jobs/{job_id}/cancel` | 取消后的作业快照                           |
 | POST | `/engine/session/load`         | 202 + 作业快照（`kind="preload"`）：预装载常驻会话（与生成同一条串行队列，见「预装载与就绪探测」） |
 | POST | `/engine/session/unload`       | `{unloaded: true}` 释放常驻权重            |
+| POST | `/engine/dry-run?kind=image\|video` | 入队前解析账（**不入队、不占显存、不读卡**）：与 generate 共用同一条解析链（`from_dict → resolve_* → validate*`），拒绝码与逐字消息一致；烧显存前先判家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格过不过 |
 
 ## 命令行入口（`neolab`，agent 工具口径）
 

@@ -5,6 +5,7 @@
   GET  /engine/jobs /engine/jobs/{job_id}
   POST /engine/image/generate（入队 202）/engine/video/generate（M7，入队 202）
        /engine/jobs/{job_id}/cancel /engine/session/load（预装载，202）/engine/session/unload
+  POST /engine/dry-run?kind=image|video（解析+校验，不入队不占显存）
 
 `EngineError.code` 映射：`job_not_found` -> 404，其余 -> 400。不静默降级。
 """
@@ -96,6 +97,23 @@ def create_app(api):
         try:
             payload = await request.json()
             return _json(request.app["api"].submit_video(payload), 202)
+        except json.JSONDecodeError as e:
+            return _json({"error": {"code": "request_invalid", "message": str(e)}}, 400)
+        except EngineError as e:
+            return _err(e)
+
+    @routes.post("/engine/dry-run")
+    async def dry_run_route(request):
+        """入队前解析 + 校验（**不入队、不占显存、不读卡**）：与 submit / submit_video 共用同一条
+        解析链（from_dict → resolve_* → validate*），拒绝码与逐字消息一致。烧显存前先判「家族 /
+        能力位 / 码制 / 采样配对 / 素材面过不过」；kind 走查询位（image / video）。"""
+        try:
+            payload = await request.json()
+            kind = request.query.get("kind", "image")
+            if kind not in ("image", "video"):
+                return _json({"error": {"code": "request_invalid",
+                                        "message": f"dry-run kind 只认 image / video：{kind}"}}, 400)
+            return _json(request.app["api"].dry_run(payload, kind))
         except json.JSONDecodeError as e:
             return _json({"error": {"code": "request_invalid", "message": str(e)}}, 400)
         except EngineError as e:

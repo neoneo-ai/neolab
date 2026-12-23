@@ -41,6 +41,11 @@ class StubAPI:
             raise EngineError("cfg_out_of_range", "guidance 蒸馏权重无负向分支")
         return {"id": "j2", "status": "queued", "kind": "video", "request": payload}
 
+    def dry_run(self, payload, kind="image"):
+        if payload.get("family") == "bad":
+            raise EngineError("family_unsupported", "stub 家族未注册")
+        return {"family": "stub", "kind": kind, "resolved": True}
+
     def job(self, job_id):
         if job_id != "j1":
             raise EngineError("job_not_found", f"作业 {job_id!r} 不存在")
@@ -85,6 +90,17 @@ def test_routes():
             r = await client.post("/engine/video/generate", data=b"not json")
             assert r.status == 400
             assert (await r.json())["error"]["code"] == "request_invalid"
+            # 预览路由（dry-run）：解析校验——不入队、不占显存，kind 走查询位
+            r = await client.post("/engine/dry-run?kind=image", json={"prompt": "hi"})
+            assert r.status == 200 and (await r.json())["kind"] == "image"
+            r = await client.post("/engine/dry-run?kind=video", json={"prompt": "hi"})
+            assert r.status == 200 and (await r.json())["kind"] == "video"
+            r = await client.post("/engine/dry-run?kind=image", json={"prompt": "hi", "family": "bad"})
+            assert r.status == 400 and (await r.json())["error"]["code"] == "family_unsupported"
+            r = await client.post("/engine/dry-run?kind=bogus", json={"prompt": "hi"})
+            assert r.status == 400 and (await r.json())["error"]["code"] == "request_invalid"
+            r = await client.post("/engine/dry-run", data=b"not json")
+            assert r.status == 400 and (await r.json())["error"]["code"] == "request_invalid"
             assert (await client.get("/engine/jobs")).status == 200
             r = await client.get("/engine/jobs/j1")
             assert r.status == 200 and (await r.json())["status"] == "succeeded"
@@ -109,7 +125,8 @@ def test_app_routes_are_the_contract():
     want = [("GET", "/engine/continuation/record"), ("GET", "/engine/health"),
             ("GET", "/engine/jobs"), ("GET", "/engine/jobs/{job_id}"),
             ("GET", "/engine/manifest"), ("GET", "/engine/models"),
-            ("POST", "/engine/image/generate"), ("POST", "/engine/jobs/{job_id}/cancel"),
+            ("POST", "/engine/dry-run"), ("POST", "/engine/image/generate"),
+            ("POST", "/engine/jobs/{job_id}/cancel"),
             ("POST", "/engine/session/load"), ("POST", "/engine/session/unload"),
             ("POST", "/engine/video/generate")]
     assert routes == want
