@@ -207,6 +207,23 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     expect(llm.isLocalEndpoint('')).toBe(false)
   })
 
+  it('machineHosts / isLocalServiceEndpoint：环回恒在集；局域网卡地址（私网 / 本机网卡 / IPv6）都算本地，公网不算', () => {
+    const hosts = llm.machineHosts()
+    expect(hosts.has('127.0.0.1')).toBe(true)
+    expect(hosts.has('localhost')).toBe(true)
+    expect(hosts.has('::1')).toBe(true)
+    // isLocalEndpoint 口径（环回 / 私网 / .local）→ 本地
+    expect(llm.isLocalServiceEndpoint('http://192.168.1.5:8080/v1')).toBe(true)
+    expect(llm.isLocalServiceEndpoint('http://nas.local/v1')).toBe(true)
+    // IPv6 环回（hostname 带括号 [::1]，去括号再比）→ 本地
+    expect(llm.isLocalServiceEndpoint('http://[::1]:8080/v1')).toBe(true)
+    // 公网 / 云端 → 远程
+    expect(llm.isLocalServiceEndpoint('https://api.deepseek.com/v1')).toBe(false)
+    // 本机网卡地址（局域网卡地址：取 machineHosts 里一个非环回 IPv4）→ 本地
+    const nic = [...hosts].find((h) => h !== 'localhost' && h !== '127.0.0.1' && h !== '::1' && !h.includes(':'))
+    if (nic) expect(llm.isLocalServiceEndpoint(`http://${nic}:8080/v1`)).toBe(true)
+  })
+
   it('serviceRoot / listEndpoints：剥尾巴成环；本机三候选、远程只打兼容口', () => {
     expect(llm.serviceRoot('http://h:1234/v1/models')).toBe('http://h:1234')
     expect(llm.serviceRoot('http://h/api')).toBe('http://h')
@@ -460,6 +477,53 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
       const gen = llm.streamChat(cfgOf({ base_url: ep.base, api_key: 'sk-x' }), [])
       await expect(gen.next()).rejects.toMatchObject({ code: 'llm_http_error', status: 400 })
     } finally {
+      await ep.close()
+    }
+  })
+
+  // ---------------- 窗口期交互禁发闸（权限缝 setInteractionGuard · 2026-12-23） ----------------
+
+  it('interactionGuard：闸给理由 → chat 显式拒 llm_window_open，请求根本不发', async () => {
+    llm.setInteractionGuard(() => 'window open')
+    let hit = 0
+    const ep = await startFake((_req, res) => {
+      hit += 1
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { content: 'x' } }], model: 'm' }))
+    })
+    try {
+      await expect(llm.chat(cfgOf({ base_url: ep.base, api_key: 'sk-x' }), []))
+        .rejects.toMatchObject({ code: 'llm_window_open', status: 409 })
+      expect(hit).toBe(0)
+    } finally {
+      llm.setInteractionGuard(null)
+      await ep.close()
+    }
+  })
+
+  it('interactionGuard：闸给理由 → streamChat 同拒（开流前就拦）', async () => {
+    llm.setInteractionGuard(() => 'window open')
+    const ep = await startFake(() => undefined)
+    try {
+      const gen = llm.streamChat(cfgOf({ base_url: ep.base, api_key: 'sk-x' }), [])
+      await expect(gen.next()).rejects.toMatchObject({ code: 'llm_window_open', status: 409 })
+    } finally {
+      llm.setInteractionGuard(null)
+      await ep.close()
+    }
+  })
+
+  it('interactionGuard：返回 null（放行）→ chat 照常发压', async () => {
+    llm.setInteractionGuard(() => null)
+    const ep = await startFake((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ choices: [{ message: { content: 'hi' } }], model: 'm', usage: { total_tokens: 1 } }))
+    })
+    try {
+      const out = await llm.chat(cfgOf({ base_url: ep.base, api_key: 'sk-x' }), [{ role: 'user', content: 'hi' }])
+      expect(out.text).toBe('hi')
+    } finally {
+      llm.setInteractionGuard(null)
       await ep.close()
     }
   })

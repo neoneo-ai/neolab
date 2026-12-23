@@ -46,6 +46,7 @@ import { sleep, TERMINAL } from './engine_forward.ts'
 import { logLine } from './diag_log.ts'
 import { estimateFamilyRam, type FamilyRamEstimate } from './family_ram.ts'
 import type { EngineProvider } from './engine_provider.ts'
+import { isLocalServiceEndpoint } from './llm.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -1049,8 +1050,16 @@ export class LlmWindowManager {
         report = { mode: 'unload', ok: res.ok, seconds: seconds(),
           detail: { load: { status: res.code, ok: res.ok, body: res.body, note: res.note } } }
       } else {
+        // 自动载回家族（Strata/Ollama，loadProactive=false）：收窗即后台预热 /load，不等下一发
+        // 请求才冷载——冷载 > 单发 LLM 超时（120s）会让触发装载的那发请求吃超时直接死（2026-12-23
+        // agent run 教训）。fire-and-forget 不堵收窗账；载失败经 watch/metrics 可见，auto-load 仍兜底。
+        void adapter.load()
+          .then((res) => logLine(res.ok ? 'info' : 'warn', LOG_SOURCE,
+            `LLM preheat done provider=${rec.provider} ok=${res.ok} status=${res.status || '-'}`))
+          .catch((exc) => logLine('warn', LOG_SOURCE,
+            `LLM preheat failed provider=${rec.provider}: ${String((exc as Error)?.message ?? exc)}`))
         report = { mode: 'unload', ok: true, seconds: 0,
-          detail: { skipped: `no proactive load: ${adapter.autoLoadNote}` } }
+          detail: { warming: true, note: `proactive warm-up fired: ${adapter.autoLoadNote}` } }
       }
     } catch (exc) {
       // 恢复失败也要落明账（不静默）：LLM 可能还躺着，上屏给去处。
@@ -1108,6 +1117,26 @@ export class LlmWindowManager {
  * 测试各自 new 实例，不碰这枚（vitest 每文件独立模块注册，跨文件不串）。
  */
 export const sharedManager = new LlmWindowManager()
+
+/**
+ * 窗口期 LLM 交互禁发闸（权限闸判据核心；app 组装根接到 llm.setInteractionGuard）。
+ * **只管本地 LLM**：远程端点（api.deepseek.com 一类）不占本地 GPU，窗口期不拦。本地判据走
+ * llm.isLocalServiceEndpoint——环回 / 私网 / .local **再加本机网卡地址**（局域网卡地址如
+ * http://192.168.1.5:8080 的 .5 是本机网卡，同样这块 GPU）。
+ * 窗口开着且本地 LLM 已让位——unload（全卸）或 elastic（缩显存缓存、权重仍驻，交互会把
+ * 缓存再撑回去挤引擎预留）——任何本地交互都会把 Strata 拉回来与引擎抢 GPU/宿主内存
+ * （实测 2026-12-23：卸载约 10s 起自动重载、50s 吃回 ~72GB，撞翻引擎 DiT 宿主内存门）
+ * → 返回禁发理由；其余 null（放行）。off 档（无协调、LLM 在线）与无窗口（modeUsed=null）放行。
+ */
+export function llmInteractionGuard(
+  state: { modeUsed: string | null }, baseUrl: string,
+): string | null {
+  if (!isLocalServiceEndpoint(baseUrl)) return null
+  if (state.modeUsed === 'unload' || state.modeUsed === 'elastic') {
+    return '引擎作业占用 GPU 的窗口期内禁止调用本地 LLM（Strata 须保持卸载 / 缩驻）；作业到终态后自动恢复'
+  }
+  return null
+}
 
 /** 请求 lora 表 → 路径清单：`[{path, strength}]`（引擎契约形）与 `["path", …]` 都收。
  *  路由 / provider / agent 工具三处共用（开窗预估只吃路径，强度不进门槛）。 */

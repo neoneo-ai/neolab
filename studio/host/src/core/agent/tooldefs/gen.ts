@@ -357,6 +357,33 @@ function hasVideoMaterial(payload: Record<string, unknown>): boolean {
     || (Array.isArray(payload.ref_audios) && payload.ref_audios.length > 0)
 }
 
+/**
+ * 预览载荷构造：展开链与生成工具逐字一致（**预览即所发**）——preset → turbo →（video：t2vaOnly
+ * 素材校验）→ size →（video：mode）→ model → lora。预览专属位（kind / provider，及已退役的
+ * predict）发出前摘除：引擎请求契约不认这些键（_from_dict 显式拒 request_field_unknown）。
+ * 不开窗、不入队——载荷交给 /engine/dry-run 解析。
+ */
+async function buildPreviewPayload(
+  svc: StudioService, args: Record<string, unknown>, kind: 'image' | 'video',
+): Promise<Record<string, unknown>> {
+  const presetExpanded = withGenPreset(args, kind, listPresets())
+  const expanded = await applyTurboArg(svc, presetExpanded, kind)
+  if (kind === 'video') {
+    const def = turboById(String(presetExpanded.turbo ?? '').trim())
+    if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
+      throw new AgentToolError('mode_material_conflict',
+        `${def.label} 只吃文生视频：去掉素材，或不挂加速档`)
+    }
+  }
+  let payload = withSizeFields(expanded)
+  if (kind === 'video') payload = withVideoModeFields(payload)
+  payload = withLoraField(withModelField(payload))
+  delete payload.kind
+  delete payload.predict
+  delete payload.provider
+  return payload
+}
+
 export const GEN_TOOLS: AgentTool[] = [
   {
     name: 'studio_gen_image',
@@ -477,6 +504,72 @@ export const GEN_TOOLS: AgentTool[] = [
         })
       }
       return submitGen(svc, 'video/generate', withVideoModeFields(withSizeFields(expanded)))
+    },
+  },
+  {
+    name: 'studio_gen_preview',
+    description: '生成前预检（**不入队、不生成、不读卡、不占显存、不开窗**）：与 submit 共用同一条解析链，拒绝码逐字一致——烧显存前先判「家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格过不过」。'
+      + '只校验请求面，回解析账（family / models / grid / tokens / params）。入参展开（preset / turbo / size / model / lora / mode）与对应生成工具逐字一致：**预览即所发**。'
+      + 'kind 选 image / video；外部 provider 没有这一面（预览只校验 neolab 引擎请求面）。拿不准参数先 preview 再发，省得烧显存才显式拒。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', description: 'image / video（缺省 image）' },
+        prompt: { type: 'string', description: '正向提示词' },
+        negative: { type: 'string', description: '负向提示词（需家族 negative_cfg）' },
+        family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
+        quant: { type: 'string', description: 'DiT 码制（int8 / fp8 / nvfp4 / bf16；缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（发出前换算 models.dit）' },
+        lora: { type: 'array', description: 'LoRA 注入：[{path, strength}] 或 ["path"]' },
+        width: { type: 'integer', description: '宽' },
+        height: { type: 'integer', description: '高' },
+        size: { type: 'string', description: 'WxH 便利位（发出前换算 width/height）' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        seed: { type: 'integer', description: '种子' },
+        cfg: { type: 'number', description: 'CFG（家族窗口内）' },
+        sampler: { type: 'string', description: '采样核' },
+        scheduler: { type: 'string', description: '调度器（加速角色配对的档，错配显式拒）' },
+        shift: { type: 'number', description: 'shift' },
+        attn: { type: 'string', description: '注意力档（家族 attn_modes 词表）' },
+        step_cache: { type: 'string', description: '步间缓存档 off/tea' },
+        refs: { type: 'array', items: { type: 'string' }, description: '参考图路径（图像面）' },
+        ref_method: { type: 'string', description: '参考注入法（图像面）' },
+        ref_resolution: { type: 'integer', description: '参考分辨率（图像面）' },
+        mode: { type: 'string', description: '视频模式 t2va / fl2va / ref2va（校验后发出前摘除）' },
+        first_frame: { type: 'string', description: '首帧锚点（视频面）' },
+        last_frame: { type: 'string', description: '尾帧锚点（视频面）' },
+        ref_images: { type: 'array', items: { type: 'string' }, description: '参考图路径（视频面）' },
+        ref_videos: { type: 'array', items: { type: 'string' }, description: '参考视频路径（视频面）' },
+        ref_audios: { type: 'array', items: { type: 'string' }, description: '参考音频路径（视频面，须伴随图/视频）' },
+        keyframe_noise: { type: 'number', description: '锚点噪声档（视频面）' },
+        frames: { type: 'integer', description: '帧数（视频面，17n+5 网格）' },
+        fps: { type: 'integer', description: '帧率（视频面）' },
+        audio: { type: 'boolean', description: '音轨（视频面）' },
+        tae: { type: 'boolean', description: 'TAE 预览（视频面）' },
+        upscale: { type: 'number', description: '放大（视频面）' },
+        two_pass: { type: 'boolean', description: '两遍精修（视频面）' },
+        plato_key: { type: 'string', description: 'Plato Keys donor key（视频面）' },
+        continue_from: { type: 'string', description: '续接源（视频面，需 capabilities.continuation）' },
+        models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等）' },
+        turbo: { type: 'string', description: '加速档 id（预览前照生成同款展开）' },
+        preset: { type: 'string', description: '生成预设库条目（预览前照生成同款展开）' },
+      },
+      required: ['prompt'],
+    },
+    run: async (svc, args) => {
+      const kindRaw = String(args.kind ?? 'image').trim().toLowerCase()
+      if (kindRaw !== 'image' && kindRaw !== 'video') {
+        throw new AgentToolError('preview_kind_invalid', `kind 只认 image / video：${String(args.kind ?? '')}`)
+      }
+      const kind = kindRaw as 'image' | 'video'
+      const payload = await buildPreviewPayload(svc, args, kind)
+      // dry_run：只解析 + 校验，不读卡、不占显存、不开窗。
+      const outcome = await forwardEngine(svc, 'POST', 'dry-run', {
+        query: `?kind=${kind}`, bodyText: JSON.stringify(payload),
+      })
+      const err = engineErrorOf(outcome)
+      if (err) throw err
+      return (outcome.body ?? {}) as Record<string, unknown>
     },
   },
   {

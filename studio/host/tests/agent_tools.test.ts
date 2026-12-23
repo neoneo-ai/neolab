@@ -25,7 +25,7 @@ const TOOL_NAMES = [
   'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
   'studio_models_list', 'studio_settings_get', 'studio_logs', 'studio_telemetry', 'studio_memory',
   // 3.2 生成与作业
-  'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
+  'studio_gen_image', 'studio_gen_video', 'studio_gen_preview', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
   'studio_session_unload', 'studio_session_load', 'studio_turbo',
   'studio_models_gaps', 'studio_model_hub_state', 'studio_model_fetch', 'studio_continuation_record', 'studio_artifact_request',
   // 3.3 写操作（agent_writes 总闸）
@@ -89,7 +89,7 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return { isError: Boolean(typed.isError), code: (JSON.parse(first) as { code?: string }).code ?? '' }
   }
 
-  it('注册表：49 枚工具、名字不重、入参都是 object schema', () => {
+  it('注册表：50 枚工具、名字不重、入参都是 object schema', () => {
     expect(listAgentTools().map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
     for (const tool of listAgentTools()) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
@@ -113,6 +113,41 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('turbo')
     expect(Object.keys((image!.inputSchema.properties ?? {}) as object)).toContain('preset')
     expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('preset')
+  })
+
+  it('preview 工具参数面：kind + 生成共享键都在 schema、无 predict 位；无效 kind 工具面显式拒（不触引擎）', async () => {
+    const preview = listAgentTools().find((tool) => tool.name === 'studio_gen_preview')
+    expect(preview).toBeTruthy()
+    const keys = Object.keys((preview!.inputSchema.properties ?? {}) as object)
+    for (const key of ['kind', 'prompt', 'family', 'quant', 'steps', 'cfg', 'sampler',
+      'scheduler', 'attn', 'lora', 'models', 'turbo', 'preset', 'frames', 'mode']) {
+      expect(keys, `preview.${key}`).toContain(key)
+    }
+    expect(keys).not.toContain('predict')
+    expect(preview!.inputSchema.required).toEqual(['prompt'])
+    const client = await connectClient()
+    try {
+      const badKind = toolFailure(await client.callTool({
+        name: 'studio_gen_preview', arguments: { prompt: 'x', kind: 'bogus' },
+      }))
+      expect(badKind.isError).toBe(true)
+      expect(badKind.code).toBe('preview_kind_invalid')
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('preview 工具引擎缺席：与 /engine/dry-run 转发同源码（engine_unavailable，不静默吞）', async () => {
+    const client = await connectClient()
+    try {
+      const preview = toolFailure(await client.callTool({
+        name: 'studio_gen_preview', arguments: { prompt: 'x' },
+      }))
+      expect(preview.isError).toBe(true)
+      expect(preview.code).toBe('engine_unavailable')
+    } finally {
+      await client.close()
+    }
   })
 
   it('加速档：vdn 钉角色候选、清 LoRA、步数取窗口最大；摆不出显式说原因', () => {

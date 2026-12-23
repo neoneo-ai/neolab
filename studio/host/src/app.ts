@@ -33,6 +33,8 @@ import { mcpPlugin } from './plugins/mcp.ts'
 import { agentLoopPlugin } from './plugins/agent_loop.ts'
 import { markStaleActive } from './core/task_center.ts'
 import { cleanupInterrupted } from './core/agent/index.ts'
+import * as llm from './core/llm.ts'
+import * as llmWindow from './core/llm_window.ts'
 import * as paths from './core/paths.ts'
 
 export interface StudioHost {
@@ -44,6 +46,11 @@ export interface StudioHost {
 export async function createStudioHost(options: StudioKernelConfig = {}): Promise<StudioHost> {
   // 数据根一次建齐（参照实现 launcher/build_app 同时机）：空根是常态，不是错误。
   paths.ensureDirs()
+  // 窗口期 LLM 交互禁发（权限闸）：引擎作业窗口期（本地 LLM 已让位：unload 全卸 / elastic 缩驻）
+  // 任何本地 LLM 发压在入口显式拒——「交互」会触发 Strata 自动重载、把 GPU/宿主内存抢回去撞翻
+  // 引擎宿主内存门（2026-12-23 实测教训）。远程端点不占本地 GPU，放行；判据见 llm_window。
+  llm.setInteractionGuard((baseUrl) =>
+    llmWindow.llmInteractionGuard(llmWindow.sharedManager.state, baseUrl))
   const root = createRoot()
   // 内核先挂、域插件靠 inject: ["studio"] 等它就位 —— 加载顺序由服务依赖表达，不手工编排。
   const fibers: Fiber[] = [

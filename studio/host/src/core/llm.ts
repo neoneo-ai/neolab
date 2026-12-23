@@ -20,6 +20,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { ProxyAgent, fetch as llmFetch, type Dispatcher, type RequestInit as UndiciRequestInit } from 'undici'
@@ -207,6 +208,25 @@ export class LlmError extends Error {
     this.status = status
     this.httpStatus = httpStatus
   }
+}
+
+/**
+ * 窗口期交互禁发闸（权限控制缝，2026-12-23）：引擎作业占卡的窗口期，本地 LLM 须保持卸载 /
+ * 缩驻——任何一发「交互」（chat/completions）都会触发 Strata 自动重载（实测卸载约 10s 起自
+ * reload、50s 吃回 ~72GB 显存 + GPU），把 GPU/宿主内存抢回去、撞翻引擎 DiT 宿主内存门。故在
+ * LLM 唯一发起口（chat / streamChat）设硬闸：guard 由组装根注入（llm.ts 不反依赖 llm_window，
+ * 保持参照镜像纯客户端），按这发的端点判——**只管本地**（远程端点不占本地 GPU，放行）；返回
+ * 理由 = 禁发（显式 llm_window_open，不发请求）；返回 null / 未注入 = 放行。判据核心见
+ * llm_window.llmInteractionGuard。
+ */
+let interactionGuard: ((baseUrl: string) => string | null) | null = null
+export function setInteractionGuard(fn: ((baseUrl: string) => string | null) | null): void {
+  interactionGuard = fn
+}
+function assertInteractionAllowed(cfg: LlmConfig): void {
+  if (interactionGuard === null) return
+  const reason = interactionGuard(String(cfg.base_url ?? ''))
+  if (reason) throw new LlmError('llm_window_open', reason, 409)
 }
 
 /** 瞬态错误判定（重试分类的唯一口径）：超时 / 连不上 / 429 / 5xx 才重试；
@@ -664,6 +684,7 @@ export async function chat(
   cfg: LlmConfig, messages: Message[], model = '',
   temperature: unknown = null, maxTokens: unknown = null, jsonMode = false,
 ): Promise<{ text: string; model: string; usage: Record<string, unknown> }> {
+  assertInteractionAllowed(cfg)
   requireKey(cfg)
   const use = model || cfg.model
   if (!use) {
@@ -686,6 +707,45 @@ export function isLocalEndpoint(baseUrl: string): boolean {
   if (!host) return false
   if (LOCAL_HOST_NAMES.has(host) || host.endsWith('.local')) return true
   return PRIVATE_IPV4_RE.test(host)
+}
+
+/**
+ * 本机地址集（环回 + 各网卡 IPv4/IPv6）：本地 LLM 可能挂任一张网卡——不止 127.0.0.1，
+ * 还有局域网卡地址（http://192.168.1.5:8080 的 .5 即本机网卡），甚至 IPv6 / 非典型私网段
+ * （CGNAT 100.64.x 一类）。一次取齐缓存（运行期地址不变；网卡热插拔属边缘，重启刷新）。
+ */
+let machineHostCache: Set<string> | null = null
+export function machineHosts(): Set<string> {
+  if (machineHostCache !== null) return machineHostCache
+  const hosts = new Set<string>(['localhost', '127.0.0.1', '::1'])
+  try {
+    for (const rows of Object.values(os.networkInterfaces())) {
+      for (const row of rows ?? []) {
+        const ip = String(row.address ?? '').trim().toLowerCase()
+        if (ip) hosts.add(ip)
+      }
+    }
+  } catch { /* 网卡读不出 = 只留环回缺省（不猜） */ }
+  machineHostCache = hosts
+  return hosts
+}
+
+/**
+ * 端点本地性判（窗口闸专用）：isLocalEndpoint 的口径（环回 / 私网 / .local）之外，再认
+ * 「本机网卡地址」——局域网卡地址可能不在典型私网段、或是 IPv6，那些同样是本机这块 GPU，
+ * 同样该拦。公网 / 云端点仍判远程。IPv6 的 hostname 带方括号（[::1]），比对前去括。
+ */
+export function isLocalServiceEndpoint(baseUrl: string): boolean {
+  if (isLocalEndpoint(baseUrl)) return true
+  let host = ''
+  try {
+    host = (new URL(String(baseUrl ?? '')).hostname || '').trim().toLowerCase()
+  } catch {
+    return false
+  }
+  host = host.replace(/^\[|\]$/g, '')
+  if (!host) return false
+  return machineHosts().has(host)
 }
 
 /** 剥掉 /models、/v1、/api 尾巴得到服务根：把整条 `http://host:1234/v1/models` 贴进地址栏是常态。 */
@@ -1004,6 +1064,7 @@ export async function* streamChat(
   cfg: LlmConfig, messages: Message[], model = '',
   temperature: unknown = null, maxTokens: unknown = null,
 ): AsyncGenerator<StreamRow, void, unknown> {
+  assertInteractionAllowed(cfg)
   requireKey(cfg)
   const use = model || cfg.model
   if (!use) {

@@ -377,6 +377,8 @@ export function buildSystemPrompt(
     '2. 工具结果会以「tool result [名字]: {…}」回喂给你；失败的结果带 code 与 error 原文。',
     '3. 生成类工具（studio_gen_image / studio_gen_video）是 detach 语义：回 job id 后你会收到轮询到',
     '   终态的结果（含产物与状态）；成功出图且模型有视觉能力时，产物图会附在对话里供你评估。',
+    '   参数拿不准先 studio_gen_preview 预检（判过再发，省得烧显存才显式拒）：只校验请求面',
+    '   （家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格），零显存、不开窗、无副作用。',
     '4. 不认识的工具有显式 agent_tool_unknown 回喂，换一枚再试，不要卡死。',
     '5. 目标达成就 finish，摘要写清做了什么、产物在哪；不要无谓空转。',
     '6. 撞 host_ram_insufficient：先 studio_session_unload 腾常驻权重再试一次；',

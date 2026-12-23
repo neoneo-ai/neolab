@@ -326,7 +326,7 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
     return adapter as lw.LlmAdapter & { calls: string[] }
   }
 
-  it('auto 缺省全卸载：probe → capabilities → unload，终态后恢复（无主动载回 = 记 note）', async () => {
+  it('auto 缺省全卸载：probe → capabilities → unload，终态后恢复（自动载回家族 = 后台预热 /load）', async () => {
     const adapter = fakeAdapter('strata')
     const mgr = new lw.LlmWindowManager()
     const rec = await mgr.open({ mode: 'auto', adapter, jobId: 'job-a' })
@@ -338,7 +338,9 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
     const report = await mgr.noteSnapshots({ id: 'job-a', status: 'succeeded' })
     expect(report?.mode).toBe('unload')
     expect(report?.ok).toBe(true)
-    expect(String(report?.detail.skipped ?? '')).toContain('fake auto-loads')
+    expect(report?.detail.warming).toBe(true)
+    expect(String(report?.detail.note ?? '')).toContain('fake auto-loads')
+    expect(adapter.calls).toContain('load')
     expect(mgr.state.inFlight).toBe(0)
     expect(mgr.state.open).toBe(false)
     expect(mgr.lastRestore).toBe(report)
@@ -817,5 +819,26 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
     } finally {
       await fake.close()
     }
+  })
+})
+
+describe('llmInteractionGuard（窗口期交互禁发闸判据：只管本地 · unload/elastic 双档拦）', () => {
+  const LOCAL = 'http://127.0.0.1:8080/v1'
+  const LOCALHOST = 'http://localhost:1234/v1'
+  const REMOTE = 'https://api.deepseek.com/v1'
+
+  it('本地 LLM + 窗口开（unload / elastic）→ 禁发（给理由）', () => {
+    expect(lw.llmInteractionGuard({ modeUsed: 'unload' }, LOCAL)).toBeTruthy()
+    expect(lw.llmInteractionGuard({ modeUsed: 'elastic' }, LOCALHOST)).toBeTruthy()
+  })
+
+  it('off 档 / 无窗口（modeUsed=null）→ 放行（null）', () => {
+    expect(lw.llmInteractionGuard({ modeUsed: 'off' }, LOCAL)).toBeNull()
+    expect(lw.llmInteractionGuard({ modeUsed: null }, LOCAL)).toBeNull()
+  })
+
+  it('远程端点（不占本地 GPU）→ 窗口开着也放行（null）', () => {
+    expect(lw.llmInteractionGuard({ modeUsed: 'unload' }, REMOTE)).toBeNull()
+    expect(lw.llmInteractionGuard({ modeUsed: 'elastic' }, REMOTE)).toBeNull()
   })
 })
