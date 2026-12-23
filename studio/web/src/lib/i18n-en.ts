@@ -2156,6 +2156,7 @@ export const EN: Record<string, string> = {
   "步数触顶": "step budget reached",
   "已中断": "interrupted",
   "决策": "Decision",
+  "推理": "Reasoning",
   "工具": "Tool",
   "结果": "Result",
   "注记": "Note",

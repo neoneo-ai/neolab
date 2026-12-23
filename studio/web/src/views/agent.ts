@@ -56,6 +56,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   let sessions: AgentSession[] = [];
   let currentSession: AgentSession | null = null;
   let currentRun: AgentRun | null = null;
+  /** Run id of the in-flight run started / resumed in this view: stop button cancels by it
+   *  (currentRun stays null until the SSE final frame arrives, so cancel cannot rely on it). */
+  let activeRunId = "";
   let stopStream: (() => void) | null = null;
   let skillRows: SkillRow[] = [];
   /** Run-in-progress bit: the button in the bottom bar switches between start / stop shapes based on this. */
@@ -407,6 +410,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   function resetViewBlank(): void {
     currentSession = null;
     currentRun = null;
+    activeRunId = "";
     stopStream?.();
     stopStream = null;
     // 清除记住的会话：用户主动开空页签，下次不再自动恢复。
@@ -1101,6 +1105,10 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   let liveEl: HTMLElement | null = null;
   let liveBody: HTMLElement | null = null;
   let liveText = "";
+  /** 推理流式块（kilo 式独立一段：脑图标 + 暗色斜体），与决策 live 块分开累积。 */
+  let thinkEl: HTMLElement | null = null;
+  let thinkBody: HTMLElement | null = null;
+  let thinkText = "";
 
   /** kilo 式一步一小盒：头部（标签 + 摘要 + 折展角标）+ 可收放正文。 */
   const clip = (text: string, limit = 120): string => {
@@ -1108,9 +1116,20 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     return chars.length <= limit ? chars.join("") : `${chars.slice(0, limit).join("")}…`;
   };
 
-  function card(label: string, summary: string, body: HTMLElement, open: boolean): HTMLElement {
-    const box = el("div", { class: `ns-agent-card${open ? " is-open" : ""}` });
+  /** 行头摘要：正文本就全显的行（注记一类的短文本）头不重摆一遍 —— 截断了才摆摘要。 */
+  const headSummary = (text: string): string => {
+    const chars = [...text];
+    return chars.length > 120 ? `${chars.slice(0, 120).join("")}…` : "";
+  };
+
+  /** 一行转录。`tone` 是行型色档（tool / decision / finish）：行首图标与标签带型色，
+   *  正文保持素色 —— kilo 式靠颜色与图标分型，不靠框。 */
+  function card(label: string, summary: string, body: HTMLElement, open: boolean, iconName = "", tone = ""): HTMLElement {
+    const box = el("div", { class: `ns-agent-card${open ? " is-open" : ""}${tone !== "" ? ` tone-${tone}` : ""}` });
     const head = el("div", { class: "ns-agent-card-head" });
+    if (iconName !== "") {
+      head.appendChild(el("span", { class: "ns-agent-card-icon" }, [icon(iconName, 12)]));
+    }
     head.appendChild(el("span", { class: "ns-agent-card-label", text: label }));
     if (summary) head.appendChild(el("span", { class: "ns-agent-card-summary", text: summary }));
     const chevron = el("span", { class: "ns-agent-card-chevron" });
@@ -1130,8 +1149,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   }
 
   /** 推理/决策小盒：默认开 + 正文限高直接内滚（不点展开）；工具结果默认收。 */
-  function clampedCard(label: string, summary: string, body: HTMLElement): HTMLElement {
-    const box = card(label, summary, body, true);
+  function clampedCard(label: string, summary: string, body: HTMLElement, tone = "", iconName = ""): HTMLElement {
+    const box = card(label, summary, body, true, iconName, tone);
     const bodyEl = box.querySelector(".ns-agent-card-body") as HTMLElement | null;
     if (bodyEl !== null) bodyEl.classList.add("is-clamped");
     return box;
@@ -1141,13 +1160,13 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   function decisionCard(text: string): HTMLElement {
     const formatted = formatDecision(text);
     if (formatted === null) {
-      return clampedCard(t("决策"), clip(text), el("span", { class: "ns-md", html: mdToHtml(text) }));
+      return clampedCard(t("决策"), headSummary(text), el("span", { class: "ns-md", html: mdToHtml(text) }), "decision", "sparkles");
     }
     if (!formatted.md) {
       return toolCard(formatted.label, clip(formatted.body), formatted.body, []);
     }
-    return clampedCard(formatted.label, clip(formatted.body),
-      el("span", { class: "ns-md", html: mdToHtml(formatted.body) }));
+    return clampedCard(formatted.label, headSummary(formatted.body),
+      el("span", { class: "ns-md", html: mdToHtml(formatted.body) }), "finish", "circle-check");
   }
 
   /** 工具位小盒：默认收（头部 = 名字 + 摘要）；展开看全文（等宽可滚）+ 缩略图条 ——
@@ -1160,7 +1179,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       body.appendChild(strip);
     }
     body.appendChild(el("pre", { class: "ns-agent-tool-raw", text: fullText }));
-    return card(label, summary, body, false);
+    return card(label, summary, body, false, "terminal", "tool");
   }
 
   /** 工具结果位：默认收的小盒；头部带名字 + 摘要（码 / 状态 / 产物数）。 */
@@ -1281,6 +1300,28 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       return;
     }
     if (step.kind === "llm_live") {
+      // 推理段与正文段分开累积（kilo 式：推理独立一段暗色斜体，正文走决策 live 块）。
+      const thinking = Boolean((step.data as Record<string, unknown> | undefined)?.thinking);
+      if (thinking) {
+        thinkText += step.text;
+        if (!thinkEl) {
+          const body = el("span", { class: "ns-md ns-agent-step-text" });
+          thinkBody = body;
+          const head = el("span", { class: "ns-agent-step-label ns-agent-step-think-label" });
+          head.appendChild(icon("brain", 12));
+          head.appendChild(el("span", { text: ` ${t("推理")} · ` }));
+          thinkEl = el("div", { class: "ns-agent-step ns-agent-step-think" }, [
+            head,
+            el("div", { class: "ns-agent-live-scroll" }, [body]),
+          ]);
+          stream.appendChild(thinkEl);
+        }
+        if (thinkBody) thinkBody.innerHTML = mdToHtml(thinkText);
+        const scroller = thinkEl.querySelector(".ns-agent-live-scroll");
+        if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
+        syncEmptyState();
+        return;
+      }
       liveText += step.text;
       if (!liveEl) {
         const body = el("span", { class: "ns-md ns-agent-step-text" });
@@ -1299,17 +1340,22 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       return;
     }
     const prior = liveEl;
+    const priorThink = thinkEl;
     liveEl = null;
     liveBody = null;
     liveText = "";
+    thinkEl = null;
+    thinkBody = null;
+    thinkText = "";
     if (prior) prior.remove();
+    if (priorThink) priorThink.remove();
     if (step.kind === "llm") {
       // 决策位只铺散文形态：工具形态由合并小盒承载（调用 + 结果同一盒），
       // 收尾形态由完成卡承载 —— 同一段内容不双显。
       // 检测函数调用语法：显示干净提示而不是原始语法。
       const fnCallMsg = detectFunctionCallSyntax(step.text);
       if (fnCallMsg !== null) {
-        stream.appendChild(card(t("决策"), fnCallMsg, el("span", { text: fnCallMsg }), true));
+        stream.appendChild(card(t("决策"), fnCallMsg, el("span", { text: fnCallMsg }), true, "sparkles", "decision"));
       } else {
         const formatted = formatDecision(step.text);
         if (formatted === null) stream.appendChild(decisionCard(step.text));
@@ -1319,7 +1365,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     } else if (step.kind === "tool_call") {
       pushToolUnit("call", step.text);
     } else {
-      stream.appendChild(card(stepLabelOf(step), clip(step.text),
+      stream.appendChild(card(stepLabelOf(step), headSummary(step.text),
         el("span", { text: step.text }), true));
     }
     syncEmptyState();
@@ -1330,6 +1376,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     liveEl = null;
     liveBody = null;
     liveText = "";
+    thinkEl = null;
+    thinkBody = null;
+    thinkText = "";
   }
 
   /** 产物缩略图条：图 / 视频点开灯箱放大（同一份清单可翻），其余直链新窗口。 */
@@ -1378,8 +1427,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     showSkill(run.skill ?? "");
     // 计划卡由 appendHistory 在历史中渲染（正确位置），这里不重复渲染。
     if (run.summary) {
-      stream.appendChild(clampedCard(t("完成"), clip(run.summary),
-        el("span", { class: "ns-md", html: mdToHtml(run.summary) })));
+      stream.appendChild(clampedCard(t("完成"), headSummary(run.summary),
+        el("span", { class: "ns-md", html: mdToHtml(run.summary) }), "finish", "circle-check"));
     }
     if (run.code || run.message) {
       stream.appendChild(errorBox(run.code || "unknown", run.message));
@@ -1396,6 +1445,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       (step) => renderStep(step),
       (run) => {
         currentRun = run;
+        activeRunId = "";
         clearLive();
         renderRunFinal(run);
         stopStream?.();
@@ -1410,11 +1460,13 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   function transcriptLine(entry: AgentLogEntry): HTMLElement | null {
     if (entry.kind === "tool_result") return null;
     if (entry.kind === "action") return decisionCard(entry.text);
-    // 目标位：头部只挂标签 —— 正文本就全显，摘要再摆一遍是重复。
+    // 目标位：短文本直接摆标签同一行（行头摘要位）；太长才摘要截断 + 正文展开全显。
     if (entry.kind === "goal") {
-      return card(historyLabelOf(entry), "", el("span", { text: entry.text }), true);
+      const long = [...entry.text].length > 120;
+      return card(historyLabelOf(entry), long ? clip(entry.text) : entry.text,
+        el("span", { text: entry.text }), long, "target");
     }
-    return card(historyLabelOf(entry), clip(entry.text), el("span", { text: entry.text }), true);
+    return card(historyLabelOf(entry), headSummary(entry.text), el("span", { text: entry.text }), true);
   }
 
   /** 对话日志位铺进转录流：工具调用 / 结果合并进同一小盒。
@@ -1486,6 +1538,7 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       appendHistory(previous);
       if (latest !== null && latest.status === "running") {
         currentRun = latest;
+        activeRunId = latest.run_id;
         setStatus(statusLabel(latest.status), latest.status);
         setRunning(true);
         subscribe(latest.run_id);
@@ -1533,11 +1586,16 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       mentionedIds.length = 0;
       renderMentionStrip();
       currentRun = null;
+      activeRunId = started.run_id;
       setStatus(t("运行中"), "running");
       setRunning(true);
       // 目标位宿主发起时已落盘；本地先铺一行（SSE 补发只覆盖步骤位）。
-      // 绑定了技能：目标盒摘要挂技能位（只摆标签，正文不铺）。
-      stream.appendChild(card(t("目标"), skillChipLabel(skill, skillRows), el("span", { text: goal }), true));
+      // 短目标直接摆标签同一行；太长才摘要截断 + 正文展开全显。绑了技能：技能位同线缀前（中点隔）。
+      const goalLong = [...goal].length > 120;
+      const goalSummary = goalLong ? clip(goal) : goal;
+      const skillLabel = skillChipLabel(skill, skillRows);
+      stream.appendChild(card(t("目标"), skillLabel !== "" ? `${skillLabel} · ${goalSummary}` : goalSummary,
+        el("span", { text: goal }), goalLong, "target"));
       showSkill(skill);
       // 新会话（缺省建会话那一发）：选中它再订阅。
       if (!currentSession || currentSession.id !== started.session_id) {
@@ -1563,9 +1621,10 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   }
 
   async function cancelRun(): Promise<void> {
-    if (!currentRun) return;
+    const runId = activeRunId || currentRun?.run_id || "";
+    if (!runId) return;
     try {
-      await agent.cancelRun(currentRun.run_id);
+      await agent.cancelRun(runId);
     } catch (exc) {
       const err = exc instanceof EngineError ? exc : null;
       stream.appendChild(errorBox(err?.code ?? "unknown", err?.message ?? String(exc)));

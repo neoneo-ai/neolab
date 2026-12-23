@@ -126,8 +126,9 @@ export interface LoopDeps {
    * 一发 LLM 决策（流式）：逐段经 `onChunk(chunk, kind)` 交回（kind = content / thinking），
    * 收尾交回累积的正文文本（thinking 不进正文 —— 正文才是能解析动作的那一段）。
    * `cfg` 是运行级的覆盖档（模型 / 推理强度）：缺省跟当前配置走。
+   * `signal` 是取消腿：取消即断在飞流式请求（不再烧完整发推理）。
    */
-  chat(messages: Message[], onChunk: (chunk: string, kind: string) => void, cfg?: llm.LlmConfig): Promise<string>
+  chat(messages: Message[], onChunk: (chunk: string, kind: string) => void, cfg?: llm.LlmConfig, signal?: AbortSignal): Promise<string>
   /** 查注册表执行一枚工具（审计同 MCP 口径）；失败抛 AgentToolError。 */
   runTool(svc: StudioService, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>>
   /** 生成作业轮询到终态：交回终态快照（取消时交回最后快照）。
@@ -162,10 +163,10 @@ function summaryMessages(prior: string, segment: string): llm.Message[] {
 
 function defaultDeps(): LoopDeps {
   return {
-    async chat(messages, onChunk, cfg) {
+    async chat(messages, onChunk, cfg, signal) {
       const useCfg = cfg ?? llm.loadConfig()
       let text = ''
-      for await (const row of llm.streamChat(useCfg, messages)) {
+      for await (const row of llm.streamChat(useCfg, messages, '', null, null, signal)) {
         if (row.kind === 'meta') continue
         const chunk = String(row.text ?? '')
         // 正文累积进决策文本；thinking 只上屏不进解析（与源端口径：正文才是动作那一段）。
@@ -503,6 +504,8 @@ interface ActiveRun {
   cancelled: boolean
   /** 在飞引擎作业 id（取消时经同一条腿取消）。 */
   inFlightJob: string
+  /** 取消腿：abort 断在飞 LLM 流式请求（取消即断流，不等步间）。 */
+  abort: AbortController
 }
 
 let active: ActiveRun | null = null
@@ -635,7 +638,7 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   sessions.touchSession(session.id, run.goal, true)
   // 目标位日志由 executeRun 在压缩编排后落（marker 先于目标，见该处注记）。
   setActiveRun(run.run_id)
-  active = { runId: run.run_id, cancelled: false, inFlightJob: '' }
+  active = { runId: run.run_id, cancelled: false, inFlightJob: '', abort: new AbortController() }
   const current = active
   // 计划模式运行进规划相；普通运行进执行相。
   const initialPhase = planMode ? 'planning' : 'execution'
@@ -648,7 +651,7 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   return { session_id: session.id, run_id: run.run_id }
 }
 
-/** 取消：步间生效停循环；在飞引擎作业经 studio_job_cancel 同一条腿取消。
+/** 取消：步间生效停循环 + abort 断在飞 LLM 流式请求；在飞引擎作业经 studio_job_cancel 同一条腿取消。
  *  awaiting_approval 态运行也允许取消（用户决定悬着时可以撤）。 */
 export function cancelAgentRun(svc: StudioService, runId: string): agentRuns.RunRecord | null {
   const record = agentRuns.getRun(runId)
@@ -657,6 +660,8 @@ export function cancelAgentRun(svc: StudioService, runId: string): agentRuns.Run
   }
   if (active !== null && active.runId === runId) {
     active.cancelled = true
+    // 断在飞 LLM 流式请求：取消即断流，不等当前决策发完。
+    active.abort.abort()
     if (active.inFlightJob) {
       const jobId = active.inFlightJob
       void depsOf().cancelJob(svc, jobId).catch((exc: unknown) => {
@@ -835,8 +840,10 @@ async function executeRun(
               ts: nowIso(), step, kind: 'llm_live', text: chunk,
               data: kind === 'thinking' ? { thinking: true } : undefined,
             })
-          }, cfg)
+          }, cfg, current.abort.signal)
         } catch (exc) {
+          // 取消断流抛的错不重试：取消位已立，直接走取消路径。
+          if (isCancelled()) throw new AgentLoopError('agent_cancelled', '运行已取消（步间生效）')
           if (!llm.isTransientLlmError(exc) || attempt >= llm.LLM_RETRY_MAX) throw exc
           attempt += 1
           agentRuns.appendStep(run.run_id, {
@@ -1132,7 +1139,7 @@ export function approveRun(
       reasoning_effort: String(record.config.reasoning_effort ?? cfg.reasoning_effort),
     }
     setActiveRun(runId)
-    active = { runId, cancelled: false, inFlightJob: '' }
+    active = { runId, cancelled: false, inFlightJob: '', abort: new AbortController() }
     const current = active
     void executeRun(svc, record, depsOf(), current, null, runCfg, [], 'execution', record.plan).finally(() => {
       if (active === current) {
@@ -1162,7 +1169,7 @@ export function approveRun(
     reasoning_effort: String(record.config.reasoning_effort ?? cfg.reasoning_effort),
   }
   setActiveRun(runId)
-  active = { runId, cancelled: false, inFlightJob: '' }
+  active = { runId, cancelled: false, inFlightJob: '', abort: new AbortController() }
   const current = active
   void executeRun(svc, record, depsOf(), current, null, runCfg, [], 'planning', [], feedback.trim()).finally(() => {
     if (active === current) {

@@ -4,6 +4,7 @@
 不是静默降级"）。`family="auto"` 时由 registry 读权重 header 反解家族，认不出 = `family_unsupported`。
 """
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from neolab.families.base import EngineError, default_attn_for, get_family
 
@@ -46,6 +47,8 @@ def lora_entries(lora):
     """LoRA 请求项归一 + 显式校验：`[{"path","strength"}]` -> 同形列表（默认 strength 1.0）。
 
     核心只校验形状与范围，注入数学在家族 LoRA 件里（`neolab/parts/*/lora.py`）。
+    相对路径按候选落绝对（原样 → CWD → 模型根，与 plato_key 同口径）：引擎子进程的
+    CWD 不是模型根，裸相对路径在这里认出来，家族件拿到的就是能 is_file 的路径。
     """
     out = []
     for item in lora:
@@ -62,8 +65,23 @@ def lora_entries(lora):
         if abs(strength) > LORA_STRENGTH_LIMIT:
             raise EngineError("lora_strength_invalid",
                               f"strength={strength} not in [{-LORA_STRENGTH_LIMIT}, {LORA_STRENGTH_LIMIT}]")
-        out.append({"path": path, "strength": strength})
+        out.append({"path": _resolve_lora_path(path), "strength": strength})
     return out
+
+
+def _resolve_lora_path(path: str) -> str:
+    """相对 LoRA 路径落绝对：原样 → CWD → 模型根，第一个 is_file 的算数。
+
+    都不在就原样回（家族件的 lora_not_found 照旧报调用方给的名字，不编路径）。
+    """
+    p = Path(path)
+    if p.is_absolute():
+        return str(p)
+    from neolab.core import registry
+    for cand in (p, Path.cwd() / p, registry.MODEL_ROOT / p):
+        if cand.is_file():
+            return str(cand)
+    return str(p)
 
 
 def _apply_default_lora(req, spec):

@@ -8,6 +8,7 @@
   --ns-code: #111214;               /* 日志与代码块底 */
   --ns-panel: #202024;              /* 面板 / 顶栏 / 区头 */
   --ns-panel-2: #16161a;            /* 面板底（深一档） */
+  --ns-transcript: #1a1a1e;         /* agent 转录面底：比面板深一档 */
   --ns-sunken: #232328;             /* 下沉块 / 只读控件底 */
   --ns-raised: #26262c;             /* 悬起块 / 菜单底 */
   --ns-field: #2a2a2e;              /* 输入控件底 */
@@ -70,6 +71,7 @@ html[data-neo-theme="light"] {
   --ns-code: #f6f6f6;
   --ns-panel: #f8f8f8;
   --ns-panel-2: #fafafa;
+  --ns-transcript: #f4f4f4;
   --ns-sunken: #f2f2f2;
   --ns-raised: #efefef;
   --ns-field: #ffffff;
@@ -6260,14 +6262,15 @@ textarea.ns-guide-prompt {
 .ns-agent-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; flex: 1; }
 /* 会话页签条：开着的会话一枚一签（空签 = 新建），× 关签不删会话。 */
 .ns-agent-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.ns-agent-tab { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 5px 10px; border: 1px solid var(--ns-border-3); border-radius: 8px; background: transparent; color: var(--ns-fg-3); font: inherit; font-size: 12px; cursor: pointer; }
-.ns-agent-tab.is-on { background: var(--ns-primary-soft); border-color: var(--ns-accent); color: var(--ns-fg-strong); }
+.ns-agent-tab { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 5px 10px; border: none; border-radius: 8px; background: transparent; color: var(--ns-fg-3); font: inherit; font-size: 12px; cursor: pointer; }
+.ns-agent-tab:hover { background: var(--ns-hover); }
+.ns-agent-tab.is-on { background: var(--ns-primary-soft); color: var(--ns-fg-strong); }
 .ns-agent-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-agent-tab-close { padding: 0 2px; color: var(--ns-faint); opacity: 0.7; }
 .ns-agent-tab-close:hover { opacity: 1; color: var(--ns-bad); }
-/* 页签末尾的加号（新建会话唯一入口）：方章一枚，hover 亮。 */
-.ns-agent-tab-add { display: inline-flex; align-items: center; justify-content: center; width: 28px; padding: 5px 0; border: 1px solid var(--ns-border-3); border-radius: 8px; background: transparent; color: var(--ns-fg-3); cursor: pointer; }
-.ns-agent-tab-add:hover { color: var(--ns-fg-strong); border-color: var(--ns-accent); }
+/* 页签末尾的加号（新建会话唯一入口）：方章一枚，无边框，hover 亮。 */
+.ns-agent-tab-add { display: inline-flex; align-items: center; justify-content: center; width: 28px; padding: 5px 0; border: none; border-radius: 8px; background: transparent; color: var(--ns-fg-3); cursor: pointer; }
+.ns-agent-tab-add:hover { color: var(--ns-fg-strong); background: var(--ns-hover); }
 /* 初始页最近清单（kilo 式居中）：默认几行，「显示更多」全开内部滚。 */
 .ns-agent-recent-head { display: flex; align-items: center; justify-content: center; margin-top: 20px; }
 .ns-agent-recent-title { font-size: 12px; color: var(--ns-fg-6); }
@@ -6275,7 +6278,9 @@ textarea.ns-guide-prompt {
 .ns-agent-recent-more { align-self: center; margin-top: 8px; }
 .ns-agent-history-line { font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
 .ns-agent-history-goal { color: var(--ns-fg-strong); }
-.ns-agent-steps { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; background: var(--ns-code); border: 1px solid var(--ns-border-3); border-radius: 8px; }
+/* kilo 式转录面：整块带灰底；标题行素行（无框无底，hover 才亮），
+   展开正文一块下沉深底 —— 行与内容的区分靠正文那块深底。 */
+.ns-agent-steps { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--ns-transcript); border-radius: 8px; }
 /* 转录流是定高 flex 列：子项默认 flex-shrink 会把卡片压得比头部还矮（文字叠在一起）。一律不缩。 */
 .ns-agent-steps > * { flex: none; }
 .ns-agent-step { font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
@@ -6382,6 +6387,14 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 /* 流式决策的 live 行：逐段替换的同一行，比落账行暗一档（收尾整段到达即收）。 */
 .ns-agent-step-llm-live { color: var(--ns-fg-6); opacity: 0.85; }
 
+/* kilo 式平行：行首图标暗一档；推理行独立一段（脑图标 + 暗色斜体正文）。 */
+.ns-agent-card-icon { flex: none; display: inline-flex; color: var(--ns-fg-6); }
+/* kilo 式推理行：标题素行（无框），正文一块下沉深底（kilo 截图同款明暗差）。 */
+.ns-agent-step-think { color: var(--ns-fg-6); }
+.ns-agent-step-think-label { display: inline-flex; align-items: center; gap: 6px; color: var(--ns-faint); }
+.ns-agent-step-think .ns-agent-live-scroll { background: var(--ns-code); border-radius: 6px; padding: 8px 10px; }
+.ns-agent-step-think .ns-md { font-style: italic; opacity: 0.9; }
+
 /* markdown 渲染块（agent 时间线 / 历史行）：代码块、行内代码、列表、链接 —— 只吃 --ns token。 */
 .ns-md { min-width: 0; max-width: 100%; }
 .ns-md p { margin: 2px 0; }
@@ -6397,18 +6410,24 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 /* 步骤区空着不铺空壳（旧会话回看只有历史行时，黑壳不该占位）。 */
 .ns-agent-steps:empty { display: none; }
 
-/* 一步一小盒（kilo 式）：头部标签 + 摘要 + 折展角标，正文可收放；长正文默认收。 */
-.ns-agent-card { border: 1px solid var(--ns-border-3); border-radius: 8px; background: var(--ns-panel-2); overflow: hidden; }
-.ns-agent-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; min-width: 0; }
+/* kilo 式行：灰底面上描边圆角行（图标 + 型色标签 + 摘要 + 折展角标）；
+   展开正文不带底，缩进 + 左侧细线归到它那一行下面 —— 行与内容一眼分得开。 */
+.ns-agent-card { border: none; border-radius: 6px; background: transparent; overflow: hidden; }
+.ns-agent-card-head { display: flex; align-items: center; gap: 8px; padding: 5px 8px; cursor: pointer; min-width: 0; border-radius: 6px; background: transparent; }
 .ns-agent-card-head:hover { background: var(--ns-hover); }
 .ns-agent-card-label { font-size: 12px; color: var(--ns-fg-6); flex: none; }
 .ns-agent-card-summary { font-size: 12px; color: var(--ns-fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ns-agent-card-chevron { margin-left: auto; color: var(--ns-faint); display: inline-flex; transform: rotate(90deg); transition: transform 0.12s ease; }
 .ns-agent-card.is-open .ns-agent-card-chevron { transform: rotate(270deg); }
-.ns-agent-card-body { padding: 8px 10px; border-top: 1px solid var(--ns-border-3); font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
+.ns-agent-card-body { padding: 8px 10px; border-radius: 6px; background: var(--ns-code); font-size: 12px; color: var(--ns-fg-3); white-space: pre-wrap; word-break: break-word; }
 .ns-agent-card-body .ns-md { white-space: normal; }
 .ns-agent-card-body-inner { display: flex; flex-direction: column; gap: 6px; }
-.ns-agent-tool-raw { margin: 0; padding: 8px 10px; background: var(--ns-sunken); border: 1px solid var(--ns-border-3); border-radius: 6px; font-family: var(--ns-mono, monospace); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; color: var(--ns-fg-3); }
+.ns-agent-tool-raw { margin: 0; padding: 0; background: transparent; border: none; border-radius: 0; font-family: var(--ns-mono, monospace); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; color: var(--ns-fg-3); }
+/* 行型区分靠行首图标，不靠加亮：工具行素色（kilo 同口径），
+   收尾/完成绿、决策标签亮一档。 */
+.ns-agent-card.tone-finish .ns-agent-card-icon,
+.ns-agent-card.tone-finish .ns-agent-card-label { color: var(--ns-ok); }
+.ns-agent-card.tone-decision .ns-agent-card-label { color: var(--ns-fg-strong); }
 .ns-agent-chip-running { color: var(--ns-cyan); border-color: var(--ns-cyan); }
 .ns-agent-chip-ok { color: var(--ns-ok); border-color: var(--ns-ok); }
 .ns-agent-chip-bad { color: var(--ns-bad); border-color: var(--ns-bad); }

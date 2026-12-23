@@ -255,11 +255,52 @@ export const BUILTIN_TOOLS: AgentTool[] = [
   },
   {
     name: 'studio_models_list',
-    description: '模型库清单（含签名缓存与引擎就绪位；lite=1 紧凑形状）：与 GET /studio/models 同构。',
-    inputSchema: { type: 'object', properties: { lite: { type: 'boolean', description: '紧凑形状，缺省 false' } } },
+    description: '模型库清单（含签名缓存与引擎就绪位；lite=1 紧凑形状）：与 GET /studio/models 同构。'
+      + '带过滤位时只回命中行，不再整份清单灌上下文：query（name / rel / dir / family / role / quant 子串，'
+      + '不分大小写）、family / role / quant 精确档（不分大小写）、limit 截断；matched / total / truncated 明账。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        lite: { type: 'boolean', description: '紧凑形状，缺省 false' },
+        query: { type: 'string', description: '子串过滤：name / rel / dir / family / role / quant，不分大小写' },
+        family: { type: 'string', description: '家族精确档（不分大小写）' },
+        role: { type: 'string', description: '角色精确档（dit / te / vae / lora 一类）' },
+        quant: { type: 'string', description: '量化精确档（int8 / fp8 / bf16 一类）' },
+        limit: { type: 'integer', description: '命中行截断（缺省不截）' },
+      },
+    },
     run: async (svc, args) => {
       const lite = args.lite === true || ['1', 'true', 'yes'].includes(String(args.lite ?? '').toLowerCase())
-      return (await modelFamilies.listingCached(svc.engine, lite)) as Record<string, unknown>
+      const listing = (await modelFamilies.listingCached(svc.engine, lite)) as Record<string, unknown>
+      const rows = (listing.models ?? []) as Array<Record<string, unknown>>
+      const q = String(args.query ?? '').trim().toLowerCase()
+      const fam = String(args.family ?? '').trim().toLowerCase()
+      const role = String(args.role ?? '').trim().toLowerCase()
+      const quant = String(args.quant ?? '').trim().toLowerCase()
+      const limitRaw = Number(args.limit ?? 0)
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : 0
+      if (q === '' && fam === '' && role === '' && quant === '' && limit === 0) return listing
+      // 共享引用不许就地改：命中行另起一份，汇总账重算给命中那一份。
+      const hits = rows.filter((row) => {
+        const hay = [row.name, row.rel, row.dir, row.family, row.engine_family, row.role, row.quant]
+          .map((value) => String(value ?? '').toLowerCase())
+        if (q !== '' && !hay.some((text) => text.includes(q))) return false
+        if (fam !== '' && String(row.family ?? row.engine_family ?? '').toLowerCase() !== fam) return false
+        if (role !== '' && String(row.role ?? '').toLowerCase() !== role) return false
+        if (quant !== '' && String(row.quant ?? '').toLowerCase() !== quant) return false
+        return true
+      })
+      const cut = limit > 0 && hits.length > limit ? hits.slice(0, limit) : hits
+      return {
+        success: true,
+        model_root: listing.model_root ?? '',
+        engine_ready: listing.engine_ready ?? false,
+        models: cut,
+        matched: hits.length,
+        total: rows.length,
+        truncated: cut.length < hits.length,
+        filter: { query: String(args.query ?? ''), family: String(args.family ?? ''), role: String(args.role ?? ''), quant: String(args.quant ?? ''), limit: limit || null },
+      }
     },
   },
   {

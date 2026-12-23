@@ -16,6 +16,9 @@ import {
   AgentToolError, type AgentTool, engineErrorOf, injectRoute, jobFirstError,
 } from '../toolkit.ts'
 import type { StudioService } from '../../../kernel/studio.ts'
+import * as fs from 'node:fs'
+import * as nodePath from 'node:path'
+import * as paths from '../../paths.ts'
 
 /**
  * 在飞的 agent 运行 id（agent_loop 起 / 收时设与清）：生成工具提交作业落任务中心时
@@ -99,6 +102,7 @@ function windowArgsOf(forwarded: Record<string, unknown>):
 async function submitGen(
   svc: StudioService, suffix: 'image/generate' | 'video/generate', payload: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  assertLoraPathsExist(withLoraField(withModelField(payload)))
   const [family, quant, ditFile, lora] = windowArgsOf(withLoraField(withModelField(payload)))
   const opened = await openWindowForGen(svc, family, quant, ditFile, lora)
   return forwardGenPayload(svc, suffix, payload, opened)
@@ -173,6 +177,7 @@ async function runBatchGen(
   let base = withSizeFields(expanded)
   if (kind === 'video') base = withVideoModeFields(base)
   // 窗口开一次：N 发共用（引擎串行队列、会话保温——发与发之间没有卸载来回）。
+  assertLoraPathsExist(withLoraField(withModelField(base)))
   const [family, quant, ditFile, lora] = windowArgsOf(withLoraField(withModelField(base)))
   const opened = await openWindowForGen(svc, family, quant, ditFile, lora)
   const ids: string[] = []
@@ -256,6 +261,81 @@ export function withLoraField(payload: Record<string, unknown>): Record<string, 
     throw new AgentToolError('lora_entry_invalid', `lora 条目形状不认识：${JSON.stringify(entry)}`)
   })
   return out
+}
+
+/* LoRA 路径存在性闸（发与 preview 之前先判，省得烧显存才显式拒）：
+ *  模型根里找不到就显式拒 lora_not_found，并附相似候选（同目录或名字包含）——
+ *  与引擎同码同口径，只是早一发且带候选，调用方一轮就能改对。 */
+const LORA_WEIGHT_EXTS = new Set(['.safetensors', '.ckpt', '.pt', '.pth', '.bin', '.gguf'])
+const LORA_SCAN_CAP = 20000
+const LORA_CANDIDATE_CAP = 5
+
+/** 模型根里的权重文件（相对路径、斜杠归一；深度与条数封顶，大根不扫穿）。 */
+function scanWeightRel(root: string): string[] {
+  const out: string[] = []
+  const walk = (dir: string, depth: number): void => {
+    if (out.length >= LORA_SCAN_CAP || depth > 4) return
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (out.length >= LORA_SCAN_CAP) return
+      const abs = nodePath.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(abs, depth + 1)
+      } else if (entry.isFile() && LORA_WEIGHT_EXTS.has(nodePath.extname(entry.name).toLowerCase())) {
+        out.push(nodePath.relative(root, abs).split(nodePath.sep).join('/'))
+      }
+    }
+  }
+  walk(root, 0)
+  return out
+}
+
+/** 未命中时的相似候选：同目录或去扩展名后的名字互相包含；空候选时指搜索入口。 */
+function loraMissMessage(rel: string, root: string): string {
+  const norm = rel.split('\\').join('/')
+  const base = nodePath.basename(norm).toLowerCase()
+  const stem = base.replace(/\.(safetensors|ckpt|pt|pth|bin|gguf)$/, '')
+  const dir = nodePath.dirname(norm).toLowerCase()
+  const candidates: string[] = []
+  for (const row of scanWeightRel(root)) {
+    const lower = row.toLowerCase()
+    const rowBase = nodePath.basename(lower)
+    const rowStem = rowBase.replace(/\.(safetensors|ckpt|pt|pth|bin|gguf)$/, '')
+    const rowDir = nodePath.dirname(lower)
+    const sameDir = dir !== '' && rowDir === dir
+    const similar = stem.length >= 2 && (rowStem.includes(stem) || stem.includes(rowStem))
+    if (sameDir || similar) {
+      candidates.push(row)
+      if (candidates.length >= LORA_CANDIDATE_CAP) break
+    }
+  }
+  if (candidates.length > 0) {
+    return `LoRA 文件不存在：${rel}。相似候选：${candidates.join('、')}`
+  }
+  return `LoRA 文件不存在：${rel}。库内无相似权重名，搜 lora 走 studio_models_list（role=lora / query=…）`
+}
+
+/** lora 表逐条存在性闸（归形状之后调）。候选口径与引擎 `_resolve_lora_path` 同一条：
+ *  绝对原样 / CWD 相对 / 模型根相对，第一个在盘上的算数；都不在才显式拒并附候选。 */
+export function assertLoraPathsExist(payload: Record<string, unknown>): Record<string, unknown> {
+  const lora = payload.lora
+  if (!Array.isArray(lora)) return payload
+  const root = paths.modelRoot()
+  for (const entry of lora as Array<Record<string, unknown>>) {
+    const rel = String(entry.path ?? '').trim()
+    if (rel === '') continue
+    const candidates = nodePath.isAbsolute(rel)
+      ? [rel]
+      : [nodePath.resolve(process.cwd(), rel), nodePath.resolve(root, rel)]
+    if (candidates.some((cand) => fs.existsSync(cand))) continue
+    throw new AgentToolError('lora_not_found', loraMissMessage(rel, root))
+  }
+  return payload
 }
 
 /**
@@ -475,6 +555,7 @@ async function buildPreviewPayload(
   let payload = withSizeFields(expanded)
   if (kind === 'video') payload = withVideoModeFields(payload)
   payload = withLoraField(withModelField(payload))
+  assertLoraPathsExist(payload)
   delete payload.kind
   delete payload.predict
   delete payload.provider

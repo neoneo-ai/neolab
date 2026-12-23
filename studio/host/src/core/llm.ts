@@ -1063,6 +1063,7 @@ export interface StreamRow {
 export async function* streamChat(
   cfg: LlmConfig, messages: Message[], model = '',
   temperature: unknown = null, maxTokens: unknown = null,
+  signal?: AbortSignal,
 ): AsyncGenerator<StreamRow, void, unknown> {
   assertInteractionAllowed(cfg)
   requireKey(cfg)
@@ -1077,11 +1078,13 @@ export async function* streamChat(
   let buf = ''
   let res: Response
   try {
+    // 外部取消腿（agent 循环取消位）与超时腿合流：取消即断流，不再烧完整发推理。
+    const timeoutSignal = AbortSignal.timeout(cfg.timeout * 1000)
     res = await fetchWithProxy(url, {
       method: 'POST',
       headers: headersOf(cfg),
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(cfg.timeout * 1000),
+      signal: signal === undefined ? timeoutSignal : AbortSignal.any([timeoutSignal, signal]),
     }, cfg)
   } catch (exc) {
     throw toLlmFetchError(exc, cfg, url)

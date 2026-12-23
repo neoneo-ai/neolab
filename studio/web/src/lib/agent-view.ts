@@ -42,6 +42,7 @@ export const MD_STEP_KINDS = new Set(["llm", "llm_live"]);
 
 const STEP_LABELS: Record<string, string> = {
   llm: t("决策"),
+  llm_live: t("决策"),
   tool_call: t("工具"),
   tool_result: t("结果"),
   note: t("注记"),
