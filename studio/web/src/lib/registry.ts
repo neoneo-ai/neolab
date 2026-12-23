@@ -90,8 +90,8 @@ export const SECTIONS: { id: PageSection; label: string }[] = [
 ];
 
 /** 顶栏页签的顺序 = 这一张表里带 `tab` 的那几条的顺序（画布排在核心链里，紧跟出片）。
- *  页签文字是页的短名（「绘图 / 视频 / 模型」），首页卡上的 title 才是完整说法（「生成图片 / 生成视频 / 模型库」）：
- *  页签条是最窄的那一行，长名字挤的是画布与技能那两格。 */
+ *  页签文字是页的短名（「绘图 / 视频」），首页卡上的 title 才是完整说法（「生成图片 / 生成视频 / 模型库」）：
+ *  页签条是最窄的那一行，长名字挤的是创作链那几格。 */
 export const STUDIO_APPS: StudioApp[] = [
   { id: "home", tab: t("首页"), tabGroup: "core", ready: true },   // 首页不是一张直连卡：它就是这一页本身
   {
@@ -134,23 +134,25 @@ export const STUDIO_APPS: StudioApp[] = [
     ready: false,     // M12（前置 = 引擎侧 E1 锚点原语，见 docs/director-continuity-spike.md）
   },
   {
-    id: "assets", tab: t("素材"), tabGroup: "media", section: "material", icon: "folder",
+    // 资源四页（素材 / 提示词 / 技能 / 模型）不出顶栏页签：入口是首页「资源」板块的直连卡
+    // （2026-12-23 用户定夺：有首页入口就够了，页签条只留创作链与系统组）。
+    id: "assets", section: "material", icon: "folder",
     title: t("素材库"), sub: t("浏览与管理全部生成素材"),
     ready: true,      // M9b：素材库页与「挑素材」取用链（编辑页 M9a 已就位）
   },
   {
-    id: "prompts", tab: t("提示词"), tabGroup: "media", section: "material", icon: "list",
+    id: "prompts", section: "material", icon: "list",
     title: t("提示词库"), sub: t("一条提示词一张卡，点一下拿去生图生视频"),
     ready: true,      // M9e 读侧：词库页 + 生图/生视频交接（写侧与 LLM 链照旧排 M11）
   },
   {
-    id: "skills", tab: t("技能"), tabGroup: "media", section: "material", icon: "wand",
+    id: "skills", section: "material", icon: "wand",
     title: t("技能"), sub: t("一段系统提示词加一套默认参数"),
     ready: true,      // M11：两池清单 + 编辑面板（预设池只读，写侧只认自定义池）
   },
-  // 模型库在页签那一排只有短名「模型」（页签条是最窄的一行），在首页资源板块出一张说全的直连卡
+  // 模型库不出页签（同资源四页一档）：首页资源板块那张说全的直连卡就是入口
   {
-    id: "models", tab: t("模型"), tabGroup: "media", section: "material", icon: "cube",
+    id: "models", section: "material", icon: "cube",
     title: t("模型库"), sub: t("权重与 LoRA 的盘：家族 · 角色 · 引擎签名"),
     deep: "family / tag", ready: true,
   },
@@ -270,6 +272,7 @@ export function tabAppIds(): string[] {
  *  认组序，以及给以后的第三组留位。 */
 export const TAB_GROUPS: { id: TabGroup; label: string }[] = [
   { id: "core", label: t("创作") },
+  // media 组当前不挂页签（资源四页走首页「资源」板块卡）：留位给以后的资源页签。
   { id: "media", label: t("素材") },
   { id: "system", label: t("系统") },
 ];

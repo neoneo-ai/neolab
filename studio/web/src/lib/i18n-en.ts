@@ -63,7 +63,7 @@ export const EN: Record<string, string> = {
   "{0}最多 {1} 个，多出来的没进": "At most {1} {0} - the extras were dropped",
   "{0}（{1} 项）": "{0} ({1} items)",
   "● 引擎在线 · CUDA 不可用": "● Engine online · CUDA unavailable",
-  "● 引擎在线 · {0} · {1} MiB": "● Engine online · {0} · {1} MiB",
+  "● 引擎在线": "● Engine online",
   "● 引擎已停止": "● Engine stopped",
   "一句话出图": "Generate from one line",
   "一句话到一段成片，全部在你自己的电脑上完成": "From one line to a finished video - all on your own machine",

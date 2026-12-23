@@ -53,7 +53,8 @@ const RENDERERS: Record<string, (host: HTMLElement, ctx: PageContext) => Promise
 };
 
 /** 顶栏页签那一排（注册表 tabApps() 派生）：`group` 是页签条里那一条 `.nav-sep` 的落点——
- *  核心链（首页 / 绘图 / 编辑 / 视频 / 画布）在左，取用与配置（素材 / 提示词 / 技能 / 模型）在右。
+ *  核心链（首页 / 绘图 / 编辑 / 视频 / 画布）在左，系统组（监控 / 预设 / Agent）在右；
+ *  资源页（素材 / 提示词 / 技能 / 模型）不出页签，入口是首页「资源」板块的直连卡。
  *  页的实现在 RENDERERS 里按 id 点名，注册表点名而实现没挂上的页不出页签（照旧由 ROUTES 兜底）。 */
 const PAGES = tabApps()
   .filter((app) => Boolean(RENDERERS[app.id]))
@@ -266,8 +267,9 @@ let startingPoll: number | null = null;
 async function probeEngine(): Promise<void> {
   try {
     const health = await engine.health();
+    // 顶栏状态灯只报状态：显存数字不标占用还是空闲反而误导，明细去监控页看。
     setEngineState(health.cuda
-      ? tf("● 引擎在线 · {0} · {1} MiB", health.device, Math.round(health.vram_free_mib))
+      ? t("● 引擎在线")
       : t("● 引擎在线 · CUDA 不可用"), "ok");
     // 顶栏「队列」跟着引擎进出：在线才浮出，离线整块收起（参考端 setQueueOnline 同口径）
     queue?.setOnline(true);

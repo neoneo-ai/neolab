@@ -1,10 +1,13 @@
 /**
- * 生成与作业域工具定义块（studio_gen_image / studio_gen_video / studio_job_* / studio_session_unload）：
+ * 生成与作业域工具定义块（studio_gen_image / studio_gen_video / studio_job_* /
+ * studio_session_load / studio_session_unload）：
  * 转发缝（engine_forward / llm_window）与便利位换算（size / model / lora / mode / turbo）住这里，
  * 闸与错误形状住 ../toolkit.ts —— 注册表（../tools.ts）只挂 GEN_TOOLS 并转出口便利位。
  */
 import { strictInt } from '../../fsutil.ts'
+import { logLine } from '../../diag_log.ts'
 import { forwardEngine, fetchJobSnapshot, pollJobEvents, gateBlocked, type ForwardOutcome } from '../../engine_forward.ts'
+import { listPresets, type GenPresetRow } from '../../gen_presets.ts'
 import * as llmWindow from '../../llm_window.ts'
 import * as modelFamilies from '../../model_families.ts'
 import { recordSnapshot } from '../../task_center.ts'
@@ -195,6 +198,99 @@ export function withVideoModeFields(payload: Record<string, unknown>): Record<st
   return out
 }
 
+/** 生成预设库共享直通键（两页通用；仅调用方没给该键时落，显式入参一律优先）。 */
+const PRESET_SHARED_KEYS = [
+  'family', 'quant', 'width', 'height', 'steps', 'cfg', 'shift',
+  'sampler', 'scheduler', 'attn', 'negative', 'step_cache', 'step_cache_threshold', 'provider',
+] as const
+
+/** 出片追加键（出图不收：页外键不进请求，只不收键、不静默换值）。 */
+const PRESET_VIDEO_KEYS = [
+  'fps', 'frames', 'audio', 'keyframe_noise', 'tae', 'upscale', 'plato_key', 'two_pass',
+] as const
+
+/**
+ * `preset` 便利位（生成预设库条目，id 优先、精确名字兜底）：命中后把预设 seed 展开进这一发请求。
+ * 纯缝（与 withSizeFields 同款）：rows 由调用方交 listPresets()，测试直打不过 MCP / 循环层。
+ * `preset` 键自身摘除（不进引擎请求体，同 turbo / size 被消费的口径）。
+ */
+export function withGenPreset(
+  args: Record<string, unknown>, kind: 'image' | 'video', rows: GenPresetRow[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...args }
+  const wanted = String(out.preset ?? '').trim()
+  delete out.preset
+  if (wanted === '') return out
+  const byId = rows.filter((row) => row.id === wanted)
+  let row: GenPresetRow
+  if (byId.length > 0) {
+    row = byId[0] as GenPresetRow
+  } else {
+    const byName = rows.filter((item) => item.name === wanted)
+    if (byName.length === 0) {
+      throw new AgentToolError('preset_not_found',
+        `生成预设认不出：${wanted}（清单见 studio_gen_presets_list；加速档走 turbo 位，不是这里）`)
+    }
+    if (byName.length > 1) {
+      throw new AgentToolError('preset_name_ambiguous',
+        `生成预设重名：${wanted}（${byName.length} 条同名；用 id 点名：${byName.map((item) => item.id).join(' / ')}）`)
+    }
+    row = byName[0] as GenPresetRow
+  }
+  if (row.page !== kind) {
+    throw new AgentToolError('preset_page_mismatch',
+      `生成预设「${row.name}」落在 ${row.page} 页：这枚工具只吃 ${kind} 预设`)
+  }
+  const seed = row.seed
+  for (const key of PRESET_SHARED_KEYS) {
+    if (out[key] === undefined && seed[key] !== undefined) out[key] = seed[key]
+  }
+  if (kind === 'video') {
+    for (const key of PRESET_VIDEO_KEYS) {
+      if (out[key] === undefined && seed[key] !== undefined) out[key] = seed[key]
+    }
+    // 出片钉 frames：duration 只是展示键、不进请求；只带 duration 的出片预设显式拒
+    // （不静默换算、不在宿主复制前端帧网格逻辑）。
+    if (seed.duration !== undefined && seed.frames === undefined && out.frames === undefined) {
+      throw new AgentToolError('preset_frames_missing',
+        `生成预设「${row.name}」只有 duration 没有 frames：存出片预设请钉 frames（duration 只是展示键，进请求的是帧数）`)
+    }
+  }
+  // models 按角色逐格合并（显式同名角色优先）；调用方显式 `model` 串优先于 seed 的
+  // models.dit —— 与 withModelField「已给 dit 不覆盖」同口径。
+  const seedModels = seed.models !== null && typeof seed.models === 'object' && !Array.isArray(seed.models)
+    ? seed.models as Record<string, unknown> : null
+  if (seedModels !== null) {
+    const explicitModel = typeof out.model === 'string' && out.model.trim() !== ''
+    const merged = out.models !== null && typeof out.models === 'object' && !Array.isArray(out.models)
+      ? { ...(out.models as Record<string, unknown>) } : {}
+    for (const [role, name] of Object.entries(seedModels)) {
+      if (role === 'dit' && explicitModel) continue
+      if (merged[role] === undefined) merged[role] = name
+    }
+    if (Object.keys(merged).length > 0) out.models = merged
+  }
+  // loras → lora：调用方显式 `lora` 整表替换（不与 seed 合）；没给则 seed 整表进。
+  if ((out.lora === undefined || out.lora === null) && Array.isArray(seed.loras)) {
+    out.lora = seed.loras
+  }
+  // seed 的 `preset`（turbo id）→ out.turbo（仅当调用方没显式给 turbo），
+  // 随后照旧走 applyTurboArg 展开 —— 与页面「加速预设最后钉」同序。
+  if (String(out.turbo ?? '').trim() === '' && typeof seed.preset === 'string' && seed.preset.trim() !== '') {
+    out.turbo = seed.preset
+  }
+  // 种子 > 0 才落（≤0 = 「不固定」，不发这颗键，引擎落随机——与前端 rollSeed 一致）。
+  if (out.seed === undefined && typeof seed.seed === 'number' && seed.seed > 0) {
+    out.seed = seed.seed
+  }
+  // 提示词回落：args.prompt 空/缺且 row.prompt 非空 → 用预设的（页面钉回同语义）；
+  // 两处都空 → 照发，引擎 request_invalid 显式拒（不在工具面另造码）。
+  if (String(out.prompt ?? '').trim() === '' && row.prompt !== '') {
+    out.prompt = row.prompt
+  }
+  return out
+}
+
 /** 加速档可用性要吃的上下文：家族声明（manifest）× 本机候选（清单；扫描中 = loaded false）。 */
 export async function turboContext(svc: StudioService, family: string): Promise<{
   fam: Record<string, unknown> | null
@@ -292,20 +388,22 @@ export const GEN_TOOLS: AgentTool[] = [
         ref_method: { type: 'string', description: '参考注入法（空 = index_timestep_zero）' },
         ref_resolution: { type: 'integer', description: '参考分辨率（空 = 1024）' },
         models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等；`model` 便利位只写 dit）' },
-        turbo: { type: 'string', description: '加速档 id（vdn / pi / pika / tea，清单见 studio_turbo）：展开成角色权重 + 采样档再发；互斥格与 LoRA 先清' },
+        turbo: { type: 'string', description: '加速档 id（vdn / pi / pika / tea，清单见 studio_turbo）：展开成角色权重 + 采样档再发；互斥格与 LoRA 先清；与生成预设库 `preset` 位不是一回事（预设清单见 studio_gen_presets_list）' },
+        preset: { type: 'string', description: '生成预设库条目（「我的预设」，清单见 studio_gen_presets_list；id 优先、精确名字兜底）：命中后把预设 seed 展开进这一发，显式入参一律优先于预设；页不符 / 零命中 / 重名显式拒。**与加速档 turbo 不是一回事**（加速档清单见 studio_turbo），误塞 turbo id 显式拒 preset_not_found' },
         provider: { type: 'string', description: '显式选家（缺省 neolab）；外部 provider 只视频：图像位给了外部家显式拒' },
       },
       required: ['prompt'],
     },
     run: async (svc, args) => {
-      const provider = String(args.provider ?? '').trim()
+      const presetExpanded = withGenPreset(args, 'image', listPresets())
+      const provider = String(presetExpanded.provider ?? '').trim()
       if (provider !== '' && provider !== 'neolab') {
         throw new AgentToolError(
           'provider_image_unsupported',
           `外部 provider 腿只视频（图像没搬）：图像生成走 neolab 引擎（provider: ${provider}）`,
         )
       }
-      return submitGen(svc, 'image/generate', withSizeFields(await applyTurboArg(svc, args, 'image')))
+      return submitGen(svc, 'image/generate', withSizeFields(await applyTurboArg(svc, presetExpanded, 'image')))
     },
   },
   {
@@ -350,18 +448,20 @@ export const GEN_TOOLS: AgentTool[] = [
         step_cache: { type: 'string', description: '步间缓存档（家族 step_cache_modes 词表 off/tea；阈值落家族默认档）' },
         plato_key: { type: 'string', description: 'Plato Keys donor TE 投影 key 路径（需家族 capabilities.plato_keys；空 = 生产目标塔）' },
         models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等；`model` 便利位只写 dit）' },
-        turbo: { type: 'string', description: '加速档 id（vdn / pi / pika / tea，清单见 studio_turbo）：展开成角色权重 + 采样档再发；互斥格与 LoRA 先清；vdn 仅文生视频（带素材显式拒）' },
+        turbo: { type: 'string', description: '加速档 id（vdn / pi / pika / tea，清单见 studio_turbo）：展开成角色权重 + 采样档再发；互斥格与 LoRA 先清；vdn 仅文生视频（带素材显式拒）；与生成预设库 `preset` 位不是一回事（预设清单见 studio_gen_presets_list）' },
+        preset: { type: 'string', description: '生成预设库条目（「我的预设」，清单见 studio_gen_presets_list；id 优先、精确名字兜底）：命中后把预设 seed 展开进这一发，显式入参一律优先于预设；页不符 / 零命中 / 重名显式拒。出片预设要钉 frames（只带 duration 显式拒 preset_frames_missing）。**与加速档 turbo 不是一回事**（加速档清单见 studio_turbo），误塞 turbo id 显式拒 preset_not_found' },
         provider: { type: 'string', description: '显式选家（缺省 neolab = 引擎代理腿）：tela / comfyui 走 /studio/providers/video/generate（只视频），不可用显式拒，永不自动路由' },
       },
       required: ['prompt'],
     },
     run: async (svc, args) => {
-      const expanded = await applyTurboArg(svc, args, 'video')
-      const def = turboById(String(args.turbo ?? '').trim())
+      const presetExpanded = withGenPreset(args, 'video', listPresets())
+      const expanded = await applyTurboArg(svc, presetExpanded, 'video')
+      const def = turboById(String(presetExpanded.turbo ?? '').trim())
       if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
         throw new AgentToolError('mode_material_conflict', `${def.label} 只吃文生视频：去掉素材，或不挂加速档`)
       }
-      const provider = String(args.provider ?? '').trim()
+      const provider = String(expanded.provider ?? '').trim()
       if (provider !== '' && provider !== 'neolab') {
         const sized = withSizeFields(expanded)
         return submitExternalGen(svc, provider, {
@@ -424,6 +524,47 @@ export const GEN_TOOLS: AgentTool[] = [
       const err = engineErrorOf(outcome)
       if (err) throw err
       return (outcome.body ?? {}) as Record<string, unknown>
+    },
+  },
+  {
+    name: 'studio_session_load',
+    description: '预装载（预热）家族权重进引擎常驻会话：首发生成不必再等冷装载。与 POST /engine/session/load 同构——'
+      + '入参即请求体（越表字段引擎显式拒 request_field_unknown），入队即回作业快照（kind="preload"，'
+      + '与生成同一条串行队列：显存不打架、可取消、监控页可见）。family 必填（auto = 由 models.dit 权重路径反解，'
+      + '与生成请求同一条路）；models / quant / attn 与生成请求同词表，缺省落家族出厂档。'
+      + '**永不取件**：缺件显式拒 model_required / model_not_found（取件走 studio_model_fetch，本工具只装载）。'
+      + '会话复用对齐：缓存键含 quant / attn——预热的档与生成请求的档一致才命中复用。'
+      + '成功快照 metrics 带 loaded_seconds（冷 / 热一目了然）。'
+      + '程序内循环同吃生成腿轮询（轮到终态再回喂）；MCP 侧自行用 studio_job_get / studio_job_events 追踪。'
+      + '卸载走 studio_session_unload。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        family: { type: 'string', description: '家族 id（必填；auto = 由 models.dit 权重路径反解，与生成请求同一条路）' },
+        models: { type: 'object', description: '角色 → 文件名（dit / 条件件等，与生成请求同词表；缺省落家族出厂权重）' },
+        quant: { type: 'string', description: 'DiT 码制（int8 / fp8 / nvfp4 / bf16；空 = 家族出厂码制）' },
+        attn: { type: 'string', description: '注意力档（家族 attn_modes 词表；空 = 家族首个合法档）' },
+      },
+      required: ['family'],
+    },
+    run: async (svc, args) => {
+      // 直通即契约：形状与词表由引擎执法（与路由同一条转发路径），不另造第二份形状门。
+      const outcome = await forwardEngine(svc, 'POST', 'session/load', { bodyText: JSON.stringify(args) })
+      const err = engineErrorOf(outcome)
+      const family = String(args.family ?? '').trim()
+      const quant = String(args.quant ?? '').trim()
+      const dit = args.models !== null && typeof args.models === 'object' && !Array.isArray(args.models)
+        ? String((args.models as Record<string, unknown>).dit ?? '') : ''
+      if (err !== null) {
+        logLine('warn', 'preload',
+          `preload rejected: family=${family || 'n/a'} quant=${quant || 'n/a'} dit=${dit || 'n/a'} code=${err.code}`)
+        throw err
+      }
+      const body = (outcome.body ?? {}) as Record<string, unknown>
+      logLine('info', 'preload',
+        `preload submitted: family=${family || 'n/a'} quant=${quant || 'n/a'} dit=${dit || 'n/a'} job=${String(body.id ?? 'n/a')} status=${String(body.status ?? '')}`)
+      recordJobSnapshot(body)
+      return body
     },
   },
   {

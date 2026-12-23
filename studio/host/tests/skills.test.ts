@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as paths from '../src/core/paths.ts'
 import {
   SkillError, cleanDefaults, deleteSkill, findSkillDir, loadSkill, poolDir,
@@ -172,5 +173,27 @@ describe('skills（参照实现 skills.py 的判据镜像）', () => {
     const removed = deleteSkill('sk')
     expect(removed).toMatchObject({ id: 'sk', source: 'custom', removed: true })
     expect(fs.existsSync(poolDir('custom') + path.sep + 'sk')).toBe(false)
+  })
+
+  it('随包剧本技能守门：gen_preset_craft 在预设池、task 类、只读、正文齐全', () => {
+    // 钉到仓库随包池（studio/skills）；测试内覆盖 + finally 还原（照 beforeEach/afterEach 式样）。
+    // 不断言精确条数：随包池会长，这里只守这一枚剧本的 frontmatter 与正文没坏。
+    process.env.NEO_STUDIO_PACKAGED_SKILLS = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'skills',
+    )
+    paths.resetPathCache()
+    try {
+      const row = scanSkills().find((item) => item.id === 'gen_preset_craft')
+      expect(row, 'gen_preset_craft 应在随包预设池里').toBeTruthy()
+      expect(row!.category).toBe('task')
+      expect(row!.read_only).toBe(true)
+      expect(row!.title).not.toBe('')
+      expect(row!.desc).not.toBe('')
+      expect(row!.tags.length).toBeGreaterThan(0)
+      expect(row!.chars).toBeGreaterThanOrEqual(200)
+    } finally {
+      process.env.NEO_STUDIO_PACKAGED_SKILLS = path.join(tmp, 'package')
+      paths.resetPathCache()
+    }
   })
 })

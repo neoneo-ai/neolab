@@ -59,10 +59,11 @@ ok("页签顺序钉死：注册表派生不能把已落地页的顺序改散", (
   // M24 续：开机向导进系统组（monitor 之后），也是不给首页卡的诊断 / 装机页。
   // M30：Agent 循环进系统组（wizard 之后），不给首页卡 —— 与监控 / 向导同一档。
   // 2026-12-19：开机向导并入生成预设引导页（wizard 页删除）；预设引导进系统组顶栏一格。
-  assert.deepEqual(tabAppIds(), ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "preset-guide", "agent"]);
+  // 2026-12-23：资源四页（素材 / 提示词 / 技能 / 模型）退页签 —— 入口是首页「资源」板块直连卡。
+  assert.deepEqual(tabAppIds(), ["home", "image", "edit", "video", "canvas", "monitor", "preset-guide", "agent"]);
 });
 
-ok("页签分组：核心链在左、取用与配置在右，组与组之间只落一条线", () => {
+ok("页签分组：核心链在左、系统组在右，组与组之间只落一条线", () => {
   const tabs = tabApps();
   assert.deepEqual(tabs.map((tab) => tab.id), tabAppIds(), "tabApps 与 tabAppIds 必须同一份顺序");
   for (const tab of tabs) {
@@ -73,12 +74,15 @@ ok("页签分组：核心链在左、取用与配置在右，组与组之间只�
   const groups = tabs.map((tab) => tab.group);
   const runs = groups.filter((g, i) => i === 0 || groups[i - 1] !== g);
   assert.equal(new Set(groups).size, runs.length, "页签分组必须一段排完");
-  assert.deepEqual(runs, ["core", "media", "system"]);
-  // 页签文字是短名：页签条是最窄的那一行，长名字挤的是画布与技能那两格
-  assert.deepEqual(["image", "video", "models"].map((id) => appById(id).tab), ["绘图", "视频", "模型"]);
-  // 首页卡上的完整说法不跟着改短（卡有的是版面）
+  assert.deepEqual(runs, ["core", "system"]);
+  // 页签文字是短名：页签条是最窄的那一行，长名字挤的是创作链那几格
+  assert.deepEqual(["image", "video", "canvas"].map((id) => appById(id).tab), ["绘图", "视频", "画布"]);
+  // 资源四页不出页签（入口是首页「资源」板块卡）：tab 位没有，卡上的完整说法照旧
+  for (const id of ["assets", "prompts", "skills", "models"]) {
+    assert.equal(appById(id).tab, undefined, `资源页 ${id} 不该出页签`);
+  }
   assert.equal(appById("image").title, "生成图片");
-  assert.equal(appById("models").tab, "模型");
+  assert.equal(appById("models").title, "模型库");
   // main.ts 只在组边界落一条 .nav-sep，样式里就一条细线（参考端 .ns-settings-sep 同一条语言）
   assert.ok(mainSrc.includes('class: "nav-sep"'), "main.ts 没在组边界落那条分组线");
   assert.ok(mainSrc.includes("tabApps()"), "main.ts 的页签不是从注册表的分组表派生");

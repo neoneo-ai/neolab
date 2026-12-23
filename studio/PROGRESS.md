@@ -3,6 +3,83 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-23 · Agent 面会话预热工具 `studio_session_load`（注册表 48 → 49）
+
+- **背景**：引擎早有预装载契约（`POST /engine/session/load`，`kind="preload"`，与生成同一条
+  串行队列），引导页与 CLI 都拿它预热，但 agent 面无入口——agent 想「先热好模型再出图」
+  只能干等首发生成的冷装载。
+- **做了什么**：
+  1. **新工具 `studio_session_load`**（`core/agent/tooldefs/gen.ts`，与 `studio_session_unload`
+     成对）：与路由同构——入参即请求体 `{family, models?, quant?, attn?}` 直通，越表字段引擎
+     显式拒（`request_field_unknown`，不造第二份形状门）；family 必填（auto = 由 models.dit
+     反解）；**永不取件**（缺件显式拒 `model_required` / `model_not_found`，取件走
+     `studio_model_fetch`）。提交落任务中心（`agent_run` 关联位）+ 诊断环一行
+     （`preload submitted / rejected`，与路由同款英文 ASCII）；不入 LLM 显存窗口（与路由同口径：
+     窗口只吃生成两发）。不入写闸（引擎作业面，与生成 / unload 同类）。
+  2. **循环接线**：`GEN_TOOLS` 集追加（程序内循环 detach 回 job id → 轮到终态再回喂，
+     预热语义同 CLI 客户端模式 / 向导页；无产物不探视觉）；`PLAN_PHASE_FORBIDDEN` 追加
+     （规划相只读面，预热改引擎会话状态、占 GPU）。
+- **判据结果**：vitest **567/567** 全绿（注册表 49 枚；预热工具参数面四键判据 family 必填；
+  引擎缺席码与路由同源 `engine_unavailable`；规划相 forbidden 扩到 session_load；预热腿轮询
+  判据——detach → 轮到终态回喂、无产物不探视觉）；typecheck 零错。smoke_agent.py
+  `EXPECT_TOOLS` 补到 49（与 `TOOL_NAMES` 程序化对照一致）；计数四处改准
+  （phase3-agent-design.md / README.md / agent-loop.md / core/agent/index.ts：48 → 49）。
+- **产物文件**：`host/src/core/agent/tooldefs/gen.ts`、`host/src/core/agent/loop.ts`、
+  `host/src/core/agent/index.ts`、`host/tests/{agent_tools,agent_loop}.test.ts`、
+  `scripts/smoke_agent.py`、`docs/phase3-agent-design.md`、`docs/agent-loop.md`、`README.md`。
+- **下一步**：无（真机手动判据：起服务后 MCP `studio_session_load {family}` → 作业快照
+  `kind="preload"` → `studio_job_get` 终态 `metrics.loaded_seconds` 可见 → 同 quant / attn
+  生成命中会话复用；缺件家族 → `model_required` / `model_not_found` 显式拒）。
+
+---
+## 2026-12-23 · Agent 面生成预设库三枚工具 + 生成工具 `preset` 便利位（注册表 45 → 48）
+
+- **背景**：生成预设库（`data/configs/gen_presets.json`，引导页写、生成页「我的预设」chip 读的
+  同一库）已有路由与形状门，但 agent 面无任何入口：既不能存 / 删 / 列预设，生成工具也不吃预设位。
+  顺手修一处存量漂移：`genSeed` 形状门布尔白名单缺 `two_pass` —— 前端 `GenParamSeed` 恒带这颗键，
+  UI 存的 Two Pass 预设写库被静默丢键、钉回后精修档丢失。计划真源：
+  `.kilo/plans/1797988573799-agent-gen-presets.md`。
+- **做了什么**：
+  1. **`GEN_BOOL_KEYS` 补 `two_pass`**（`core/home_layout.ts`）：一行修，形状门两库共用
+     （首页卡预设 + 生成预设库）同受益；两库测试各补往返判据。
+  2. **新域定义块 `core/agent/tooldefs/gen_presets.ts`**：`studio_gen_presets_list`（只读）+
+     `studio_gen_presets_save` / `studio_gen_presets_delete`（`agent_writes` 写闸）；handler 只调
+     `core/gen_presets.ts`，错误码与 `/studio/gen/presets` 路由逐字同源（形状门拒 / 上限满 /
+     不在库）；写工具挂审计 detail（save `{name, page, id}`、delete `{id, removed:true}`）。
+  3. **生成工具加 `preset` 便利位**：新导出 `withGenPreset(args, kind, rows)` 纯缝（与
+     `withSizeFields` 同款，测试直打）——id 精确命中优先、精确名字兜底（重名显式拒
+     `preset_name_ambiguous`、零命中 `preset_not_found`、落点页不符 `preset_page_mismatch`）；
+     命中后 seed 展开进这一发，**显式入参一律优先**（`models` 按角色逐格合并、显式 `model`
+     优先于 seed 的 `models.dit`、显式 `lora` 整表替换）；seed 的 `preset`（turbo id）→ `turbo`
+     位随后照走 `applyTurboArg` 展开；种子 > 0 才落；出片 duration-only 无 frames 显式拒
+     `preset_frames_missing`（duration 只是展示键）；页外键不进请求。`run()` 重排：展开在最前，
+     provider / t2va 素材检查改读展开后 args。
+  4. **循环接线**：`PLAN_PHASE_FORBIDDEN` 追加两枚写工具（list 只读规划相放行）；MCP / 循环的
+     工具清单快照从注册表现映，零额外接线、无新路由、无新设置键。
+  5. **Skill 剧本层**：随包预设池新技能 `gen_preset_craft`（task 类，只读）——生成引导预设的
+     过程知识（自检 → 组候选 2–4 套 → 会话筛选 / 计划模式两形态 → 可选试跑明账 → 只存点名的
+     → 纪律）；工具只载硬契约。发现性三路：目录快照行 + `studio_gen_presets_save` description
+     指路针 + 运行级绑定。`skills.test.ts` 新增随包剧本守门判据（`NEO_STUDIO_PACKAGED_SKILLS`
+     钉仓库池 + 收尾还原，断言该行 task 类 / 只读 / 标题标签非空 / 正文 ≥200 字，不断言精确条数）。
+  6. **文档与计数顺手改准**：`smoke_agent.py` `EXPECT_TOOLS` 落后注册表（列 26 vs 实际 45），
+     补全到 48 枚并把控制台输出转英文 ASCII（仓库「日志禁用中文」纪律，碰到谁改谁）；
+     工具计数四处改准（phase3-agent-design.md 卷首 26、README.md 27、agent-loop.md 27、
+     core/agent/index.ts 26 → 48）；README Agent 行点名预设库三枚 / `preset` 位 / 剧本技能，
+     agent-loop.md 技能节补随包剧本站位一句。
+- **判据结果**：vitest **565/565** 全绿（agent_tools 32 枚：含预设库三枚与路由同构 / 写闸 /
+  审计 detail、`withGenPreset` 纯缝 9 条、规划相 forbidden 扩到 save；skills +1 条随包剧本守门）；
+  home_layout / gen_presets 各 +1 条 `two_pass` 往返；typecheck 零错。smoke_agent.py 未对活服务
+  实跑（可选判据；清单与 `TOOL_NAMES` 程序化对照 48 枚一致）。
+- **产物文件**：`host/src/core/home_layout.ts`、`host/src/core/agent/tooldefs/gen_presets.ts`（新）、
+  `host/src/core/agent/tooldefs/gen.ts`、`host/src/core/agent/tools.ts`、`host/src/core/agent/loop.ts`、
+  `host/src/core/agent/index.ts`、`skills/presets/gen_preset_craft/skill.md`（新）、
+  `host/tests/{agent_tools,agent_loop,home_layout,gen_presets,skills}.test.ts`、
+  `scripts/smoke_agent.py`、`docs/phase3-agent-design.md`、`docs/agent-loop.md`、`README.md`。
+- **下一步**：无（真机手动判据：起服务后 MCP 存一条出片预设（seed 带 frames 与 two_pass）→
+  list 见且键不丢 → `studio_gen_image {preset}` 拒 `preset_page_mismatch`、`studio_gen_video {preset}`
+  形状对 → 生成页「我的预设」chip 重载可见 → delete 收账）。
+
+---
 ## 2026-12-18 · 画布节点扩展面（机制加面，静态表不动）
 
 - **背景**：扩展机制 v1 只开整页 / 路由 / 工具 / static 四面；画布节点注册是钉死的一张静态表

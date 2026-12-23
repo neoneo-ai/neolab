@@ -232,6 +232,9 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
   function setViewport(v: Viewport): void {
     state.viewport = v;
     applyViewport();
+    // 平移与缩放也是改动：不标脏的话视口-only 的改动不落盘，重开回上一份存点的视口
+    // （用户实测「没保存拖动位置和缩放状态」）。滚轮 / 拖曳的高频调用靠 900ms 防抖收成一次落盘。
+    markDirty();
   }
 
   function applyViewport(): void {

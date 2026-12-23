@@ -104,6 +104,16 @@ describe('生成预设库（gen_presets.json）', () => {
     expect(get.json().presets[0].seed.provider).toBe('tela')
   })
 
+  it('two_pass 随 seed 往返（出片精修档钉得回；形状门与前端 GenParamSeed 逐字一致）', async () => {
+    const post = await inject('POST', '/studio/gen/presets', {
+      name: 'tp', page: 'video', seed: { family: 'qwen21', steps: 30, frames: 90, two_pass: true },
+    })
+    expect(post.statusCode).toBe(200)
+    expect(post.json().preset.seed.two_pass).toBe(true)
+    const get = await inject('GET', '/studio/gen/presets')
+    expect(get.json().presets[0].seed.two_pass).toBe(true)
+  })
+
   it('verify：合法收下（tuned 词表内）；mode / tuned key 非法整字段显式拒', async () => {
     const ok = await inject('POST', '/studio/gen/presets', {
       name: 'v', page: 'image', seed: goodSeed,

@@ -61,16 +61,17 @@ export const TOOL_RESULT_MAX = 4000
 /** 计划模式步骤上限（plan 动作 steps 数组长度）。 */
 export const PLAN_STEPS_MAX = 12
 
-/** 生成类工具：detach 回 job id，循环内部轮询到终态。 */
-const GEN_TOOLS = new Set(['studio_gen_image', 'studio_gen_video'])
+/** 生成 / 预热类工具：detach 回 job id，循环内部轮询到终态。 */
+const GEN_TOOLS = new Set(['studio_gen_image', 'studio_gen_video', 'studio_session_load'])
 const JOB_TERMINAL = new Set(['succeeded', 'failed', 'cancelled'])
 
 /** 规划相禁止工具：生成 + 写工具（计划模式规划相只放行只读工具）。 */
 const PLAN_PHASE_FORBIDDEN = new Set([
-  'studio_gen_image', 'studio_gen_video',
+  'studio_gen_image', 'studio_gen_video', 'studio_session_load',
   'studio_prompts_save', 'studio_prompts_delete',
   'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete',
+  'studio_gen_presets_save', 'studio_gen_presets_delete',
   'studio_media_take', 'studio_media_delete', 'studio_media_upload',
   'studio_shell', 'studio_shell_bg',
 ])

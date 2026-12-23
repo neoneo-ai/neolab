@@ -1,6 +1,7 @@
 # 阶段 3 设计：dsh/agent 接入（MCP server 起步）
 
-> 状态：**3.1 / 3.2 / 3.3 已落地（2026-12-13）**——26 枚工具（12 只读 + 5 生成作业 + 9 写操作总闸）
+> 状态：**3.1 / 3.2 / 3.3 已落地（2026-12-13）；生成预设库三枚 + 会话预热补挂（2026-12-23）**——49 枚工具
+> （24 只读 + 7 生成作业与会话 + 18 写操作总闸）
 > + Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；3.4（设置卡 / stdio shim）未开工。
 > 锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、明说破坏兼容；产品架构不押注它`，
 > 推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，让 agent 能驱动 studio 全部能力」）。
@@ -67,12 +68,14 @@
 | `studio_info` / `studio_caps` | `/studio/info`、`/studio/caps` | 引擎状态 + 能力位（agent 自检入口） |
 | `studio_models_list` | `/studio/models` | 模型库清单 |
 | `studio_settings_get` | `/studio/settings`（**只读子集**） | 不含密钥位；密钥只进不出同口径 |
+| `studio_gen_presets_list` | `/studio/gen/presets`（GET） | 生成预设库清单（生成页「我的预设」那一库；与加速档 turbo 不是一回事） |
 
 ### 3.2 生成与作业（第二批）
 
 | 工具 | 对应 | 说明 |
 | --- | --- | --- |
 | `studio_gen_image` / `studio_gen_video` | `/engine/image/generate`、`/engine/video/generate` 同一条转发路径 | 提交即回 job id（`--detach` 语义）；引擎 503 闸门同口径 |
+| `studio_session_load` | `/engine/session/load`（POST） | 预装载（预热）：家族权重装进常驻会话，首发生成不等冷装载；`kind="preload"` 同一条串行队列；**永不取件**（缺件显式拒 `model_required` / `model_not_found`）；缓存键含 quant / attn——预热档与生成请求档一致才命中复用 |
 | `studio_job_get` / `studio_job_events` | `/engine/jobs/{id}`、SSE 事件流 | 轮询或 SSE 二选一由客户端定 |
 | `studio_job_cancel` | `/engine/jobs/{id}/cancel` | 步间生效，码原样回 |
 
@@ -82,6 +85,11 @@
 路由的 forward / SSE 流与工具共用同一份；`studio_job_events` 的 `max_ms` 缺省 0 = 一次性快照、
 >0 = 轮到终态或到点（返回 events 数组 + timed_out）；坏家族在引擎入队前显式拒（冒烟实跑
 `family_unsupported`，不占 GPU）。
+
+> 补挂（2026-12-23）：`studio_session_load`（会话预热）进 3.2 批——与 `/engine/session/load`
+> 同构（入参即请求体 `{family, models?, quant?, attn?}`、越表字段引擎显式拒）；程序内循环
+> 同吃生成腿轮询（`GEN_TOOLS` 集：detach 回 job id → 轮到终态再回喂），规划相与生成 / 写
+> 工具同禁（`agent_plan_phase_forbidden`）；不入 LLM 显存窗口（与路由同口径：窗口只吃生成两发）。
 
 ### 3.3 写操作（第三批，总闸控着）
 
@@ -93,6 +101,15 @@
 | `studio_media_take` | `/studio/media/take` | `agent_writes`；**云端取件腿是 reply 耦合的，agent 面只收本地根**（显式 `media_cloud_take_unsupported`，不静默） |
 | `studio_media_delete` | `/studio/media/delete` | `agent_writes` + 审计前后在场性 |
 | `studio_media_upload` | `/engine/uploads` | `agent_writes` + 体积闸同路由（base64 字节入参） |
+| `studio_gen_presets_save` / `studio_gen_presets_delete` | `/studio/gen/presets`（POST / DELETE） | `agent_writes`；码与路由逐字同源（形状门拒 `preset_seed_invalid` 等、上限满 `preset_limit_reached`、不在库 `preset_not_found`） |
+
+> 补挂（2026-12-23）：生成预设库（`data/configs/gen_presets.json`，引导页写、生成页「我的预设」
+> chip 读的同一库）三枚工具进注册表（`studio_gen_presets_list` 只读 + save / delete 写闸）；
+> `studio_gen_image` / `studio_gen_video` 各加一枚 `preset` 便利位：按 id（精确名字兜底）钉回库条目，
+> 命中后把预设 seed 展开进这一发请求，**显式入参一律优先**；页不符 / 零命中 / 重名 / 出片只带
+> duration 显式拒（`preset_page_mismatch` / `preset_not_found` / `preset_name_ambiguous` /
+> `preset_frames_missing`）。**与加速档 turbo 是两个概念**（seed 里的 `preset` 键是 turbo id）——
+> 两枚工具的 description 互相指清，误塞 turbo id 零命中显式拒不静默。
 
 > 落地调整（2026-12-13）：设计稿原列 `canvas_place` / `canvas_add_node` 两枚——实现收敛为
 > `canvas_save`（整份工程入参即形状，agent 拿 `canvas_get` 的形状自己摆节点再存）+ `canvas_delete`；

@@ -7,7 +7,7 @@
  * - sessions.ts  会话记录 / 对话日志 / 上下文携带与截断 / 级联删除；
  * - runs.ts      run 落盘 / 读取 / 步骤日志 + live 帧 / 启动清扫；
  * - loop.ts      状态机 + JSON 动作协议 + 全局单运行闸 + 预算 + 取消（注入缝可测）；
- * - tools.ts     26 枚工具注册表（MCP 面与程序内循环共用一份）。
+ * - tools.ts     49 枚工具注册表（MCP 面与程序内循环共用一份）。
  */
 export * from './sessions.ts'
 export * from './runs.ts'

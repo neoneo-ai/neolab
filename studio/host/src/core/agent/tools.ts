@@ -33,11 +33,12 @@ import {
 import { AgentToolError, type AgentTool, engineErrorOf, requireWrites, stripToken } from './toolkit.ts'
 export { AgentToolError, type AgentTool, stripToken } from './toolkit.ts'
 import { GEN_TOOLS, turboContext } from './tooldefs/gen.ts'
+import { GEN_PRESET_TOOLS } from './tooldefs/gen_presets.ts'
 import { MEDIA_TOOLS } from './tooldefs/media.ts'
 import { SHELL_TOOLS } from './tooldefs/shell.ts'
 import { PROVIDER_TOOLS } from './tooldefs/providers.ts'
 export {
-  setActiveRun, withLoraField, withModelField, withSizeFields, withVideoModeFields,
+  setActiveRun, withGenPreset, withLoraField, withModelField, withSizeFields, withVideoModeFields,
 } from './tooldefs/gen.ts'
 import * as paths from '../paths.ts'
 import * as prompts from '../prompts.ts'
@@ -86,8 +87,9 @@ async function capsOf(svc: StudioService): Promise<Record<string, unknown>> {
 
 
 export const BUILTIN_TOOLS: AgentTool[] = [
-  // 域定义块一家一文件（tooldefs/）：生成 / 素材 / provider / 终端四域挂在这里，新增域照此加挂。
+  // 域定义块一家一文件（tooldefs/）：生成 / 生成预设 / 素材 / provider / 终端五域挂在这里，新增域照此加挂。
   ...GEN_TOOLS,
+  ...GEN_PRESET_TOOLS,
   ...MEDIA_TOOLS,
   ...PROVIDER_TOOLS,
   ...SHELL_TOOLS,

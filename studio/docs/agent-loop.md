@@ -8,7 +8,7 @@
 1. 形态 = **通用自主任务循环**（开放规划 + 工具调用 + 迭代），不是固定管线。
 2. 宿主 = **Studio Node 宿主**（TypeScript）；引擎（Python）零改动。
 3. 动作协议 = **统一 JSON 动作协议**（不用 OpenAI tools 参数，全端点可跑）。
-4. 动作面 = **复用 `core/agent/tools.ts` 的 27 枚工具注册表**，写工具同受 `agent_writes` 闸，
+4. 动作面 = **复用 `core/agent/tools.ts` 的 49 枚工具注册表**，写工具同受 `agent_writes` 闸，
    审计同进 `agent-audit.jsonl`。一个闸、一份审计、零新概念。
 5. 交互 = **专用 Agent 页 + SSE 步骤流**，带取消按钮。
 6. 持久化 = **落盘历史，不续跑**；重启后进行中运行标记 `interrupted`（明账）。
@@ -76,6 +76,10 @@
   规则 7：目标涉及风格 / 美学 / 提示词写法时，从目录挑技能 → `studio_skills_load` 取正文 →
   组提示词照正文的构图 / 词表 / 校验 / 输出格式做；`defaults` 并入生成工具入参，
   目标里显式给的参数优先于 defaults。
+- **随包剧本技能**（2026-12-23）：预设池含 `task` 类流程剧本 `gen_preset_craft`
+  （生成引导预设创建：自检 → 组候选 → 用户筛选 → 试跑明账 → 只存点名的）——
+  过程知识进技能，硬契约（写闸 / 形状门 / 错误码）全在工具里；发现性 = 目录快照行
+  + `studio_gen_presets_save` description 指路针 + 运行级绑定三路。
 - **运行级绑定（B）**：`POST /studio/agent/run` 入参 `skill`（可选，技能 id）；
   `startAgentRun` 经 `loadSkill` 校验，点名不存在显式拒 404 `skills_not_found`（与路由同码），
   不建运行。绑定时系统位加规则 8 + 技能段（标题 + defaults JSON + 正文，`BODY_MAX` 20000 上限）；

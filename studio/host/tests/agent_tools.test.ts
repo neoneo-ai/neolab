@@ -12,8 +12,9 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields } from '../src/core/agent/tools.ts'
+import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset } from '../src/core/agent/tools.ts'
 import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../src/core/turbo.ts'
+import type { GenPresetRow } from '../src/core/gen_presets.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
@@ -25,13 +26,15 @@ const TOOL_NAMES = [
   'studio_models_list', 'studio_settings_get', 'studio_logs', 'studio_telemetry', 'studio_memory',
   // 3.2 生成与作业
   'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
-  'studio_session_unload', 'studio_turbo',
+  'studio_session_unload', 'studio_session_load', 'studio_turbo',
   'studio_models_gaps', 'studio_model_hub_state', 'studio_model_fetch', 'studio_continuation_record', 'studio_artifact_request',
   // 3.3 写操作（agent_writes 总闸）
   'studio_prompts_save', 'studio_prompts_delete', 'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete',   'studio_media_take', 'studio_media_delete', 'studio_media_upload',
   'studio_models_scan', 'studio_engine_restart', 'studio_shell', 'studio_shell_bg', 'studio_providers',
   'studio_tela_serve', 'studio_comfyui',
+  // 生成预设库（写闸同面；list 只读）
+  'studio_gen_presets_list', 'studio_gen_presets_save', 'studio_gen_presets_delete',
 ]
 
 describe('agent 工具（MCP 3.1 只读批）', () => {
@@ -70,7 +73,7 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return next
   }
 
-  function inject(method: 'GET' | 'POST', url: string, body?: unknown) {
+  function inject(method: 'GET' | 'POST' | 'DELETE', url: string, body?: unknown) {
     const opts: Record<string, unknown> = { method, url }
     if (body !== undefined) {
       opts.payload = JSON.stringify(body)
@@ -86,7 +89,7 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return { isError: Boolean(typed.isError), code: (JSON.parse(first) as { code?: string }).code ?? '' }
   }
 
-  it('注册表：14 枚只读工具、名字不重、入参都是 object schema', () => {
+  it('注册表：49 枚工具、名字不重、入参都是 object schema', () => {
     expect(listAgentTools().map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
     for (const tool of listAgentTools()) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
@@ -108,6 +111,8 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('models')
     expect(Object.keys((image!.inputSchema.properties ?? {}) as object)).toContain('turbo')
     expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('turbo')
+    expect(Object.keys((image!.inputSchema.properties ?? {}) as object)).toContain('preset')
+    expect(Object.keys((video!.inputSchema.properties ?? {}) as object)).toContain('preset')
   })
 
   it('加速档：vdn 钉角色候选、清 LoRA、步数取窗口最大；摆不出显式说原因', () => {
@@ -276,7 +281,20 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     const routeUnloadBody = routeUnload.json() as { error?: { code?: string } }
     expect(unload.code).toBe(routeUnloadBody.error?.code)
     expect(unload.code).toBe('engine_unavailable')
+    const load = toolFailure(await client.callTool({ name: 'studio_session_load', arguments: { family: 'qwen21' } }))
+    const routeLoad = await inject('POST', '/engine/session/load', { family: 'qwen21' })
+    const routeLoadBody = routeLoad.json() as { error?: { code?: string } }
+    expect(load.code).toBe(routeLoadBody.error?.code)
+    expect(load.code).toBe('engine_unavailable')
     await client.close()
+  })
+
+  it('预热工具参数面：引擎契约四键（family 必填、models / quant / attn 可选）', () => {
+    const tool = listAgentTools().find((item) => item.name === 'studio_session_load')
+    expect(tool).toBeTruthy()
+    expect(Object.keys((tool!.inputSchema.properties ?? {}) as object).sort())
+      .toEqual(['attn', 'family', 'models', 'quant'])
+    expect(tool!.inputSchema.required).toEqual(['family'])
   })
 
   it('3.3 写闸：默认关 = 显式拒；打开后写读删闭环；审计带 detail', async () => {
@@ -305,6 +323,79 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     const savedLine = lines.map((line) => JSON.parse(line) as Record<string, unknown>)
       .find((row) => row.tool === 'studio_prompts_save' && row.ok === true)
     expect(savedLine?.detail).toBeTruthy()
+    await client.close()
+  })
+
+  it('生成预设库三枚与 /studio/gen/presets 路由同构（写闸同面、码同源、审计带 detail）', async () => {
+    const client = await connectClient()
+    // 写闸关闭态：save 显式拒；list 只读不受此闸。
+    const closedSave = toolFailure(await client.callTool({
+      name: 'studio_gen_presets_save',
+      arguments: { name: 'x', page: 'image', seed: { family: 'qwen21' } },
+    }))
+    expect(closedSave.isError).toBe(true)
+    expect(closedSave.code).toBe('agent_writes_disabled')
+    const listClosed = await client.callTool({ name: 'studio_gen_presets_list', arguments: {} })
+    expect(listClosed.isError ?? false).toBe(false)
+
+    host!.studio.config.update({ agent_writes: true })
+    // list 同构：GET 路由无 success 位，深度相等。
+    const list = await client.callTool({ name: 'studio_gen_presets_list', arguments: {} })
+    const routeList = await inject('GET', '/studio/gen/presets')
+    expect(list.structuredContent).toEqual(routeList.json())
+
+    // save 同构：路由回 {success, preset}，工具剥 success 位（两发各自落库，id / 时间戳各是各的，
+    // 比形状不比这两颗）。
+    const body = {
+      name: 'agent probe', page: 'video', prompt: 'p',
+      seed: { family: 'qwen21', frames: 90, two_pass: true },
+    }
+    const saved = await client.callTool({ name: 'studio_gen_presets_save', arguments: body })
+    expect(saved.isError ?? false).toBe(false)
+    const routeSave = await inject('POST', '/studio/gen/presets', body)
+    const routeSaveBody = routeSave.json() as Record<string, unknown>
+    delete routeSaveBody.success
+    expect(Object.keys(saved.structuredContent as object)).toEqual(Object.keys(routeSaveBody))
+    const savedPreset = (saved.structuredContent as { preset: Record<string, unknown> }).preset
+    const routePreset = routeSaveBody.preset as Record<string, unknown>
+    expect({ ...savedPreset, id: routePreset.id, created_ms: routePreset.created_ms }).toEqual(routePreset)
+    const presetId = String(savedPreset.id)
+
+    // 坏 seed 同码：工具与路由同源 preset_seed_invalid（路由 400）。
+    const badSeed = toolFailure(await client.callTool({
+      name: 'studio_gen_presets_save', arguments: { name: 'bad', page: 'image', seed: { steps: 999 } },
+    }))
+    expect(badSeed.isError).toBe(true)
+    expect(badSeed.code).toBe('preset_seed_invalid')
+    const routeBad = await inject('POST', '/studio/gen/presets', { name: 'bad', page: 'image', seed: { steps: 999 } })
+    expect(routeBad.statusCode).toBe(400)
+    expect((routeBad.json() as { code?: string }).code).toBe('preset_seed_invalid')
+
+    // delete 同构：工具删工具存的那条、路由删路由存的那条（各删各的，不抢同一条）；
+    // 不在库同码 preset_not_found（路由 404）。
+    const deleted = await client.callTool({ name: 'studio_gen_presets_delete', arguments: { id: presetId } })
+    expect(deleted.isError ?? false).toBe(false)
+    const routeDel = await inject('DELETE', `/studio/gen/presets/${String(routePreset.id)}`)
+    const routeDelBody = routeDel.json() as Record<string, unknown>
+    delete routeDelBody.success
+    expect(deleted.structuredContent).toEqual(routeDelBody)
+    const missing = toolFailure(await client.callTool({ name: 'studio_gen_presets_delete', arguments: { id: 'nope_1' } }))
+    expect(missing.isError).toBe(true)
+    expect(missing.code).toBe('preset_not_found')
+    const routeMissing = await inject('DELETE', '/studio/gen/presets/nope_1')
+    expect(routeMissing.statusCode).toBe(404)
+    expect((routeMissing.json() as { code?: string }).code).toBe('preset_not_found')
+
+    // 审计 detail：save 挂 {name, page, id}、delete 挂 {id, removed:true}；list（只读）不挂。
+    host!.studio.config.update({ agent_writes: false })
+    const lines = fs.readFileSync(path.join(paths.logsDir(), 'agent-audit.jsonl'), 'utf8').trim().split('\n')
+    const auditRows = lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+    const savedLine = auditRows.find((row) => row.tool === 'studio_gen_presets_save' && row.ok === true)
+    expect(savedLine?.detail).toMatchObject({ name: 'agent probe', page: 'video', id: presetId })
+    const delLine = auditRows.find((row) => row.tool === 'studio_gen_presets_delete' && row.ok === true)
+    expect(delLine?.detail).toMatchObject({ id: presetId, removed: true })
+    const listLine = auditRows.find((row) => row.tool === 'studio_gen_presets_list')
+    expect(listLine?.detail).toBeUndefined()
     await client.close()
   })
 
@@ -632,5 +723,132 @@ describe('视频模式位（引擎契约无 mode 字段：校验与意图声明�
       code = String((exc as { code?: string }).code ?? '')
     }
     expect(code).toBe('mode_material_conflict')
+  })
+})
+describe('preset 便利位（生成预设库条目 → seed 展开；纯缝直打，显式入参一律优先）', () => {
+  const rowOf = (over: Partial<GenPresetRow> = {}): GenPresetRow => ({
+    id: 'preset_abc', name: 'probe', page: 'image',
+    seed: { family: 'qwen21', steps: 30, width: 1024, height: 576 },
+    prompt: '', created_ms: 1, ...over,
+  })
+  const failureCode = (fn: () => unknown): string => {
+    try {
+      fn()
+    } catch (exc) {
+      return String((exc as { code?: string }).code ?? '')
+    }
+    return ''
+  }
+
+  it('无 preset / 空串：不动只摘键；id 命中与精确名字兜底同展开', () => {
+    const rows = [rowOf()]
+    expect(withGenPreset({ prompt: 'p' }, 'image', rows)).toEqual({ prompt: 'p' })
+    expect(withGenPreset({ prompt: 'p', preset: '  ' }, 'image', rows)).toEqual({ prompt: 'p' })
+    const expanded = withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', rows)
+    expect(expanded).toEqual({ prompt: 'p', family: 'qwen21', steps: 30, width: 1024, height: 576 })
+    expect('preset' in expanded).toBe(false)
+    expect(withGenPreset({ prompt: 'p', preset: 'probe' }, 'image', rows)).toEqual(expanded)
+  })
+
+  it('显式入参优先：width 保住、缺的键才落；models 逐格合并、显式 dit 不覆盖', () => {
+    const rows = [rowOf()]
+    const out = withGenPreset({ prompt: 'p', preset: 'preset_abc', width: 512 }, 'image', rows)
+    expect(out.width).toBe(512)
+    expect(out.steps).toBe(30)
+    // 显式 models.dit 优先于 seed 的 dit。
+    const withModels = withGenPreset(
+      { prompt: 'p', preset: 'preset_abc', models: { dit: 'mine.safetensors' } }, 'image',
+      [rowOf({ seed: { family: 'qwen21', models: { dit: 'seed.safetensors', te: 'te.safetensors' } } })],
+    )
+    expect(withModels.models).toEqual({ dit: 'mine.safetensors', te: 'te.safetensors' })
+    // 调用方显式 `model` 串优先于 seed 的 models.dit（dit 格不落，withModelField 后手换算）。
+    const withModel = withGenPreset(
+      { prompt: 'p', preset: 'preset_abc', model: 'explicit.safetensors' }, 'image',
+      [rowOf({ seed: { family: 'qwen21', models: { dit: 'seed.safetensors', te: 'te.safetensors' } } })],
+    )
+    expect(withModel.models).toEqual({ te: 'te.safetensors' })
+    expect(withModel.model).toBe('explicit.safetensors')
+  })
+
+  it('显式 lora 整表替换（不与 seed 合）；没给则 seed loras 整表进', () => {
+    const rows = [rowOf({ seed: { family: 'qwen21', loras: [{ path: 'seed.safetensors', strength: 0.8 }] } })]
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc', lora: ['mine.safetensors'] }, 'image', rows).lora)
+      .toEqual(['mine.safetensors'])
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', rows).lora)
+      .toEqual([{ path: 'seed.safetensors', strength: 0.8 }])
+  })
+
+  it('seed.preset（turbo id）→ turbo 位；调用方显式 turbo 不被顶', () => {
+    const rows = [rowOf({ seed: { family: 'qwen21', preset: 'vdn' } })]
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', rows).turbo).toBe('vdn')
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc', turbo: 'pi' }, 'image', rows).turbo).toBe('pi')
+  })
+
+  it('种子 > 0 才落：≤0 = 不固定（不发键）；显式 seed 优先', () => {
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', [rowOf({ seed: { family: 'q', seed: 0 } })]).seed).toBeUndefined()
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', [rowOf({ seed: { family: 'q', seed: -1 } })]).seed).toBeUndefined()
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', [rowOf({ seed: { family: 'q', seed: 42 } })]).seed).toBe(42)
+    expect(withGenPreset({ prompt: 'p', preset: 'preset_abc', seed: 7 }, 'image', [rowOf({ seed: { family: 'q', seed: 42 } })]).seed).toBe(7)
+  })
+
+  it('prompt 回落：入参空/缺用预设的；两处都空照发（引擎显式拒，不另造码）', () => {
+    const rows = [rowOf({ prompt: '预设提示词' })]
+    expect(withGenPreset({ prompt: '', preset: 'preset_abc' }, 'image', rows).prompt).toBe('预设提示词')
+    expect(withGenPreset({ preset: 'preset_abc' }, 'image', rows).prompt).toBe('预设提示词')
+    expect(withGenPreset({ prompt: '自己的', preset: 'preset_abc' }, 'image', rows).prompt).toBe('自己的')
+    expect(withGenPreset({ prompt: '', preset: 'preset_abc' }, 'image', [rowOf({ prompt: '' })]).prompt).toBe('')
+  })
+
+  it('页不符 / 零命中 / 重名：显式拒（preset_page_mismatch / preset_not_found / preset_name_ambiguous）', () => {
+    expect(failureCode(() => withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'video', [rowOf()])))
+      .toBe('preset_page_mismatch')
+    expect(failureCode(() => withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', [rowOf({ page: 'video' })])))
+      .toBe('preset_page_mismatch')
+    expect(failureCode(() => withGenPreset({ prompt: 'p', preset: 'nope' }, 'image', [rowOf()])))
+      .toBe('preset_not_found')
+    const dup = [rowOf({ id: 'preset_x1', name: '同名' }), rowOf({ id: 'preset_x2', name: '同名' })]
+    let dupCode = ''
+    let dupMessage = ''
+    try {
+      withGenPreset({ prompt: 'p', preset: '同名' }, 'image', dup)
+    } catch (exc) {
+      dupCode = String((exc as { code?: string }).code ?? '')
+      dupMessage = String((exc as Error).message)
+    }
+    expect(dupCode).toBe('preset_name_ambiguous')
+    expect(dupMessage).toContain('preset_x1')
+    expect(dupMessage).toContain('preset_x2')
+  })
+
+  it('出片 duration-only 显式拒 preset_frames_missing；钉了 frames 或调用方给了则放行', () => {
+    const durationOnly = [rowOf({ page: 'video', seed: { family: 'q', duration: 5 } })]
+    expect(failureCode(() => withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'video', durationOnly)))
+      .toBe('preset_frames_missing')
+    // 调用方显式 frames：放行（duration 只是展示键，不进请求）。
+    const passed = withGenPreset({ prompt: 'p', preset: 'preset_abc', frames: 90 }, 'video', durationOnly)
+    expect(passed.frames).toBe(90)
+    expect('duration' in passed).toBe(false)
+    // seed 自带 frames + duration：frames 进、duration 不进。
+    const both = withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'video',
+      [rowOf({ page: 'video', seed: { family: 'q', frames: 90, duration: 5 } })])
+    expect(both.frames).toBe(90)
+    expect('duration' in both).toBe(false)
+  })
+
+  it('页外键不进请求：出图 seed 带出片键只不收；出片追加键照落', () => {
+    const imageRows = [rowOf({ seed: { family: 'q', frames: 90, fps: 24, two_pass: true, audio: false } })]
+    const imageOut = withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'image', imageRows)
+    expect(imageOut.frames).toBeUndefined()
+    expect(imageOut.fps).toBeUndefined()
+    expect(imageOut.two_pass).toBeUndefined()
+    expect(imageOut.audio).toBeUndefined()
+    expect(imageOut.family).toBe('q')
+    const videoOut = withGenPreset({ prompt: 'p', preset: 'preset_abc' }, 'video',
+      [rowOf({ page: 'video', seed: { family: 'q', frames: 90, fps: 24, two_pass: true, audio: false, tae: true } })])
+    expect(videoOut.frames).toBe(90)
+    expect(videoOut.fps).toBe(24)
+    expect(videoOut.two_pass).toBe(true)
+    expect(videoOut.audio).toBe(false)
+    expect(videoOut.tae).toBe(true)
   })
 })

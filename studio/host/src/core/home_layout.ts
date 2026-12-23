@@ -69,7 +69,7 @@ const GEN_NUM_KEYS: Record<string, [number, number, number]> = {
   duration: [1, 60, 0], upscale: [1, 4, 0], keyframe_noise: [0.0, 2.0, 3],
   step_cache_threshold: [0.0, 10.0, 3],
 }
-const GEN_BOOL_KEYS = ['tae', 'audio']
+const GEN_BOOL_KEYS = ['tae', 'audio', 'two_pass']
 // DiT 档：逐字照前端 QUANT_LABEL。认不出的一律不收，不静默落成一档。
 const GEN_QUANTS = ['int8', 'fp8', 'nvfp4', 'bf16']
 

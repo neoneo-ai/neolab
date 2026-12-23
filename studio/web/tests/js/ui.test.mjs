@@ -333,7 +333,7 @@ ok("注册表：设置页卡片副标题说全这一页，页签顺序逐位钉�
   assert.notEqual(sub, "生成默认值与界面深浅", "这一页早就不止这些");
   assert.equal(STUDIO_APPS.find((a) => a.id === "settings")?.deep, "tab", "深链键还在注册表点一次名");
   assert.deepEqual(tabAppIds(),
-    ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "preset-guide", "agent"]);
+    ["home", "image", "edit", "video", "canvas", "monitor", "preset-guide", "agent"]);
 });
 
 ok("CSS：队列筛子与设置页（含主题 / 语言 / 关于）每一类只定义一次", () => {
@@ -479,6 +479,25 @@ ok("CSS：输入框 chip 行与家族弹窗只三档字号 —— 控件 12px、
   assert.equal(baseRule(".ns-gen-results-bar"), 1,
     `.ns-gen-results-bar 的基础规则定义了 ${baseRule(".ns-gen-results-bar")} 处`);
   assert.ok(css.includes(".ns-gen-results-bar[hidden]"), "结果条的 hidden 要真收起来");
+  // 结果条住在滚动层外（.ns-gen 顶上一行）：进网格的 sticky 会被钉在自己那一行里永远钉不住，
+  // 滚起来浮在内容中间（2026-12-23 小屏实测「显示乱了」那副样子）——这副形态不许再回去；
+  // 输入卡浮在滚动舞台上方，底色必须不透明：半透底会把滚到下面的卡与注字透上来，字叠字
+  const barRule = (css.match(/\.ns-gen-results-bar \{[^}]*\}/) ?? [""])[0];
+  assert.ok(!/position: sticky/.test(barRule), "结果条又回网格里的 sticky 了：grid item 钉不住，滚起来浮在内容中间");
+  const dockCardRule = (css.match(/\.ns-gen-dock \.ns-gen-card \{[^}]*\}/) ?? [""])[0];
+  assert.match(dockCardRule, /background: var\(--ns-panel\)/,
+    "输入卡底色不透明：滚到下面的卡与注字会透上来，字叠字比不铺玻璃还乱");
+  assert.match(css, /\.ns-gen \{[^}]*display: flex;[^}]*flex-direction: column/,
+    ".ns-gen 不是竖排：结果条没占住顶上一行");
+  // overflow: hidden 把结果卡变成 scroll container：网格自动行的固有尺寸贡献塌成边框宽
+  // （实测 2px），四张卡叠成一摞（用户实测「还是重叠」）；clip 一样裁圆角、不踩这坑
+  const clipRule = (css.match(/\.ns-gen-clip \{[^}]*\}/) ?? [""])[0];
+  assert.match(clipRule, /overflow: clip/,
+    "结果卡的 overflow 不是 clip：hidden 会把网格自动行塌成 2px，卡叠卡");
+  // 媒体盒贴自己的比例、居中：width:100% + max-height 那一档会把竖屏成片压成黑边细条
+  const mediaRule = (css.match(/\.ns-gen-artifact,\s*\.ns-gen-player \{[^}]*\}/) ?? [""])[0];
+  assert.match(mediaRule, /width: auto/, "媒体盒又回全宽了：竖屏成片被压成黑边细条，不按比例");
+  assert.match(mediaRule, /max-width: 100%/, "媒体盒没有 max-width 收口：宽片会撑出卡片");
 });
 
 ok("生图页的提示词入口是一副一体胶囊：三颗并排收成一颗，存提示词弱化成一枚图标小钮", () => {

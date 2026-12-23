@@ -263,6 +263,33 @@ describe('程序内 agent 循环', () => {
     expect(notes.some((step) => step.text.includes('本轮无视觉评估'))).toBe(true)
   })
 
+  it('预热腿：session_load 同吃生成腿轮询（detach 回 job id → 轮到终态回喂；无产物不探视觉）', async () => {
+    let polledWith = ''
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_session_load', { family: 'qwen21' }),
+        finishAction('预热完成'),
+      ]),
+      runTool: async () => ({ id: 'job-p1', status: 'queued', kind: 'preload' }),
+      pollGen: async (_svc, jobId) => {
+        polledWith = jobId
+        return { id: jobId, status: 'succeeded' }
+      },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '预热模型' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    expect(polledWith).toBe('job-p1')
+    expect(record.artifacts).toEqual([])
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('"job_id":"job-p1"')
+    expect(feed?.text).toContain('"status":"succeeded"')
+    // 预热没有产物可评：不探视觉、也不挂「本轮无视觉评估」明账。
+    const notes = agentRuns.readSteps(run_id).filter((step) => step.kind === 'note')
+    expect(notes.some((step) => step.text.includes('视觉评估'))).toBe(false)
+  })
+
   it('全局单运行闸：第二个发起显式 409 agent_run_busy', async () => {
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
@@ -724,10 +751,12 @@ describe('程序内 agent 循环', () => {
     expect(badRecord.code).toBe('agent_action_parse_failed')
   })
 
-  it('规划相生成工具 forbidden 回喂：agent_plan_phase_forbidden，不炸运行', async () => {
+  it('规划相生成 / 预热 / 写工具 forbidden 回喂：agent_plan_phase_forbidden，不炸运行', async () => {
     __setLoopDeps({
       chat: chatScript([
         toolCall('studio_gen_image', { prompt: 'a cat' }),
+        toolCall('studio_session_load', { family: 'qwen21' }),
+        toolCall('studio_gen_presets_save', { name: 'x', page: 'image', seed: { family: 'qwen21' } }),
         JSON.stringify({ action: 'plan', steps: [{ id: 's1', title: '步骤', detail: '' }] }),
       ]),
     })
@@ -741,8 +770,11 @@ describe('程序内 agent 循环', () => {
       if (Date.now() - pollStarted > 4000) throw new Error('awaiting_approval 未出现')
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
-    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
-    expect(feed?.text).toContain('agent_plan_phase_forbidden')
+    const feeds = sessions.readLog(session_id).filter((entry) => entry.kind === 'tool_result')
+    expect(feeds).toHaveLength(3)
+    expect(feeds[0]?.text).toContain('agent_plan_phase_forbidden')
+    expect(feeds[1]?.text).toContain('agent_plan_phase_forbidden')
+    expect(feeds[2]?.text).toContain('agent_plan_phase_forbidden')
   })
 
   it('plan → awaiting + 闸释放；规划相 finish → succeeded', async () => {

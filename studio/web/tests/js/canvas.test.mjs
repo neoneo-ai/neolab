@@ -626,12 +626,12 @@ function stripComments(src) {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 }
 
-ok("注册表把画布置为已落地，主入口据此映射 renderCanvas（页签里画布排在素材与提示词之后）", () => {
+ok("注册表把画布置为已落地，主入口据此映射 renderCanvas（核心链最后一格，其后是系统组）", () => {
   assert.ok(/id:\s*"canvas"[\s\S]{0,200}ready:\s*true/.test(registrySrc), "registry.ts 里 canvas 没置 ready");
   assert.ok(/canvas:\s*renderCanvas/.test(mainSrc), "main.ts 没把 canvas 映射到 renderCanvas");
   assert.ok(mainSrc.includes('from "./views/canvas/page"'), "main.ts 没引画布页");
   assert.deepEqual(tabAppIds(),
-    ["home", "image", "edit", "video", "canvas", "assets", "prompts", "skills", "models", "monitor", "preset-guide", "agent"]);
+    ["home", "image", "edit", "video", "canvas", "monitor", "preset-guide", "agent"]);
   assert.equal(appById("canvas").ready, true);
   assert.equal(appById("canvas").section, "create", "画布是创作板块的一张直连卡");
   assert.equal(appById("skills").ready, true, "技能页 M11 已落地");
@@ -843,6 +843,15 @@ ok("缩放只留「适应内容」一发：缩放走滚轮，工具条不铺 1:1
   // 滚轮那一发照旧在（锚点缩放）
   assert.match(interactionsSrc, /addEventListener\("wheel", wheel/, "滚轮缩放那一发没了：缩放只剩这一条路");
   assert.match(interactionsSrc, /zoomViewportAt\(state\(\)\.viewport/, "滚轮没有走锚点缩放：指针那一格会漂");
+});
+
+ok("视口（平移 / 缩放）算改动标脏：不标脏的话视口-only 的改动不落盘，重开回上一份存点的视口", () => {
+  // 用户实测 2026-12-23「画布貌似没有保存拖动位置和缩放状态」—— 落盘链一直齐
+  // （serializeCanvas 带 viewport、host 形状门收、readCanvas 读回、离页 flush），
+  // 缺的只是 setViewport 不标脏：平移与缩放从不触发保存。节点拖动走收笔 markDirty，从不缺。
+  const body = /function setViewport\(v: Viewport\): void \{([\s\S]*?)\n  \}/.exec(pageSrc);
+  assert.ok(body, "page.ts 里找不到 setViewport");
+  assert.match(body[1], /markDirty\(\)/, "setViewport 不标脏：视口-only 的改动不落盘");
 });
 
 ok("画布的新建 / 改名 / 删除收进画布切换面板：条上只有名字，改名与删除在每一行右端", () => {
@@ -1306,8 +1315,12 @@ ok("出图 / 出片页那枚「摆到画布」：交的是媒体坐标，切页�
       `${name} 的批量「摆到画布」还钉在输入框那一行 —— 还没出片就没什么可摆`);
   }
   assert.ok(composerSrc.includes("resultsBar"), "composer 没有结果条这一位");
-  assert.ok(/stage\.insertBefore\(node, resultsBar\)/.test(composerSrc),
-    "结果没插在结果条之前（条会跟着新一发往下跑）");
+  // 结果条住在滚动层外（.ns-gen 顶上一行）：卡按时间序落舞台尾部即可，
+  // 旧哨兵 insertBefore(node, resultsBar) 那副形态会把 sticky 钉进网格自己那一行（钉不住顶沿）
+  assert.ok(/stage\.appendChild\(node\)/.test(composerSrc),
+    "结果卡没按时间序落舞台尾部（顺序散了）");
+  assert.ok(!/stage\.insertBefore\(node, resultsBar\)/.test(composerSrc),
+    "结果条又回舞台里当尾部哨兵了：进网格的 sticky 钉不住，滚起来浮在内容中间");
   assert.ok(/resultsBar\.hidden = false/.test(composerSrc), "出片之后结果条没收起来");
   assert.ok(stylesSrc.includes(".ns-gen-results-bar"), "styles.css 缺 .ns-gen-results-bar");
   assert.ok(stylesSrc.includes(".ns-gen-results-bar[hidden]"), "结果条的 hidden 要真收起来（author 的 display 压过 UA）");

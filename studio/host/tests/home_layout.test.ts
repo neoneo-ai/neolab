@@ -140,6 +140,18 @@ describe('home_layout（参照实现 home_layout.py 的判据镜像）', () => {
     expect(((edit.custom as Array<Record<string, unknown>>)[0].preset as Record<string, unknown>).page).toBe('video')
   })
 
+  it('two_pass 布尔随 seed 往返（形状门与前端 GenParamSeed 逐字一致，出片精修档钉得回）', () => {
+    const layout = normalizeLayout({
+      custom: [{
+        id: 'tp1', title: '卡', target: 'preset',
+        preset: { page: 'video', seed: { family: 'qwen21', frames: 90, two_pass: true } },
+      }],
+    })
+    const seed = ((layout.custom as Array<Record<string, unknown>>)[0].preset as Record<string, unknown>).seed as Record<string, unknown>
+    expect(seed.two_pass).toBe(true)
+    expect(seed.frames).toBe(90)
+  })
+
   it('saveLayout → getLayout 往返一致；resetLayout 删文件回空版式', () => {
     const saved = saveLayout({ cols: 3, hidden: ['h1'] })
     expect(saved.cols).toBe(3)

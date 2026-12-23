@@ -236,8 +236,11 @@ export function genPage(o: {
     ]),
   ]);
   const resultsBar = el("div", { class: "ns-gen-results-bar", attrs: { hidden: "true" } });
-  const stage = el("div", { class: "ns-gen-stage" }, [resultsBar]);
-  const root = el("div", { class: "ns-gen" }, [stage, hero, dock]);
+  // 结果条不进舞台：进网格的 sticky 会被钉在自己那一行里（grid item 的包含块是网格区），
+  // 永远钉不住顶沿，滚起来反而浮在内容中间。拆出来当 .ns-gen 顶上一行：常驻最上沿，
+  // 卡片在舞台里纯滚。
+  const stage = el("div", { class: "ns-gen-stage" });
+  const root = el("div", { class: "ns-gen" }, [resultsBar, stage, hero, dock]);
 
   const page: GenPage = {
     root, stage, deck, chips, head, resultsBar, prompt, run, cancel,
@@ -259,8 +262,8 @@ export function genPage(o: {
       page.setProgress(null);
     },
     addResult: (node) => {
-      // 结果永远插在结果条之前：条钉在结果最上沿，不跟着新的一发往下跑
-      stage.insertBefore(node, resultsBar);
+      // 卡按时间序落舞台尾部（结果条在滚动层外，不再是尾部哨兵）
+      stage.appendChild(node);
       resultsBar.hidden = false;
       hero.classList.add("ns-gen-hero-off");
     },
