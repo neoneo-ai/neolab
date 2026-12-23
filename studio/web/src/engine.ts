@@ -122,6 +122,8 @@ export interface ModelGapItem {
   required: boolean; category: string; files: string[]; alt_files: string[];
   size_gb: number; vram_gb: number; note: string; sources: ModelGapSource[];
   present: boolean; found: ModelGapFound | null; engine_family_ready: boolean;
+  /** 推荐标识（清单可选字段）：UI 明账「这一族缺省档优先看它」；只是标识。 */
+  recommended?: boolean;
   /** 本地/标定产物（出厂默认 LoRA / Plato donor key）：扫描合成条目，取件面不碰。 */
   local_only?: boolean;
 }
@@ -544,6 +546,23 @@ export interface StudioTelemetry {
   disk_write_mbs: number | null;
 }
 
+/** 一个进程的占用（`/studio/processes` 的一枚）：主机工作集 + 显存（MiB），读不出的轴 null。 */
+export interface StudioProcUsage {
+  pid: number;
+  name: string;
+  ram_mib: number | null;
+  gpu_mib: number | null;
+}
+
+/** 监控页「资源占用大户」：两轴各自明账（`ram_source` = tasklist / unavailable；
+ *  `gpu_source` = perf-counter（WDDM 视图、含图形进程）/ nvidia-smi（只 CUDA 计算进程）/ unavailable）。 */
+export interface StudioProcesses {
+  ram_source: string;
+  gpu_source: string;
+  ram_top: StudioProcUsage[];
+  gpu_top: StudioProcUsage[];
+}
+
 /** 诊断日志的一行（host `diag_log` 环）：引擎 stderr / 外部 provider 错误 / 链接生命周期。
  *  `source` = 引擎标识（engine / tela / comfyui / host）—— 错误认得出是哪家。 */
 export interface StudioLogLine {
@@ -684,6 +703,8 @@ export const studio = {
   telemetry: () => call<StudioTelemetry>("/studio/telemetry"),
   /** 监控页「日志」面板：诊断日志环的最近几条（旧的在前）+ 落盘路径；读不到给空，不编数。 */
   logs: (tail = 80) => call<{ lines: StudioLogLine[]; path: string }>(`/studio/logs${q({ tail })}`),
+  /** 监控页「资源占用大户」：内存 / 显存两轴前几枚进程；读不到空表，不编数。 */
+  processes: () => call<StudioProcesses>("/studio/processes"),
   /** 任务中心的持久历史（M16）：引擎队列是进程内存的，这一发读的是 Neo-Studio 落的那份 SQLite。 */
   tasks: (limit = 48) => call<{ rows: StudioTaskRow[]; limit: number }>(`/studio/tasks${q({ limit })}`),
 

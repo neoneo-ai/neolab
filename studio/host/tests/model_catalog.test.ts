@@ -83,6 +83,19 @@ describe('model_catalog（参照实现 model_catalog.py 的判据镜像）', () 
     expect(payload.families).toEqual(['qwen21'])
   })
 
+  it('loadCatalog：recommended 标识透传，缺省 false', () => {
+    writeCatalog({
+      version: 4,
+      items: [entry({ id: 'rec', recommended: true }), entry({ id: 'plain' })],
+    })
+    const payload = loadCatalog()
+    expect(payload.success).toBe(true)
+    const rec = payload.items.find((item) => item.id === 'rec')
+    const plain = payload.items.find((item) => item.id === 'plain')
+    expect(rec?.recommended).toBe(true)
+    expect(plain?.recommended).toBe(false)
+  })
+
   it('loadCatalog：source 兼容字符串与合源列表，sha256 形状门，size 钳非负', () => {
     writeCatalog({
       version: 1,

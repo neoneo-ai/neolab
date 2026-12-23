@@ -81,7 +81,8 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
                     perf=None):
     """出图主体：条件 -> 潜变量 -> 采样 -> 解码 -> PNG。家族中立，只调 spec 钩子。
 
-    返回 {image(uint8), latent, metrics, paths}；`progress(stage, step, total)`。
+    返回 {image(uint8), latent, metrics, paths}；`progress(stage, step, total[, seconds])`
+    （第四位 = 本步墙钟，denoise 逐拍给出）。
     阶段机在 `engine/pipeline.py`（出图与出片共用）；这里只留出图侧的角色选择、算子与判据。
     出图判据（G5）在核心里做两条硬校验：出图必须有限（nan/inf = `image_nonfinite`）、
 

@@ -115,6 +115,8 @@ export interface CatalogItem {
   size_gb: number
   vram_gb: number
   note: string
+  /** 推荐标识（清单可选字段，缺省 false）：UI 明账「这一族缺省档优先看它」；只是标识。 */
+  recommended: boolean
   sources: CatalogSource[]
   /** 本地/标定产物（扫描合成条目，非下载源）：清单报在缺，取件面不碰它。 */
   local_only?: boolean
@@ -153,6 +155,7 @@ function cleanItem(raw: unknown, index: number, warnings: string[]): CatalogItem
     size_gb: Number.isFinite(sizeGb) ? sizeGb : 0,
     vram_gb: Number.isFinite(vramGb) ? vramGb : 0,
     note: text(entry.note, 300),
+    recommended: Boolean(entry.recommended ?? false),
     sources: sources(entry.sources),
   }
 }
@@ -309,7 +312,8 @@ function syntheticDeps(
         && /\.safetensors$/i.test(String(r.name ?? '')))
       out.push({
         id: `${family}/plato_key`, family, role: 'plato_keys', kind: 'key', group: 'extra',
-        required: false, category: 'plato_keys', files: [], alt_files: [], size_gb: 0, vram_gb: 0,
+        required: false, recommended: false, category: 'plato_keys', files: [], alt_files: [],
+        size_gb: 0, vram_gb: 0,
         note: 'Plato Keys donor key（标定产物 tools/calibrate_plato_key.py、非下载源）：缺了本机没有 donor 投影',
         sources: [], local_only: true,
         present: hits.length > 0,

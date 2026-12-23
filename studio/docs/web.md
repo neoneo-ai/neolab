@@ -150,6 +150,20 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
   非政策角色）；`占用` = 该角色的常驻字节（不是配额）；`装载 / 升回` 是本会话累计次数
   （升回 = 从主机内存搬回 GPU）。脚注里 `GPU 峰值` 是这一发的 CUDA 峰值、`主机 pinned 影子` 是落 CPU
   角色那块页锁定缓冲（升回时不用重新读盘）。
+- **两轴驻留与 K 信息（2026-12-23）**：住哪从引擎账推导、不猜 —— `residency`（vram/cpu/off）优先；
+  没落档的角色看 `<role>_load_mode`：`block_stream` = 块组住宿主内存、标 **流式**；
+  `partial_stream(K/N)` = K 块在卡余块流式、行上明写 **常驻 K/N**；两者都没有 = 随会话常驻，
+  实时会话按会话设备定（装载落在会话设备上）。脚注多 **卡上驻留 / 主机驻留** 两轴合计 ——
+  partial 角色不拆字节、不进这两轴（它的 K/N 在行上明账）。历史回填同源：引擎 `timings.jsonl`
+  同步追加 `residency` / `load_modes` / `blocks` 三键（`timing_log._residency_projection`），
+  老账本行没有这三键就空着，不编。
+- **资源占用大户（2026-12-23）**：满幅面板（显存 / 内存两轴并排两栏，窄屏回单列） —— 本地占用显存与
+  主机内存最大的几枚进程（`/studio/processes`，host `sysinfo.processesPayload`）：内存轴 =
+  `tasklist` 工作集（K → MiB 取整）；显存轴 = `GPU Process Memory(*)\Dedicated Usage`
+  性能计数器（**WDDM 视图、图形进程也在内**），读不到退 `nvidia-smi --query-compute-apps`
+  （只 CUDA 计算进程，且部分驱动报 `[N/A]`）；两轴来源各自明账（脚注上屏）；
+  各只前 3 枚（`host` 侧 `PROC_LIMIT` 一处收口）；3s 复用缓存（子进程不必每拍都起）；
+  读不到 = 空表，不编数。
 - **采样口径**：3s 一发；`document.visibilityState === "hidden"` 不采；离开页面（`neo:page-leave`）
   立刻停表（与 `views/models.ts` 取件轮询、`queue-panel.ts` 显存轮询同一条生命周期）。
   历史 60 点（3 分钟）只画 spark；缺口（读不到）断开不连。
@@ -159,13 +173,18 @@ CFG / 种子 / shift / 采样核 / 调度器 / 注意力 / DiT 档 / 负向提�
 - **逐段计时（引擎侧）**：引擎阶段机在边界打 span（`metrics.spans`：装载三段 / condition /
   release.te / lora.apply / sampling / release.dit / trim.pool / decode），比
   `metrics.stage_seconds` 多出「释放角色 / 清缓存池」两段以前藏在残差里的时间；面板优先吃 span，
-  老 sidecar 没有 `spans` 时退回 `stage_seconds`。每发作业另落一行 `<out_root>/timings.jsonl`
-  （`NEO_TIMING_LOG` 可改），面板把 `metrics.timing_log` 的路径原样显示出来 —— 复盘用 jq/pandas 读。
+   老 sidecar 没有 `spans` 时退回 `stage_seconds`。**面板只上屏 1 秒以上的段**
+   （`STAGE_MIN_SECONDS`，短段不用怎么关注；合计仍按全账算 —— 藏行不藏账，面板说明里写明）。
+   每发作业另落一行 `<out_root>/timings.jsonl`（`NEO_TIMING_LOG` 可改），
+   面板把 `metrics.timing_log` 的路径原样显示出来 —— 复盘用 jq/pandas 读。
 - **近期作业表 = 速度 + 四段墙钟**：列是 `采样秒/步`（**只按采样段**：完成的吃
-  `metrics.mean_step_seconds`，运行中由页面订 SSE、取 `stage="denoise"` 的首末两拍折算，
+  `metrics.mean_step_seconds`；运行中先吃引擎即时账 —— 引擎在跑动期间把部分账拷进作业快照，
+  `step_seconds` 一步完成即追加、`mean_step_seconds` 同步累计（`api._publish_live` /
+  `_progress_cb`），快照没到账才退页面订 SSE 取 `stage="denoise"` 首末两拍折算；
   不拿含装载的墙钟冒充）与 `装载 / 条件编码 / 采样 / 解码` 四段（`phases`：装载 = DiT +
   条件件两段装载，**解码件的装载算「解码」**；采样 = 整段 `sampling`，老 sidecar 退回
-  `sampling` + 逐 `stepN` 之和）。历史行不落 metrics，服务端按 job id 从引擎 `timings.jsonl`
+  `sampling` + 逐 `stepN` 之和）—— 运行中四段同样吃即时账的 `stage_seconds` / `spans`，
+  一段完成即上屏，不等上一发跑完。历史行不落 metrics，服务端按 job id 从引擎 `timings.jsonl`
   回填 `mean_step_seconds / phases / peak_bytes / wall_seconds`（`host/src/core/timing_ledger.ts`，吃
   `(mtime,size)` 缓存）—— 账本里没有那一发就整格 `—`，不编数。
 - **日志面板（2026-12-14）**：近期作业之下多一整幅「日志」—— `GET /studio/logs?tail=N` 读的是

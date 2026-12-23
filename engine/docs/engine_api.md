@@ -705,6 +705,12 @@ dit_load_mode, te_load_mode, dit_resident_blocks, dit_total_blocks, image, png, 
 DiT 若每发 +1 就是"每发重读磁盘"的实证），
 `promote_counts` = CPU 常驻升回卡上的次数，`residency` = 角色落档（`vram`/`cpu`）。
 
+运行中快照即带部分账（监控页即时读数，不等上一发跑完）：每拍进度
+`progress(stage, step, total[, seconds])`（第四位 = 本步墙钟，一步完成即给出）都把
+`stage_seconds` / `spans` / `load_counts` / `promote_counts` / `residency` / `resident_bytes` /
+`peak_bytes` 拷进 `job.metrics`（`api._publish_live`），`step_seconds` / `mean_step_seconds`
+逐拍追加（`api._progress_cb`）。终态 metrics 由 runner 整份覆盖 —— 形状不变，只变给出的时机。
+
 ### 逐段计时账（`spans` 与 `timings.jsonl`）
 
 `metrics.stage_seconds` 是"快照与快照之间"的差分，**释放角色 / 清缓存池**这两段以前落在

@@ -12,12 +12,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  GPU_TEMP_CRIT_C, GPU_TEMP_WARN_C, MONITOR_SAMPLES, aggregate, enginePhase, jobRows, jobSpeed,
-  mergeStepBars,
-  numberOf, phaseSeconds, pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf,
+  GPU_TEMP_CRIT_C, GPU_TEMP_WARN_C, MONITOR_SAMPLES, STAGE_MIN_SECONDS, aggregate, enginePhase,
+  jobRows, jobSpeed, mergeStepBars,
+  numberOf, phaseSeconds, procRows, pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf,
   snapshotText,
   sourceLabel,
-  sparkPaths, stageBars, stepSeries, tempLevel, timingLogPath, timingSpans,
+  sparkPaths, stageBars, stageFloor, stepSeries, tempLevel, timingLogPath, timingSpans,
   yieldFact,
 } from "../../.tmp-m7/lib/monitor-view.js";
 import { EN } from "../../.tmp-m7/lib/i18n-en.js";
@@ -177,6 +177,17 @@ async function main() {
     assert.equal(mergeStepBars(plain), plain);
   });
 
+  ok("stageFloor：逐段只留一秒以上的行（短段不上屏）", () => {
+    const rows = [
+      { name: "sampling", seconds: 36.24 },
+      { name: "lora.apply", seconds: 0.79 },
+      { name: "decode", seconds: 1.0 },
+      { name: "trim.pool", seconds: 0 },
+    ];
+    assert.deepEqual(stageFloor(rows, 1).map((row) => row.name), ["sampling", "decode"]);
+    assert.equal(STAGE_MIN_SECONDS, 1);
+  });
+
   ok("timingSpans：按引擎写入顺序、占比合 1、0 与坏行滤掉", () => {
     const spans = timingSpans({
       spans: [{ name: "load.dit_load", seconds: 6.05 },
@@ -255,6 +266,19 @@ async function main() {
     assert.equal(jobSpeed({ ...JOB, status: "running", metrics: {} }, { seconds: 3, steps: 0 }).sec_per_step, null, "0 步不除零");
   });
 
+  ok("jobSpeed：运行中优先吃引擎即时账（每步完成即追加的均值），快照没到才退采样窗口", () => {
+    const live = jobSpeed({ ...JOB, status: "running", finished: null, step: 3, steps: 8,
+      metrics: { mean_step_seconds: 4.69, step_seconds: [4.5, 4.9, 4.69] } },
+      { seconds: 10, steps: 2 });
+    assert.equal(live.sec_per_step, 4.69, "即时账赢过采样窗口");
+    assert.equal(live.source, "sampling");
+    const fallback = jobSpeed({ ...JOB, status: "running", finished: null, step: 2, steps: 8, metrics: {} },
+      { seconds: 9.4, steps: 2 });
+    assert.equal(fallback.sec_per_step, 4.7, "快照没账才拿采样窗口");
+    assert.deepEqual(stepSeries({ ...JOB, status: "running",
+      metrics: { step_seconds: [4.5, 4.9] } }), [4.5, 4.9], "逐步曲线跟着即时账走");
+  });
+
   ok("stepSeries：坏值 / 0 / 非数组一律按「没有曲线」收", () => {
     assert.deepEqual(stepSeries(JOB), [0.5, 0.4, 0.37]);
     assert.deepEqual(stepSeries({ ...JOB, metrics: { step_seconds: "x" } }), []);
@@ -326,6 +350,80 @@ async function main() {
     // 账本也没有：照旧空着，不编数
     assert.deepEqual(residentRows(null, null).roles, []);
     assert.deepEqual(residentRows(null, {}).roles, []);
+  });
+
+  ok("residentRows：卡上 / 主机两轴合计 + partial 的 K/N 明账（不拆字节、流式标主机）", () => {
+    const gib = 1024 ** 3;
+    // 实时会话（cuda 设备）：partial 角色 K/N 上账本行；流式角色住宿主；随会话角色按设备进卡上轴。
+    const live = residentRows({
+      device: "cuda:0",
+      loaded: {
+        resident_bytes: { dit: 20 * gib, video_vae: 3 * gib, te: 5 * gib, audio_vae: 3 * gib },
+        residency: { te: "cpu" },
+        dit_load_mode: "partial_stream(45/52)",
+        dit_resident_blocks: 45,
+        dit_total_blocks: 52,
+        video_vae_load_mode: "block_stream",
+        load_counts: {}, promote_counts: {},
+      },
+    });
+    const byRole = Object.fromEntries(live.roles.map((role) => [role.role, role]));
+    assert.deepEqual(byRole.dit.blocks, { k: 45, n: 52 }, "K/N 明账");
+    assert.equal(byRole.dit.note, "常驻 45/52");
+    assert.equal(byRole.dit.place, "partial", "partial 不拆字节，单列");
+    assert.equal(byRole.video_vae.residency, "cpu");
+    assert.equal(byRole.video_vae.note, "流式");
+    assert.equal(byRole.video_vae.place, "host");
+    assert.equal(byRole.te.residency, "cpu", "落档优先于一切推导");
+    assert.equal(live.card_gb, 3, "随会话角色（cuda 会话）进卡上轴");
+    assert.equal(live.host_gb, 8, "te 落档 + video_vae 流式进主机轴");
+    assert.ok(live.card_gb !== null && byRole.dit.gb === 20 && live.card_gb !== 23,
+      "partial 的 20G 不混进卡上合计");
+
+    // 账本回填（无设备）：缺设备的随会话角色不进两轴（不猜），load_modes/blocks 照吃。
+    const hist = residentRows(null, {
+      resident_bytes: { dit: 20 * gib, te: 5 * gib },
+      residency: { te: "cpu" },
+      load_modes: { dit: "partial_stream(45/52)" },
+      blocks: { dit: [45, 52] },
+      load_counts: {}, promote_counts: {}, released: [],
+    });
+    const histByRole = Object.fromEntries(hist.roles.map((role) => [role.role, role]));
+    assert.equal(histByRole.dit.place, "partial");
+    assert.deepEqual(histByRole.dit.blocks, { k: 45, n: 52 });
+    assert.equal(hist.host_gb, 5);
+    assert.equal(hist.card_gb, null, "账本没有设备：随会话/无档角色不进卡上轴");
+  });
+
+  ok("资源占用大户：procRows 两轴整形（≥1G 说 G、否则 M；名字带 PID；读不出的枚不收）", () => {
+    const rows = procRows([
+      { pid: 4242, name: "python.exe", gpu_mib: 20480 },
+      { pid: 1, name: "", gpu_mib: 512 },
+      { pid: 7, name: "x.exe", gpu_mib: null },
+      "garbage",
+    ], "gpu_mib");
+    assert.deepEqual(rows, [
+      { pid: 4242, name: "python.exe", text: "20.0G" },
+      { pid: 1, name: "—", text: "512M" },
+    ]);
+    assert.deepEqual(procRows(null, "ram_mib"), []);
+    assert.equal(sourceLabel("tasklist"), "tasklist（子进程）");
+    assert.equal(sourceLabel("perf-counter"), "GPU 性能计数器");
+  });
+
+  ok("资源占用大户面板：接 /studio/processes、两轴上屏、来源是明账", () => {
+    const view = srcOf("../../src/views/monitor.ts");
+    assert.ok(view.includes("studio.processes("), "占用大户没接 /studio/processes");
+    assert.ok(view.includes("paintProcs("), "占用大户没上屏");
+    assert.ok(view.includes('t("资源占用大户")'), "面板标题不在");
+    assert.ok(view.includes('t("显存 top")') && view.includes('t("内存 top")'), "两轴表头不全");
+    const engine = srcOf("../../src/engine.ts");
+    assert.ok(engine.includes("/studio/processes"), "客户端没挂 /studio/processes 契约口");
+    assert.ok(view.includes("ns-monitor-procs-cols"), "满幅面板里两轴没并排两栏");
+    assert.ok(srcOf("../../src/styles.css").includes(".ns-monitor-procs-cols"),
+      "两栏类名没有样式落点");
+    const host = srcOf("../../../host/src/core/sysinfo.ts");
+    assert.ok(host.includes("PROC_LIMIT = 3"), "两轴数量没在 host 收口到 3");
   });
 
   ok("溢页明账：峰值超卡物理容量才标 spill；卡总量读不到不标", () => {

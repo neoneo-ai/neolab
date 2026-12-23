@@ -16,6 +16,7 @@ import neolab.families  # noqa: F401  import 即注册家族插件
 from neolab.core import registry
 from neolab.core import vram_telemetry
 from neolab.families.base import FAMILIES, EngineError, default_attn_for, default_quant_for
+from neolab.core import timing as timing_mod
 from neolab.core.image import generate
 from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
@@ -378,7 +379,7 @@ class EngineAPI:
         """
         pre, spec, paths = self._prepare_preload(job.request)
         roles = _preload_roles(spec, paths)
-        progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
+        progress = self._progress_cb(job)
         perf = self._perf_log(job)
         try:
             t0 = time.perf_counter()
@@ -442,6 +443,38 @@ class EngineAPI:
             sys.stderr.flush()
         except Exception:                      # noqa: BLE001 - 明账尽力而为，不砸作业
             pass
+
+    def _publish_live(self, job, timing=None):
+        """运行中的部分账（监控页即时读数）：作业快照在跑动期间带 stage_seconds / spans /
+        驻留三本账 / 峰值 —— 分阶段与每步时间一步一给出，不等上一发跑完。
+        只读拷贝、不碰政策；终态由 runner 的 metrics 整份覆盖（`jobs._loop` / `_run_sync`）。
+        桩会话没有账（无 `info` / `stage_seconds`）就不拷，不编数。"""
+        info = getattr(self.session, "info", None) or {}
+        metrics = job.metrics
+        stage_fn = getattr(self.session, "stage_seconds", None)
+        metrics["stage_seconds"] = stage_fn() if callable(stage_fn) else {}
+        if timing is not None:
+            metrics["spans"] = [dict(item) for item in timing.spans]
+        peak = info.get("peak_bytes")
+        if peak:
+            metrics["peak_bytes"] = int(peak)
+        metrics["load_counts"] = dict(info.get("load_counts") or {})
+        metrics["promote_counts"] = dict(info.get("promote_counts") or {})
+        metrics["residency"] = dict(info.get("residency") or {})
+        metrics["resident_bytes"] = dict(info.get("resident_bytes") or {})
+
+    def _progress_cb(self, job, timing=None):
+        """执行体的进度回调（出图/出片/预装载共用一份）：阶段/步快照走 `JobStore.progress`；
+        第四位 `seconds` = 本步墙钟，一步完成即追加进 `job.metrics`（逐步账 + 累计均值）；
+        每次回调顺带把部分账拷进快照（监控页即时，不等终态）。"""
+        def progress(stage, step, total, seconds=None):
+            self.store.progress(job, stage, step, total)
+            if seconds is not None:
+                steps = job.metrics.setdefault("step_seconds", [])
+                steps.append(round(float(seconds), 3))
+                job.metrics["mean_step_seconds"] = round(sum(steps) / len(steps), 3)
+            self._publish_live(job, timing)
+        return progress
 
     def _perf_log(self, job):
         """作业级 stderr 计时账：t0 对齐入队时刻（`queue=` 秒与作业时间轴同轴）。
@@ -525,14 +558,16 @@ class EngineAPI:
         if job.kind == "preload":
             return self._preload_job(job)
         perf = self._perf_log(job)
+        timing = timing_mod.Timing(perf=perf)
         try:
             req = GenerateRequest.from_dict(job.request)
             spec, paths = registry.resolve_request(req)
-            progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
+            progress = self._progress_cb(job, timing)
             cancel = lambda: self.store.is_cancelled(job.id)
             out = generate(req, spec, self.session, paths, out_dir=self.out_root,
                            progress=progress, cancel=cancel, perf=perf,
-                           options={"attn": req.attn, "quant": req.quant})
+                           options={"attn": req.attn, "quant": req.quant,
+                                    timing_mod.TIMING_OPTION: timing})
             self._log_timing(job, out["metrics"])
             perf.done(time.time() - float(job.started or job.created),
                       family=spec.id, steps=req.steps)
@@ -543,15 +578,17 @@ class EngineAPI:
 
     def _run_video_job(self, job):
         perf = self._perf_log(job)
+        timing = timing_mod.Timing(perf=perf)
         try:
             req = VideoRequest.from_dict(job.request)
             spec, paths = registry.resolve_video_request(req)
-            progress = lambda stage, step, total: self.store.progress(job, stage, step, total)
+            progress = self._progress_cb(job, timing)
             cancel = lambda: self.store.is_cancelled(job.id)
             out = generate_video(req, spec, self.session, paths, out_dir=self.out_root,
                                  progress=progress, cancel=cancel, perf=perf,
                                  options={"quant": req.quant, "lora": req.lora,
-                                          "save_latents": True})
+                                          "save_latents": True,
+                                          timing_mod.TIMING_OPTION: timing})
             self._log_timing(job, out["metrics"])
             perf.done(time.time() - float(job.started or job.created),
                       family=spec.id, frames=req.frames, steps=req.steps)

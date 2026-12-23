@@ -72,3 +72,8 @@ Neo-Studio 侧没有任何"配一条规则就认得"的入口 —— 有的话�
 - 缺口清单（loader `host/src/core/model_catalog.ts`；数据真源在引擎侧
   `src/neolab/core/catalog/models.json`，经 `paths.engine_src_root()` 解析，不再随包副本）的
   家族闸门吃 `family` 或 `engine_family` 任一对上 —— 两者自 2026-12-03 起同源，语义不变。
+- 推荐标识（2026-12-23 立，清单 v4）：条目可带可选 `recommended`（布尔，缺省 False）——
+  缺口清单行上明摆「推荐」徽标，指「这一族缺省档优先看它」；只是标识，装载 / 校验口径不动。
+  首枚推荐档：`minimax_h3/dit_singularity_ref2va_v3_pruned_int8`（Singularity ref2va v3
+  pruned INT8，19.53GB；双源逐平台异名：ModelScope `DataifyTeam/Minimax-h3_Singularity_V3` /
+  HuggingFace `DataifyResearch/Minimax-h3_Singularity_V3`，sha256 / 字节数同）。

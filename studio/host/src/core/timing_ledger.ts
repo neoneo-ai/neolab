@@ -154,6 +154,11 @@ export interface TimingMetrics {
   load_counts: Record<string, number>
   promote_counts: Record<string, number>
   released: string[]
+  /** 驻留位置投影（引擎 `_residency_projection`）：落档 / 每角色流式档 / partial 的 K/N。
+   *  老账本行没有就空表 —— 监控页缺落档的角色按 released / 随会话常驻兜底。 */
+  residency: Record<string, string>
+  load_modes: Record<string, string>
+  blocks: Record<string, [number, number]>
 }
 
 function isObj(value: unknown): value is Record<string, unknown> {
@@ -166,6 +171,28 @@ function intMap(value: unknown): Record<string, number> {
   for (const [key, raw] of Object.entries(value)) {
     const n = number(raw)
     if (n !== null) out[key] = n
+  }
+  return out
+}
+
+function strMap(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!isObj(value)) return out
+  for (const [key, raw] of Object.entries(value)) {
+    if (typeof raw === "string" && raw !== "") out[key] = raw
+  }
+  return out
+}
+
+/** partial 的 K/N：`[k, n]` 两枚非负整数才收（缺一枚整条不收，不编）。 */
+function blockMap(value: unknown): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = {}
+  if (!isObj(value)) return out
+  for (const [key, raw] of Object.entries(value)) {
+    if (!Array.isArray(raw) || raw.length !== 2) continue
+    const k = number(raw[0])
+    const n = number(raw[1])
+    if (k !== null && n !== null) out[key] = [k, n]
   }
   return out
 }
@@ -195,6 +222,9 @@ export function metricsFor(jobId: unknown): TimingMetrics | null {
     load_counts: intMap(record.load_counts),
     promote_counts: intMap(record.promote_counts),
     released: Array.isArray(record.released) ? record.released.map(String) : [],
+    residency: strMap(record.residency),
+    load_modes: strMap(record.load_modes),
+    blocks: blockMap(record.blocks),
   }
 }
 

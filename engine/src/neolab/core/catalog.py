@@ -12,6 +12,8 @@
   —— 缺口面板要说「清单不可用」，不能装没缺口。
 引擎侧新增：source 条目可带可选 `sha256`（64 位小写十六进制）与 `size_bytes`（实测回填，
 见 `tools/backfill_catalog_hashes.py`）；没有 hash = 校验退字节数，有 hash = 下载完成即校验。
+条目可带可选 `recommended`（布尔，缺省 False）：推荐标识，UI 明账「这一族缺省档优先看它」；
+只是标识，不改装载/校验口径。
 `source` 兼容字符串（单源）与列表（同内容镜像合源）：合源条目共享 repo/path/sha256/
 size_bytes/dest_name，装载时展开成逐源条目（清洗形与写两条逐字段一致）；镜像分叉 =
 分写两条、各 pin 各的。
@@ -126,6 +128,9 @@ def _clean_item(raw, index: int, warnings: list) -> dict | None:
         "size_gb": float(raw.get("size_gb") or 0),
         "vram_gb": float(raw.get("vram_gb") or 0),
         "note": _text(raw.get("note"), 300),
+        # 推荐标识（2026-12-23 立）：清单里「这一族缺省档优先看它」的明账标记；
+        # 只是标识 —— 不改装载/校验口径，缺省 False。
+        "recommended": bool(raw.get("recommended", False)),
         "sources": _sources(raw.get("sources")),
     }
 

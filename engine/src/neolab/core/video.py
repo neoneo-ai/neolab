@@ -129,7 +129,8 @@ def generate_video(req, spec, session, paths, out_dir="reports/engine", write_vi
 
 def _generate_video(req, spec, session, paths, out_dir, write_video, progress, cancel, options,
                     perf=None):
-    """一次出片。返回 {frames, waveform, streams, metrics, paths}；`progress(stage, step, total)`。
+    """一次出片。返回 {frames, waveform, streams, metrics, paths}；
+    `progress(stage, step, total[, seconds])`（第四位 = 本步墙钟，denoise 逐拍给出）。
 
     阶段机在 `engine/pipeline.py`（出片与出图共用同一份：装载顺序、快照名、LoRA 生命周期、
     TE/DiT 卸载政策）；这里只留出片侧的角色选择、多流算子与出片判据。

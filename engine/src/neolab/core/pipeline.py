@@ -55,7 +55,10 @@ class StageRunner:
         # 计时账：一发一本。阶段 span 由阶段机在边界上打；家族要自己打点就走
         # `timing.span(options, "<名字>")`（没有 collector 时那一发是空操作）。
         # `perf` 给了 = 每段同步落一行 stderr（实时定位）；不给 = 只记账本（零 stderr）。
-        self.timing = timing.Timing(perf=perf)
+        # 调用侧（api）可经 options 预置 collector（运行中把部分账拷进作业快照用）；
+        # 没预置 = 本发自己建一本（既往行为）。
+        injected = timing.collector(self.options)
+        self.timing = injected if isinstance(injected, timing.Timing) else timing.Timing(perf=perf)
         self.perf = perf          # 策略行（条件缓存命中这类）直接走它；None = 不落
         self.options.setdefault(timing.TIMING_OPTION, self.timing)
         self.progress = progress

@@ -3,6 +3,80 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-23 · 清单 v4：Singularity ref2va v3 pruned int8 入册 + `recommended` 推荐标识
+
+- **背景**：用户要把 ModelScope `DataifyTeam/Minimax-h3_Singularity_V3` 的
+  `Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors` 加入清单并作为推荐模型；
+  推荐是额外标识 —— 清单此前没有这一字段，新加。
+- **做了什么**：
+  1. **清单 v4**：新增条目 `minimax_h3/dit_singularity_ref2va_v3_pruned_int8`
+     （`recommended: true`，19.53GB）；双源逐平台异名 —— ModelScope `DataifyTeam/…` /
+     HuggingFace `DataifyResearch/…`（两平台 org 名不同，逐条核过线上文件树）；
+     sha256 `3aa181e6…` 与字节数 20967647456 同（LFS oid 即文件 sha256）。
+  2. **`recommended` 字段**：引擎 `catalog.py` 透传（缺省 False，只是标识不改口径）；
+     host `model_catalog.ts` 同透传；缺口清单行上明摆「推荐」徽标（含英文 i18n）。
+- **判据结果**：引擎新增 2 枚判据（真清单推荐条目双源/校验位、透传缺省 False）绿；
+  host `model_catalog.test.ts` 新增透传判据绿；web typecheck 零错、i18n 全覆盖。
+- **产物文件**：`engine/src/neolab/core/catalog/models.json`、`engine/src/neolab/core/catalog.py`、
+  `engine/tests/test_engine_acquire.py`、`studio/host/src/core/model_catalog.ts`、
+  `studio/host/tests/model_catalog.test.ts`、`studio/web/src/engine.ts`、
+  `studio/web/src/views/models.ts`、`studio/web/src/styles.css`、`studio/web/src/lib/i18n-en.ts`、
+  `studio/docs/models-library.md`。
+- **下一步**：真机开模型页缺口清单：Singularity v3 那行带「推荐」徽标；取件面双源链接可点。
+
+---
+## 2026-12-23 · 监控页「资源占用大户」：本地占用 GPU / 内存最大的进程（各只前 3 枚）
+
+- **背景**：监控页只有会话内驻留账，看不见本机别的进程占了多少显存 / 内存
+  （引擎之外还有浏览器 / 游戏 / 别的 python 在吃卡）。
+- **做了什么**：
+  1. **host `sysinfo.ts`**：`processesPayload()` —— 内存轴 `tasklist /FO CSV /NH` 工作集
+     （K → MiB 取整，引号 CSV 解析认千分位逗号）；显存轴 `GPU Process Memory(*)\Dedicated Usage`
+     性能计数器（WDDM 视图、图形进程也在内），读不到退 `nvidia-smi --query-compute-apps`
+     （只 CUDA 计算进程，部分驱动报 `[N/A]`）；两轴来源各自明账；3s 复用缓存；
+     读不到 = `unavailable` 空表。
+  2. **路由** `GET /studio/processes`（`sysinfo_routes.ts`）。
+  3. **Web**：监控页驻留 / 分阶段网格里加第三块面板「占用大户」，显存 top / 内存 top
+     两表（名字 + PID + 占用，≥1G 说 G 否则 M），脚注来源明账；`studio.processes()` 契约口。
+- **判据结果**：host vitest **596/596** 全绿（新增 `processes.test.ts` 4 枚：csv 认引号 /
+  工作集换算 / compute-apps 求和 / 合账两轴与空账）；web `test:js` 全绿（monitor 44 条，
+  含新增 2 枚：procRows 整形、面板接线）；web / host typecheck 零错；i18n 字典 2120 项全覆盖。
+- **产物文件**：`host/src/core/sysinfo.ts`、`host/src/plugins/sysinfo_routes.ts`、
+  `host/tests/processes.test.ts`、`web/src/engine.ts`、`web/src/lib/monitor-view.ts`、
+  `web/src/lib/i18n-en.ts`、`web/src/views/monitor.ts`、`web/tests/js/monitor.test.mjs`、
+  `docs/web.md`。
+- **下一步**：真机开监控页看「占用大户」：引擎跑发时显存轴应见 python/引擎进程、
+  内存轴见本机大户；非 Windows 空表不编数。
+
+---
+## 2026-12-23 · 监控页即时账（每步 / 分阶段 / 驻留一步一给出）+ 驻留两轴与 K 信息
+
+- **背景**：监控页「分阶段耗时」「驻留账」等上一发跑完才更新 —— 引擎终态才把 `metrics` 落进
+  作业快照，运行中快照无账，面板只能拿上一发的顶；每步时间终态才汇总，不逐步给出。
+- **做了什么**：
+  1. **引擎运行中部分账**：`sampler` 的 denoise 进度第四位带本步墙钟；`api._progress_cb` 逐拍
+     追加 `step_seconds` / `mean_step_seconds`，`_publish_live` 把 `stage_seconds` / `spans` /
+     驻留三本账 / 峰值拷进快照（出图 / 出片 / 预装载共用一条进度回调）；`StageRunner` 复用调用侧
+     预置的 collector（api 注入一本）。终态由 runner 整份覆盖 —— 形状不变，只变给出的时机。
+  2. **驻留两轴与 K 信息**：`timings.jsonl` 增 `residency` / `load_modes` / `blocks` 三键
+     （`timing_log._residency_projection`，角色名按键名形态反解，R1）；宿主 `timing_ledger.ts`
+     同源回填；监控页驻留位置从账推导（`residency` 优先；没落档看 `<role>_load_mode`：
+     `block_stream` = 流式住宿主、`partial_stream(K/N)` = 常驻 K/N 行上明写），脚注多
+     **卡上驻留 / 主机驻留** 两轴合计（partial 不拆字节、不进两轴）。
+  3. **Web**：`jobSpeed` 运行中优先吃引擎即时账（SSE 采样窗口退兜底）；驻留表加 K/N 后缀与
+     两轴合计；4 条新 i18n 串有英文。
+- **判据结果**：引擎 fast lane **1147 passed / 13 skipped**，2 条 failed 皆环境（本机缺
+  `minimax_h3_re2fa_int8_convrot.safetensors`，与改动无关）；新增 `test_engine_live_metrics.py`
+  5 枚绿。web `test:js` 全绿（monitor 42 条，含新增 2 枚：jobSpeed 即时账、驻留两轴与 K/N）；
+  web / host typecheck 零错；host vitest **592/592** 全绿。
+- **产物文件**：`engine/src/neolab/core/{sampler,pipeline,api,image,video,timing_log}.py`、
+  `engine/tests/test_engine_live_metrics.py`、`engine/docs/engine_api.md`、
+  `studio/host/src/core/timing_ledger.ts`、`studio/web/src/lib/{monitor-view,i18n-en}.ts`、
+  `studio/web/src/views/monitor.ts`、`studio/web/tests/js/monitor.test.mjs`、`studio/docs/web.md`。
+- **下一步**：真机开监控页发一发：每步时间逐拍上屏、分阶段逐段填充、驻留出两轴合计与 K/N
+  （partial 档家族）。
+
+---
 ## 2026-12-23 · 设置页 Agent 卡（3.4 设置卡：写闸 / 终端子闸开关 + 审计入口）
 
 - **背景**：写闸 `agent_writes`（缺省 false）自 3.3 起就在，但设置页没有开关——撞上

@@ -122,6 +122,42 @@ def test_real_catalog_includes_requested_quant_variants():
         assert all(s["sha256"] and s["size_bytes"] for s in item["sources"])
 
 
+def test_real_catalog_marks_recommended_entry():
+    """推荐标识（v4）：Singularity v3 ref2va pruned int8 带 recommended；
+    双源逐平台异名（MS DataifyTeam / HF DataifyResearch），sha256 与字节数都在。"""
+    cat = model_catalog.load_catalog()
+    item = next(i for i in cat["items"]
+                if i["id"] == "minimax_h3/dit_singularity_ref2va_v3_pruned_int8")
+    assert item["recommended"] is True
+    assert item["required"] is False
+    by_source = {s["source"]: s for s in item["sources"]}
+    assert set(by_source) == {"modelscope", "huggingface"}
+    assert by_source["modelscope"]["repo"] == "dataifyteam/minimax-h3_singularity_v3"
+    assert by_source["huggingface"]["repo"] == "dataifyresearch/minimax-h3_singularity_v3"
+    for src in by_source.values():
+        assert src["sha256"] == "3aa181e678330a715906865a68e6189fcc1202498092e9b98fe2e7eec095230c"
+        assert src["size_bytes"] == 20967647456
+
+
+def test_catalog_recommended_passthrough(tmp_path):
+    """recommended 透传：有就取值、缺省 False —— 标识缺省不推荐，不隐式推。"""
+    def item(ident, **extra):
+        base = {"id": ident, "family": "fam1", "role": "dit", "kind": "main",
+                "category": "diffusion_models/Fam1", "files": ["a.safetensors"],
+                "sources": [{"source": "modelscope", "repo": "R/X", "path": "d/a.safetensors"}]}
+        base.update(extra)
+        return base
+
+    file = tmp_path / "models.json"
+    file.write_text(json.dumps({"version": 4, "items": [
+        item("rec", recommended=True), item("plain")]}), encoding="utf-8")
+    cat = model_catalog.load_catalog(file)
+    assert cat["success"] and cat["warnings"] == []
+    by_id = {i["id"]: i for i in cat["items"]}
+    assert by_id["rec"]["recommended"] is True
+    assert by_id["plain"]["recommended"] is False
+
+
 def test_catalog_bad_entries_skipped(tmp_path):
     """坏条目跳过并登记 warnings；重复 id 只留首条 —— 缺口面板不能装没缺口。"""
     good = fake_item()

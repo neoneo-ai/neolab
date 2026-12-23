@@ -112,6 +112,7 @@ function hubItem(overrides: Record<string, unknown> = {}): modelCatalog.CatalogI
     kind: 'main',
     group: 'core',
     required: true,
+    recommended: false,
     category: 'diffusion_models/Hub',
     files: ['main.safetensors'],
     alt_files: [],

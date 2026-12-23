@@ -35,6 +35,24 @@ def _request_shape(job, metrics):
     return shape
 
 
+def _residency_projection(session):
+    """驻留位置投影（监控页吃）：落档 + 每角色流式/partial 档与 K/N。
+    角色名不写字面量（R1）：键名形态 `<role>_load_mode` / `<role>_resident_blocks` 反解。"""
+    load_modes = {key[: -len("_load_mode")]: value
+                  for key, value in session.items()
+                  if key.endswith("_load_mode") and isinstance(value, str)}
+    blocks = {}
+    for key, value in session.items():
+        if not key.endswith("_resident_blocks") or not isinstance(value, int):
+            continue
+        role = key[: -len("_resident_blocks")]
+        total = session.get(f"{role}_total_blocks")
+        if isinstance(total, int):
+            blocks[role] = [value, total]
+    return {"residency": session.get("residency") or {},
+            "load_modes": load_modes, "blocks": blocks}
+
+
 def append_job_timing(out_root, job, metrics):
     """把这一发的计时账追加一行；返回落点，写不进去返回 None（绝不抛）。"""
     path = timing_path(out_root)
@@ -56,6 +74,7 @@ def append_job_timing(out_root, job, metrics):
         "load_counts": metrics.get("load_counts", {}),
         "promote_counts": metrics.get("promote_counts", {}),
         "resident_bytes": session.get("resident_bytes", {}),
+        **_residency_projection(session),
         "request": _request_shape(job, metrics),
     }
     try:

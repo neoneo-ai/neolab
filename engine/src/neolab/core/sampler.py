@@ -379,7 +379,8 @@ def sample_streams(step_fn, xs, sigmas_list, kernel, progress=None, check_determ
             per_step.append(dt)
             traj.append([_stream_stats(xs[j], vs[j]) for j in range(n)])
             if progress is not None:
-                progress("denoise", i + 1, nsteps)
+                # 第四位 = 本步墙钟：一步完成即给出（监控页的逐步账吃这一拍）
+                progress("denoise", i + 1, nsteps, dt)
             if trace is not None and device is not None and torch.cuda.is_available():
                 trace(i, torch.cuda.memory_allocated(device), torch.cuda.memory_reserved(device))
             if cancel is not None and cancel():

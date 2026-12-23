@@ -1,9 +1,9 @@
 /**
- * 监控页：引擎 / 显存 / 驻留 / 分阶段 / 近期作业 / 日志，一整页。
+ * 监控页：引擎 / 显存 / 资源占用大户 / 驻留 / 分阶段 / 近期作业 / 日志，一整页。
  *
  * 信息架构照 Strata 的 Monitor（Strata 项目 `app/host/src/screens/Monitor.tsx`）：
- * 状态条 + 读数卡 + 驻留账 / 分阶段 / 近期作业三块；数据面换成本引擎的契约
- * （`/studio/telemetry`、`/engine/health`、`/engine/jobs`、`/studio/tasks`）。
+ * 状态条 + 读数卡 + 资源占用大户 / 驻留账 / 分阶段 / 近期作业；数据面换成本引擎的契约
+ * （`/studio/telemetry`、`/studio/processes`、`/engine/health`、`/engine/jobs`、`/studio/tasks`）。
  * 日志面板吃 `/studio/logs`（host 诊断日志环：引擎 stderr / 外部 provider 错误 / 生命周期，
  * 错误自带引擎标识）—— 作业表里的错误码在这份账里能翻到出处。
  *
@@ -11,7 +11,7 @@
  * 3s 一发，页面不可见（`visibilityState === "hidden"`）不采，离开页面（`neo:page-leave`）立刻停表。
  * 类名 `.ns-monitor*`，色值只吃 `--ns-*` token，不引第二套色板。
  */
-import { engine, openDir, openJobEvents, studio, type Caps, type EngineHealth, type JobSnapshot, type StudioLogLine, type StudioTaskRow } from "../engine";
+import { engine, openDir, openJobEvents, studio, type Caps, type EngineHealth, type JobSnapshot, type StudioLogLine, type StudioProcesses, type StudioTaskRow } from "../engine";
 import { clear, el, toast } from "../ui";
 import { icon } from "../lib/icons";
 import { t, tf } from "../lib/i18n";
@@ -20,10 +20,11 @@ import { fmtMib, jobStatusLabel, memFreedText, seedJobs } from "../lib/tasks-vie
 import {
   GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, jobRows, jobSpeed,
   mergeStepBars, numberOf,
-  pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf, snapshotText,
-  sourceLabel, sparkPaths, stageBars, stepSeries, tempLevel, timingLogPath, timingSpans, vramLevel,
+  STAGE_MIN_SECONDS, procRows, pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf,
+  snapshotText, sourceLabel, sparkPaths, stageBars, stageFloor, stepSeries, tempLevel,
+  timingLogPath, timingSpans, vramLevel,
   yieldFact,
-  type EnginePhase, type JobRow, type MonitorSample, type Telemetry, type TimingWindow,
+  type EnginePhase, type JobRow, type MonitorSample, type ProcRow, type Telemetry, type TimingWindow,
 } from "../lib/monitor-view";
 
 /** 分阶段的显示名（引擎写的是契约串，页面上补一句人话；认不出的原样上屏）。 */
@@ -63,6 +64,8 @@ interface MonitorState {
   logPath: string;
   /** 日志搜索过滤词（空 = 不过滤）。 */
   logFilter: string;
+  /** 资源占用大户（`/studio/processes`；读不到 = null，面板空着不编数）。 */
+  procs: StudioProcesses | null;
   at: number;
 }
 
@@ -115,7 +118,8 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   clear(host);
   const state: MonitorState = {
     telemetry: null, health: null, healthError: null,
-    jobs: [], history: [], samples: [], caps: null, logs: [], logPath: "", logFilter: "", at: 0,
+    jobs: [], history: [], samples: [], caps: null, logs: [], logPath: "", logFilter: "",
+    procs: null, at: 0,
   };
   let stopped = false;
   let timer: number | null = null;
@@ -128,6 +132,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   const cardsHost = el("div", { class: "ns-monitor-cards" });
   const residentHost = el("div", { class: "ns-monitor-panel-body" });
   const stagesHost = el("div", { class: "ns-monitor-panel-body" });
+  const procsHost = el("div", { class: "ns-monitor-panel-body" });
   const jobsHost = el("div", { class: "ns-monitor-panel-body" });
   const logView = el("div", { class: "ns-monitor-logview" });
   const logPathFoot = el("p", { class: "ns-monitor-foot ns-monitor-log" });
@@ -177,6 +182,11 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     ]),
     strip,
     cardsHost,
+    el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
+      el("h2", { class: "ns-monitor-panel-title", text: t("资源占用大户") }),
+      el("p", { class: "ns-monitor-panel-note", text: t("本地占用显存与主机内存最大的几枚进程；显存轴读 Windows 性能计数器（WDDM 视图，含图形进程），读不到退 nvidia-smi（只 CUDA 计算进程）；neolab 引擎按命令行认出") }),
+      procsHost,
+    ]),
     el("div", { class: "ns-monitor-panels" }, [
       el("section", { class: "ns-monitor-panel" }, [
         el("h2", { class: "ns-monitor-panel-title", text: t("驻留账") }),
@@ -185,7 +195,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       ]),
       el("section", { class: "ns-monitor-panel" }, [
         el("h2", { class: "ns-monitor-panel-title", text: t("分阶段耗时") }),
-        el("p", { class: "ns-monitor-panel-note", text: t("最近一发作业的逐段墙钟（metrics.spans；缺省退回 stage_seconds）") }),
+        el("p", { class: "ns-monitor-panel-note", text: t("最近一发作业的逐段墙钟；仅显示1秒以上的段") }),
         stagesHost,
       ]),
     ]),
@@ -288,10 +298,11 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     card.root.dataset.level = reading.level ?? "";
   }
 
-  /* ---------- 运行中作业的采样窗口（SSE） ----------
-   * 引擎在采样期每步发一条进度（`sampler.py:225` 的 `progress("denoise", i+1, n)`）。
-   * 这里只拿 `stage === "denoise"` 的首末两拍算速度 —— 起跑到现在那一段含装载与条件编码，
-   * 拿来除步数就是假速度。终态/离开页面一律退订。 */
+  /* ---------- 运行中作业的采样窗口（SSE 兜底） ----------
+   * 运行中引擎把部分账拷进作业快照（`api.py` 的 `_publish_live` / `_progress_cb`：
+   * `step_seconds` 一步完成即追加），步速与逐步曲线直接吃这一份；
+   * 快照还没到账时拿 SSE 的 `stage === "denoise"` 首末两拍兜底 —— 起跑到现在那一段
+   * 含装载与条件编码，拿来除步数就是假速度。终态/离开页面一律退订。 */
 
   function speedWindow(id: string): TimingWindow | null {
     const win = sampling.get(id);
@@ -551,7 +562,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const rows = report.roles.map((role) => [
       el("td", { class: "ns-monitor-mono", text: role.role }),
       el("td", {
-        text: residencyText(role.residency),
+        text: role.note ? `${residencyText(role.residency)} · ${role.note}` : residencyText(role.residency),
         attrs: role.residency === "session"
           ? { title: t("引擎没给这个角色的落档（非政策角色，随会话常驻）") } : {},
       }),
@@ -570,12 +581,15 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       facts.push(tf("主机 pinned 影子 {0}", `${report.host_shadow_gb.toFixed(1)}G`));
     }
     if (report.released.length) facts.push(tf("已卸 {0}", report.released.join(" / ")));
+    // 卡上 / 主机两轴合计：partial 角色不拆字节，不进这两轴（它的 K/N 在行上明账）。
+    if (report.card_gb !== null) facts.push(tf("卡上驻留 {0}G", report.card_gb.toFixed(1)));
+    if (report.host_gb !== null) facts.push(tf("主机驻留 {0}G", report.host_gb.toFixed(1)));
     // 对账脚注：引擎声称的驻留合计 vs 卡上实际占用——不一致是明账，不报错也不藏。
     if (report.roles.length) {
       const used = numberOf(state.telemetry?.vram_used_mb);
       if (used !== null) {
         const sum = report.roles.reduce((acc, role) => acc + (role.gb ?? 0), 0);
-        facts.push(tf("驻留合计 {0}G · 卡上占用 {1}", sum.toFixed(1), (used / 1024).toFixed(1)));
+        facts.push(tf("驻留合计 {0}G · 卡上占用 {1}G", sum.toFixed(1), (used / 1024).toFixed(1)));
       }
     }
     const yieldNote = yieldFact(state.health?.session);
@@ -607,12 +621,15 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       }));
       return;
     }
+    // 只上屏一秒以上的段：短段不用怎么关注；合计仍按全账算（藏行不藏账）。
+    const shownSpans = stageFloor(spans, STAGE_MIN_SECONDS);
+    const shownBars = stageFloor(mergeStepBars(bars), STAGE_MIN_SECONDS);
     if (spans.length) {
       // 逐段 span 优先：它是阶段机在边界上打的，多出「卸条件塔 / 卸 DiT / 清缓存池」三段
       stagesHost.appendChild(el("p", {
         class: "ns-monitor-foot", text: t("逐段（阶段机 span，含释放 / 清池）"),
       }));
-      for (const row of spans) {
+      for (const row of shownSpans) {
         stagesHost.appendChild(stageRow(row.name, spanLabel(row.name), row.seconds, row.share,
           row.name === "sampling" ? detail : undefined));
       }
@@ -620,7 +637,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       stagesHost.appendChild(el("p", { class: "ns-monitor-foot", text: tf("逐段合计 {0} 秒", total.toFixed(2)) }));
     } else {
       // 逐 step 刻度并成一条采样线（明细进 title）：面板只数阶段，不数刻度
-      for (const bar of mergeStepBars(bars)) {
+      for (const bar of shownBars) {
         stagesHost.appendChild(stageRow(bar.stage, stageLabel(bar.stage), bar.seconds, bar.share,
           bar.title ?? detail));
       }
@@ -715,6 +732,45 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
 
   /* ---------- 拼装与轮询 ---------- */
 
+  /** 资源占用大户：满幅面板里显存 / 内存两轴并排两栏（名字 + PID + 占用，各只前 3 枚
+   *  —— 数量在 host 收口；满幅下两栏宽度足够，名字不挤）；读不到空着不编数；
+   *  脚注来源是明账（哪两本账真读到了）。 */
+  function paintProcs(): void {
+    clear(procsHost);
+    const payload = state.procs;
+    const gpu = procRows(payload?.gpu_top, "gpu_mib");
+    const ram = procRows(payload?.ram_top, "ram_mib");
+    if (!gpu.length && !ram.length) {
+      procsHost.appendChild(el("p", {
+        class: "ns-monitor-empty",
+        text: t("读不到进程读数（非 Windows / 命令失败）"),
+      }));
+      return;
+    }
+    // 满幅面板里两轴并排两栏（宽度足够，名字不挤）；窄屏回单列。
+    const col = (title: string, rows: ProcRow[]): HTMLElement => el("div", { class: "ns-monitor-procs-col" }, [
+      el("p", { class: "ns-monitor-foot", text: title }),
+      el("div", { class: "ns-monitor-tablewrap" }, [
+        el("table", { class: "ns-monitor-table" }, [
+          el("tbody", {}, rows.map((row) => el("tr", {}, [
+            el("td", { class: "ns-monitor-mono", text: `${row.name} (${row.pid})` }),
+            el("td", { class: "ns-monitor-num", text: row.text }),
+          ]))),
+        ]),
+      ]),
+    ]);
+    const cols = el("div", { class: "ns-monitor-procs-cols" });
+    if (gpu.length) cols.appendChild(col(t("显存 top"), gpu));
+    if (ram.length) cols.appendChild(col(t("内存 top"), ram));
+    procsHost.appendChild(cols);
+    if (payload !== null) {
+      procsHost.appendChild(el("p", {
+        class: "ns-monitor-foot",
+        text: tf("来源：内存 {0} · 显存 {1}", sourceLabel(payload.ram_source), sourceLabel(payload.gpu_source)),
+      }));
+    }
+  }
+
   function paint(): void {
     const jobs = mergedJobs();
     const last = latestWithMetrics(jobs);
@@ -722,6 +778,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     paintCards(last);
     paintResident();
     paintStages(last);
+    paintProcs();
     const totalMb = aggregate(state.telemetry?.gpus ?? [], "mem_total_mb", "sum");
     paintJobs(jobRows(jobs, state.caps, 12, windowsOf(),
       totalMb === null ? null : totalMb * 1024 * 1024));
@@ -732,7 +789,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     if (stopped) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     const at = Date.now();
-    const [telemetry, health, jobs, history, logs] = await Promise.all([
+    const [telemetry, health, jobs, history, logs, procs] = await Promise.all([
       studio.telemetry().catch(() => null),
       engine.health()
         .then((value) => ({ value, error: null as { code?: string; message?: string } | null }))
@@ -740,6 +797,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       engine.jobs().then((res) => res.jobs ?? []).catch(() => [] as JobSnapshot[]),
       studio.tasks(24).then((res) => res.rows ?? []).catch(() => [] as StudioTaskRow[]),
       studio.logs(LOG_TAIL).catch(() => null),
+      studio.processes().catch(() => null),
     ]);
     if (stopped) return;
     state.telemetry = telemetry;
@@ -747,6 +805,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     state.healthError = health.error;
     state.jobs = jobs;
     state.history = history;
+    state.procs = procs;
     if (logs) {
       state.logs = logs.lines ?? [];
       if (logs.path) state.logPath = logs.path;

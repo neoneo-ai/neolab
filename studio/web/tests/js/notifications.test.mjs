@@ -220,6 +220,13 @@ ok("Tauri 通知桥对着插件命令契约：notify 载荷包 options、权限�
   assert.ok(!notif.includes('request_permission")) === true'), "不拿 === true 对权限态");
 });
 
+ok("浏览器通知权限只问一发：问过不再追问、降级提示跨刷新只弹一回", () => {
+  const notif = srcOf("../../src/lib/notifications.ts");
+  assert.ok(notif.includes("!browserPermAsked"), "浏览器权限请求带「问过了」闸，不每发作业都弹框");
+  assert.ok(notif.includes("neo_studio_notif_perm_asked"), "问过落 localStorage（跨刷新不追问）");
+  assert.ok(notif.includes("neo_studio_notif_toasted"), "降级提示落 localStorage（跨刷新只弹一回）");
+});
+
 ok("清空是真清空：时刻落账，慢轮拿它对账不复活", () => {
   clearNotifs();
   assert.ok(getClearedAt() > 0, "清空时刻落账");

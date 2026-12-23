@@ -7,8 +7,8 @@
  *    （50 条 / 7 天上限，`pruneNotifs` 一处收口），顶栏铃铛角标（未读条数）+ 下拉列表；
  *    点一行跳结果（有产物开灯箱）或跳提交页。
  * 2. **桌面系统通知**：Tauri 壳里走 `tauri-plugin-notification`（raw invoke，壳不加 npm 依赖），
- *    浏览器里走 Notification API；两者都不可用只落 in-app 中心，降级原因显式上屏
- *    （一次性 toast + 下拉里常驻一行），不静默吞。
+ *    浏览器里走 Notification API（权限只问一发：问过不再追问，不每发作业都弹权限框）；
+ *    两者都不可用只落 in-app 中心，降级原因显式上屏（降级 toast 只弹一回、下拉里常驻一行），不静默吞。
  *
  * 观察有两条腿，同一本账去重（`jobId:status`）：
  * - 本模块自带 5s 慢轮 `/engine/jobs`（面板收起也跑 —— 覆盖 agent 驱动的作业与
@@ -239,9 +239,29 @@ export function unreadCount(): number {
 
 /* ---------------- 系统通知桥（Tauri 插件 / 浏览器 Notification API） ---------------- */
 
+/** 浏览器通知权限只问一发：问过（无论批没批）就落账，之后不再弹浏览器的权限框 ——
+ *  每发作业完成都弹一次权限框是骚扰；用户把框关掉不表态也算问过，不再追第二回。
+ *  落 localStorage 跨刷新生效（Tauri 壳走插件权限，不经过这一份）。 */
+const PERM_ASKED_KEY = "neo_studio_notif_perm_asked";
+let browserPermAsked = false;
+try {
+  browserPermAsked = localStorage.getItem(PERM_ASKED_KEY) === "1";
+} catch {
+  /* 读不动（隐私模式 / 测试环境无 localStorage）：当没问过，本会话内问一发 */
+}
+
+function markPermAsked(): void {
+  browserPermAsked = true;
+  try {
+    localStorage.setItem(PERM_ASKED_KEY, "1");
+  } catch {
+    /* 写不动：至少本会话内不再问第二回 */
+  }
+}
+
 /** 发一发桌面系统通知：回空串 = 发出去了；回非空 = 降级原因码（上层显式上屏，不静默）。
  *  Tauri 壳里走 tauri-plugin-notification 的 raw invoke（壳不养 npm 依赖，与 open_dir 同一副桥）；
- *  浏览器里走 Notification API（permission 没决先问一发，问完还是不成就算降级）。
+ *  浏览器里走 Notification API（permission 没决先问一发 —— 只问这一发，问完还是不成就算降级）。
  *
  *  插件命令契约（tauri-plugin-notification 2.x，对着 commands.rs 与官方 JS shim 核过）：
  *  - `is_permission_granted` → `Option<bool>`：true=已授权 / false=已拒 / null=还没问过；
@@ -271,7 +291,8 @@ export async function desktopNotify(title: string, body: string): Promise<string
   if (!N) return "no_api";
   try {
     let perm = N.permission;
-    if (perm === "default" && typeof N.requestPermission === "function") {
+    if (perm === "default" && !browserPermAsked && typeof N.requestPermission === "function") {
+      markPermAsked();
       perm = await N.requestPermission();
     }
     if (perm !== "granted") return perm === "denied" ? "denied" : "unavailable";
@@ -296,7 +317,14 @@ export function degradeText(reason: string): string {
 let degradeReason = "";
 /** 铃铛重画钩子（initNotifications 挂上；落账 / 降级变化都叫一声）。 */
 let rowsChanged: (() => void) | null = null;
+/** 降级提示只弹一回：落 localStorage 跨刷新压住 —— 用户要能「忽略」它，不是每刷新弹一回。 */
+const TOASTED_KEY = "neo_studio_notif_toasted";
 let degradeToasted = false;
+try {
+  degradeToasted = localStorage.getItem(TOASTED_KEY) === "1";
+} catch {
+  /* 读不动：当没弹过，本会话内弹一回 */
+}
 let watchGo: ((page: string) => void) | null = null;
 
 /** 终态落账（queue-panel 挂接与慢轮共用这一处）：`shouldNotify` 一口径过闸（终态 + 非预装载
@@ -319,6 +347,11 @@ async function deliverDesktop(row: NotifRow): Promise<void> {
   degradeReason = reason;
   if (reason && !degradeToasted) {
     degradeToasted = true;
+    try {
+      localStorage.setItem(TOASTED_KEY, "1");
+    } catch {
+      /* 写不动：本会话内压住即可 */
+    }
     toast(tf("系统通知不可用（{0}）：完成事件只落铃铛", degradeText(reason)));
   }
   rowsChanged?.();

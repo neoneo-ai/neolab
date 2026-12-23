@@ -806,6 +806,12 @@ export async function renderModels(host: HTMLElement, ctx: PageContext = { query
         },
       }),
       el("span", { class: `ns-modelhub-gap-kind${item.required ? " is-block" : ""}`, text: item.required ? t("必需") : t("可选") }),
+      // 推荐标识：清单明账「这一族缺省档优先看它」；只是标识，不改装载/校验口径。
+      ...(item.recommended ? [el("span", {
+        class: "ns-modelhub-rec",
+        text: t("推荐"),
+        attrs: { title: t("清单推荐的这一发：缺省档与取件指引优先看它（只是标识，不改口径）") },
+      })] : []),
       el("span", { class: "ns-modelhub-size", text: sizeText(item.size_gb) }),
       el("span", {
         class: "ns-modelhub-dir mono", text: item.category || "/",

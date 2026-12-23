@@ -392,6 +392,234 @@ export function cpuSample(now?: number): { util_pct: number | null; cores: numbe
   return cpuPayload(util)
 }
 
+// ---------------- 进程（资源占用大户：GPU 显存 / 主机内存） ----------------
+
+/** 一个进程的占用读数：主机内存工作集 + 显存（MiB）。读不出的那轴给 null。 */
+export interface ProcUsage {
+  pid: number
+  name: string
+  ram_mib: number | null
+  gpu_mib: number | null
+}
+
+export interface ProcessPayload {
+  /** 明账：两轴各自真读到了哪本。内存轴 = `tasklist` 工作集；显存轴 =
+   *  `perf-counter`（Windows GPU Process Memory 计数器，WDDM 视图、图形进程也在内）
+   *  或 `nvidia-smi`（compute-apps，只报 CUDA 计算进程，且部分驱动报 [N/A]）。 */
+  ram_source: 'tasklist' | 'unavailable'
+  gpu_source: 'perf-counter' | 'nvidia-smi' | 'unavailable'
+  /** 按工作集降序的前 N 枚。 */
+  ram_top: ProcUsage[]
+  /** 按显存降序的前 N 枚。 */
+  gpu_top: ProcUsage[]
+}
+
+/** CSV 行拆字段（认引号）：tasklist 的 Mem Usage 自带千分位逗号，裸 split 会切错。 */
+export function csvFields(line: string): string[] {
+  const out: string[] = []
+  let cur = ''
+  let quoted = false
+  for (const ch of line) {
+    if (ch === '"') { quoted = !quoted; continue }
+    if (ch === ',' && !quoted) { out.push(cur); cur = ''; continue }
+    cur += ch
+  }
+  out.push(cur)
+  return out.map((field) => field.trim())
+}
+
+/** `tasklist /FO CSV /NH` 解析：`"Name","PID","Session","Session#","Mem Usage"`。
+ *  Mem Usage 形如 `3,248 K`（千分位 + K）→ MiB 取整；坏行不凑数。 */
+export function parseTasklistStdout(stdout: string): ProcUsage[] {
+  const rows: ProcUsage[] = []
+  for (const line of (stdout || '').split(/\r?\n/)) {
+    if (!line.trim()) continue
+    const fields = csvFields(line)
+    if (fields.length < 5) continue
+    const pid = Number(fields[1])
+    if (!Number.isFinite(pid) || pid < 0) continue
+    rows.push({ pid, name: fields[0], ram_mib: taskMemMib(fields[4]), gpu_mib: null })
+  }
+  return rows
+}
+
+/** `3,248 K` → MiB 取整；读不出 null（不拿 0 冒充）。 */
+function taskMemMib(raw: string): number | null {
+  const t = String(raw || '').replace(/,/g, '').replace(/\s*K\b/i, '').trim()
+  if (!t) return null
+  const kb = Number(t)
+  if (!Number.isFinite(kb) || kb < 0) return null
+  return pyRound(kb / 1024)
+}
+
+/** `nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits` 解析：
+ *  `1234, 5678` → 每 PID 显存 MiB；同 PID 跨多卡求和。只含 CUDA 计算进程（Windows 图形
+ *  进程走 WDDM，驱动不报这一本 —— 明账，不猜）。 */
+export function parseComputeAppsStdout(stdout: string): Record<number, number> {
+  const byPid: Record<number, number> = {}
+  for (const line of (stdout || '').split(/\r?\n/)) {
+    if (!line.trim()) continue
+    const fields = csvFields(line)
+    if (fields.length < 2) continue
+    const pid = Number(fields[0])
+    const mib = intOf(fields[1])
+    if (!Number.isFinite(pid) || pid < 0 || mib === null) continue
+    byPid[pid] = (byPid[pid] ?? 0) + mib
+  }
+  return byPid
+}
+
+/** Windows `GPU Process Memory(*)\Dedicated Usage` 性能计数器解析：每行 `pid <bytes>`
+ *  （Dedicated = 卡上显存字节；同 PID 跨多卡求和）。这一本是 WDDM 视图 —— 图形进程
+ *  也在内（nvidia-smi compute-apps 只报 CUDA 计算进程，且部分驱动报 [N/A]）。 */
+export function parseGpuPerfStdout(stdout: string): Record<number, number> {
+  const byPid: Record<number, number> = {}
+  for (const line of (stdout || '').split(/\r?\n/)) {
+    if (!line.trim()) continue
+    // CookedValue 带小数（`19214336.00`）：小数腿收，字节口径不变。
+    const m = /^\s*(\d+)\s+(\d+(?:\.\d+)?)\s*$/.exec(line)
+    if (!m) continue
+    const pid = Number(m[1])
+    const bytes = Number(m[2])
+    if (!Number.isFinite(pid) || pid < 0 || !Number.isFinite(bytes) || bytes < 0) continue
+    byPid[pid] = (byPid[pid] ?? 0) + pyRound(bytes / MB)
+  }
+  return byPid
+}
+
+/** Windows 进程命令行账：`Get-CimInstance Win32_Process` 每进程一行 `pid <命令行>`。
+ *  命令行可能为空（系统进程）：空行不收。 */
+export function parseProcCmdlines(stdout: string): Record<number, string> {
+  const out: Record<number, string> = {}
+  for (const line of (stdout || '').split(/\r?\n/)) {
+    if (!line.trim()) continue
+    const m = /^\s*(\d+)\s+(\S[\s\S]*)$/.exec(line)
+    if (!m) continue
+    const pid = Number(m[1])
+    if (!Number.isFinite(pid) || pid < 0) continue
+    out[pid] = m[2]
+  }
+  return out
+}
+
+async function processCmdlines(): Promise<Record<number, string>> {
+  if (process.platform !== 'win32') return {}
+  try {
+    const done = await execFileAsync('powershell.exe', ['-NoProfile', '-Command',
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'], {
+      timeout: 3000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+    })
+    return parseProcCmdlines(String(done.stdout || ''))
+  } catch {
+    return {}
+  }
+}
+
+/** 命令行认出 neolab 引擎：`-m neolab...`（宿主常驻 / CLI 常驻都走这条）才算；
+ *  路径里带 "neolab" 不算（开着本仓库的编辑器 / shell 不是引擎）。
+ *  认出标成 `neolab (<原 exe 名>)`；认不出原样返回。 */
+export function neolabLabel(name: string, cmdline: string | undefined): string {
+  if (cmdline === undefined || cmdline === '') return name
+  if (!/(^|\s)-m\s+neolab(\b|$)/.test(cmdline)) return name
+  return `neolab (${name})`
+}
+
+/** 显存轴：Windows 性能计数器（WDDM 视图、含图形进程）优先；读不到退
+ *  nvidia-smi compute-apps（只 CUDA 计算进程）。两本都读不到给 null（空账，不猜）。 */
+async function gpuProcessMib(): Promise<{ mib: Record<number, number>; source: 'perf-counter' | 'nvidia-smi' } | null> {
+  if (process.platform === 'win32') {
+    try {
+      const script = "Get-Counter '\\GPU Process Memory(*)\\Dedicated Usage' -ErrorAction SilentlyContinue | "
+        + 'ForEach-Object CounterSamples | '
+        + 'ForEach-Object { if ($_.InstanceName -match \'^pid_(\\d+)_\') { "$($Matches[1]) $($_.CookedValue)" } }'
+      const done = await execFileAsync('powershell.exe', ['-NoProfile', '-Command', script], {
+        timeout: 3000, windowsHide: true, maxBuffer: 256 * 1024,
+      })
+      const parsed = parseGpuPerfStdout(String(done.stdout || ''))
+      if (Object.keys(parsed).length) return { mib: parsed, source: 'perf-counter' }
+    } catch {
+      /* 计数器读不到退 smi */
+    }
+  }
+  const smi = findExecutable('nvidia-smi')
+  if (smi === null) return null
+  try {
+    const done = await execFileAsync(smi, ['--query-compute-apps=pid,used_memory',
+      '--format=csv,noheader,nounits'], { timeout: 2000, windowsHide: true, maxBuffer: 64 * 1024 })
+    const parsed = parseComputeAppsStdout(String(done.stdout || ''))
+    return Object.keys(parsed).length ? { mib: parsed, source: 'nvidia-smi' } : null
+  } catch {
+    return null
+  }
+}
+
+/** 两本账合一（纯函数，判据直打）：ram_top 按工作集降序、gpu_top 按显存降序各取前 limit。
+ *  GPU 轴名字回查 tasklist，查不到留空串；哪本账空哪轴空，不编。 */
+export function assembleProcesses(tasklist: ProcUsage[], gpuMib: Record<number, number>, limit: number,
+  ramSource: ProcessPayload['ram_source'], gpuSource: ProcessPayload['gpu_source']): ProcessPayload {
+  const byPid = new Map(tasklist.map((proc) => [proc.pid, proc]))
+  const gpuTop = Object.entries(gpuMib).map(([pidRaw, mib]) => {
+    const pid = Number(pidRaw)
+    return { pid, name: byPid.get(pid)?.name ?? '', ram_mib: byPid.get(pid)?.ram_mib ?? null, gpu_mib: mib }
+  }).sort((a, b) => (b.gpu_mib ?? 0) - (a.gpu_mib ?? 0) || a.pid - b.pid).slice(0, limit)
+  const ramTop = [...tasklist]
+    .sort((a, b) => (b.ram_mib ?? 0) - (a.ram_mib ?? 0) || a.pid - b.pid)
+    .slice(0, limit)
+  return { ram_source: ramSource, gpu_source: gpuSource, ram_top: ramTop, gpu_top: gpuTop }
+}
+
+const PROC_TTL_MS = 3000
+/** 两轴各只取前 3 枚（面板叠排不叠高：数量在 host 一处收口）。 */
+const PROC_LIMIT = 3
+let procCache: { at: number; payload: ProcessPayload } | null = null
+
+/** `/studio/processes` 的响应体：3s 内复用上一发（两个子进程不必每拍都起）。
+ *  非 Windows / 命令失败 = `unavailable` 空表，不编数。 */
+export async function processesPayload(): Promise<ProcessPayload> {
+  if (procCache !== null && Date.now() - procCache.at < PROC_TTL_MS) return procCache.payload
+  const payload = await readProcesses()
+  procCache = { at: Date.now(), payload }
+  return payload
+}
+
+/** 判据缝：清掉 3s 复用缓存（测试换数据后不必等 TTL）。 */
+export function resetProcessCache(): void {
+  procCache = null
+}
+
+async function readProcesses(): Promise<ProcessPayload> {
+  let tasklist: ProcUsage[] = []
+  if (process.platform === 'win32') {
+    try {
+      const done = await execFileAsync('tasklist.exe', ['/FO', 'CSV', '/NH'], {
+        timeout: 2000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+      })
+      tasklist = parseTasklistStdout(String(done.stdout || ''))
+    } catch {
+      tasklist = []
+    }
+  }
+  // 命令行认引擎：python.exe 跑着 `-m neolab...` 的标成 neolab (python.exe)。
+  const cmdlines = await processCmdlines()
+  for (const proc of tasklist) {
+    proc.name = neolabLabel(proc.name, cmdlines[proc.pid])
+  }
+  const gpu = await gpuProcessMib()
+  const positive: Record<number, number> = {}
+  if (gpu !== null) {
+    // 0 MiB = 有 GPU 上下文但没占显存：不上榜（榜是给「大户」的）。
+    for (const [pidRaw, mib] of Object.entries(gpu.mib)) {
+      if (mib > 0) positive[Number(pidRaw)] = mib
+    }
+  }
+  const ramSource: ProcessPayload['ram_source'] = tasklist.length > 0 ? 'tasklist' : 'unavailable'
+  const gpuSource: ProcessPayload['gpu_source'] = gpu === null ? 'unavailable' : gpu.source
+  if (ramSource === 'unavailable' && gpuSource === 'unavailable') {
+    return { ram_source: 'unavailable', gpu_source: 'unavailable', ram_top: [], gpu_top: [] }
+  }
+  return assembleProcesses(tasklist, positive, PROC_LIMIT, ramSource, gpuSource)
+}
+
 // ---------------- 响应体 ----------------
 
 export interface MemoryPayload {

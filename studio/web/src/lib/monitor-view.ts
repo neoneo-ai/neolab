@@ -166,11 +166,24 @@ export function vramLevel(used: number | null, total: number | null): "" | "warn
 }
 
 /** 温度的颜色档：80 °C / 90 °C 两档，读不到不变色。 */
-/** `health.session.loaded` → 驻留账（角色 / 落档 / 显存字节 + 装载与升级次数）。 */
+/** `health.session.loaded` → 驻留账（角色 / 落档 / 显存字节 + 装载与升级次数）。
+ *
+ *  住哪（`place`）从引擎账推导，不猜：落档 `residency`（vram/cpu/off）优先；
+ *  没落档的角色看 `<role>_load_mode`（block_stream = 块组住宿主、partial_stream(K/N) =
+ *  K 块在卡余块流式、resident = 整副在卡）；两者都没有 = 随会话常驻 —— 实时会话按
+ *  会话设备定（装载落在会话设备上），账本回填没有设备就不进卡/内存合计，不编。 */
 export interface ResidentRole {
   role: string;
   gb: number | null;
   residency: string;
+  /** 引擎装载档（`<role>_load_mode`）：resident / block_stream / partial_stream(K/N)；"" = 没记。 */
+  mode: string;
+  /** partial residency 的 K/N；null = 非 partial 角色或没记。 */
+  blocks: { k: number; n: number } | null;
+  /** 驻留位置后缀（partial 的「常驻 K/N」/ 流式的「流式」）；空 = 无后缀。 */
+  note: string;
+  /** 合计口径：gpu / host / partial（不拆字节，单列）/ unknown（设备读不到，不进合计）。 */
+  place: "gpu" | "host" | "partial" | "unknown";
   loads: number;
   promotes: number;
 }
@@ -180,42 +193,98 @@ export interface ResidentReport {
   peak_gb: number | null;
   host_shadow_gb: number | null;
   released: string[];
+  /** 卡上驻留合计（GB）：place=gpu 的角色字节和；一枚都没有 = null。 */
+  card_gb: number | null;
+  /** 主机内存驻留合计（GB）：place=host 的角色字节和；一枚都没有 = null。 */
+  host_gb: number | null;
 }
 
-/** 驻留账的回填源（宿主 `timing_ledger.metricsFor` 的驻留四键，来自引擎 `timings.jsonl`；
- *  账本没落 `residency` —— 缺落档的角色按 released / 随会话常驻兜底）。 */
+/** 驻留账的回填源（宿主 `timing_ledger.metricsFor` 的驻留键，来自引擎 `timings.jsonl`；
+ *  老账本行没落 `residency` / `load_modes` / `blocks` —— 缺哪块空哪块，不编）。 */
 export interface ResidentLedger {
   resident_bytes?: unknown;
   residency?: unknown;
   load_counts?: unknown;
   promote_counts?: unknown;
   released?: unknown;
+  load_modes?: unknown;
+  blocks?: unknown;
 }
 
 export function residentRows(session: unknown, ledger?: ResidentLedger | null): ResidentReport {
-  const loaded = isRecord(session) && isRecord(session.loaded) ? session.loaded : null;
+  const sessionRec = isRecord(session) ? session : null;
+  const loaded = isRecord(sessionRec?.loaded) ? sessionRec.loaded : null;
   const source = loaded ?? (ledger ?? null);
   const bytes = isRecord(source?.resident_bytes) ? source.resident_bytes : {};
   const residency = isRecord(source?.residency) ? source.residency : {};
   const loads = isRecord(source?.load_counts) ? source.load_counts : {};
   const promotes = isRecord(source?.promote_counts) ? source.promote_counts : {};
   const released = Array.isArray(source?.released) ? source.released.map(String) : [];
+  const loadModes = isRecord(source?.load_modes) ? source.load_modes : {};
+  const blockRec = isRecord(source?.blocks) ? source.blocks : {};
+  // 实时会话的设备决定「随会话常驻」角色住哪（装载落在会话设备上）；账本回填没有设备。
+  const cuda = typeof sessionRec?.device === "string" && sessionRec.device.startsWith("cuda");
   const roles: ResidentRole[] = [];
   for (const [role, raw] of Object.entries(bytes)) {
     const value = numberOf(raw);
-    // 落档只记政策角色（te / dit 走过 keep_role）。其余角色：已卸的标 off，
-    // 还在 assets 里的是「随会话常驻」—— 这两件事不能都显示成 `—`。
     const reported = String(residency[role] ?? "");
+    const mode = String(loaded?.[`${role}_load_mode`] ?? loadModes[role] ?? "");
+    let k = numberOf(loaded?.[`${role}_resident_blocks`]);
+    let n = numberOf(loaded?.[`${role}_total_blocks`]);
+    const backfilled = blockRec[role];
+    if (Array.isArray(backfilled) && backfilled.length === 2) {
+      if (k === null) k = numberOf(backfilled[0]);
+      if (n === null) n = numberOf(backfilled[1]);
+    }
+    const partial = /^partial_stream\((\d+)\/(\d+)\)$/.exec(mode);
+    if (partial) {
+      k = parseInt(partial[1], 10);
+      n = parseInt(partial[2], 10);
+    }
+    let residencyOut = reported;
+    let note = "";
+    let place: ResidentRole["place"] = "unknown";
+    if (partial && k !== null && n !== null && n > 0) {
+      // K 块在卡、余块流式住宿主：字节不拆（引擎只记块数），单列不混进卡/内存合计。
+      residencyOut = reported || "vram";
+      place = "partial";
+      note = tf("常驻 {0}/{1}", k, n);
+    } else if (mode === "block_stream") {
+      residencyOut = reported || "cpu";
+      place = "host";
+      note = t("流式");
+    } else if (mode === "resident") {
+      residencyOut = reported || "vram";
+      place = "gpu";
+    } else if (reported === "cpu") {
+      place = "host";
+    } else if (reported === "vram") {
+      place = "gpu";
+    } else if (reported === "off" || released.includes(role)) {
+      residencyOut = "off";
+    } else {
+      // 非政策角色：随会话常驻。实时会话按设备定住哪；账本回填不猜。
+      residencyOut = "session";
+      if (typeof sessionRec?.device === "string") place = cuda ? "gpu" : "host";
+    }
     roles.push({
       role,
       gb: value === null ? null : value / 1024 ** 3,
-      residency: reported || (released.includes(role) ? "off" : "session"),
+      residency: residencyOut,
+      mode,
+      blocks: k !== null && n !== null ? { k, n } : null,
+      note,
+      place,
       loads: numberOf(loads[role]) ?? 0,
       promotes: numberOf(promotes[role]) ?? 0,
     });
   }
   // 大的在前：一眼看见占显存的那一副；同尺寸按角色名定序 —— 每次重画顺序都不跳。
   roles.sort((a, b) => (b.gb ?? 0) - (a.gb ?? 0) || a.role.localeCompare(b.role));
+  const sumOf = (place: ResidentRole["place"]): number =>
+    roles.filter((row) => row.place === place).reduce((sum, row) => sum + (row.gb ?? 0), 0);
+  const card = sumOf("gpu");
+  const host = sumOf("host");
   const shadow = isRecord(loaded?.host_shadow_bytes) ? loaded.host_shadow_bytes : {};
   const shadowBytes = Object.values(shadow)
     .reduce<number>((sum, raw) => sum + (numberOf(raw) ?? 0), 0);
@@ -225,6 +294,8 @@ export function residentRows(session: unknown, ledger?: ResidentLedger | null): 
     peak_gb: peak === null ? null : peak / 1024 ** 3,
     host_shadow_gb: shadowBytes > 0 ? shadowBytes / 1024 ** 3 : null,
     released,
+    card_gb: card > 0 ? card : null,
+    host_gb: host > 0 ? host : null,
   };
 }
 
@@ -244,6 +315,14 @@ export function stageBars(metrics: unknown): StageBar[] {
     .filter((row): row is { stage: string; seconds: number } => row.seconds !== null && row.seconds > 0);
   const total = rows.reduce((sum, row) => sum + row.seconds, 0);
   return rows.map((row) => ({ ...row, share: total > 0 ? row.seconds / total : 0 }));
+}
+
+/** 逐段上屏门槛（秒）：短于它的段不上屏（一秒上下不用怎么关注）；
+ *  合计与占比仍按全账算 —— 这一层只决定哪几行上屏。 */
+export const STAGE_MIN_SECONDS = 1;
+
+export function stageFloor<T extends { seconds: number }>(rows: T[], min: number): T[] {
+  return rows.filter((row) => row.seconds >= min);
 }
 
 /** 逐 step 刻度（step0/step5/…）并成一条「采样」线：秒数 = 刻度之和（含原 `sampling` 尾段），
@@ -308,6 +387,25 @@ export function residencyText(value: string | undefined): string {
   return id || "—";
 }
 
+/** 资源占用大户一行（`/studio/processes` 的一枚）：名字带 PID；占用 ≥1024 MiB 说 G（一位小数），
+ *  否则说 M。读不出的枚不收（不拿 0 冒充）。 */
+export interface ProcRow {
+  pid: number;
+  name: string;
+  text: string;
+}
+
+export function procRows(list: unknown, field: "ram_mib" | "gpu_mib"): ProcRow[] {
+  const rows = (Array.isArray(list) ? list : []).filter(isRecord)
+    .map((row) => ({ pid: numberOf(row.pid) ?? 0, name: String(row.name ?? ""), mib: numberOf(row[field]) }))
+    .filter((row): row is { pid: number; name: string; mib: number } => row.mib !== null);
+  return rows.map((row) => ({
+    pid: row.pid,
+    name: row.name || "—",
+    text: row.mib >= 1024 ? `${(row.mib / 1024).toFixed(1)}G` : `${Math.round(row.mib)}M`,
+  }));
+}
+
 /** 让卡明账（`health.session.yield`）：闲置让卡事件几条 + 最近一条的原由与时刻；没让过 = null。
  *  驻留账被让卡清空是「账为什么空了」的答案，页面不靠猜。 */
 export function yieldFact(session: unknown): string | null {
@@ -335,8 +433,12 @@ export function timingLogPath(metrics: unknown): string {
   return String(metrics.timing_log ?? "");
 }
 
-/** 一发作业的步速：**只认采样段**（`metrics.mean_step_seconds`，或运行中 SSE 采到的采样窗口）。
-
+/** 一发作业的步速：**只认采样段**。
+ *
+ * 运行中：引擎在跑动期间把部分账拷进作业快照（`step_seconds` 一步完成即追加、
+ * `mean_step_seconds` 同步累计）—— 每步完成即给出，运行中优先吃这一份；
+ * 快照拿不到才退 SSE 采到的采样窗口。终态吃 `metrics.mean_step_seconds`。
+ *
  * 为什么不拿「起跑到现在」折算：那一段含装载与条件编码（实测冷跑 30 s 级），把它除进步数
  * 得到的是假速度。运行中拿不到采样刻度时给 null（那一格先空着），不用墙钟冒充。
  */
@@ -360,12 +462,19 @@ export function jobSpeed(job: JobSnapshot | null, window?: TimingWindow | null):
   if (!job) return { sec_per_step: null, steps_per_sec: null, steps, step, source: "none" };
   const metrics = isRecord(job.metrics) ? job.metrics : {};
   const mean = numberOf(metrics.mean_step_seconds);
+  // 运行中优先吃引擎的即时账（每步完成即追加的均值）；拿不到才退 SSE 采样窗口。
+  if (job.status === "running") {
+    if (mean !== null && mean > 0) {
+      return { sec_per_step: mean, steps_per_sec: 1 / mean, steps, step, source: "sampling" };
+    }
+    if (window && window.steps >= 1 && window.seconds > 0) {
+      const seconds = window.seconds / window.steps;
+      return { sec_per_step: seconds, steps_per_sec: 1 / seconds, steps, step, source: "sampling" };
+    }
+    return { sec_per_step: null, steps_per_sec: null, steps, step, source: "none" };
+  }
   if (mean !== null && mean > 0) {
     return { sec_per_step: mean, steps_per_sec: 1 / mean, steps, step, source: "metrics" };
-  }
-  if (job.status === "running" && window && window.steps >= 1 && window.seconds > 0) {
-    const seconds = window.seconds / window.steps;
-    return { sec_per_step: seconds, steps_per_sec: 1 / seconds, steps, step, source: "sampling" };
   }
   return { sec_per_step: null, steps_per_sec: null, steps, step, source: "none" };
 }
@@ -551,6 +660,8 @@ export function sourceLabel(source: string | undefined): string {
   const id = String(source ?? "");
   if (id === "nvml") return t("NVML（驱动）");
   if (id === "nvidia-smi") return t("nvidia-smi（子进程）");
+  if (id === "tasklist") return t("tasklist（子进程）");
+  if (id === "perf-counter") return t("GPU 性能计数器");
   if (id === "unavailable") return t("读不到");
   return id || t("读不到");
 }
@@ -614,7 +725,9 @@ export function snapshotText(input: SnapshotInput): string {
   const report = residentRows(input.session, input.ledger ?? null);
   if (report.roles.length) {
     const text = report.roles
-      .map((role) => `${role.role} → ${residencyText(role.residency)} ${role.gb === null ? "—" : `${role.gb.toFixed(1)}G`}`)
+      .map((role) => `${role.role} → ${residencyText(role.residency)}`
+        + `${role.note ? ` · ${role.note}` : ""}`
+        + ` ${role.gb === null ? "—" : `${role.gb.toFixed(1)}G`}`)
       .join(" · ");
     lines.push(tf("驻留：{0}", text));
   }

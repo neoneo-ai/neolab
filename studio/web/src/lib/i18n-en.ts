@@ -1542,6 +1542,8 @@ export const EN: Record<string, string> = {
   "缺口清单（{0}）里这一条标缺：{1} · 建议落点 {2}": "Gap list ({0}) marks this one missing: {1} - suggested target {2}",
   "可选": "optional",
   "必需": "required",
+  "清单推荐的这一发：缺省档与取件指引优先看它（只是标识，不改口径）":
+    "Catalog-recommended pick: preferred for default tiers and fetch guidance (a marker only; no behavior change)",
   "缺": "missing",
   "本机有": "on this machine",
   "缺 · 必需": "missing · required",
@@ -1826,9 +1828,22 @@ export const EN: Record<string, string> = {
   "峰值 {0} 超卡容量（溢页）": "Peak {0} exceeds card capacity (spill)",
   "峰值显存超卡物理容量：WDDM 溢页到宿主内存": "Peak VRAM exceeds physical card capacity: WDDM spilled to host memory",
   "闲置让卡 {0} 次 · 最近 {1}{2}": "Idle GPU yield {0}x · last {1}{2}",
-  "驻留合计 {0}G · 卡上占用 {1}": "Resident total {0}G · card used {1}",
+  "驻留合计 {0}G · 卡上占用 {1}G": "Resident total {0}G · card used {1}G",
   "主机影子 {0}": "Host shadow {0}",
   "已卸 {0}": "Unloaded {0}",
+  "流式": "streamed",
+  "常驻 {0}/{1}": "resident {0}/{1}",
+  "卡上驻留 {0}G": "on-card {0}G",
+  "主机驻留 {0}G": "host-resident {0}G",
+  "资源占用大户": "Top resource consumers",
+  "本地占用显存与主机内存最大的几枚进程；显存轴读 Windows 性能计数器（WDDM 视图，含图形进程），读不到退 nvidia-smi（只 CUDA 计算进程）；neolab 引擎按命令行认出":
+    "Processes using the most VRAM and host RAM; the VRAM axis reads the Windows perf counter (WDDM view, graphics included) and falls back to nvidia-smi (CUDA compute processes only); the neolab engine is identified via its command line",
+  "读不到进程读数（非 Windows / 命令失败）": "No process readings (non-Windows / command failed)",
+  "显存 top": "Top by VRAM",
+  "内存 top": "Top by RAM",
+  "来源：内存 {0} · 显存 {1}": "Source: RAM {0} · VRAM {1}",
+  "tasklist（子进程）": "tasklist (subprocess)",
+  "GPU 性能计数器": "GPU perf counter",
   "最近一发没有逐段墙钟：跑完一发作业再看": "No stage timings for the last job yet - run one job first",
   "合计 {0} 秒": "{0}s total",
   "队列还是空的：到绘图 / 视频页提交一发": "The queue is empty - submit a job from the Draw or Video page",
@@ -1850,8 +1865,8 @@ export const EN: Record<string, string> = {
   "挂 LoRA": "Apply LoRA",
   "卸 LoRA": "Release LoRA",
   "清缓存池": "Trim cache pool",
-  "最近一发作业的逐段墙钟（metrics.spans；缺省退回 stage_seconds）":
-    "Wall clock per span for the last job (metrics.spans; falls back to stage_seconds)",
+  "最近一发作业的逐段墙钟；仅显示1秒以上的段":
+    "Wall clock per stage for the last job; only segments of 1s or more shown",
   "逐段（阶段机 span，含释放 / 清池）": "Per span (stage machine, includes release / pool trim)",
   "逐段合计 {0} 秒": "{0}s across spans",
 
