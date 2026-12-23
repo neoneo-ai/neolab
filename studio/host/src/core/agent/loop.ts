@@ -61,13 +61,17 @@ export const TOOL_RESULT_MAX = 4000
 /** 计划模式步骤上限（plan 动作 steps 数组长度）。 */
 export const PLAN_STEPS_MAX = 12
 
-/** 生成 / 预热类工具：detach 回 job id，循环内部轮询到终态。 */
-const GEN_TOOLS = new Set(['studio_gen_image', 'studio_gen_video', 'studio_session_load'])
+/** 生成 / 预热类工具：detach 回 job id（批量回 job_ids[]），循环内部轮询到终态。 */
+const GEN_TOOLS = new Set([
+  'studio_gen_image', 'studio_gen_video', 'studio_gen_image_batch', 'studio_gen_video_batch',
+  'studio_session_load',
+])
 const JOB_TERMINAL = new Set(['succeeded', 'failed', 'cancelled'])
 
 /** 规划相禁止工具：生成 + 写工具（计划模式规划相只放行只读工具）。 */
 const PLAN_PHASE_FORBIDDEN = new Set([
-  'studio_gen_image', 'studio_gen_video', 'studio_session_load',
+  'studio_gen_image', 'studio_gen_video', 'studio_gen_image_batch', 'studio_gen_video_batch',
+  'studio_session_load',
   'studio_prompts_save', 'studio_prompts_delete',
   'studio_recipes_save', 'studio_recipes_delete',
   'studio_canvas_save', 'studio_canvas_delete',
@@ -258,8 +262,52 @@ type ParsedAction =
   | { kind: 'finish'; summary: string }
   | { kind: 'plan'; steps: agentRuns.PlanStep[] }
 
-/** 剥 markdown 围栏、取第一个完整 `{…}`；解析不出给 null（调用方走纠错重试）。 */
+/** 剥 markdown 围栏、取第一个完整 `{…}`；JSON 解不出再试 XML tool_call 壳
+ *  （parseToolCallXml）；都解析不出给 null（调用方走纠错重试）。 */
 export function parseAction(text: string): ParsedAction | null {
+  return parseActionJson(text) ?? parseToolCallXml(text)
+}
+
+/** Qwen 系 XML tool_call 壳（2026-12-23 实测：模型常漂成这个形——解析失败白烧纠错步，
+ *  还可能丢原意图：artifact_request 两发解不出漂去重投生成发，多烧一发两分钟的作业）。
+ *  形如 <tool_call><function=NAME><parameter=K> V </parameter>…</function></tool_call>
+ *  （`<tool_call>` 包裹可有可无）；<function=X> 内容是 JSON 对象时直接作 args；
+ *  参数值先试 JSON（数 / 布尔 / 数组 / 对象），解不动留字符串。 */
+function parseToolCallXml(text: string): ParsedAction | null {
+  const src = String(text ?? '')
+  const fn = /<function[=\s]+([A-Za-z0-9_][\w.-]*)\s*>([\s\S]*?)<\/function>/i.exec(src)
+  if (fn === null) return null
+  const tool = fn[1].trim()
+  if (tool === '') return null
+  const inner = fn[2].trim()
+  if (inner.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(inner)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { kind: 'tool', tool, args: parsed as Record<string, unknown> }
+      }
+    } catch { /* 不是 JSON：落参数壳 */ }
+  }
+  const args: Record<string, unknown> = {}
+  const param = /<parameter[=\s]+([\w.-]+)\s*>([\s\S]*?)<\/parameter>/gi
+  let row: RegExpExecArray | null
+  while ((row = param.exec(inner)) !== null) {
+    args[row[1]] = coerceXmlParam(row[2])
+  }
+  return { kind: 'tool', tool, args }
+}
+
+function coerceXmlParam(raw: string): unknown {
+  const text = String(raw ?? '').trim()
+  if (text === '') return ''
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return text
+  }
+}
+
+function parseActionJson(text: string): ParsedAction | null {
   const cleaned = String(text ?? '').replace(/```[a-zA-Z0-9_-]*\r?\n?/g, '\n')
   let start = -1
   let depth = 0
@@ -377,6 +425,10 @@ export function buildSystemPrompt(
     '2. 工具结果会以「tool result [名字]: {…}」回喂给你；失败的结果带 code 与 error 原文。',
     '3. 生成类工具（studio_gen_image / studio_gen_video）是 detach 语义：回 job id 后你会收到轮询到',
     '   终态的结果（含产物与状态）；成功出图且模型有视觉能力时，产物图会附在对话里供你评估。',
+    '   ⚠ 同家族同参数多发（只换提示词）必须走批量位：视频 studio_gen_video_batch / 图像 studio_gen_image_batch——',
+    '   prompts[] 一批、引擎串行队列、窗口只开一次、会话全程保温；逐发手投 = 每发一遍窗口卸载来回',
+    '   + 引擎冷装权重，每发白烧 30 秒～1 分钟（2026-12-23 实测账）。串行执行，总时长 ≈ 各发之和。',
+    '   批量或重投前先用 studio_media_list / 本次运行的产物账查已有产物——已经成功的发次不要重烧。',
     '   参数拿不准先 studio_gen_preview 预检（判过再发，省得烧显存才显式拒）：只校验请求面',
     '   （家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格），零显存、不开窗、无副作用。',
     '4. 不认识的工具有显式 agent_tool_unknown 回喂，换一枚再试，不要卡死。',
@@ -882,47 +934,67 @@ async function executeRun(
             : exc instanceof llm.LlmError ? exc : null
           result = { code: err?.code ?? 'internal', error: String(err?.message ?? exc) }
         }
-        // 生成腿：detach 回 job id → 循环内部轮询到终态，产物引用回喂。
-        if (GEN_TOOLS.has(name) && typeof result.id === 'string' && result.id
-          && !JOB_TERMINAL.has(String(result.status ?? ''))) {
-          const jobId = String(result.id)
-          if (!run.jobs.includes(jobId)) run.jobs.push(jobId)
-          current.inFlightJob = jobId
-          let finalStatus = ''
-          try {
-            // 外部 provider 作业走 providers 轮询路由（引擎 jobs 路由不认它的 id）。
-            const providerLeg = String(result.provider ?? '')
-            const poll = providerLeg !== '' && providerLeg !== 'neolab' ? pollExternalGen : deps.pollGen
-            const final = await poll(svc, jobId, isCancelled, (snap) => {
-              agentRuns.emitFrame(run.run_id, {
-                ts: nowIso(),
-                step,
-                kind: 'job_progress',
-                text: `job ${jobId} · stage ${String(snap.stage ?? '')} · step ${String(snap.step ?? '')}/${String(snap.steps ?? '')}`,
-                data: { job_id: jobId, stage: snap.stage, step: snap.step, steps: snap.steps },
+        // 生成腿：detach 回 job id（单发）/ job_ids[]（批量）→ 循环逐发到终态，产物引用回喂。
+        // 批量共用一窗（引擎串行队列、会话保温）：轮询也串行，收账逐发走（谁先见终态谁触发恢复）。
+        const batchIds: string[] = Array.isArray(result.job_ids)
+          ? (result.job_ids as unknown[]).map((x) => String(x ?? '')).filter((x) => x !== '')
+          : []
+        const singleId = typeof result.id === 'string' && result.id !== ''
+          && !JOB_TERMINAL.has(String(result.status ?? '')) ? String(result.id) : ''
+        if (GEN_TOOLS.has(name) && (batchIds.length > 0 || singleId !== '')) {
+          const providerLeg = String(result.provider ?? '')
+          const ids = batchIds.length > 0 ? batchIds : [singleId]
+          const shots: Array<Record<string, unknown>> = []
+          for (const jobId of ids) {
+            if (!run.jobs.includes(jobId)) run.jobs.push(jobId)
+            current.inFlightJob = jobId
+            let finalStatus = ''
+            try {
+              // 外部 provider 作业走 providers 轮询路由（引擎 jobs 路由不认它的 id）。
+              const poll = providerLeg !== '' && providerLeg !== 'neolab' ? pollExternalGen : deps.pollGen
+              const final = await poll(svc, jobId, isCancelled, (snap) => {
+                agentRuns.emitFrame(run.run_id, {
+                  ts: nowIso(),
+                  step,
+                  kind: 'job_progress',
+                  text: `job ${jobId} · stage ${String(snap.stage ?? '')} · step ${String(snap.step ?? '')}/${String(snap.steps ?? '')}`,
+                  data: { job_id: jobId, stage: snap.stage, step: snap.step, steps: snap.steps },
+                })
               })
-            })
-            finalStatus = String(final.status ?? '')
-            result = compactGenResult(jobId, final)
-          } catch (exc) {
-            const err = exc instanceof AgentToolError ? exc : null
-            result = { job_id: jobId, code: err?.code ?? 'internal', error: String(err?.message ?? exc) }
-          } finally {
-            current.inFlightJob = ''
-            // LLM 窗口收账：生成腿终态进账（谁先看到终态谁触发恢复，机器级一本账）。
-            void llmWindow.sharedManager
-              .noteSnapshots({ id: jobId, status: finalStatus || (isCancelled() ? 'cancelled' : 'failed') })
-              .catch(() => undefined)
+              finalStatus = String(final.status ?? '')
+              shots.push(compactGenResult(jobId, final))
+            } catch (exc) {
+              const err = exc instanceof AgentToolError ? exc : null
+              shots.push({ job_id: jobId, code: err?.code ?? 'internal', error: String(err?.message ?? exc) })
+            } finally {
+              current.inFlightJob = ''
+              // LLM 窗口收账：生成腿终态进账（谁先看到终态谁触发恢复，机器级一本账）。
+              void llmWindow.sharedManager
+                .noteSnapshots({ id: jobId, status: finalStatus || (isCancelled() ? 'cancelled' : 'failed') })
+                .catch(() => undefined)
+            }
           }
-          if (isCancelled() && !JOB_TERMINAL.has(String(result.status ?? ''))) {
-            result = { ...result, status: 'cancelled' }
+          if (isCancelled()) {
+            for (const shot of shots) {
+              if (!JOB_TERMINAL.has(String(shot.status ?? ''))) {
+                // cancelAgentRun 只取消在飞那一发；批量排队中的余发这里一并尽力取消
+                // （不留半批在引擎队列里烧——取消尽力而为，终态由观察路收账）。
+                const jobId = String(shot.job_id ?? '')
+                if (jobId !== '') void deps.cancelJob(svc, jobId).catch(() => undefined)
+                shot.status = 'cancelled'
+              }
+            }
           }
-          // 产物引用进运行记录；出图成功时按端点声明口径做视觉评估（明账，不假装看过）。
-          const leaves = mediaArtifacts(result.artifacts)
+          result = batchIds.length > 0
+            ? { batch: true, count: shots.length, shots }
+            : (shots[0] ?? result)
+          // 产物引用进运行记录；出片成功时按端点声明口径做视觉评估（明账，不假装看过）。
+          const leaves = mediaArtifacts(shots.flatMap(
+            (shot) => (Array.isArray(shot.artifacts) ? shot.artifacts as unknown[] : [])))
           for (const leaf of leaves) {
             if (!run.artifacts.includes(leaf)) run.artifacts.push(leaf)
           }
-          if (String(result.status ?? '') === 'succeeded' && leaves.length) {
+          if (shots.some((shot) => String(shot.status ?? '') === 'succeeded') && leaves.length) {
             if (!visionProbed) {
               visionProbed = true
               visionKnown = await deps.probeVision(llm.loadConfig())

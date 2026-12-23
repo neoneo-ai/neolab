@@ -539,6 +539,66 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
     expect(adapter.calls).toContain('load')
   })
 
+  it('全卸载档恢复：先主动释放引擎驻留、再载回 LLM（顺序是判据）', async () => {
+    const order: string[] = []
+    const adapter = fakeAdapter('strata', {
+      load: async () => {
+        order.push('llm-load')
+        return { ok: true, status: 'loaded', code: 0, body: {}, note: '' }
+      },
+    })
+    const mgr = new lw.LlmWindowManager()
+    mgr.setEngineRelease(async () => { order.push('engine-release'); return true })
+    await mgr.open({ mode: 'unload', adapter, jobId: 'j-r' })
+    const report = await mgr.noteSnapshots({ id: 'j-r', status: 'succeeded' })
+    expect(report?.ok).toBe(true)
+    // 释放在前：LLM 抢显存不能与引擎权重相撞（2026-12-23 反应式让卡是纯赛跑）。
+    expect(order).toEqual(['engine-release', 'llm-load'])
+  })
+
+  it('elastic 档恢复不释放引擎驻留（与驻留共存是设计语义）', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    let released = 0
+    mgr.setEngineRelease(async () => { released += 1; return true })
+    await mgr.open({
+      mode: 'elastic', adapter, jobId: 'j-e2',
+      family: 'z_image',
+      familyApi: { models: async () => [{ engine_family: 'z_image', size_gb: 6 }] as never, manifest: async () => null },
+      ramReader: () => [64 * 1024, 96 * 1024],
+    })
+    const report = await mgr.noteSnapshots({ id: 'j-e2', status: 'succeeded' })
+    expect(report?.mode).toBe('elastic')
+    expect(released).toBe(0)
+    expect(adapter.calls).toContain('reserveRelease')
+  })
+
+  it('引擎驻留释放失败不堵恢复（idle yield-watch 照旧兜底）', async () => {
+    const adapter = fakeAdapter('lmstudio', { loadProactive: true })
+    const mgr = new lw.LlmWindowManager()
+    mgr.setEngineRelease(async () => { throw new Error('engine down') })
+    await mgr.open({ mode: 'unload', adapter, jobId: 'j-x' })
+    const report = await mgr.noteSnapshots({ id: 'j-x', status: 'succeeded' })
+    expect(report?.ok).toBe(true)
+    expect(adapter.calls).toContain('load')
+  })
+
+  it('批量窗：兄弟作业还活着，第一发终态不恢复；全部终态才恢复', async () => {
+    const adapter = fakeAdapter('strata')
+    const mgr = new lw.LlmWindowManager()
+    await mgr.open({ mode: 'unload', adapter })
+    expect(mgr.track('b1')).toBe(true)
+    expect(mgr.track('b2')).toBe(true)
+    // 第一发终态：b2 还活着 → 不恢复（窗等兄弟作业；2026-12-23 实测修）
+    expect(await mgr.noteSnapshots({ id: 'b1', status: 'succeeded' })).toBeNull()
+    expect(mgr.state.open).toBe(true)
+    // 第二发终态：全终态 → 恢复
+    const report = await mgr.noteSnapshots({ id: 'b2', status: 'failed' })
+    expect(report?.ok).toBe(true)
+    expect(mgr.state.open).toBe(false)
+    expect(adapter.calls).toContain('load')
+  })
+
   it('并发作业共用一个窗口：计数归零才恢复，只触发一次', async () => {
     const adapter = fakeAdapter('strata')
     const mgr = new lw.LlmWindowManager()
@@ -835,6 +895,17 @@ describe('llmInteractionGuard（窗口期交互禁发闸判据：只管本地 ·
   it('off 档 / 无窗口（modeUsed=null）→ 放行（null）', () => {
     expect(lw.llmInteractionGuard({ modeUsed: 'off' }, LOCAL)).toBeNull()
     expect(lw.llmInteractionGuard({ modeUsed: null }, LOCAL)).toBeNull()
+  })
+
+  it('inFlight=0 且窗还开 = 恢复收口期 → 放行（2026-12-23 race 修）', () => {
+    // 作业全终态、恢复在途（引擎驻留释放 ~2s）：卡上没引擎作业可抢 → 不拦
+    expect(lw.llmInteractionGuard({ modeUsed: 'unload', inFlight: 0 }, LOCAL)).toBeNull()
+    expect(lw.llmInteractionGuard({ modeUsed: 'elastic', inFlight: 0 }, LOCAL)).toBeNull()
+  })
+
+  it('inFlight>0 且窗开 → 照旧拦（作业还在飞）', () => {
+    expect(lw.llmInteractionGuard({ modeUsed: 'unload', inFlight: 2 }, LOCAL)).toBeTruthy()
+    expect(lw.llmInteractionGuard({ modeUsed: 'elastic', inFlight: 1 }, LOCAL)).toBeTruthy()
   })
 
   it('远程端点（不占本地 GPU）→ 窗口开着也放行（null）', () => {

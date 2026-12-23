@@ -3877,3 +3877,179 @@ blanket 缺省同样被卡总量封顶；显式 `opts.reserveMib` 优先（测�
 （缓存 / 作废 / 页过滤 / 摘要）；`smoke_web.py` 补 gen/presets 往返 + models/fit 一条。
 判据：host `npm test` 542 全绿 + `tsc --noEmit` 干净；web `test:js` / `tsc --noEmit` /
 `vite build` 零错。试跑 / 自动降档要真 GPU（真机待手验）。
+
+## 2026-12-23 · D4 硬底翻两轴：物理空闲只溢页变慢、commit 尽才显式失败
+
+**用户口径**（会话 68af8946 / 运行 27dd3ad7 复盘）：三发 5 秒视频里两发撞
+`host_ram_insufficient`（dit pageable 需 ~19996 MiB、物理仅 ~16 GiB 空闲，让卡后
+仍差 ~3.8 GiB）。**物理空闲低可能跑得慢，但不应该是失败的理由**——Windows 页文件
+兜底，pageable 放不下 = 溢页变慢，不是装不下；本机实测 commit 空闲 33.6 GiB ≫ 模型
+19.5 GiB，连提交都够，旧判据拒得没有道理。
+
+**落点**（`engine/src/neolab/core/session.py`，`_host_ram_check` / `_host_ram_gate`）：
+D4 准入翻两轴——
+1. **物理轴 = advisory，永不拒**：可用物理 < est 落 `host_paged`（页文件兜底、慢账），
+   ≥ est 但 < est + 底线照旧 `host_tight`；两者只落 `stream_decisions` + 策略行，不抬错。
+2. **commit 轴 = 硬底**：commit 空闲 < est（连提交都不够 = 真放不下）才
+   `host_ram_insufficient` 显式失败（「不静默 OOM」的底线保留）；commit 读不到 =
+   硬底不判（不猜，同 pin 口径）。`host_fail` 语义随之翻正：只标 commit 尽。
+3. **闸语义随翻**：paged / commit 尽都先让一次卡（有驻留才让，`host_ram_gate` 落账）
+   腾余量复测；只有 commit 尽仍不足才抬错。错误消息与 `details` 补 commit 读数。
+
+Studio 侧一行未动：`llm_window` 全卸载照旧（先腾内存少溢页）、agent 规则 6 与
+`studio_session_unload` 照旧（commit 尽时仍是正解）；`family_fit` 徽标本就是引导参考。
+
+判据：`test_host_ram_decision.py` 翻两轴重写（物理短 advisory / commit 读不到 /
+paged 策略行 / 闸 paged 放行等 +4）；engine fast lane **1131 passed**——2 failed 为
+`test_engine_families.py` 吃 `minimax_h3_ref2va_int8_convrot.safetensors` 的存量环境账
+（该件已改名 `*_pruned_*`，不在本机，与本改无关）。引擎已经 `/studio/engine/restart`
+带新判据（health ok、vram_free ~21.6 GiB）。
+
+## 2026-12-23 · Agent 生成腿四修：批量位、产物命名、XML tool-call 壳、种子滚算
+
+**用户口径**（会话 68af8946 / 运行 bbe8f80c 复盘）：三发 5 秒视频账面「成功」，实际
+**互相覆盖**——缺省 seed=0 + 同几何 = 同名，五发落进同一个
+`engine_minimax_h3_832x480x124_0.mp4` 只剩最后一发，中途出处内嵌还撞过 WinError 5
+（文件被占着锁）；agent 又对已成功的发次反复重投（`studio_artifact_request` 两发解不出
+XML 壳 → 纠错重试丢原意图 → 漂去重投生成发）。用户定案：**产物名带时间避免覆盖、
+文件名可由参数指定（缺省走默认名）**；同家族多发**一个窗口内按队列批量**（串行，
+避免卸载来回）；**出图也支持批量**。
+
+**落点**：
+1. **产物命名（engine）**：`core/outnames.py` —— 默认名带 `YYYYMMDD-HHMMSS` 时间戳段 +
+   同秒撞名递增 `_2`/`_3`（video mp4 / image png 已挂；latents sidecar 名字保持稳定，
+   perf 脚本按它 glob）。请求契约加 `out_name`（图 / 视频两家都认，`check_out_name`
+   只收纯文件名——路径分隔符 / 遍历 = `request_invalid`；缺扩展名补默认名的；显式点名
+   优先）。CLI `--out-name`、`docs/engine_api.md` 同步。
+2. **批量位（host）**：`studio_gen_video_batch` / `studio_gen_image_batch` 共用一条公共腿
+   `runBatchGen`（prompts[] 1..8 发 + 共享参数展开链与单发逐字一致）：窗口只开一次 →
+   全部入引擎串行队列（无上限、第二发达队列即排队；yield watch 有队列不释放 → 会话全程
+   保温，发与发之间不反复装权重、不卸载 Strata）→ 回 `job_ids[]` → 循环串行轮到终态
+   （进度 / 取消 / 窗口收账逐发照旧）。取消补漏：`cancelAgentRun` 只取消在飞那一发，
+   批量排队中的余发在生成腿里一并尽力取消（不留半批烧队列）。系统规则 3 加「批量位 +
+   重投前先查已有产物」。
+3. **XML tool-call 壳（host）**：`parseAction` 加 `parseToolCallXml` —— Qwen 系漂移形
+   `<tool_call><function=NAME><parameter=K> V </parameter>…` 直解（参数值先试 JSON、
+   解不动留字符串；JSON 动作形优先），不再白烧纠错步、不再重试丢意图。
+4. **种子滚算（host）**：`applySeedRoll` —— seed 缺 / ≤0 = 「不固定」（与前端 rollSeed
+   同口径）：宿主发出前滚一颗真种子（引擎缺省 0，0 直发 = 同 seed 同几何覆盖彼此；
+   预设库注释原写「引擎落随机」，实际引擎缺省 0——口径就断在这）。钉 >0 原样透传
+   （复现那条路不动）。
+
+UI 侧未动（out_name / 批量是 agent 工具面；页面出图早有客户端 rollSeed）。
+
+判据：engine fast lane **1141 passed**（2 failed 仍为上述存量环境账；`test_outnames.py`
++8：时间戳 / 递增 / 显式名 / 纯文件名执法 / 两契约认字段）；host `npm test` **586 全绿**
++ `tsc --noEmit` 干净（注册表 52 枚、批量闸、种子滚算、XML 壳、批量生成腿串行轮询）。
+活体：服务重建重启（8765 / 5173 在听、引擎 ready），dry-run 实测 `out_name="a/b.mp4"`
+→ `request_invalid`、点名合法 → 200 解析账。
+
+## 2026-12-23 · 批量位采用引导 + 视频页续接记录重复查询
+
+**用户反馈**（运行 9c83bd5e）：复跑成功出片，XML 壳直解、`out_name` 生效、三发各自命名——
+但**没走批量位**：模型沿用旧会话历史逐发手投 `studio_gen_video`（三遍窗口卸载来回 +
+三遍引擎冷装权重：第三发 `load.dit_load` 22.3s / 全程 102s，pin 预算还被挤到
+`bound_limit=physical`、`pinned_bytes=0` 全退化）。另发现视频页 10 秒心跳每拍整批重问
+`/engine/continuation/record`（每 tick 白烧 4+ 发请求，引擎日志全是轮询流水）。
+
+**落点**：
+1. **批量引导（host）**：规则 3 升级为「同家族同参数多发（只换提示词）**必须**走批量位」
+   并带实测开销账（逐发手投 = 每发一遍卸载来回 + 冷装权重，白烧 30 秒～1 分钟）；
+   `studio_gen_video` / `studio_gen_image` 单发工具描述互指各自批量位——模型选工具时
+   读描述，单发描述里的指针是离决策点最近的引导。历史偏置（旧会话里全是逐发手投）
+   治不好，新会话 + 双引导压过去。
+2. **视频页（web）**：`mergeNewResults` 只对「还有没铺过的新名字」的批查续接记录
+   （`pendingAt` 过滤 + 下标映射回 `contAt`）；已铺过的旧名不再重问——10 秒心跳归零
+   请求，新成片照铺、行为不变。
+
+**判据**：host `npm test` 586 全绿 + `tsc --noEmit` 干净；web `tsc --noEmit` 干净；
+服务重建重启。日志 GET 心跳落盘刷屏是 2026-12-16 既定口径（进盘不进环、「出事翻得回
+请求流水」），本次不动；要压另议。
+
+## 2026-12-23 · 窗口恢复前主动释放引擎驻留（交接班从赛跑改显式顺序）
+
+**用户口径**：llm window load 之前是不是该主动先卸载 neolab 引擎的模型？——该。此前
+交接是纯赛跑：收窗后引擎靠反应式让卡（idle yield-watch，1s 轮询）追 Strata 预热，
+preheat 已开始抢显存引擎才让——实测 09:28:14 才让出 5 GiB 显存 + 5.5 GiB 宿主内存
+（09:28:19 preheat 完成）；引擎驻留再大一点，装载当场被撞翻。
+
+**落点**（host）：
+1. `engine_link.releaseEngineResidency(handle)`：三条不拦路判据——引擎没就绪 / 没地址
+   = 不放；有作业在队/在跑 = 不动（不砸在飞作业，引擎 yield-watch 兜底）；调用失败 =
+   静默 false。成功 = `POST /engine/session/unload`（显存 + 宿主内存全放）。
+2. `LlmWindowManager.setEngineRelease(fn)` 注入缝 + `restore()` 接线：**只在全卸载档**
+   （unload，proactive 与 fire-and-forget 预热两分支都接）先 await 释放、再载回 LLM；
+   elastic 档不接（与驻留共存是设计语义——elastic 只还 reserve）；off 档无恢复步。
+   释放失败 / 没注入 = 静默跳过（yield-watch 照旧兜底），不堵恢复。
+3. `host.ts` 组装根接 `sharedManager.setEngineRelease`（调用时读 handle.base——重启
+   换端口不换句柄对象）。
+
+**判据**：host `npm test` **589 全绿**（+3：释放-在-载回顺序 / elastic 不释放 /
+释放失败不堵恢复）+ `tsc --noEmit` 干净；服务重建重启。附带收益：批量收窗后引擎驻留
+是显式让出，不是被 Strata 装载挤让。
+
+## 2026-12-23 · 批量窗收账闸：兄弟作业还活着不恢复（第二发不再裸跑）
+
+**用户观察**（验证运行 ca318792 / 任务卡）：批量位确实被采用（一次
+`studio_gen_video_batch` 三发、产物各自命名 `h3_480p_trio/_2/_3.mp4`），但**第二发比
+第一发还慢**（455s vs 120s）且**也装载了权重**。
+
+**根因**（引擎 + 窗口日志对账）：`track()` 只绑不计数——开窗后 inFlight=1，第一发
+终态即归零触发恢复：窗早收（10:17:10 收窗 → 10:17:43 Strata 预热载回卡上），第二、
+三发裸跑在已载回的 Strata 上：显存被挤（DiT 19.9 GiB 提不上卡）、宿主内存被挤（溢
+页）、VAE/DiT 还得重装——慢与装载同根。批量队列本身是对的（第二发 queue=120s，
+第一发终态即起）。
+
+**落点**（`llm_window.ts`，D 型闸）：加 `jobStatus` 逐发终态明账；`closeJob` /
+`release` 加 `drained()` 闸——窗里还有非终态的兄弟作业就不恢复，窗等全部 bound 作业
+终态才收（观察缺席由 jobs 轮询路补账，自愈）；恢复后 `jobStatus` 清空。单发 / 并发 /
+手动收账口径不变（闸只加「兄弟活着不恢复」一条）。引擎驻留恢复前释放闸同轮生效且
+判据正确（10:17:10 `released=false` = 有在飞作业不动）；修复后恢复落在末发之后，
+释放闸应为 `released=true`。
+
+**判据**：host `npm test` **590 全绿**（+1：兄弟活着第一发终态不恢复、全终态才恢复）
++ `tsc --noEmit` 干净；服务重建重启。对照复测预期：第二/三发 ≈ 第一发（各 ~2 分钟，
+会话保温、无挤撞）。
+
+## 2026-12-23 · 批量退化根因修：K 单口径 + 宿主内存紧时 cpu 驻留降 off
+
+**用户观察**（对照运行 c41c1719）：第二发比第一发慢（120.9s vs 94.8s，step 12.6s vs
+5.9s）、峰值更高（23.5 vs 21.3 GiB）、第三发直接 `vram_oom`（sampling 期 CUDA OOM）。
+
+**根因对账**（作业快照 + 引擎日志）：
+1. **K 单口径分裂**：装载路 `rebalance(budget − root − lora)`、复用路 `rebalance(budget)`
+   —— 第二发 K 跳 43→49（同预算 18324），峰值顶到 23.5/24.4 卡顶、激活没头寸 → step
+   抖 thrash、第三发 OOM。
+2. **宿主内存被挤干**：Strata 工作集卸载不还（~30 GiB）+ CPU 常驻副本 19.5 GiB → 宿主
+   只剩 ~1.5 GiB → 第二发流式块踩溢页（step 翻倍）、pin 退化 `bound_limit=physical`。
+
+**落点**：
+1. `parts/h3/dit.py`：控制器记 `root_mib`（名字口径与装载路 block_holders 一致）+
+   `lora_reserve_mib`；`rebalance` 内部扣减两者——装载/复用两路共用单口径。
+   `families/minimaxh3.py`：attach 后设 `ctl.lora_reserve_mib`；装载路改传原始预算
+   （扣减进控制器内部）。
+2. `core/session.py`：`HOST_CPU_PARK_MIN_MIB=4096` + `_host_ram_critically_tight()`；
+   `_keep_role_impl` 的 cpu 常驻遇宿主内存紧降 off（换一次磁盘重读换头寸；策略行
+   want/mode 不一致即降级证据）。宿主内存宽时 cpu 常驻照旧（暖复用不废）。
+
+**判据**：engine fast lane **1141 passed**（2 failed 为存量环境账：改名权重件不在本机）；
+引擎重启带新判据（health ok、vram_free 22.8 GiB）。预期对照：三发 K 一致（~43）、峰值
+~21.3 留头寸；宿主紧时第二/三发走磁盘重读路，不再溢页抖或 OOM。
+
+**对照复测（运行 98b0ff57，修后）**：三发全成——98.0s / 80.7s / 64.6s，K 一致 43/52，
+峰值 21.8 / 21.3 / 21.8 GiB（修前第二发 23.5 顶卡顶），step 4.9~5.9s 无抖；单窗到底
+（10:59:47 开 → 11:03:52 收、`released=true`、11:04:14 preheat 回）。修前对照（c41c1719）：
+94.8 / 120.9 / vram_oom。
+
+## 2026-12-23 · 交互闸收口 race：inFlight=0 且窗开 = 放行
+
+**现象**（运行 98b0ff57 终态 failed）：批量三发全成、产物齐，但 s4 的 LLM 调用撞
+`llm_window_open`——末发终态后循环立即进下一步，恢复（引擎驻留释放 ~2s）在途、窗仍「开」，
+闸按 modeUsed=unload 拦死。
+
+**落点**（`llm_window.ts` llmInteractionGuard）：state 加 `inFlight` 判据——inFlight=0 且
+窗还开 = 恢复收口期（作业全终态、卡上没引擎作业可抢）→ 放行；inFlight>0 照旧拦。
+sharedManager.state 本就带 inFlight，app 接线不动。
+
+**判据**：host `npm test` **592 全绿**（+2：收口期放行 / 在飞照旧拦）+ `tsc --noEmit`
+干净；服务重建重启。

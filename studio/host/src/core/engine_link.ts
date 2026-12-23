@@ -115,6 +115,37 @@ export class EngineHandle {
   }
 }
 
+/** 作业终态词表（与 agent 循环 JOB_TERMINAL 同口径）：非终态 = 在飞。 */
+const TERMINAL_JOB_STATES = new Set(['succeeded', 'failed', 'cancelled'])
+
+/**
+ * 窗口恢复前主动释放引擎驻留（2026-12-23 用户定案）：全卸载档要把 LLM 载回卡上，
+ * 显存 + 宿主内存得先让出来——否则 LLM 装载与引擎权重相撞。反应式让卡的教训：
+ * preheat 已开始抢显存，引擎才让（事后让出 5 GiB 显存 + 5.5 GiB 宿主内存），
+ * 纯赛跑；引擎驻留多时装载当场被撞翻。
+ *
+ * 三条不拦路判据：引擎没就绪 / 没地址 = 不放（false）；有作业在队/在跑 = 不动
+ * （不砸在飞作业，引擎自己的 idle yield-watch 兜底）；调用失败 = 静默 false（同兜底）。
+ * 调用方只在全卸载档接它；elastic 档与驻留共存是设计语义，不接。
+ */
+export async function releaseEngineResidency(handle: EngineHandle | null): Promise<boolean> {
+  if (handle === null || !handle.ready || handle.base === '') return false
+  try {
+    const list = await fetch(`${handle.base}/engine/jobs`, { signal: AbortSignal.timeout(5_000) })
+      .then((res) => res.json() as Promise<{ jobs?: Array<{ status?: unknown }> }>)
+      .catch(() => null)
+    if (list !== null && Array.isArray(list.jobs)
+      && list.jobs.some((job) => !TERMINAL_JOB_STATES.has(String(job.status ?? '')))) {
+      return false
+    }
+    const res = await fetch(`${handle.base}/engine/session/unload`,
+      { method: 'POST', signal: AbortSignal.timeout(30_000) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 /** 解释器定位：环境变量 `NEO_STUDIO_PYTHON` > 设置键 > 仓库 .venv > PATH（旧桌面壳 resolve_python 同一条链）。 */
 export function resolvePython(configured: string): string {
   // 环境变量钉最高优先，与旧壳同语义：设了就用（路径 bogus 时引擎子进程显式报

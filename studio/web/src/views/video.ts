@@ -675,11 +675,17 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     let added = 0;
     const fresh = restoreBatches(rows, "video", RESULT_BATCH_LIMIT)
       .map((b) => ({ ...b, names: b.names.map(artifactMediaId) }));
-    const contIds = await resolveContIds(fresh);
+    // 只对「还有没铺过的新名字」的批查续接记录：10 秒心跳不重问已铺过的旧名
+    // （此前每 tick 整批重问 /engine/continuation/record，每拍白烧 4+ 发请求，引擎日志全是轮询流水）。
+    const pendingAt = fresh
+      .map((_b, i) => i)
+      .filter((i) => fresh[i].names.some((n) => !nodes.has(n)));
+    const contPending = await resolveContIds(pendingAt.map((i) => fresh[i]));
+    const contAt = new Map(pendingAt.map((i, j) => [i, contPending[j]]));
     const prompts = promptMapOf(rows);
     for (let i = fresh.length - 1; i >= 0; i -= 1) {
       const batch = fresh[i];
-      const contId = contIds[i];
+      const contId = contAt.get(i);
       const label = batch.jobId ? prompts.get(batch.jobId) ?? "" : "";
       for (const name of batch.names) {
         if (nodes.has(name)) continue;

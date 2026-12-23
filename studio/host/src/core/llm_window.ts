@@ -756,6 +756,8 @@ export class LlmWindowManager {
   private current: WindowRecord | null = null
   private currentAdapter: LlmAdapter | null = null
   private readonly jobIndex = new Map<string, WindowRecord>()
+  /** 逐发终态明账（批量闸的数据源）：id → 终态串；恢复时清空。 */
+  private readonly jobStatus = new Map<string, string>()
   /** 最近一次恢复的明账（观测位；恢复失败也落这里，ok=false）。 */
   lastRestore: RestoreReport | null = null
 
@@ -1012,6 +1014,7 @@ export class LlmWindowManager {
       const id = String(snap.id ?? '')
       if (!id || !this.jobIndex.has(id)) continue
       if (!TERMINAL.has(String(snap.status ?? ''))) continue
+      this.jobStatus.set(id, String(snap.status ?? ''))
       const closed = await this.closeJob(id)
       if (closed) report = closed
     }
@@ -1024,6 +1027,7 @@ export class LlmWindowManager {
     if (rec) rec.jobs = rec.jobs.filter((j) => j !== jobId)
     this.inFlight = Math.max(0, this.inFlight - 1)
     if (this.inFlight > 0 || this.current === null) return null
+    if (!this.drained(this.current)) return null
     return this.restore()
   }
 
@@ -1031,7 +1035,38 @@ export class LlmWindowManager {
   async release(): Promise<RestoreReport | null> {
     this.inFlight = Math.max(0, this.inFlight - 1)
     if (this.inFlight > 0 || this.current === null) return null
+    if (!this.drained(this.current)) return null
     return this.restore()
+  }
+
+  /** 批量闸（2026-12-23 实测修）：窗里还有活着的兄弟作业（批量余发未终态）就不恢复——
+   *  开窗计 1、track 只绑不计数，第一发终态即归零触发恢复，余发会裸跑在已载回的
+   *  Strata 上（实测第二发 455s vs 第一发 120s，还在内存挤压下重装载权重）。
+   *  窗等全部 bound 作业终态才收；观察缺席由 jobs 轮询路补账（自愈）。 */
+  private drained(rec: WindowRecord): boolean {
+    return rec.jobs.every((j) => TERMINAL.has(this.jobStatus.get(j) ?? ''))
+  }
+
+  /** 恢复前主动释放引擎驻留的动作（app 组装根注入 → engine_link.releaseEngineResidency）：
+   *  只在全卸载档接（LLM 载回卡上要先腾显存 + 宿主内存）；没注入 = 不放（引擎
+   *  idle yield-watch 照旧兜底）。 */
+  private engineRelease: (() => Promise<unknown>) | null = null
+
+  /** 组装根 / 测试缝：注入引擎驻留释放动作；传 null 关闭。 */
+  setEngineRelease(fn: (() => Promise<unknown>) | null): void {
+    this.engineRelease = fn
+  }
+
+  private async releaseEngineResidency(): Promise<void> {
+    if (this.engineRelease === null) return
+    try {
+      const released = await this.engineRelease()
+      logLine('info', LOG_SOURCE, `恢复前引擎驻留释放：released=${String(released)}`)
+    } catch (exc) {
+      // 释放失败不堵恢复：引擎自己的 idle yield-watch（other_program_gpu）仍兜底。
+      logLine('warn', LOG_SOURCE,
+        `恢复前引擎驻留释放失败（idle yield-watch 兜底）：${String((exc as Error)?.message ?? exc)}`)
+    }
   }
 
   private async restore(): Promise<RestoreReport> {
@@ -1045,21 +1080,28 @@ export class LlmWindowManager {
         report = { mode: rec.modeUsed, ok: true, seconds: 0, detail: { skipped: 'no restore step for this mode' } }
       } else if (rec.modeUsed === 'elastic') {
         report = await this.restoreElastic(adapter, rec, seconds)
-      } else if (adapter.loadProactive) {
-        const res = await adapter.load()
-        report = { mode: 'unload', ok: res.ok, seconds: seconds(),
-          detail: { load: { status: res.code, ok: res.ok, body: res.body, note: res.note } } }
       } else {
-        // 自动载回家族（Strata/Ollama，loadProactive=false）：收窗即后台预热 /load，不等下一发
-        // 请求才冷载——冷载 > 单发 LLM 超时（120s）会让触发装载的那发请求吃超时直接死（2026-12-23
-        // agent run 教训）。fire-and-forget 不堵收窗账；载失败经 watch/metrics 可见，auto-load 仍兜底。
-        void adapter.load()
-          .then((res) => logLine(res.ok ? 'info' : 'warn', LOG_SOURCE,
-            `LLM preheat done provider=${rec.provider} ok=${res.ok} status=${res.status || '-'}`))
-          .catch((exc) => logLine('warn', LOG_SOURCE,
-            `LLM preheat failed provider=${rec.provider}: ${String((exc as Error)?.message ?? exc)}`))
-        report = { mode: 'unload', ok: true, seconds: 0,
-          detail: { warming: true, note: `proactive warm-up fired: ${adapter.autoLoadNote}` } }
+        // 全卸载档：LLM 要载回卡上（显存 + 宿主内存）——先主动释放引擎驻留，别让装载
+        // 与引擎权重相撞（2026-12-23：反应式让卡是纯赛跑——preheat 已开始抢显存，
+        // 引擎才让出 5 GiB 显存 + 5.5 GiB 宿主内存）。释放失败 / 引擎没就绪 = 静默跳过
+        // （引擎 idle yield-watch 照旧兜底），不堵恢复。
+        await this.releaseEngineResidency()
+        if (adapter.loadProactive) {
+          const res = await adapter.load()
+          report = { mode: 'unload', ok: res.ok, seconds: seconds(),
+            detail: { load: { status: res.code, ok: res.ok, body: res.body, note: res.note } } }
+        } else {
+          // 自动载回家族（Strata/Ollama，loadProactive=false）：收窗即后台预热 /load，不等下一发
+          // 请求才冷载——冷载 > 单发 LLM 超时（120s）会让触发装载的那发请求吃超时直接死（2026-12-23
+          // agent run 教训）。fire-and-forget 不堵收窗账；载失败经 watch/metrics 可见，auto-load 仍兜底。
+          void adapter.load()
+            .then((res) => logLine(res.ok ? 'info' : 'warn', LOG_SOURCE,
+              `LLM preheat done provider=${rec.provider} ok=${res.ok} status=${res.status || '-'}`))
+            .catch((exc) => logLine('warn', LOG_SOURCE,
+              `LLM preheat failed provider=${rec.provider}: ${String((exc as Error)?.message ?? exc)}`))
+          report = { mode: 'unload', ok: true, seconds: 0,
+            detail: { warming: true, note: `proactive warm-up fired: ${adapter.autoLoadNote}` } }
+        }
       }
     } catch (exc) {
       // 恢复失败也要落明账（不静默）：LLM 可能还躺着，上屏给去处。
@@ -1069,6 +1111,7 @@ export class LlmWindowManager {
     }
     this.current = null
     this.currentAdapter = null
+    this.jobStatus.clear()
     this.lastRestore = report
     // 恢复落账：档 / 成没成 / 花了几秒 —— 弹性与全卸载的耗时差是调门槛与选档的依据。
     logLine(report.ok ? 'info' : 'warn', LOG_SOURCE,
@@ -1129,9 +1172,13 @@ export const sharedManager = new LlmWindowManager()
  * → 返回禁发理由；其余 null（放行）。off 档（无协调、LLM 在线）与无窗口（modeUsed=null）放行。
  */
 export function llmInteractionGuard(
-  state: { modeUsed: string | null }, baseUrl: string,
+  state: { modeUsed: string | null; inFlight?: number }, baseUrl: string,
 ): string | null {
   if (!isLocalServiceEndpoint(baseUrl)) return null
+  // inFlight=0 且窗还开着 = 恢复收口期（作业全终态、引擎驻留释放/预热在途）：卡上
+  // 已经没有引擎作业跟 LLM 抢——放行。2026-12-23 实测race：批量末发终态后下一步
+  // LLM 调用撞 llm_window_open（恢复的引擎驻留释放要 ~2s，窗其间仍「开」）。
+  if (typeof state.inFlight === 'number' && state.inFlight === 0) return null
   if (state.modeUsed === 'unload' || state.modeUsed === 'elastic') {
     return '引擎作业占用 GPU 的窗口期内禁止调用本地 LLM（Strata 须保持卸载 / 缩驻）；作业到终态后自动恢复'
   }

@@ -366,6 +366,14 @@ class H3QtStreaming:
         self.buffer_device = buffer_device
         self.blocks = list(model.transformer_blocks) + [model.token_refiner, model.norm_out]
         self._bytes = {id(b): resident_bytes(b) for b in self.blocks}
+        # root 小块字节（入口/出口/时间路等非块组）：rebalance 内部扣减，装载/复用两路
+        # 共用（2026-12-23 修：此前两路各扣各的、复用路漏扣 → K 跳 43→49，峰值
+        # 21.3→23.5 GiB 顶到卡顶，第三发 sampling 直接 vram_oom）。名字口径与装载路
+        # block_holders 一致（容器名不算 root）。
+        holder_names = ("transformer_blocks", "token_refiner", "norm_out")
+        self.root_mib = sum(resident_bytes(child) for name, child in model.named_children()
+                            if name not in holder_names) // 2**20
+        self.lora_reserve_mib = 0
         self._per_block = {}
         self._pinned = True
         self._pin_host = torch.device(device).type != "cpu"
@@ -575,7 +583,7 @@ class H3QtStreaming:
         权重却在宿主"的块直接进前向（设备错位）。
         """
         self._pending.clear()   # job 起点重置：无在飞预取，event 账清零（中断步的残留不跨发）
-        budget = max(0, int(budget_mib)) * 2**20
+        budget = max(0, int(budget_mib) - self.root_mib - self.lora_reserve_mib) * 2**20
         target, used = set(), 0
         for block in self.blocks:
             nbytes = self._bytes[id(block)]

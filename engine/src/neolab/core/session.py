@@ -34,6 +34,11 @@ RESIDENCY_MODES = (RESIDENCY_VRAM, RESIDENCY_CPU, RESIDENCY_OFF)
 # 留在卡上要给采样期留的余量（激活 + 峰值 + CUDA 段取整；实测 Windows 段取整 2~3.7x）
 RESIDENCY_MARGIN_MIB = 1024
 
+# 宿主内存紧阈值（MiB）：可用物理低于此，cpu 常驻降 off（2026-12-23 实测：Strata 工作集
+# 不还 + CPU 常驻副本 → 宿主只剩 ~1.5 GiB，批量第二发踩溢页 step 翻倍、第三发直接
+# vram_oom；换一次磁盘重读换头寸划算）。读不到 = 不判（同 D4 口径）。
+HOST_CPU_PARK_MIN_MIB = 4096
+
 # 块级流式装载档（`dit_load_mode` / `te_load_mode` 落 session.info → metrics）：
 #   "resident"     = 整副驻卡（快路，常规显存够时的默认）；
 #   "block_stream" = 块留宿主内存、前向逐块上卡/归还（显存不足时的自动降档，峰值≈单块+激活）。
@@ -45,11 +50,15 @@ STREAM_BLOCK = "block_stream"
 # OOM，偏大→中卡无谓降档变慢。判据偏保守（宁可早流式：流式只慢不 OOM，反之家 OOM）。
 STREAM_MARGIN_MIB = 3072
 
-# 宿主 RAM 底线（plan §9 Phase 2 / D4，借 FreeVideo host_margin = max(4 GiB, 5%×总量)）：
-# 模型装载期物化进宿主 RAM（pageable 副本 + pin），系统/别家进程不能被挤出去。
-#   · advisory（紧）：可用物理 ≥ 模型字节但 < 模型字节 + 底线 → 只落账不拒（会溢页/变慢）；
-#   · 硬底（D4）：可用物理 < 模型字节 = pageable 也放不下 → `host_ram_insufficient` 显式失败，
-#     不静默 OOM（pin 超预算退 pageable 是 Phase 1 的优雅降级；连 pageable 都放不下才显式失败）。
+# 宿主 RAM 准入（plan §9 Phase 2 / D4 两轴版，2026-12-23 修；底线借 FreeVideo
+# host_margin = max(4 GiB, 5%×总量)）：模型装载期物化进宿主 RAM（pageable 副本 + pin）。
+# 两轴两语义：
+#   · 物理轴 = 慢 advisory，永不拒：可用物理 < 模型字节 = pageable 放不下 → OS 用页文件
+#     兜底，溢页变慢但跑得通（物理空闲不是失败的理由，只落 paged 账）；
+#     ≥ 模型字节但 < 模型字节 + 底线 = 紧（挤系统余量）→ 只落账。
+#   · commit 轴 = 硬底（D4）：commit 空闲 < 模型字节 = 真放不下（连提交都不够）→
+#     `host_ram_insufficient` 显式失败，不静默 OOM（pin 超预算退 pageable 是 Phase 1
+#     的优雅降级；连 commit 都放不下才显式失败）。
 HOST_FLOOR_MIN_MIB = 4096
 HOST_FLOOR_PCT = 0.05
 
@@ -544,61 +553,73 @@ class EngineSession:
             return None
 
     def _host_ram_check(self, est_mib, role, enforce=False):
-        """宿主 RAM 准入（plan §9 Phase 2 / D4）：模型 pageable 副本 + 系统底线 vs 可用物理。
+        """宿主 RAM 准入（plan §9 Phase 2 / D4 两轴版）：物理空闲 = 慢 advisory，commit 空闲 = 硬底。
 
         判据（`est_mib` = 该角色常驻字节，与流式判定同源 `estimate_resident_bytes`）：
-          · 硬底：可用物理 < est_mib = pageable 也放不下 → `host_ram_insufficient` 显式失败
-            （D4「不静默 OOM」；enforce=False 的预览路径不抬，只落 advisory）。
-          · advisory（紧）：est_mib ≤ 可用物理 < est_mib + 底线 → 模型放得下但挤系统余量
-            （会溢页/变慢），落 `stream_decisions[role]` + 策略行，不拒。
-        判据输入落 `stream_decisions[role]`（host_physical_free_mib / host_floor_mib /
-        host_headroom_mib / host_tight），与流式判据同账（plan「判据与输入落 stream_decisions」）。
+          · 物理轴（advisory，永不拒）：可用物理 < est_mib = pageable 放不下 → OS 页文件
+            兜底、溢页变慢但跑得通（2026-12-23 修：物理空闲不是失败的理由，只落 paged 账）；
+            可用物理 ≥ est_mib 但 < est_mib + 底线 = 紧（挤系统余量，会溢页/变慢）→ 只落账。
+          · commit 轴（硬底）：commit 空闲 < est_mib = 真放不下（连提交都不够）→
+            `host_ram_insufficient` 显式失败（D4「不静默 OOM」；enforce=False 的预览路径
+            不抬，只落账）。commit 读不到 = 硬底不判（不猜，同 pin 口径）。
+        判据输入落 `stream_decisions[role]`（host_physical_free_mib / host_commit_free_mib /
+        host_floor_mib / host_headroom_mib / host_tight / host_paged / host_fail），
+        与流式判据同账（plan「判据与输入落 stream_decisions」）。
         """
         snap = self._host_ram_snapshot()
         if snap is None or snap.get("physical_free_mib") is None or est_mib is None:
             return None                          # 宿主/体积读不到 = 不阻断
         phys = int(snap["physical_free_mib"])
+        commit = snap.get("commit_free_mib")
+        commit = int(commit) if commit is not None else None
         total = int(snap.get("total_physical_mib") or 0)
         floor = max(HOST_FLOOR_MIN_MIB, int(HOST_FLOOR_PCT * total)) if total else HOST_FLOOR_MIN_MIB
         est_mib = int(est_mib)
         headroom = phys - est_mib
-        fail = phys < est_mib
+        paged = phys < est_mib                            # 物理短 → 页文件兜底（慢而不拒）
         tight = headroom < floor
+        fail = commit is not None and commit < est_mib   # commit 尽 = 真放不下（硬底）
         rec = self.info.setdefault("stream_decisions", {}).get(role)
         if rec is not None:
-            rec.update({"host_physical_free_mib": phys, "host_floor_mib": floor,
-                        "host_headroom_mib": headroom, "host_tight": tight, "host_fail": fail})
+            rec.update({"host_physical_free_mib": phys, "host_commit_free_mib": commit,
+                        "host_floor_mib": floor, "host_headroom_mib": headroom,
+                        "host_tight": tight, "host_paged": paged, "host_fail": fail})
         if fail:
             if self.perf is not None:
                 self.perf.strategy("host_ram", role=role, physical_free_mib=phys,
-                                   est_mib=est_mib, floor_mib=floor, headroom_mib=headroom,
-                                   fail=True)
+                                   commit_free_mib=commit, est_mib=est_mib, floor_mib=floor,
+                                   headroom_mib=headroom, fail=True)
             if enforce:
                 raise EngineError(
                     "host_ram_insufficient",
-                    f"宿主物理内存不足：{role} pageable 常驻需 ~{est_mib} MiB，当前仅 {phys} MiB "
-                    f"可用（总 {total or '?'} MiB / 底线 {floor} MiB）。D4 硬底：不静默 OOM——"
-                    f"先释放宿主内存（关大进程 / 等 Strata 还 RAM），或改走盘直读档（D3，缓议）。",
+                    f"宿主 commit 内存不足：{role} 装载需可提交 ~{est_mib} MiB，当前 commit 仅 "
+                    f"{commit} MiB 空闲（物理空闲 {phys} MiB / 总 {total or '?'} MiB / "
+                    f"底线 {floor} MiB）。D4 硬底：commit 尽 = 真放不下，不静默 OOM——"
+                    f"先释放宿主内存（关大进程 / 等 Strata 还 RAM / 卸引擎常驻会话）。"
+                    f"（物理空闲低只会溢页变慢，不再拦路。）",
                     details={"role": role, "est_mib": est_mib, "physical_free_mib": phys,
-                             "total_physical_mib": total, "floor_mib": floor})
-            return {"fail": True, "tight": tight, "physical_free_mib": phys, "est_mib": est_mib}
-        if tight and self.perf is not None:
-            # 紧但不拒：模型放得下、只挤系统余量（溢页风险）——落策略行给 Studio/向导预判
-            self.perf.strategy("host_ram", role=role, physical_free_mib=phys, est_mib=est_mib,
-                               floor_mib=floor, headroom_mib=headroom, tight=True)
-        return {"fail": False, "tight": tight, "physical_free_mib": phys, "est_mib": est_mib}
+                             "commit_free_mib": commit, "total_physical_mib": total,
+                             "floor_mib": floor})
+            return {"fail": True, "paged": paged, "tight": tight,
+                    "physical_free_mib": phys, "commit_free_mib": commit, "est_mib": est_mib}
+        if (paged or tight) and self.perf is not None:
+            # 物理短只溢页变慢、紧只挤系统余量——都不拒：落策略行给 Studio/向导预判
+            self.perf.strategy("host_ram", role=role, physical_free_mib=phys,
+                               commit_free_mib=commit, est_mib=est_mib, floor_mib=floor,
+                               headroom_mib=headroom, paged=paged, tight=tight)
+        return {"fail": False, "paged": paged, "tight": tight,
+                "physical_free_mib": phys, "commit_free_mib": commit, "est_mib": est_mib}
 
     def _host_ram_gate(self, est_mib, role):
-        """D4 硬底入口闸（预览判读 → 让卡复测 → 硬底显式失败）。
+        """D4 硬底入口闸（预览判读 → 让卡复测 → commit 硬底显式失败）。
 
-        与 LLM 引擎同机时挡路的常是本会话上一家族驻留权重占着的宿主 RAM
-        （让卡还显存、不还宿主内存，见 reports/engine-core/serve-elasticity.md）：
-        硬底判失败且会话有驻留角色时，先让一次卡（阶梯落 off + 全放，两轴实测，
-        reason=host_ram_gate 落让卡账）再复测一次 —— 放得下就过；仍放不下
+        两轴语义（2026-12-23）：物理短（paged）只溢页变慢、不拒——但会话有驻留角色时
+        仍先让一次卡（阶梯落 off + 全放，两轴实测，reason=host_ram_gate 落让卡账）
+        给本次装载腾余量，再复测落账；commit 尽（真放不下）→ 让卡复测仍不足才
         `host_ram_insufficient` 显式失败（不静默 OOM）。无驻留角色不让卡白等。
         """
         gate = self._host_ram_check(est_mib, role, enforce=False)
-        if gate is None or not gate.get("fail"):
+        if gate is None or not (gate.get("fail") or gate.get("paged")):
             return
         if list((self.info.get("residency") or {}).keys()):
             self.yield_release("host_ram_gate")
@@ -622,7 +643,8 @@ class EngineSession:
                 continue
             margin = self._role_margin_mib(spec, opts, role)
             mode = self._decide_stream_mode(role, paths[role], tier, margin)
-            # 宿主 RAM 准入（Phase 2 / D4）：装载期物化要模型 pageable 副本住宿主。硬底 =
+            # 宿主 RAM 准入（Phase 2 / D4 两轴）：装载期物化要模型 pageable 副本住宿主。
+            # 物理空闲低 = 页文件兜底溢页变慢（advisory 只落账）；commit 尽 = 真放不下 →
             # host_ram_insufficient 显式失败（不静默 OOM）；紧 = advisory 只落账。est 与流式
             # 判定同源（estimate_resident_bytes）；env/no-cuda 档 est 缺席时补算一次。
             est = (self.info.get("stream_decisions", {}).get(role) or {}).get("est_mib")
@@ -893,6 +915,10 @@ class EngineSession:
         residency = self.info.setdefault("residency", {})
         resident = int(self.info.get("resident_bytes", {}).get(role, 0))
         mode = want if want in RESIDENCY_MODES else RESIDENCY_OFF
+        if mode == RESIDENCY_CPU and self._host_ram_critically_tight():
+            # 宿主内存紧：CPU 常驻副本害大于利（溢页推 step、或直接 OOM）——降 off，
+            # 换一次磁盘重读换头寸；策略行 want/mode 不一致即降级证据。
+            mode = RESIDENCY_OFF
         partial = self.assets.get(f"{role}_partial")
         if partial is not None:
             # partial residency 角色（家族给的控制器）：常驻子集是显式对象，落档动作
@@ -1153,6 +1179,12 @@ class EngineSession:
         except Exception:                      # noqa: BLE001 - 账在 ledger 里，stderr 尽力而为
             pass
         return entry
+
+    def _host_ram_critically_tight(self):
+        """宿主可用物理低于 HOST_CPU_PARK_MIN_MIB = cpu 常驻副本害大于利（判据纯读数；
+        读不到 = False 不判，同 D4 口径）。"""
+        ram = self._ram_free_mib()
+        return ram is not None and ram < HOST_CPU_PARK_MIN_MIB
 
     def _ram_free_mib(self):
         """内存轴读数：可用物理 MiB。读不到 = None（不猜）。"""

@@ -12,7 +12,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset } from '../src/core/agent/tools.ts'
+import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset, applySeedRoll } from '../src/core/agent/tools.ts'
 import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../src/core/turbo.ts'
 import type { GenPresetRow } from '../src/core/gen_presets.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
@@ -25,7 +25,7 @@ const TOOL_NAMES = [
   'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
   'studio_models_list', 'studio_settings_get', 'studio_logs', 'studio_telemetry', 'studio_memory',
   // 3.2 生成与作业
-  'studio_gen_image', 'studio_gen_video', 'studio_gen_preview', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
+  'studio_gen_image', 'studio_gen_video', 'studio_gen_image_batch', 'studio_gen_video_batch', 'studio_gen_preview', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
   'studio_session_unload', 'studio_session_load', 'studio_turbo',
   'studio_models_gaps', 'studio_model_hub_state', 'studio_model_fetch', 'studio_continuation_record', 'studio_artifact_request',
   // 3.3 写操作（agent_writes 总闸）
@@ -89,12 +89,56 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return { isError: Boolean(typed.isError), code: (JSON.parse(first) as { code?: string }).code ?? '' }
   }
 
-  it('注册表：50 枚工具、名字不重、入参都是 object schema', () => {
+  it('注册表：52 枚工具、名字不重、入参都是 object schema', () => {
     expect(listAgentTools().map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
     for (const tool of listAgentTools()) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
       expect(tool.description.length, tool.name).toBeGreaterThan(0)
     }
+  })
+
+  it('批量视频工具：prompts 闸 + 外部 provider 显式拒（不发出一发）', async () => {
+    const client = await connectClient()
+    // prompts 缺 / 全空 → 显式拒（不静默发空批）
+    const missing = toolFailure(await client.callTool({
+      name: 'studio_gen_video_batch', arguments: {},
+    }))
+    expect(missing.isError).toBe(true)
+    expect(missing.code).toBe('batch_prompts_missing')
+    const blank = toolFailure(await client.callTool({
+      name: 'studio_gen_video_batch', arguments: { prompts: ['  ', ''] },
+    }))
+    expect(blank.isError).toBe(true)
+    expect(blank.code).toBe('batch_prompts_missing')
+    // 外部 provider 腿没搬：显式拒（不静默折回引擎）
+    const external = toolFailure(await client.callTool({
+      name: 'studio_gen_video_batch', arguments: { prompts: ['x'], provider: 'tela' },
+    }))
+    expect(external.isError).toBe(true)
+    expect(external.code).toBe('batch_provider_unsupported')
+    // 图像批量同一条公共腿：prompts 闸 + provider 闸同码
+    const imgMissing = toolFailure(await client.callTool({
+      name: 'studio_gen_image_batch', arguments: { prompts: [] },
+    }))
+    expect(imgMissing.isError).toBe(true)
+    expect(imgMissing.code).toBe('batch_prompts_missing')
+    const imgExternal = toolFailure(await client.callTool({
+      name: 'studio_gen_image_batch', arguments: { prompts: ['x'], provider: 'comfyui' },
+    }))
+    expect(imgExternal.isError).toBe(true)
+    expect(imgExternal.code).toBe('batch_provider_unsupported')
+    await client.close()
+  })
+
+  it('种子滚算 applySeedRoll：缺 / ≤0 掷真种子，钉住的（>0）原样透传', () => {
+    expect(applySeedRoll({ seed: 42 }).seed).toBe(42)
+    for (const bad of [undefined, 0, -1, 'x', null, '']) {
+      const rolled = Number(applySeedRoll({ seed: bad }).seed)
+      expect(Number.isInteger(rolled) && rolled > 0, String(bad)).toBe(true)
+    }
+    // 多掷不同颗（批量各发同种子会同图）
+    const rolls = new Set(Array.from({ length: 8 }, () => applySeedRoll({}).seed))
+    expect(rolls.size).toBeGreaterThan(1)
   })
 
   it('生成工具参数面补齐页面契约键：采样/注意力/缓存/参考/donor 都在 schema 里', () => {

@@ -1,5 +1,5 @@
 /**
- * 生成与作业域工具定义块（studio_gen_image / studio_gen_video / studio_job_* /
+ * 生成与作业域工具定义块（studio_gen_image / studio_gen_video / 两枚批量位 / studio_job_* /
  * studio_session_load / studio_session_unload）：
  * 转发缝（engine_forward / llm_window）与便利位换算（size / model / lora / mode / turbo）住这里，
  * 闸与错误形状住 ../toolkit.ts —— 注册表（../tools.ts）只挂 GEN_TOOLS 并转出口便利位。
@@ -74,18 +74,42 @@ async function submitExternalGen(
   return out.body
 }
 
-/** Generation-leg submission: open window (family threshold) → forward → settle account; on explicit failure, release first to avoid dangling the window. */
-async function submitGen(
-  svc: StudioService, suffix: 'image/generate' | 'video/generate', payload: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const forwarded = withLoraField(withModelField(payload))
+/** 种子滚算（2026-12-23）：seed 缺 / ≤0 = 「不固定」（与前端 rollSeed 同口径）——引擎缺省 0，
+ *  0 直发会同 seed 同几何互相覆盖（实测五发视频落进同一个文件）。发出前掷一颗真种子；
+ *  人钉过的种子（>0）原样透传（复现那条路不能被壳动掉）。文件名级防撞在引擎侧（outnames：
+ *  时间戳 + 撞名递增），两层各管一段：这里管「内容不同」，那里管「名字不撞」。 */
+export function applySeedRoll(payload: Record<string, unknown>): Record<string, unknown> {
+  const n = Number(payload.seed)
+  if (Number.isFinite(n) && n > 0) return payload
+  return { ...payload, seed: 1 + Math.floor(Math.random() * 2_147_483_646) }
+}
+
+/** 开窗参数：从转发后形态取（family / quant / models.dit / lora 路径——与单发同口径）。 */
+function windowArgsOf(forwarded: Record<string, unknown>):
+  [family: string, quant: string, ditFile: string, lora: string[]] {
   const models = forwarded.models
   const ditFile = models !== null && typeof models === 'object' && !Array.isArray(models)
     ? String((models as Record<string, unknown>).dit ?? '')
     : ''
   const lora = Array.isArray(forwarded.lora) ? llmWindow.loraPathsOf(forwarded.lora) : []
-  const opened = await openWindowForGen(
-    svc, String(forwarded.family ?? ''), String(forwarded.quant ?? ''), ditFile, lora)
+  return [String(forwarded.family ?? ''), String(forwarded.quant ?? ''), ditFile, lora]
+}
+
+/** 单发提交：开窗口（家族门槛）→ 转发收账；显式失败先 release 不悬空窗。 */
+async function submitGen(
+  svc: StudioService, suffix: 'image/generate' | 'video/generate', payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const [family, quant, ditFile, lora] = windowArgsOf(withLoraField(withModelField(payload)))
+  const opened = await openWindowForGen(svc, family, quant, ditFile, lora)
+  return forwardGenPayload(svc, suffix, payload, opened)
+}
+
+/** 转发 + 回执收账（单发与批量共用；批量 N 发只开一次窗）。`opened` = 这批有没有窗。 */
+async function forwardGenPayload(
+  svc: StudioService, suffix: 'image/generate' | 'video/generate',
+  payload: Record<string, unknown>, opened: boolean,
+): Promise<Record<string, unknown>> {
+  const forwarded = applySeedRoll(withLoraField(withModelField(payload)))
   let outcome: ForwardOutcome
   try {
     outcome = await forwardEngine(svc, 'POST', suffix, { bodyText: JSON.stringify(forwarded) })
@@ -102,6 +126,78 @@ async function submitGen(
   const body = (outcome.body ?? {}) as Record<string, unknown>
   recordJobSnapshot(body)
   return body
+}
+
+/** 批量上限：一发 ~2 分钟起，8 发已 ~16 分钟——再多拆批，不囤队列。 */
+const BATCH_SHOTS_MAX = 8
+
+/** 批量公共腿（视频 / 图像同一条）：prompts 闸 → 共享展开（kind 专属尾）→ 窗口开一次 →
+ *  逐发提交（引擎串行队列、会话保温）→ 回 job_ids[]。某发失败：已入队的尽力取消
+ *  （不留半批在队列里烧），窗口收账随各自终态走。 */
+async function runBatchGen(
+  svc: StudioService, args: Record<string, unknown>, kind: 'image' | 'video',
+): Promise<Record<string, unknown>> {
+  const promptsRaw = args.prompts
+  if (!Array.isArray(promptsRaw)) {
+    throw new AgentToolError('batch_prompts_missing', 'prompts 必填：非空字符串数组（1..8 发）')
+  }
+  const prompts = promptsRaw.map((p) => String(p ?? '').trim()).filter((p) => p !== '')
+  if (prompts.length === 0) {
+    throw new AgentToolError('batch_prompts_missing', 'prompts 全空：至少给一条非空提示词')
+  }
+  if (prompts.length > BATCH_SHOTS_MAX) {
+    throw new AgentToolError('batch_prompts_overflow',
+      `批量至多 ${BATCH_SHOTS_MAX} 发（收到 ${prompts.length} 发）：拆批发，不囤队列`)
+  }
+  const provider = String(args.provider ?? '').trim()
+  if (provider !== '' && provider !== 'neolab') {
+    throw new AgentToolError('batch_provider_unsupported',
+      kind === 'image'
+        ? `图像批量只吃 neolab 引擎串行队列（图像没有外部 provider 腿）：provider=${provider}`
+        : `批量只吃 neolab 引擎串行队列（外部 provider 腿没搬）：provider=${provider}`)
+  }
+  // 共享参数展开链与对应单发工具逐字一致（preset → turbo → size →〔video：mode〕→ model → lora）；
+  // prompt 逐发覆盖（预设的 prompt 回落不进批量：prompts[] 全是显式）。
+  const shared = { ...args }
+  delete shared.prompts
+  delete shared.prompt
+  delete shared.provider
+  const presetExpanded = withGenPreset(shared, kind, listPresets())
+  const expanded = await applyTurboArg(svc, presetExpanded, kind)
+  if (kind === 'video') {
+    const def = turboById(String(presetExpanded.turbo ?? '').trim())
+    if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
+      throw new AgentToolError('mode_material_conflict', `${def.label} 只吃文生视频：去掉素材，或不挂加速档`)
+    }
+  }
+  let base = withSizeFields(expanded)
+  if (kind === 'video') base = withVideoModeFields(base)
+  // 窗口开一次：N 发共用（引擎串行队列、会话保温——发与发之间没有卸载来回）。
+  const [family, quant, ditFile, lora] = windowArgsOf(withLoraField(withModelField(base)))
+  const opened = await openWindowForGen(svc, family, quant, ditFile, lora)
+  const ids: string[] = []
+  try {
+    for (const prompt of prompts) {
+      const body = await forwardGenPayload(
+        svc, kind === 'image' ? 'image/generate' : 'video/generate', { ...base, prompt }, opened)
+      const id = String(body.id ?? '')
+      if (id === '') {
+        throw new AgentToolError('batch_submit_no_id', '提交没回作业 id：这一发无法追踪（收账按无 id 口径已走）')
+      }
+      ids.push(id)
+    }
+  } catch (exc) {
+    // 某发失败：已入队的尽力取消，不留半批在队列里烧（窗口收账随各自终态走）。
+    if (ids.length > 0) {
+      await Promise.all(ids.map(async (id) => {
+        try {
+          await forwardEngine(svc, 'POST', `jobs/${encodeURIComponent(id)}/cancel`)
+        } catch { /* 取消尽力而为：终态由观察路收账 */ }
+      }))
+    }
+    throw exc
+  }
+  return { batch: true, count: ids.length, job_ids: ids, status: 'queued' }
 }
 
 /**
@@ -279,7 +375,8 @@ export function withGenPreset(
   if (String(out.turbo ?? '').trim() === '' && typeof seed.preset === 'string' && seed.preset.trim() !== '') {
     out.turbo = seed.preset
   }
-  // 种子 > 0 才落（≤0 = 「不固定」，不发这颗键，引擎落随机——与前端 rollSeed 一致）。
+  // 种子 > 0 才落（≤0 = 「不固定」：宿主发出前滚真种子——applySeedRoll，与前端 rollSeed
+  // 一致；引擎缺省 0，0 直发会同 seed 同几何覆盖彼此）。
   if (out.seed === undefined && typeof seed.seed === 'number' && seed.seed > 0) {
     out.seed = seed.seed
   }
@@ -387,7 +484,7 @@ async function buildPreviewPayload(
 export const GEN_TOOLS: AgentTool[] = [
   {
     name: 'studio_gen_image',
-    description: '提交一发图像生成作业（detach 语义：立即回作业快照）：与 POST /engine/image/generate 同一条转发路径，入队即落一条历史；参数以引擎 manifest 为唯一权威（越表字段引擎显式拒）。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。',
+    description: '提交一发图像生成作业（detach 语义：立即回作业快照）：与 POST /engine/image/generate 同一条转发路径，入队即落一条历史；参数以引擎 manifest 为唯一权威（越表字段引擎显式拒）。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。同家族同参数多发请走 studio_gen_image_batch（一窗串行队列、免卸载来回）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -405,6 +502,7 @@ export const GEN_TOOLS: AgentTool[] = [
         size: { type: 'string', description: 'WxH 便利位（CLI 同口径：发出前换算 width/height；显式 width/height 优先）' },
         steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
         seed: { type: 'integer', description: '种子（缺省随机）' },
+        out_name: { type: 'string', description: '显式产物文件名（缺省 = 引擎默认名 {prefix}_{family}_{几何}_{seed}_{时间戳}；只收纯文件名，被占自动递增 _2/_3——永不覆盖）' },
         cfg: { type: 'number', description: 'CFG（家族窗口内；出图族窗口宽，越窗引擎显式拒）' },
         sampler: { type: 'string', description: '采样核（manifest families[].sampling.kernels 词表；空 = 家族出厂）' },
         scheduler: { type: 'string', description: '调度器（sampling.schedulers 词表；加速角色配对的档，错配引擎显式拒）' },
@@ -435,7 +533,7 @@ export const GEN_TOOLS: AgentTool[] = [
   },
   {
     name: 'studio_gen_video',
-    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。模式位做校验（引擎按素材面推导模式，契约无 mode 字段）；素材位 = 首尾帧锚点与图 / 视频 / 音频参考。',
+    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。模式位做校验（引擎按素材面推导模式，契约无 mode 字段）；素材位 = 首尾帧锚点与图 / 视频 / 音频参考。同家族同参数多发请走 studio_gen_video_batch（一窗串行队列、免卸载来回、免每发冷装权重）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -467,7 +565,8 @@ export const GEN_TOOLS: AgentTool[] = [
         steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
         cfg: { type: 'number', description: 'CFG（家族窗口内；H3 = 1.0）' },
         audio: { type: 'boolean', description: '音轨（双流家族恒出音轨；缺省 true）' },
-        seed: { type: 'integer', description: '种子' },
+        seed: { type: 'integer', description: '种子（缺省滚一颗真种子；钉 >0 原样透传）' },
+        out_name: { type: 'string', description: '显式产物文件名（缺省 = 引擎默认名 {prefix}_{family}_{几何}_{seed}_{时间戳}；只收纯文件名，被占自动递增 _2/_3——永不覆盖）' },
         sampler: { type: 'string', description: '采样核（manifest families[].sampling.kernels 词表；空 = 家族出厂）' },
         scheduler: { type: 'string', description: '调度器（sampling.schedulers 词表；加速角色配对的档，错配引擎显式拒）' },
         shift: { type: 'number', description: 'shift（空 = 家族 video_sampling.shift_video）' },
@@ -505,6 +604,101 @@ export const GEN_TOOLS: AgentTool[] = [
       }
       return submitGen(svc, 'video/generate', withVideoModeFields(withSizeFields(expanded)))
     },
+  },
+  {
+    name: 'studio_gen_video_batch',
+    description: '同家族多发视频批量（2026-12-23 用户口径）：prompts[] 共享同一套参数，全部入引擎串行队列——'
+      + '窗口只开一次、发与发之间没有卸载来回、会话全程保温（不反复重装载权重），串行执行、总时长 ≈ 各发之和。'
+      + 'detach 语义：回 job_ids[]，循环逐发到终态再回喂。参数面 = studio_gen_video 除 prompt 外的共享位'
+      + '（每发的提示词就是 prompts[] 条目）；外部 provider 腿没搬（批量只吃 neolab 引擎队列）。'
+      + '提交前先用 studio_media_list / 本次运行产物账查已有产物——已经成功的发次不要重烧。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '提示词清单（1..8 发；空串条目剔除，全空显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
+        },
+        mode: { type: 'string', description: '视频模式（校验口径与 studio_gen_video 逐字一致；发出前摘除）' },
+        first_frame: { type: 'string', description: '首帧锚点（图路径；需家族 keyframe_anchors）' },
+        last_frame: { type: 'string', description: '尾帧锚点（图路径；同上）' },
+        ref_images: { type: 'array', items: { type: 'string' }, description: '参考图路径（≤9）' },
+        ref_videos: { type: 'array', items: { type: 'string' }, description: '参考视频路径（≤3）' },
+        ref_audios: { type: 'array', items: { type: 'string' }, description: '参考音频路径（≤3；必须伴随图 / 视频）' },
+        keyframe_noise: { type: 'number', description: '锚点噪声档（缺省 0.999）' },
+        continue_from: { type: 'string', description: '续接源：记录 id 或成片 mp4 路径（需 capabilities.continuation）' },
+        lora: { type: 'array', description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]' },
+        negative: { type: 'string', description: '负向提示词' },
+        width: { type: 'integer', description: '宽（缺省 480）' },
+        height: { type: 'integer', description: '高（缺省 256）' },
+        size: { type: 'string', description: 'WxH 便利位（发出前换算 width/height）' },
+        frames: { type: 'integer', description: '帧数（17n+5 网格）' },
+        fps: { type: 'integer', description: '帧率（1..240）' },
+        family: { type: 'string', description: '家族 id' },
+        quant: { type: 'string', description: 'DiT 码制（缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（发出前换算 models.dit）' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        cfg: { type: 'number', description: 'CFG（家族窗口内）' },
+        audio: { type: 'boolean', description: '音轨（缺省 true）' },
+        seed: { type: 'integer', description: '种子（缺省每发滚一颗真种子；钉 >0 原样透传——批量各发同种子会同图）' },
+        out_name: { type: 'string', description: '显式产物文件名（缺省 = 引擎默认名 {prefix}_{family}_{几何}_{seed}_{时间戳}；只收纯文件名。批量各发共用此名、按发递增 _2/_3 区分；永不覆盖）' },
+        sampler: { type: 'string', description: '采样核（manifest 词表）' },
+        scheduler: { type: 'string', description: '调度器（manifest 词表）' },
+        shift: { type: 'number', description: 'shift（空 = 家族 video_sampling.shift_video）' },
+        attn: { type: 'string', description: '注意力档（家族 attn_modes 词表）' },
+        step_cache: { type: 'string', description: '步间缓存档（off/tea）' },
+        plato_key: { type: 'string', description: 'Plato Keys donor key（需 capabilities.plato_keys）' },
+        models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等）' },
+        turbo: { type: 'string', description: '加速档 id（清单见 studio_turbo；与生成预设库 preset 位不是一回事）' },
+        preset: { type: 'string', description: '生成预设库条目（清单见 studio_gen_presets_list）：命中后共享位展开进每一发；prompts[] 一律显式优先' },
+      },
+      required: ['prompts'],
+    },
+    run: async (svc, args) => runBatchGen(svc, args, 'video'),
+  },
+  {
+    name: 'studio_gen_image_batch',
+    description: '同家族多发图像批量（2026-12-23 用户口径，与视频批量同一条公共腿）：prompts[] 共享同一套参数，'
+      + '全部入引擎串行队列——窗口只开一次、发与发之间没有卸载来回、会话全程保温，串行执行。'
+      + 'detach 语义：回 job_ids[]，循环逐发到终态再回喂。参数面 = studio_gen_image 除 prompt 外的共享位'
+      + '（每发的提示词就是 prompts[] 条目）；图像只有 neolab 引擎腿。'
+      + '提交前先用 studio_media_list / 本次运行产物账查已有产物——已经成功的发次不要重烧。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '提示词清单（1..8 发；空串条目剔除，全空显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
+        },
+        negative: { type: 'string', description: '负向提示词' },
+        family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
+        quant: { type: 'string', description: 'DiT 码制（缺省家族出厂码制）' },
+        model: { type: 'string', description: 'DiT 模型文件名（发出前换算 models.dit）' },
+        lora: { type: 'array', description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]' },
+        width: { type: 'integer', description: '宽（缺省 1024）' },
+        height: { type: 'integer', description: '高（缺省 576）' },
+        size: { type: 'string', description: 'WxH 便利位（发出前换算 width/height）' },
+        steps: { type: 'integer', description: '步数（缺省 = 家族出厂档）' },
+        seed: { type: 'integer', description: '种子（缺省每发滚一颗真种子；钉 >0 原样透传——批量各发同种子会同图）' },
+        out_name: { type: 'string', description: '显式产物文件名（缺省 = 引擎默认名 {prefix}_{family}_{几何}_{seed}_{时间戳}；只收纯文件名。批量各发共用此名、按发递增 _2/_3 区分；永不覆盖）' },
+        cfg: { type: 'number', description: 'CFG（家族窗口内）' },
+        sampler: { type: 'string', description: '采样核（manifest 词表）' },
+        scheduler: { type: 'string', description: '调度器（manifest 词表）' },
+        shift: { type: 'number', description: 'shift（空 = 家族出厂）' },
+        attn: { type: 'string', description: '注意力档（家族 attn_modes 词表）' },
+        step_cache: { type: 'string', description: '步间缓存档（off/tea）' },
+        refs: { type: 'array', items: { type: 'string' }, description: '参考图路径（多参考口径）' },
+        ref_method: { type: 'string', description: '参考注入法（空 = index_timestep_zero）' },
+        ref_resolution: { type: 'integer', description: '参考分辨率（空 = 1024）' },
+        models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等）' },
+        turbo: { type: 'string', description: '加速档 id（清单见 studio_turbo；与生成预设库 preset 位不是一回事）' },
+        preset: { type: 'string', description: '生成预设库条目（清单见 studio_gen_presets_list）：命中后共享位展开进每一发；prompts[] 一律显式优先' },
+      },
+      required: ['prompts'],
+    },
+    run: async (svc, args) => runBatchGen(svc, args, 'image'),
   },
   {
     name: 'studio_gen_preview',

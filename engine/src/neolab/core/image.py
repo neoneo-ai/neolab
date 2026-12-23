@@ -11,6 +11,7 @@ from pathlib import Path
 import torch
 
 from neolab.core import provenance
+from neolab.core.outnames import artifact_path, artifact_stamp
 from neolab.core.pipeline import StageRunner, step_trace
 from neolab.core.sampler import sample
 from neolab.core.schema import validate
@@ -150,7 +151,10 @@ def _generate_image(req, spec, session, paths, out_dir, write_png, progress, can
         from PIL import Image
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        png = out / f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}_{req.seed}.png"
+        # 名字带时间戳 + 撞名递增（outnames，2026-12-23）：同 seed 同几何不再互相覆盖；
+        # 显式 out_name 优先（空 = 默认名）。
+        png = artifact_path(out, req.out_name,
+                            f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}_{req.seed}_{artifact_stamp()}.png")
         t_png = time.perf_counter()
         img = Image.fromarray(arr, mode="RGBA" if arr.shape[2] == 4 else "RGB")
         try:

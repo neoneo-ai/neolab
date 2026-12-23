@@ -16,6 +16,7 @@ import numpy as np
 import torch
 
 from neolab.core import provenance
+from neolab.core.outnames import artifact_path, artifact_stamp
 from neolab.core.pipeline import StageRunner, require_media_hooks, step_trace
 from neolab.core.sampler import sample_streams, time_shift_sigma
 from neolab.core.schema import validate_video
@@ -226,8 +227,11 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
     mp4_seconds = 0.0
     if write_video:
         out_root.mkdir(parents=True, exist_ok=True)
-        mp4 = out_root / (f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}x{req.frames}"
-                          f"_{req.seed}.mp4")
+        # 名字带时间戳 + 撞名递增（outnames，2026-12-23）：同 seed 同几何不再互相覆盖；
+        # 显式 out_name 优先（空 = 默认名）。
+        mp4 = artifact_path(out_root, req.out_name,
+                            f"{req.out_prefix}_{spec.id}_{req.width}x{req.height}x{req.frames}"
+                            f"_{req.seed}_{artifact_stamp()}.mp4")
         t_mp4 = time.perf_counter()
         write_mp4(mp4, frames, waveform, fps, sample_rate,
                   provenance_json=provenance.request_json(req))

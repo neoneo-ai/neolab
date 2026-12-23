@@ -251,7 +251,7 @@ _VALUE_FLAGS = {
     "prompt": "prompt", "negative": "negative", "family": "family",
     "seed": "seed", "steps": "steps", "cfg": "cfg",
     "sampler": "sampler", "scheduler": "scheduler", "shift": "shift",
-    "out_prefix": "out_prefix", "quant": "quant",
+    "out_prefix": "out_prefix", "out_name": "out_name", "quant": "quant",
     "ref_method": "ref_method", "ref_resolution": "ref_resolution",
     "attn": "attn", "residency": "residency", "dit_residency": "dit_residency",
     "frames": "frames", "fps": "fps", "upscale": "upscale",
@@ -436,6 +436,9 @@ def _add_generation_flags(sp, video=False):
     sp.add_argument("--lora", action="append", default=None, metavar="PATH[:STRENGTH]",
                     help="LoRA injection (repeatable; strength defaults to 1.0, window [-2, 2])")
     sp.add_argument("--out-prefix", dest="out_prefix")
+    sp.add_argument("--out-name", dest="out_name",
+                    help="explicit output file name (plain name only; empty = engine default "
+                         "{prefix}_{family}_{geometry}_{seed}_{timestamp}; taken name increments _2/_3)")
     sp.add_argument("--quant", help="DiT load tier; default = the family factory tier (read from the factory file)")
     sp.add_argument("--attn", help="attention implementation; legal values are that family's attn_modes")
     sp.add_argument("--step-cache", help="step cache tier (TeaCache); legal values are that family's step_cache_modes (off/tea)")

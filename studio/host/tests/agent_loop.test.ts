@@ -19,7 +19,7 @@ import path from 'node:path'
 import * as paths from '../src/core/paths.ts'
 import * as sessions from '../src/core/agent/sessions.ts'
 import * as agentRuns from '../src/core/agent/runs.ts'
-import { __setLoopDeps, activeRunBusy, type LoopDeps } from '../src/core/agent/loop.ts'
+import { __setLoopDeps, activeRunBusy, parseAction, type LoopDeps } from '../src/core/agent/loop.ts'
 import { listAgentTools } from '../src/core/agent/tools.ts'
 import { LlmError } from '../src/core/llm.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
@@ -261,6 +261,55 @@ describe('程序内 agent 循环', () => {
     // 无视觉能力档：明账注明，不假装看过。
     const notes = agentRuns.readSteps(run_id).filter((step) => step.kind === 'note')
     expect(notes.some((step) => step.text.includes('本轮无视觉评估'))).toBe(true)
+  })
+
+  it('解析容错：XML tool_call 壳直解（参数类型归一 + JSON 内容形），JSON 形优先', () => {
+    // 实测漂移形（2026-12-23）：<tool_call><function=NAME><parameter=K> V </parameter>…
+    const xml = '<tool_call>\n<function=studio_gen_video>\n<parameter=preset> preset_mxzn0414 </parameter>\n'
+      + '<parameter=width> 832 </parameter>\n<parameter=audio> true </parameter>\n'
+      + '<parameter=prompt> 双人交互 </parameter>\n</function>\n</tool_call>'
+    expect(parseAction(xml)).toEqual({
+      kind: 'tool',
+      tool: 'studio_gen_video',
+      args: { preset: 'preset_mxzn0414', width: 832, audio: true, prompt: '双人交互' },
+    })
+    // 无 <tool_call> 包裹也认；<function=X> 内容是 JSON 对象 → 直接作 args
+    expect(parseAction('<function=studio_settings_get>{}</function>'))
+      .toEqual({ kind: 'tool', tool: 'studio_settings_get', args: {} })
+    // JSON 动作形优先（既有路径不受影响）；两形都解不出 → null（走纠错重试）
+    expect(parseAction('{"action":"finish","summary":"x"}')).toEqual({ kind: 'finish', summary: 'x' })
+    expect(parseAction('oops')).toBe(null)
+  })
+
+  it('批量生成腿：job_ids 逐发到终态、产物聚合回喂、jobs 账逐发进', async () => {
+    const polled: string[] = []
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_gen_video_batch', { prompts: ['a', 'b'] }),
+        finishAction('批量完成'),
+      ]),
+      runTool: async () => ({ batch: true, count: 2, job_ids: ['jb-1', 'jb-2'], status: 'queued' }),
+      pollGen: async (_svc, jobId) => {
+        polled.push(jobId)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return {
+          id: jobId,
+          status: 'succeeded',
+          artifacts: [path.join(paths.outRoot(), `${jobId}.mp4`)],
+        }
+      },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '两发批量' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    // 串行逐发（队列序）；jobs 账两条都进
+    expect(polled).toEqual(['jb-1', 'jb-2'])
+    expect(record.jobs).toEqual(['jb-1', 'jb-2'])
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('"batch":true')
+    expect(feed?.text).toContain('jb-1.mp4')
+    expect(feed?.text).toContain('jb-2.mp4')
   })
 
   it('预热腿：session_load 同吃生成腿轮询（detach 回 job id → 轮到终态回喂；无产物不探视觉）', async () => {

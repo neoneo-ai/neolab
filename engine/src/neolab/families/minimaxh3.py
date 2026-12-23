@@ -702,16 +702,15 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                 ctl = attach_qt_streaming(model, device=device, buffer_device="cpu",
                                           pin_budget=PinBudget(limits_reader=read_pin_limits))
                 assets["dit_partial"] = ctl
+                ctl.lora_reserve_mib = lora_reserved_mib
                 if resident:
                     resident_blocks = ctl.set_all_resident()
                 else:
                     budget = int(options.get("dit_resident_budget_mib") or 0)
                     if budget > 0:
-                        root_mib = sum(resident_bytes(child) for name, child in
-                                       model.named_children()
-                                       if name not in block_holders) // 2**20
-                        resident_blocks = ctl.rebalance(
-                            max(0, budget - root_mib - lora_reserved_mib))
+                        # root / lora 头寸在控制器 rebalance 内部扣——装载与复用两路
+                        # 同一口径（2026-12-23 修：此前复用路漏扣，K 跳 43→49 顶卡顶）
+                        resident_blocks = ctl.rebalance(budget)
             elif resident:
                 for name in block_holders:
                     child = getattr(model, name)

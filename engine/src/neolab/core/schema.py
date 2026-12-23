@@ -119,7 +119,10 @@ class GenerateRequest:
     ref_method: str = "index_timestep_zero"
     ref_resolution: int = 1024
     lora: list = field(default_factory=list)      # [{"path":..., "strength":1.0}]，通用注入表
-    out_prefix: str = "engine"
+    out_prefix: str = "neolab"
+    # 显式产物文件名（2026-12-23 用户口径）：空 = 引擎默认名（{prefix}_{family}_{几何}_{seed}_{时间戳}）；
+    # 只收纯文件名（check_out_name 执法），被占撞名递增——永不覆盖。
+    out_name: str = ""
     # 首步双前向自检（M6 的自证开关）：M21 起出厂**关**（默认关）。
     # 既往默认开 = 每一步出图都为自检多跑一次 DiT 前向（首步 2x 计算），是"引擎比 ComfyUI 慢"
     # 的账面成本之一。关掉不改任何数值路径（`first_step_bitwise` 只是不再自检，轨迹逐位不变）；
@@ -173,6 +176,8 @@ class VideoRequest:
     models: dict = field(default_factory=dict)
     lora: list = field(default_factory=list)
     out_prefix: str = "engine"
+    # 显式产物文件名（口径与出图请求同一条，见 GenerateRequest.out_name / check_out_name）。
+    out_name: str = ""
     # 首步双前向自检：出厂关（口径与出图请求同一条，见 GenerateRequest.check_determinism）
     check_determinism: bool = False
     quant: str = "int8"           # int8 / bf16（DiT 装载档，家族 quant_formats 验收）
@@ -278,8 +283,22 @@ def resolve_step_cache_threshold(req, spec):
     return thresh
 
 
+def check_out_name(req):
+    """out_name = 显式产物文件名（2026-12-23 用户口径）：只收纯文件名——路径分隔符 /
+    遍历 / 绝对路径显式拒（产物永远平铺在产物根下，名字不承载路径语义）；空 = 引擎默认名。"""
+    name = str(getattr(req, "out_name", "") or "").strip()
+    if name == "":
+        return
+    if ("/" in name or "\\" in name or ":" in name or name in (".", "..")):
+        raise EngineError(
+            "request_invalid",
+            f"out_name={name!r} must be a plain file name (no path separators / traversal; "
+            f"artifacts land flat under the output root)")
+
+
 def validate(req, spec):
     """请求 + 家族 spec -> 归一化的可执行参数。能力位不足 = 显式失败。"""
+    check_out_name(req)
     if spec.media != "image":
         raise EngineError("capability_unsupported",
                           f"{spec.id} is a {spec.media} family; image requests not accepted (video goes to /engine/video/generate)")
@@ -371,6 +390,7 @@ def validate_video(req, spec):
          请求带锚点/参考而家族没验收 = `capability_unsupported`，不静默丢参考；
       3 帧网格/时长窗由家族 `video_sampling` 给，越界 = `frames_invalid`。
     """
+    check_out_name(req)
     if spec.media != "video":
         raise EngineError("capability_unsupported",
                           f"{spec.id} is a {spec.media} family; video requests not accepted (image goes to /engine/image/generate)")

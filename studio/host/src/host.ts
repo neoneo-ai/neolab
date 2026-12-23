@@ -16,8 +16,9 @@
 import net from 'node:net'
 import * as handoff from './core/handoff.ts'
 import {
-  HttpEngineProvider, pickEnginePort, resolvePython, startEngineLink,
+  HttpEngineProvider, pickEnginePort, releaseEngineResidency, resolvePython, startEngineLink,
 } from './core/engine_link.ts'
+import * as llmWindow from './core/llm_window.ts'
 import { invalidateListing } from './core/model_families.ts'
 import { startModelWatch } from './core/model_watch.ts'
 import * as paths from './core/paths.ts'
@@ -145,6 +146,9 @@ async function main(): Promise<void> {
   const app = await createStudioHost({ boot, host, port, token })
   app.studio.engineHandle = engine.handle
   app.studio.engineLink = engine
+  // 窗口恢复前主动释放引擎驻留（全卸载档）：LLM 载回卡上别与引擎权重相撞
+  // （2026-12-23 用户定案；反应式让卡是纯赛跑）。引擎没就绪 / 有在飞作业 = 不放。
+  llmWindow.sharedManager.setEngineRelease(() => releaseEngineResidency(engine.handle))
   // 模型根加删改监听：挪完立刻作废清单（防抖合并），hub / 重扫写侧作废照旧
   startModelWatch()
   // 每次落定（boot / 监控页重启）都接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。

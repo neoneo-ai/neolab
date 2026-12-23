@@ -95,7 +95,7 @@ stdout **恒为一份 JSON**（一行；`--pretty` 缩进 2）；`--progress` �
   本地/客户端两条传输腿共用同一份执法（客户端模式不发垃圾）。
 - 生成通用：`--prompt` `--negative` `--family` `--size 1024x576` `--seed` `--steps` `--cfg`
   `--sampler` `--scheduler` `--shift` `--model 角色=名`（可重复）`--lora 路径[:强度]`（可重复，
-  按**最后一个**冒号切强度，Windows 盘符不碎）`--out-prefix` `--quant` `--check-determinism`。
+  按**最后一个**冒号切强度，Windows 盘符不碎）`--out-prefix` `--out-name` `--quant` `--check-determinism`。
 - `--dit` `--te` `--vae` 是**公共角色简写位**，等价 `--model 角色=路径`；两处同写同一角色时
   **简写位赢**。家族专有角色（`video_vae` `audio_vae` `tae` `upscaler` `first_frame_vae` `adapter`
   `vdn_stage`）没有简写位，一律走 `--model`；合法角色看该家族 `manifest` 的 `roles`，越角色表 =
@@ -174,6 +174,7 @@ neolab job <job_id>
 | `ref_resolution`   | int     | 1024     |                                                   |
 | `lora`             | list    | `[]`     | `[{path, strength}]`，strength ∈ [-2,2]；需要 `lora=True` |
 | `out_prefix`       | string  | `"engine"`| 产物文件名前缀                                   |
+| `out_name`         | string  | `""`（空 = 默认名） | 显式产物文件名（2026-12-23）：只收纯文件名（路径分隔符 / 遍历 = `request_invalid`）；缺扩展名补默认名的；被占撞名递增 `_2`/`_3`——永不覆盖 |
 | `check_determinism`| bool    | false    | 首步双前向逐位自检（出厂**关**：既往默认开 = 每发为自检多跑一次首步前向）。关掉不改任何数值轨迹，自证要显式传 `true` |
 | `attn`             | string  | `""`（空 = 家族首个可用档） | 合法值在家族 `attn_modes` 内（qwen21 = `flex`/`segmented`；krea2 不消费 = 只 `flex`；minimax_h3 = `flex`/`flex_fused`/`sage`/`sol`，缺省取首个可用档 = **flex**（原生 SDPA；flex_fused 长序列未验收、sage 长序列数值回退，均显式选），见「注意力后端（flex / flex_fused / sage / sol）」） |
 | `step_cache`       | string  | `"off"` | TeaCache 步间缓存档：合法值在家族 `step_cache_modes` 内（越表 = `step_cache_unsupported`）；`"tea"` 需阈值 > 0（请求与家族都给不出 = `step_cache_threshold_invalid`） |
@@ -1130,6 +1131,7 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 | `ref_videos`       | list   | `[]`      | ≤3，第一个即源视频；需要 `references=True` + `ref_videos=True`  |
 | `ref_audios`       | list   | `[]`      | ≤3；需要 `references=True` + `ref_audios=True`，必须伴随图/视频 |
 | `out_prefix`       | string | `"engine"`| 产物文件名前缀                                             |
+| `out_name`         | string | `""`（空 = 默认名） | 显式产物文件名（口径同出图请求 `out_name`：纯文件名、缺扩展名补齐、被占递增——永不覆盖） |
 | `check_determinism`| bool   | false     | 首步双前向逐位自检（出厂关，口径同出图请求）              |
 | `step_cache`       | string | `"off"`   | TeaCache 步间缓存档：合法值在家族 `step_cache_modes` 内（越表 = `step_cache_unsupported`；与出图请求同一条词表口径） |
 | `step_cache_threshold` | float | 0.0   | 步间缓存阈值（0 = 落家族 `step_cache_default_threshold`；越高跳步越激进、越省但越糙） |
@@ -1203,7 +1205,10 @@ UI 侧只列合法值。
 
 ### 产物
 
-`{out}_{WxH}_{seed}.mp4`（含音轨时带 AAC 流）+ `{out}_latents.pt`。request 内嵌在 mp4 的
+`{out}_{WxH}_{seed}_{YYYYMMDD-HHMMSS}.mp4`（含音轨时带 AAC 流；时间戳段 2026-12-23 起，
+同秒撞名再递增 `_2`/`_3`——同名不覆盖，见 `core/outnames.py`；请求 `out_name` 显式点名
+文件名时优先走它，缺扩展名补齐）+ `{out}_latents.pt`
+（sidecar 名字保持稳定，perf 脚本按它 glob）。request 内嵌在 mp4 的
 元数据里（见「出处内嵌」）；metrics 记录双流 sigma 表（`sigmas_video` / `sigmas_audio`）、
 `streams_shape`、`trajectory`、`decode_meta`（潜变量形状 / 解码帧数 / 条件行数 / 上采样与 TAE
 标记 / audio VAE 采样率）、分阶段显存账与逐秒耗时（响应 JSON / 作业快照 / `timings.jsonl`）。

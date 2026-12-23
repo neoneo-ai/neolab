@@ -39,7 +39,7 @@ import { MEDIA_TOOLS } from './tooldefs/media.ts'
 import { SHELL_TOOLS } from './tooldefs/shell.ts'
 import { PROVIDER_TOOLS } from './tooldefs/providers.ts'
 export {
-  setActiveRun, withGenPreset, withLoraField, withModelField, withSizeFields, withVideoModeFields,
+  applySeedRoll, setActiveRun, withGenPreset, withLoraField, withModelField, withSizeFields, withVideoModeFields,
 } from './tooldefs/gen.ts'
 import * as paths from '../paths.ts'
 import * as prompts from '../prompts.ts'
