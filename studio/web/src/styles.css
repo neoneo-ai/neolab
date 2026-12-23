@@ -5126,6 +5126,32 @@ textarea.ns-guide-prompt {
 /* 档名就是面板名：右侧那一份标题重复，藏掉，副标题留作说明行（参考端同口径）。 */
 .ns-settings-content .panel > .panel-head > .panel-title { display: none; }
 
+/* ---------- Agent 档（设置页 3.4 设置卡）：闸行 + 审计尾清单 ----------
+ * 闸行 = 勾选壳 + 说明一行；审计行照 .ns-about-row 那一副（边线圆角 + 下沉底），
+ * 中段工具名吃余宽截断，时间 / 码 / 耗时定宽不挤。 */
+.ns-agent-status { font-size: 12px; color: var(--ns-muted); }
+.ns-agent-gate { display: flex; flex-direction: column; gap: 2px; }
+.ns-agent-audit-head { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.ns-agent-audit-path {
+  font-size: 12px; color: var(--ns-dim);
+  font-family: ui-monospace, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-agent-audit { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+.ns-agent-audit-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 8px; border: 1px solid var(--ns-border); border-radius: 6px;
+  background: var(--ns-sunken); font-size: 12px;
+}
+.ns-agent-audit-ts { flex: none; color: var(--ns-muted); font-family: ui-monospace, Consolas, monospace; }
+.ns-agent-audit-tool {
+  flex: 1; min-width: 0; color: var(--ns-fg-strong);
+  font-family: ui-monospace, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ns-agent-audit-code { flex: none; color: var(--ns-fg-6); font-family: ui-monospace, Consolas, monospace; }
+.ns-agent-audit-ms { flex: none; color: var(--ns-dim); }
+
 /* ---------- 界面主题 / 界面语言（参考端 .ns-theme / .ns-lang 同形态：单选行 + 状态 + 说明） ---------- */
 .ns-theme,
 .ns-lang { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 12px; }

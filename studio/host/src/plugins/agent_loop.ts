@@ -1,5 +1,5 @@
 /**
- * 程序内 agent 循环路由（计划 §2.3）：会话与运行两组路由 + SSE 步骤流。
+ * 程序内 agent 循环路由（计划 §2.3）：会话与运行两组路由 + SSE 步骤流 + 审计读侧。
  *
  * 鉴权走现成 onRequest 闸门（`API_PATHS` 增 `/studio/agent/`，非回环对端必须带 token）。
  * 错误形状与 /studio/* 一致：`{error:{code,message}}`，码原样上屏不粉饰。
@@ -14,6 +14,7 @@ import { sendErr, sendJson, rawText } from '../kernel/http.ts'
 import * as sessions from '../core/agent/sessions.ts'
 import * as agentRuns from '../core/agent/runs.ts'
 import { AgentLoopError, approveRun, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
+import { readAudit } from '../core/agent/tools.ts'
 import { LlmError } from '../core/llm.ts'
 import type { StudioService } from '../kernel/studio.ts'
 
@@ -108,6 +109,15 @@ export const agentLoopPlugin = {
         return
       }
       sendJson(reply, sessions.deleteSession(id))
+    })
+
+    // ---------------- 审计 ----------------
+
+    // 审计尾（设置页「Agent」档入口）：跨 MCP 与程序内循环两面（同一份 auditToolCall 落同一文件），
+    // 挂 agent 路由组 —— /studio/agent/ 前缀已在鉴权闸门内。新在前 + 分页；文件缺 = 空清单。
+    svc.http.get('/studio/agent/audit', (req, reply) => {
+      const [limit, offset] = pagingOf(req)
+      sendJson(reply, readAudit(limit, offset))
     })
 
     // ---------------- 运行 ----------------

@@ -2,6 +2,8 @@
  *  「手机连接」一栏的类名与文案对齐原桌面端 js/core/pair-access.js + style.css 的 .ns-pair-*。 */
 import QRCode from "qrcode";
 import {
+  agent,
+  type AgentAuditEntry,
   EngineError,
   engine,
   openDir,
@@ -12,7 +14,7 @@ import {
   type StudioInfo,
 } from "../engine";
 
-import { button, clear, el, errorBox, field, kv, panel, row, select, textInput, toast } from "../ui";
+import { button, checkbox, clear, el, errorBox, field, kv, panel, row, select, textInput, toast, type El } from "../ui";
 import { setLang, t, tf } from "../lib/i18n";
 import { llmSettingsForm } from "../lib/llm-settings";
 import { providerSettingsForm } from "../lib/provider-settings";
@@ -220,6 +222,7 @@ export async function renderSettings(host: HTMLElement, ctx?: PageContext): Prom
   void renderCaps(mountPanel);
   renderLlm(mountPanel);
   buildProviders(cur, mountPanel);
+  buildAgent(cur, mountPanel);
   buildTheme(cur, mountPanel);
   buildLanguage(cur, mountPanel);
   void buildAbout(mountPanel);
@@ -316,6 +319,121 @@ function buildProviders(cur: Record<string, unknown>, mount: MountPanel): void {
   box.body.appendChild(providerSettingsForm(cur).el);
   box.body.appendChild(el("p", { class: "muted", text: t("许可红线：第三方 = 独立进程/HTTP 服务，neolab 零 import、零源码复制、零随包分发；tela BUSL-1.1（个人/非商业允许，2030 转 Apache），ComfyUI GPL-3.0（HTTP 客户端连接不构成衍生）。详见 docs/third-party-providers.md。") }));
   mount(box.root, SETTINGS_PANELS.providers);
+}
+
+/* ---------- Agent 档（3.4 设置卡）：写闸 / 终端子闸 + 审计入口 ----------
+ * 两道闸都是热生效的安全开关（每请求读设置）：勾选即落盘，不用重启、也不用走启动设置那张
+ * 表单的保存钮。审计 = `<数据根>/logs/agent-audit.jsonl` 的尾（新在前）：agent 调了什么、
+ * 成没成、带的什么码一眼可见——写闸关着的显式拒（agent_writes_disabled）也在账上。 */
+function buildAgent(cur: Record<string, unknown>, mount: MountPanel): void {
+  const box = panel(t("Agent"), t("写闸与终端子闸 · 工具调用审计"));
+
+  let writesOn = Boolean(cur.agent_writes);
+  let shellOn = Boolean(cur.agent_shell);
+  const status = el("div", { class: "ns-agent-status" });
+  const paintStatus = (): void => {
+    status.textContent = tf("当前：写闸{0} · 终端子闸{1}",
+      writesOn ? t("开") : t("关"), shellOn ? t("开") : t("关"));
+  };
+  paintStatus();
+
+  /** 一道闸一行：勾选即落盘（热生效）；存失败把勾退回去、显式码上屏（不假装开关拨过去了）。
+   *  checkbox() 交回的是 label 壳，勾选状态在壳里那枚 input 上（llm-settings 同口径）。 */
+  const gateRow = (
+    checkLabel: string,
+    hint: string,
+    initial: boolean,
+    key: "agent_writes" | "agent_shell",
+    apply: (on: boolean) => void,
+  ): El => {
+    let input: HTMLInputElement | null = null;
+    const check = checkbox(checkLabel, initial, (on) => {
+      apply(on);
+      paintStatus();
+      engine.saveSettings({ [key]: on }).then(
+        () => toast(t("已保存")),
+        (exc: unknown) => {
+          apply(!on);
+          paintStatus();
+          if (input) input.checked = !on;
+          const err = exc instanceof EngineError ? exc : null;
+          toast(`${err?.code ?? "unknown"} · ${err?.message ?? String(exc)}`);
+        },
+      );
+    });
+    input = check.querySelector(".ns-checkbox") as HTMLInputElement | null;
+    return el("div", { class: "ns-agent-gate" }, [
+      check,
+      el("span", { class: "field-hint", text: hint }),
+    ]);
+  };
+
+  box.body.appendChild(gateRow(
+    t("允许 agent 写操作（保存 / 删除 / 取件等写工具）"),
+    t("缺省关：关着时写工具显式拒 agent_writes_disabled（只读工具不受影响）。热生效：勾选即落盘。"),
+    writesOn, "agent_writes",
+    (on) => { writesOn = on; },
+  ));
+  box.body.appendChild(gateRow(
+    t("允许 agent 跑本机命令（studio_shell）"),
+    t("写闸的子闸：写闸与本闸都开才收命令，任一关着显式拒。缺省关。"),
+    shellOn, "agent_shell",
+    (on) => { shellOn = on; },
+  ));
+  box.body.appendChild(status);
+
+  /* 审计入口：尾一条 GET（新在前），刷新钮重读；落点路径原样上屏（找全量去那个文件）。 */
+  const auditCount = el("span", { class: "muted" });
+  const auditPathLine = el("div", { class: "ns-agent-audit-path" });
+  const auditList = el("div", { class: "ns-agent-audit" });
+  box.body.appendChild(el("div", { class: "ns-agent-audit-head" }, [
+    el("strong", { text: t("最近工具调用审计") }),
+    auditCount,
+    button(t("刷新"), () => void loadAudit()),
+  ]));
+  box.body.appendChild(auditPathLine);
+  box.body.appendChild(auditList);
+  mount(box.root, SETTINGS_PANELS.agent);
+
+  async function loadAudit(): Promise<void> {
+    clear(auditList);
+    auditList.appendChild(el("p", { class: "muted", text: t("读取中…") }));
+    try {
+      const res = await agent.audit(50);
+      auditPathLine.textContent = tf("审计文件：{0}", res.path);
+      auditCount.textContent = res.skipped > 0
+        ? tf("共 {0} 条 · 显示 {1} · 跳过坏行 {2}", res.total, res.entries.length, res.skipped)
+        : tf("共 {0} 条 · 显示 {1}", res.total, res.entries.length);
+      clear(auditList);
+      if (!res.entries.length) {
+        auditList.appendChild(el("p", { class: "muted", text: t("还没有审计记录") }));
+        return;
+      }
+      for (const entry of res.entries) auditList.appendChild(auditRow(entry));
+    } catch (exc) {
+      clear(auditList);
+      const err = exc instanceof EngineError ? exc : null;
+      auditList.appendChild(errorBox(err?.code ?? "unknown", err?.message ?? String(exc)));
+    }
+  }
+  void loadAudit();
+}
+
+/** 审计一行：时间 / 工具名 / 成败 / 结果码 / 耗时；detail 补遗进悬浮 title（不当面铺）。 */
+function auditRow(entry: AgentAuditEntry): El {
+  const ts = String(entry.ts ?? "");
+  const tool = String(entry.tool ?? "");
+  const ok = entry.ok === true;
+  const code = String(entry.code ?? "");
+  const ms = Number(entry.ms ?? 0);
+  const detail = entry.detail !== undefined ? JSON.stringify(entry.detail) : "";
+  return el("div", { class: "ns-agent-audit-row", attrs: { title: detail || tool } }, [
+    el("code", { class: "ns-agent-audit-ts", text: ts.slice(0, 19).replace("T", " ") }),
+    el("code", { class: "ns-agent-audit-tool", text: tool }),
+    el("span", { class: ok ? "chip chip-on" : "chip chip-off", text: ok ? t("成功") : t("失败") }),
+    el("code", { class: "ns-agent-audit-code", text: code }),
+    el("span", { class: "ns-agent-audit-ms", text: tf("{0} ms", ms) }),
+  ]);
 }
 
 function buildLanguage(cur: Record<string, unknown>, mount: MountPanel): void {

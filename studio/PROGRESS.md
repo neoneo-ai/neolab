@@ -3,6 +3,40 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-23 · 设置页 Agent 卡（3.4 设置卡：写闸 / 终端子闸开关 + 审计入口）
+
+- **背景**：写闸 `agent_writes`（缺省 false）自 3.3 起就在，但设置页没有开关——撞上
+  `agent_writes_disabled` 的用户只能 POST `/studio/settings` 或直接改 `studio_config.json` 开闸；
+  审计 jsonl 只有写侧、没有读侧。设计稿原把 3.4 标「可选、看 3.3 出口反馈定」——出口反馈
+  就是「这格要补齐」。
+- **做了什么**：
+  1. **宿主审计读侧**：`core/agent/tools.ts` 新增 `auditPath()`（写读两侧共用落点）与
+     `readAudit(limit, offset)`——新在前 + 分页、文件缺 = 空清单、读不出的行跳过并计 skipped
+     （明账，不静默）；路由 `GET /studio/agent/audit` 挂 agent 组（`agent_loop.ts`，
+     `/studio/agent/` 前缀已在鉴权闸门内）。顺手把 `auditToolCall` 的 warn 转英文 ASCII
+     （「日志禁用中文」纪律，碰到谁改谁）。
+  2. **设置页 Agent 档**：`lib/settings-view.ts` 档表加「Agent」档（第五段）；
+     `views/settings.ts` `buildAgent` = 两道热生效闸的勾选行（`agent_writes` 总闸 /
+     `agent_shell` 终端子闸，勾选即落盘；存失败把勾退回去、显式码上屏）+ 状态行 +
+     审计尾清单（时间 / 工具名 / 成败 chip / 结果码 / 耗时；`auditDetail` 补遗进悬浮 title；
+     落点路径与「共 N 条 · 显示 M · 跳过坏行 K」明账上屏）。
+  3. **Web 客户端**：`engine.ts` 新增 `AgentAuditEntry` 形状与 `agent.audit(limit, offset)`。
+  4. **文档计数改准**：README Agent 行（状态列 + 审计读侧一句）、phase3-agent-design.md
+     （卷首 / §4 审计查看 / §5 分期表 / §6 架构落点）。
+- **判据结果**：host vitest **573/573** 全绿（新增 `agent_audit.test.ts` 6 枚：写读往返字段
+  逐字同源 / 新在前 / args 是 16 位摘要不是原文 / detail 原样交回 / limit-offset 分页 /
+  坏行计 skipped / limit 越界钳 1..200）；host typecheck 零错。web `test:js` 全绿
+  （i18n 字典 2108 项、1752 处唯一中文字面量全覆盖——新增 13 条串全有译；ui 48 条含新增
+  Agent 档契约 1 条：档表 / 面板 id / buildAgent / 两道闸键 / 审计入口都有落点）；
+  web typecheck 零错。
+- **产物文件**：`host/src/core/agent/tools.ts`、`host/src/plugins/agent_loop.ts`、
+  `host/tests/agent_audit.test.ts`、`web/src/lib/settings-view.ts`、`web/src/views/settings.ts`、
+  `web/src/engine.ts`、`web/src/lib/i18n-en.ts`、`web/src/styles.css`、`web/tests/js/ui.test.mjs`、
+  `README.md`、`docs/phase3-agent-design.md`。
+- **下一步**：stdio shim（`scripts/agent-shim.mjs`，stdio↔HTTP 桥）仍未开工；真机手动判据：
+  设置页勾开写闸 → agent 写工具闭环 → 审计尾里 `agent_writes_disabled` 消失。
+
+---
 ## 2026-12-23 · Agent 面会话预热工具 `studio_session_load`（注册表 48 → 49）
 
 - **背景**：引擎早有预装载契约（`POST /engine/session/load`，`kind="preload"`，与生成同一条

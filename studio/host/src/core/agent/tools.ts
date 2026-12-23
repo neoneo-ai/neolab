@@ -9,7 +9,8 @@
  *   —— agent 上下文不是凭据存放处；回环直链不带 token 也通。
  *
  * 每次调用追加审计 `<数据根>/logs/agent-audit.jsonl`（ts / tool / ok / code / ms / 参数 sha256 摘要）；
- * 审计写失败只 warn，不把工具带崩（task_center 同口径）。
+ * 审计写失败只 warn，不把工具带崩（task_center 同口径）。读侧 `readAudit` 新在前交回最近若干条
+ * （设置页「Agent」档入口，路由挂 agent 组 `GET /studio/agent/audit`）。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -56,6 +57,11 @@ function argsDigest(args: unknown): string {
   return crypto.createHash('sha256').update(JSON.stringify(args ?? {}), 'utf8').digest('hex').slice(0, 16)
 }
 
+/** 审计文件落点（写侧 auditToolCall 与读侧 readAudit 共用一份）：`<数据根>/logs/agent-audit.jsonl`。 */
+export function auditPath(): string {
+  return path.join(paths.logsDir(), 'agent-audit.jsonl')
+}
+
 /** 审计落盘：失败只 warn（审计不是工具的成功判据）。 */
 export function auditToolCall(
   tool: string,
@@ -70,9 +76,50 @@ export function auditToolCall(
   const line = `${JSON.stringify(row)}\n`
   try {
     fs.mkdirSync(paths.logsDir(), { recursive: true })
-    fs.appendFileSync(path.join(paths.logsDir(), 'agent-audit.jsonl'), line, 'utf8')
+    fs.appendFileSync(auditPath(), line, 'utf8')
   } catch {
-    console.warn('[agent] 审计追加失败（不把工具带崩）')
+    console.warn('[agent] audit append failed (tool not crashed)')
+  }
+}
+
+/** 审计读侧（设置页「Agent」档入口）：新在前 + limit / offset 分页。
+ *  文件不在 = 零条（还没调用过，不是错）；读不出的行跳过并计 skipped（明账，不静默）。
+ *  entries 原样交回（写侧 auditToolCall 是唯一写家，形状由它保证）；args 是摘要不是原文。 */
+export function readAudit(limit: number, offset = 0): {
+  entries: Record<string, unknown>[]
+  total: number
+  skipped: number
+  limit: number
+  offset: number
+  path: string
+} {
+  let text = ''
+  try {
+    text = fs.readFileSync(auditPath(), 'utf8')
+  } catch { /* 文件还没落过：零审计是常态 */ }
+  const rows: Record<string, unknown>[] = []
+  let skipped = 0
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        rows.push(parsed as Record<string, unknown>)
+      } else {
+        skipped += 1
+      }
+    } catch {
+      skipped += 1
+    }
+  }
+  return {
+    entries: rows.slice().reverse().slice(offset, offset + limit),
+    total: rows.length,
+    skipped,
+    limit,
+    offset,
+    path: auditPath(),
   }
 }
 

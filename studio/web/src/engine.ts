@@ -952,6 +952,17 @@ export interface AgentStep {
   data?: Record<string, unknown>;
 }
 
+/** 审计记录的一条（`<数据根>/logs/agent-audit.jsonl` 的行形状；args 是摘要不是原文）。 */
+export interface AgentAuditEntry {
+  ts: string;
+  tool: string;
+  ok: boolean;
+  code: string;
+  ms: number;
+  args: string;
+  detail?: Record<string, unknown>;
+}
+
 export const agent = {
   sessions: (limit = 50, offset = 0) =>
     call<{ sessions: AgentSession[]; limit: number; offset: number }>(`/studio/agent/sessions${q({ limit, offset })}`),
@@ -1005,6 +1016,16 @@ export const agent = {
   /** 审批（计划模式）：approve → 进执行相；reject → 回规划相带反馈。 */
   approveRun: (id: string, decision: 'approve' | 'reject', feedback = '') =>
     studioPost<{ run: AgentRun; decision: string }>(`/studio/agent/runs/${encodeURIComponent(id)}/approve`, { decision, feedback }),
+  /** 审计尾（设置页 Agent 档入口）：新在前 + 分页；文件缺 = 空清单；坏行跳过并计 skipped。 */
+  audit: (limit = 50, offset = 0) =>
+    call<{
+      entries: AgentAuditEntry[];
+      total: number;
+      skipped: number;
+      limit: number;
+      offset: number;
+      path: string;
+    }>(`/studio/agent/audit${q({ limit, offset })}`),
 };
 
 /** Agent 步骤流：先补发落盘历史再接 live tail；终态推 final 后收流（与作业事件流同口径）。 */

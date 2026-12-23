@@ -10,7 +10,7 @@
  */
 import { t } from "./i18n";
 
-export type SettingsTabId = "startup" | "pair" | "llm" | "providers" | "caps" | "dirs" | "theme" | "lang" | "about";
+export type SettingsTabId = "startup" | "pair" | "llm" | "providers" | "caps" | "dirs" | "agent" | "theme" | "lang" | "about";
 
 export interface SettingsTab {
   id: SettingsTabId;
@@ -32,6 +32,7 @@ export const SETTINGS_PANELS = {
   caps: "settings-caps",
   llm: "settings-llm",
   providers: "settings-providers",
+  agent: "settings-agent",
   theme: "settings-theme",
   lang: "settings-language",
   about: "settings-about",
@@ -87,6 +88,13 @@ export const SETTINGS_TABS: SettingsTab[] = [
     group: t("本机"),
     hint: t("当前生效的那一套路径：只读，迁移就是挪数据目录。"),
     panels: [SETTINGS_PANELS.readonly],
+  },
+  {
+    id: "agent",
+    label: t("Agent"),
+    group: t("Agent"),
+    hint: t("写闸与终端子闸管着 agent 能改本机什么；工具调用每一次都进审计（只读的也记）。"),
+    panels: [SETTINGS_PANELS.agent],
   },
   {
     id: "theme",

@@ -2346,4 +2346,18 @@ export const EN: Record<string, string> = {
   "宽高 / 采样 / 负向提示全部摆面上；家族 / DiT 文件动了会重算 fit 徽标": "Width / height / sampling / negative prompt all visible; changing family / DiT file recomputes the fit badge",
   "这张预设钉的家族在本机出不了图：参数照出厂档": "The family pinned by this preset cannot render images here: falling back to factory params",
   "这张预设钉的家族在本机出不了片：参数照出厂档": "The family pinned by this preset cannot render video here: falling back to factory params",
+  /* 设置页 Agent 档（3.4 设置卡：写闸 / 终端子闸 + 审计入口） */
+  "写闸与终端子闸管着 agent 能改本机什么；工具调用每一次都进审计（只读的也记）。": "The write gate and shell sub-gate control what the agent may change on this machine; every tool call is audited (read-only calls too).",
+  "写闸与终端子闸 · 工具调用审计": "Write gate & shell sub-gate · tool call audit",
+  "当前：写闸{0} · 终端子闸{1}": "Current: write gate {0} · shell sub-gate {1}",
+  "允许 agent 写操作（保存 / 删除 / 取件等写工具）": "Allow agent write operations (save / delete / take, etc.)",
+  "缺省关：关着时写工具显式拒 agent_writes_disabled（只读工具不受影响）。热生效：勾选即落盘。": "Off by default: while off, write tools are rejected with agent_writes_disabled (read-only tools are unaffected). Hot-effective: checking saves immediately.",
+  "允许 agent 跑本机命令（studio_shell）": "Allow the agent to run local commands (studio_shell)",
+  "写闸的子闸：写闸与本闸都开才收命令，任一关着显式拒。缺省关。": "A sub-gate of the write gate: commands are accepted only when both gates are on; either one off means explicit rejection. Off by default.",
+  "最近工具调用审计": "Recent tool calls (audit)",
+  "审计文件：{0}": "Audit file: {0}",
+  "共 {0} 条 · 显示 {1}": "{0} entries total · showing {1}",
+  "共 {0} 条 · 显示 {1} · 跳过坏行 {2}": "{0} entries total · showing {1} · {2} bad lines skipped",
+  "还没有审计记录": "No audit records yet",
+  "{0} ms": "{0} ms",
 };

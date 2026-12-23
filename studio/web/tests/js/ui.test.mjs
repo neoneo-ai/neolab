@@ -182,11 +182,11 @@ ok("终态三条与轮询间隔：关掉自动刷新就不排这一发", () => {
 
 /* ---------------- 设置页 · 档表与深链 ---------------- */
 
-ok("设置页九档四段：id 唯一、每档都有说明与至少一块面板", () => {
+ok("设置页十档五段：id 唯一、每档都有说明与至少一块面板", () => {
   assert.deepEqual(SETTINGS_TABS.map((tab) => tab.id),
-    ["startup", "pair", "llm", "providers", "caps", "dirs", "theme", "lang", "about"]);
+    ["startup", "pair", "llm", "providers", "caps", "dirs", "agent", "theme", "lang", "about"]);
   assert.deepEqual([...new Set(SETTINGS_TABS.map((tab) => tab.group))],
-    ["启动与连接", "生成", "本机", "界面"], "段的划分照参考端那四段");
+    ["启动与连接", "生成", "本机", "Agent", "界面"], "段的划分照参考端那四段 + Agent 一档");
   assert.equal(new Set(SETTINGS_TABS.map((tab) => tab.id)).size, SETTINGS_TABS.length, "档 id 不能重复");
   for (const tab of SETTINGS_TABS) {
     assert.ok(tab.label, `${tab.id} 缺页签名`);
@@ -209,6 +209,7 @@ ok("主题 / 语言 / 关于各占一块面板：不与表单共用", () => {
 ok("深链认 tab：认不出（含注册表注释里那个 ?tab=mcp）落第一档，不空屏", () => {
   assert.equal(resolveSettingsTab("llm"), "llm");
   assert.equal(resolveSettingsTab("caps"), "caps");
+  assert.equal(resolveSettingsTab("agent"), "agent");
   assert.equal(resolveSettingsTab("theme"), "theme");
   assert.equal(resolveSettingsTab("about"), "about");
   assert.equal(resolveSettingsTab("mcp"), "startup");
@@ -309,6 +310,16 @@ ok("设置页页签 + 深链落点：档表是唯一来源，写链接不自循�
   // 密钥输入框住共用件（设置页与引导页同一份）：password 型跟着表单走，页里落的是共用件入口
   assert.ok(settingsSrc.includes("llmSettingsForm()"), "设置页 LLM 档要落共用件");
   assert.ok(srcOf("../../src/lib/llm-settings.ts").includes('type: "password"'), "M11 那几发密钥输入框照旧是 password 型");
+});
+
+ok("Agent 档（3.4 设置卡）：独占一块面板，写闸 / 终端子闸 / 审计入口都有落点", () => {
+  assert.deepEqual(settingsTabPanels("agent"), [SETTINGS_PANELS.agent]);
+  assert.equal(SETTINGS_PANELS.agent, "settings-agent");
+  assert.ok(settingsTabHint("agent").includes("审计"), "Agent 档要说明白它管审计");
+  assert.ok(settingsSrc.includes("buildAgent("), "设置页要挂 Agent 档");
+  assert.ok(settingsSrc.includes("agent_writes"), "写闸开关要落 agent_writes 键");
+  assert.ok(settingsSrc.includes("agent_shell"), "终端子闸开关要落 agent_shell 键");
+  assert.ok(settingsSrc.includes("agent.audit("), "审计入口要走读侧路由");
 });
 
 ok("左栏 tab 的段间线由档表派生：换段才插线，线里不写字", () => {

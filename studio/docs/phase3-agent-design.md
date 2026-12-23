@@ -2,7 +2,7 @@
 
 > 状态：**3.1 / 3.2 / 3.3 已落地（2026-12-13）；生成预设库三枚 + 会话预热补挂（2026-12-23）**——49 枚工具
 > （24 只读 + 7 生成作业与会话 + 18 写操作总闸）
-> + Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；3.4（设置卡 / stdio shim）未开工。
+> + Streamable HTTP `/mcp` + 审计 jsonl + 同构契约判据；3.4 设置卡（设置页「Agent」档）已落地（2026-12-23），stdio shim 未开工。
 > 锚点 = 迁移计划决策表第 6 条（`dsh 是 developer preview、明说破坏兼容；产品架构不押注它`，
 > 推荐 MCP server 起步）与计划卷首（「后续阶段接入 dsh，让 agent 能驱动 studio 全部能力」）。
 > 参照端曾有 `/neo_mcp/*`、`/neo_agent/*` 两组路由（迁移时砍掉，见 migration-plan 砍单）——
@@ -127,7 +127,7 @@
   审计失败只 warn，不把工具带崩（task_center 同口径）。
 - **错误码同源**：工具失败回与 HTTP 路由逐字相同的 `{code, message}` 形状（agent 侧可程序化分支）。
 - **密钥只进不出**：任何工具输出不含 LLM / hub 密钥位（现有路由口径）。
-- **审计查看**：3.4 可选设置页「Agent」卡（写闸开关 + 审计入口）；阶段 3 主体不做 UI。
+- **审计查看**：设置页「Agent」档已落地（2026-12-23）：写闸 / 终端子闸开关（勾选即落盘、热生效）+ 审计尾清单（`GET /studio/agent/audit` 读侧，新在前 + 分页、坏行跳过计 skipped）；阶段 3 主体不做 UI。
 
 ## 5. 分期与验收判据
 
@@ -136,7 +136,7 @@
 | 3.1 | 传输 + 鉴权 + 只读工具 | ✅ 落地（2026-12-13）：vitest（SDK 客户端直驱 + `inject` 路由对照）+ `smoke_agent.py` 9/9 |
 | 3.2 | 生成 / 作业 / 取消 | ✅ 落地（2026-12-13）：同上 + 坏家族入队前拒（`family_unsupported`，不占 GPU）+ 未知作业 `job_not_found`；GPU 腿判据手动 `--gpu`（自动冒烟不占 GPU，m9 同口径） |
 | 3.3 | 写工具 + `agent_writes` 闸 + 审计 | ✅ 落地（2026-12-13）：闸关闭态显式码 + 开闸写读删闭环 + 删除前后在场性审计（vitest + smoke 双判据） |
-| 3.4（可选） | 设置页 Agent 卡 + stdio shim | 视 3.3 出口用户反馈定 |
+| 3.4（可选） | 设置页 Agent 卡 + stdio shim | Agent 卡 ✅ 落地（2026-12-23）：设置页「Agent」档（写闸 / 终端子闸开关 + 审计尾入口）；stdio shim 未开工 |
 
 **共同出口判据（阶段 3 的「parity」精神）**：同一输入下，工具输出与对应 HTTP 路由输出
 结构 / 错误码 / 能力位逐字一致——契约测试进 `host/tests/agent_tools.test.ts`。
@@ -150,6 +150,8 @@
 - `host/src/plugins/mcp.ts`：`inject: ["studio"]`；把 SDK 传输适配到 `svc.http`；从注册表挂工具。
 - `kernel/studio.ts`：`API_PATHS` 增 `'/mcp/'`。
 - `core/settings.ts`：`agent_writes` 键（白名单 + 校验 + `current()` 透出）。
+- `GET /studio/agent/audit`（3.4 设置卡入口）：`core/agent/tools.ts` 的 `readAudit` 读侧（与
+  `auditToolCall` 共用 `auditPath` 落点）+ 路由挂 agent 组（agent_loop.ts，前缀已在鉴权闸门内）。
 - `kernel/seam.ts` / `kernel/cordis.ts`：零改动（`ctx.studio.*` 够用，不造第二份缝）。
 - 依赖：`@modelcontextprotocol/sdk` 钉版进 `host/package.json` + lock（约束文件不涉及——纯 TS 依赖）。
 
