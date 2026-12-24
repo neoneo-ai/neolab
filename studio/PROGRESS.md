@@ -4415,3 +4415,47 @@ director_spec 段表倒映射（prompt → plot、ref_input → frame、mode 带
 
 **边界**：剧本只能引导不能执法（硬契约全在工具里）；`storyboard_craft` 进 agent 循环跑
 = P4 的一键成片，不另写编排器。
+
+## 2026-12-24 · 故事板 P3：E1 文档面（spike 规格 + engine_api 续接链）+ 尾帧链锚点
+
+**背景**：P3 = 「E1 parity（引擎仓库 spike）→ 首尾帧链 + 真连续性」。盘点发现 E1 **已在
+引擎主线**（monorepo `engine/src/neolab`：记录 store `core/continuation.py` + 请求面
+`continue_from`/`chain_id`/`hide_tail` + H3 前缀钉扎 hook `parts/h3/continuation.py` +
+链拼接 `core/concat.py` + `GET /engine/continuation/record` 路由 + 4 个测试文件；video 页
+链与故事板 cont 腿 studio 侧已落）—— 缺的是**文档面**（engine_api.md 零处 continue_from、
+migration-plan §20 引用的 spike 规格文档不存在）与**尾帧链锚点**（记录缺失 / 被逐出时的
+兜底，计划 §3.2「E1 未到位 = 首帧链锚点 + ffmpeg 接缝」的 studio 侧落地）。
+
+**spike 文档** `engine/docs/director-continuity-spike.md`（新建，migration-plan §20 与
+风险 #8 引用的那份）：E1 是什么（前缀钉扎，源端 ComfyUI v0.44.0 同构移植）、规格六件
+（记录 store 纪律 / 读侧 chain_mp4s 回溯 / 钉扎三步 / 写侧钩子 / 链全片 / 记录查询）、
+parity 判据（同配方同种子与源端桌面 A/B：链形状 / 接缝 ≤ 对照 / 确定性）、出局条件
+（不过则降级首帧链锚点 + ffmpeg 接缝）、已有证据（E1_layout.json 6 cases × 10 checks 全真、
+E1_cont / E1_cont_swap、E1_seam_compare.png、continuation_chain_smoke 5 段 + 尾、4 单测）、
+现状（主线已落 / studio 两腿已落 / parity A/B 待 GPU）。`docs/index.md` 两表各加一行。
+
+**engine_api.md 续接链**：路由表加 `GET /engine/continuation/record`；视频请求表加
+`continue_from` / `chain_id` / `hide_tail` 三行；新「### 续接链（continue_from，E1 锚点原语）」
+一节（记录 / 读侧 / 能力位三道闸 / 写侧 / 链全片 / 查询）；metrics 关键字段补
+`continuation_record` / `continuation_record_error`；错误码表补 `continuation_invalid` /
+`continuation_missing` / `continuation_unsupported`。
+
+**尾帧链锚点**（studio 两腿）：
+- host `core/preview.ts`：`makeTailFrame`（`-sseof` 反向 seek 取尾帧，PNG 无损 —— 引擎的
+  锚点输入不是摆着看的缩略图；缓存落 gallery `.tailframes/`，键含源 mtime/size，与
+  preview/cover 同政策）+ 路由 `POST /studio/media/tail-frame`（name 闸 / 坐标闸 /
+  类型闸「尾帧只认视频」；交回媒体坐标 `gallery/.tailframes/…`，磁盘路径走 resolveDisk）。
+- web `lib/storyboard.ts`：`tailFrame?` 字段（行 N 尾帧坐标）；`gen.ts`：`writeRow` 出片
+  成功 fire-and-forget 抽尾帧停行上（`extractTailFrame`，失败不砸行）；`runShot` cont 行
+  **真链优先**：上一行 `contRecord` → `continue_from`（E1 前缀钉扎）；记录缺失 / 被逐出
+  （LRU 64）→ 上一行 `tailFrame` → `first_frame` 锚点；两样都没有 = 显式拒。
+- `storyboard_craft` 技能 §六同步（真链优先 + 尾帧兜底一句）。
+
+**判据**：host `npm test` **618 全绿**（+2：media.test makeTailFrame 真 ffmpeg 腿 ——
+venv imageio-ffmpeg v9.0.2 出 testsrc 真片抽尾帧 + 缓存命中同路径；routes.test 尾帧路由
+三闸）+ `tsc --noEmit` 干净；web `test:js` 全绿（canvas 96 含 P3 契约：cont 行领尾帧 /
+抽帧链接线 / engine 包装）+ typecheck + build 干净。
+
+**边界**：parity A/B（源端桌面 v0.44.0）要 GPU，流程在 spike 文档 §3，不过则走降级路径
+（首帧链锚点已就位）；尾帧锚点腿要家族 `keyframe_anchors`（H3 已验收）；`chain_id` /
+`hide_tail` 两字段 studio 侧还没接（引擎透传落账，一键链编排 P4 的事）。

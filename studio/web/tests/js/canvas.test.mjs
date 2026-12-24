@@ -718,6 +718,13 @@ ok("故事板 P1 行级运行：行状态表 / 单行 / 批量 / 只补失败 / 
     assert.ok(nodesSrc.includes(`"${action}"`), `nodes.ts 没发行菜单的 ${action}`);
     assert.ok(pageCode.includes(`"${action}"`), `page.ts 没接行菜单的 ${action}`);
   }
+  // P3 尾帧链锚点：cont 行真链优先（contRecord → continue_from），记录缺失落上一行
+  // tailFrame（first_frame）；出片成功 writeRow 顺手抽尾帧停行上（fire-and-forget）
+  assert.ok(code.includes("shots[index - 1]?.tailFrame"), "cont 行没领上一行的尾帧锚点");
+  assert.ok(code.includes("extractTailFrame") && code.includes("mediaTailFrame"),
+    "尾帧抽帧链没接（writeRow → studio.mediaTailFrame）");
+  assert.ok(engineSrc.includes("mediaTailFrame") && engineSrc.includes("/studio/media/tail-frame"),
+    "engine.ts 缺尾帧路由包装");
 });
 
 ok("画布用到的样式类在 styles.css 里都要有（页面不靠内联样式）", () => {

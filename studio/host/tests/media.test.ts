@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import * as paths from '../src/core/paths.ts'
 import * as media from '../src/core/media.ts'
+import * as preview from '../src/core/preview.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
 const PNG_1X1 = Buffer.from(
@@ -248,5 +250,39 @@ describe('media（参照实现 media.py 的判据镜像）', () => {
     const videoRow: Record<string, unknown> = { id: 'output/v.mp4', kind: 'video', thumb_ok: false }
     media.videoUrls(videoRow as never, 'output', 'v.mp4', '')
     expect(typeof videoRow.url).toBe('string') // 有/没有 ffmpeg 都必须是字符串
+  })
+
+  it('makeTailFrame：尾帧 png 落缓存（命中同路径）；没 ffmpeg 显式 preview_unavailable', async () => {
+    const mp4 = path.join(paths.outRoot(), 'clip.mp4')
+    if (preview.ffmpegAvailable()) {
+      // ffmpeg 自造 1 秒 testsrc 真片（24 帧 → 尾帧是最后一帧的灰阶图案）
+      execFileSync(preview.ffmpegExe(), [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x64:rate=24',
+        '-frames:v', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4,
+      ], { timeout: 60_000, windowsHide: true })
+    } else {
+      fs.writeFileSync(mp4, 'not-an-mp4')
+    }
+    const first = await preview.makeTailFrame('output', mp4, 'clip.mp4')
+    expect(path.basename(first)).toMatch(/\.png$/)
+    expect(fs.statSync(first).size).toBeGreaterThan(0)
+    // 缓存命中：第二发同路径，不重抽
+    const second = await preview.makeTailFrame('output', mp4, 'clip.mp4')
+    expect(second).toBe(first)
+    // 落在 gallery 的 .tailframes/（机器输入不浏览）
+    expect(path.dirname(first)).toBe(preview.tailFrameDir())
+    // 没 ffmpeg 的机器：显式 preview_unavailable（软依赖口径，不抛裸错）
+    if (!preview.ffmpegAvailable()) {
+      const junk = path.join(paths.outRoot(), 'junk.mp4')
+      fs.writeFileSync(junk, 'not-an-mp4')
+      try {
+        await preview.makeTailFrame('output', junk, 'junk.mp4')
+        expect.unreachable()
+      } catch (exc) {
+        expect(exc).toBeInstanceOf(preview.PreviewError)
+        expect((exc as preview.PreviewError).code).toBe('preview_unavailable')
+      }
+    }
   })
 })

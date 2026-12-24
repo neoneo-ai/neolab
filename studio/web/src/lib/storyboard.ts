@@ -24,6 +24,9 @@ export interface StoryboardShot {
   frame?: string;
   /** 成片镜头素材 id（output/…；[片] 行按钮落它） */
   video?: string;
+  /** 尾帧链锚点（P3）：本行出片成功时抽的尾帧（gallery/.tailframes/…）。
+   *  下一行 cont 行领它当 first_frame —— 续接记录缺失 / 被逐出时的兜底（真链优先）。 */
+  tailFrame?: string;
   /** 续接标记：接上一行（出片时带上一行的续接记录） */
   cont?: boolean;
   /** 上一行的续接记录 id（上一行出片成功时写；内部账不上屏） */

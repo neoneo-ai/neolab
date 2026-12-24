@@ -758,6 +758,10 @@ export const studio = {
       `/studio/media/provenance${q({ id })}`),
   /** 取用为引擎素材：复制进输入根，交回引擎能直接吃的 path 与全套直链。 */
   mediaTake: (id: string) => studioPost<MediaAsset>("/studio/media/take", { id }),
+  /** 尾帧链锚点（故事板 P3）：成片坐标 → 尾帧 png 的媒体坐标（`gallery/.tailframes/…`，
+   *  磁盘路径走 resolveDisk）。上一行续接记录缺失 / 被逐出时，尾帧当下一行的 first_frame。 */
+  mediaTailFrame: (name: string) =>
+    studioPost<{ name: string; id: string }>("/studio/media/tail-frame", { name }),
   /** 自定义目录（M9g）：挂进来的目录是一条真根，坐标首段是 `d-<10 hex>`。
    *  摘掉只摘配置 —— 目录里是用户自己的文件，后端不碰磁盘。 */
   mediaDirs: () => call<{ dirs: MediaRoot[]; max: number }>("/studio/media/dirs"),

@@ -24,6 +24,7 @@
 | POST | `/engine/session/load`         | 202 + 作业快照（`kind="preload"`）：预装载常驻会话（与生成同一条串行队列，见「预装载与就绪探测」） |
 | POST | `/engine/session/unload`       | `{unloaded: true}` 释放常驻权重            |
 | POST | `/engine/dry-run?kind=image\|video` | 入队前解析账（**不入队、不占显存、不读卡**）：与 generate 共用同一条解析链（`from_dict → resolve_* → validate*`），拒绝码与逐字消息一致；烧显存前先判家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格过不过 |
+| GET  | `/engine/continuation/record` | `{record_id}` 成片名 → 续接记录 id（`null` = 没记录 / 已逐出；记录在盘上不在内存，引擎重启不影响，见「续接链」） |
 
 ## 命令行入口（`neolab`，agent 工具口径）
 
@@ -1142,6 +1143,9 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 | `step_cache`       | string | `"off"`   | TeaCache 步间缓存档：合法值在家族 `step_cache_modes` 内（越表 = `step_cache_unsupported`；与出图请求同一条词表口径） |
 | `step_cache_threshold` | float | 0.0   | 步间缓存阈值（0 = 落家族 `step_cache_default_threshold`；越高跳步越激进、越省但越糙） |
 | `plato_key`        | string | `""`      | Plato Keys donor TE 投影标定 key（见下「Plato Keys donor 投影」；需 `plato_keys=True`，越能力位 = `plato_unsupported`） |
+| `continue_from`    | string | `""`      | 续接源：记录 id（64-hex）或成片 mp4 路径（引擎算媒体包哈希得 id）；需要 `capabilities.continuation`（见下「续接链」） |
+| `chain_id`         | string | `""`      | 链标识（Studio 一键链编排）：同一条链各段共用，进出处与任务账本 `request_json`，引擎只透传落账不解释语义 |
+| `hide_tail`        | bool   | false     | 多生成 17 帧（一个帧网格单元）再丢尾 —— 段末不让模型「跑飞」；只对 continuation 发有意义（链段头被钉扎，尾是自由发挥区）；采样按 `frames+17` 走，输出与记录尾只取保留区 |
 
 
 未知字段 = `request_field_unknown`。参考面拆两条能力位：锚点走 `keyframe_anchors`（已验收），
@@ -1209,6 +1213,30 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 H3 时长窗 `[22, 362]`（22 帧 = 0.92 秒，362 帧 = 24fps 下 15.08 秒）。越格/越窗即 `frames_invalid`，
 UI 侧只列合法值。
 
+### 续接链（`continue_from`，E1 锚点原语）
+
+段与段之间真连续：上一段**尾部的潜变量行**作为干净前缀钉进下一段的条件行（前缀钉扎，
+源端 ComfyUI 内核 v0.44.0 同构移植），而不是拿尾帧图当锚点硬贴。规格、判据与出局条件
+见 [director-continuity-spike.md](director-continuity-spike.md)；这里只列请求面与账本。
+
+- **记录**：一段产出的尾潜变量 + geometry/clock/identity 元数据，内容寻址（record id =
+  媒体包哈希）—— 成片改名 / 移动 / remux 保 id，重编码失效。store 纪律：fp16 打包 +
+  逐键最大绝对误差落账、非有限值拒存（`continuation_invalid`）、原子写、64 MiB 上限、
+  LRU keep 64、读侧 fail-closed（None = tail 兜底）。根目录 `NEO_CONTINUATION_ROOT`
+  （缺省随 registry 缓存同级 `continuations/`）。
+- **读侧**：`continue_from` = 记录 id 或成片路径；`chain_mp4s` 沿记录 `prev` 指针回溯链头
+  （缺记录 / 缺段 / 成环：走到哪算哪）。几何 / 时钟 / 身份校验同画布同帧率才放行。
+  链限制（≤8 段、<10s 段 ≤4 段）住调用方，引擎只管单段续接。
+- **能力位**：`capabilities.continuation`（H3 唯一）；越位 = `capability_unsupported`。
+  家族侧另三道闸：`continuation_unsupported`（家族能力闸）/ `continuation_missing`
+  （记录不存在 / 源文件不在盘上）/ `continuation_invalid`（记录缺潜变量网格）。
+- **写侧**：mp4 写成功后家族钩子 `save_continuation` → `metrics.continuation_record`
+  （记录 id / 路径 / `chain_full`）；失败只 warning + `metrics.continuation_record_error`，
+  不砸作业（记录是缓存副产物，缺记录下一段走 tail 兜底）。
+- **链全片**：续接发写侧按链序拼 `<stem>.chain.mp4`（一趟重编码），是一等产物进 artifacts。
+- **查询**：`GET /engine/continuation/record?name=` → `{record_id}`（成片名 → 记录 id；
+  `null` = 没记录 / 已逐出 —— Web 据此不摆死按钮；引擎重启不影响，记录在盘上）。
+
 ### 产物
 
 `{out}_{WxH}_{seed}_{YYYYMMDD-HHMMSS}.mp4`（含音轨时带 AAC 流；时间戳段 2026-12-23 起，
@@ -1221,7 +1249,8 @@ UI 侧只列合法值。
 
 `metrics` 关键字段：`family, grid, tokens, shift, shift_audio, quant, variant, sigmas_video, sigmas_audio,
 streams_shape, trajectory, mean_step_seconds, condition_seconds, first_step_bitwise, peak_bytes,
-mp4, mp4_bytes, latents_pt, decode_meta, video, session`。
+mp4, mp4_bytes, latents_pt, decode_meta, video, session`。续接发另有 `continuation_record`
+（记录 id / 路径 / `chain_full`）与 `continuation_record_error`（记录没存成的原因）。
 `variant` = 家族自报的训练变体（`assets["variant"]`，核心不嗅探文件名）。
 `video` 是出片判据：`shape, nan, inf, rms, channel_stats, flat, static, motion, audio_shape,
 audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.sampling_rate`（32000），
@@ -1262,6 +1291,9 @@ audio_rms, audio_peak, audio_silent`。音轨采样率取 audio VAE 的 `config.
 | `vram_oom`                | 运行期 CUDA OOM（装载/采样/解码任一段；`details` 给 `probe` + `memory_summary_tail`，完整卸载不落半截会话）|
 | `anchor_not_found`        | 首/尾帧锚点图像文件不存在                |
 | `anchor_invalid`          | 锚点图像尺寸非法或位置不是 first/last    |
+| `continuation_invalid`    | 续接记录拒存（id 非 64-hex / 无张量 / 非浮点 / 含非有限值 / metadata 不可序列化 / 超 64 MiB）或记录缺潜变量网格 |
+| `continuation_missing`    | 续接源记录不存在 / 源成片不在盘上（`continue_from` 读侧） |
+| `continuation_unsupported`| 家族侧续接能力闸（`capabilities.continuation` 家族内再拒） |
 | `ref_image_invalid`       | 参考图缺失/尺寸非法/宽高比越出 1:4..4:1  |
 | `te_required`             | embeds 缓存缺失且 TE 未装载（无法编码）  |
 | `decode_failed`           | 视频/音频 VAE（或 TAE）解码抛错          |

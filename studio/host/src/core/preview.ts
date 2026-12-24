@@ -29,6 +29,7 @@ const execFileAsync = promisify(execFile)
 
 export const PREVIEW_DIRNAME = '.previews'
 export const COVER_DIRNAME = '.covers'
+export const TAILFRAME_DIRNAME = '.tailframes'
 
 // 源端口径：卡片吃 480p、10s、静音、循环。再大就是拿首屏带宽换看不出来的清晰度。
 export const PREVIEW_WIDTH = 480
@@ -62,6 +63,13 @@ export function previewDir(): string {
 /** 首帧封面缓存根：同上，落 `.covers/`。 */
 export function coverDir(): string {
   const directory = path.join(paths.galleryDir(), COVER_DIRNAME)
+  fs.mkdirSync(directory, { recursive: true })
+  return directory
+}
+
+/** 尾帧缓存根：同上，落 `.tailframes/`（故事板尾帧链锚点用，机器输入不浏览）。 */
+export function tailFrameDir(): string {
+  const directory = path.join(paths.galleryDir(), TAILFRAME_DIRNAME)
   fs.mkdirSync(directory, { recursive: true })
   return directory
 }
@@ -155,6 +163,17 @@ export async function makeCover(rootId: string, target: string, rel: string): Pr
     '-vf', `scale='min(${COVER_WIDTH},iw)':-2`,
     '-q:v', COVER_QUALITY,
   ], cache, '首帧封面')
+}
+
+/** 一条视频 → 尾帧 PNG（命中缓存直接给）：故事板尾帧链锚点 —— 上一行的续接记录
+ *  缺失 / 被逐出时，尾帧当下一行的 first_frame（引擎只吃磁盘路径，路由交回磁盘路径）。
+ *  `-sseof` 反向 seek 到片尾（不从头解）；`-update 1` 单帧写出（不编号不续名）；
+ *  PNG 无损 —— 这张图是引擎的锚点输入，不是摆着看的缩略图。 */
+export async function makeTailFrame(rootId: string, target: string, rel: string): Promise<string> {
+  const st = fs.statSync(target)
+  const cache = path.join(tailFrameDir(), cacheKey(rootId, rel, st, '.png'))
+  if (isFile(cache)) return cache
+  return run(['-sseof', '-0.5', '-i', target, '-frames:v', '1', '-update', '1'], cache, '尾帧')
 }
 
 function isFile(p: string): boolean {

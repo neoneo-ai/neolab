@@ -55,8 +55,9 @@ category: task
 
 `studio_gen_video_batch` 的 first_frame 是**批共享**——行首帧各不相同时拆逐行
 `studio_gen_video`（detach 逐发到终态再回喂）：first_frame = 行 frame 的磁盘路径、
-frames = 帧网格；续接行带上一行的 `continue_from` 记录（引擎账
-`metrics.continuation_record.id`，上一行没出片就没记录，显式拒不静默回落）。
+frames = 帧网格；续接行真链优先 —— 上一行的记录 id 进 `continue_from`（引擎账
+`metrics.continuation_record.id`），记录缺失 / 被逐出时上一行的尾帧当 `first_frame`
+锚点（host 抽帧），两样都没有显式拒不静默回落。
 无锚点的 t2v 行可共一批。写回 `metadata.shots[i].video` → `studio_canvas_save`。
 
 ## 七、配方桥（可选收尾）

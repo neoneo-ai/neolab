@@ -524,6 +524,44 @@ export const mediaPlugin = {
       fileReply(reply, target)
     })
 
+    // 故事板尾帧链锚点（P3）：成片名 → 尾帧 png（ffmpeg 单帧，缓存与 preview/cover 同政策）。
+    // 续接行的上一行续接记录缺失 / 被逐出时，尾帧当下一行的 first_frame —— 引擎只吃磁盘
+    // 路径，路由把磁盘路径与媒体坐标一起交回（坐标随画布落盘，换机器按根表归一）。
+    svc.http.post('/studio/media/tail-frame', async (req, reply) => {
+      let body: Record<string, unknown> = {}
+      try {
+        const data: unknown = JSON.parse(rawText(req as never))
+        if (data !== null && typeof data === 'object' && !Array.isArray(data)) body = data as Record<string, unknown>
+      } catch { /* 坏体按缺 name 走 */ }
+      const name = String(body.name ?? '').trim()
+      if (!name) {
+        fail(reply, 'name 必填（成片坐标，如 output/<名>）', 400, 'media_name_required')
+        return
+      }
+      const resolved = resolveId(name)
+      if (!resolved.ok) {
+        fail(reply, resolved.message, resolved.status, resolved.code)
+        return
+      }
+      const { rootId, rel, target } = resolved
+      const ext = path.extname(target).toLowerCase()
+      if (!fsutil.VIDEO_EXT.has(ext)) {
+        fail(reply, `尾帧只认视频：${ext || '(无扩展名)'}`, 400, 'media_tailframe_type_unsupported')
+        return
+      }
+      try {
+        const cached = await preview.makeTailFrame(rootId, target, rel)
+        sendJson(reply, { success: true, name, id: `${rootId}/${preview.TAILFRAME_DIRNAME}/${path.basename(cached)}` })
+      } catch (exc) {
+        if (exc instanceof preview.PreviewError) {
+          console.warn(`[media] tail-frame failed ${path.basename(target)}: ${exc.message}`)
+          fail(reply, exc.message, exc.code === 'preview_unavailable' ? 404 : 500, exc.code)
+          return
+        }
+        throw exc
+      }
+    })
+
     // 产物出处：读产物内嵌的 request（PNG 文本 chunk / MP4 moov/udta 的 uuid box）——
     // 结果卡「复用参数 / 查看 request」的读侧。产物旁的 sidecar `.json` 已退役。
     svc.http.get('/studio/media/provenance', async (req, reply) => {

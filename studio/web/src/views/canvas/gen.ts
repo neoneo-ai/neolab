@@ -758,6 +758,26 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     }
     if (contRecord) shots[index].contRecord = contRecord;
     ctx.markDirty();
+    // 尾帧链锚点（P3）：出片成功顺手抽尾帧停行上 —— 下一行 cont 行在续接记录
+    // 缺失 / 被逐出时领它当 first_frame。抽帧是 fire-and-forget：失败不砸行
+    // （下一行 cont 的显式拒兜底，不静默）。
+    if (which === "video" && name) void extractTailFrame(node, index, name);
+  }
+
+  /** 尾帧抽帧（host ffmpeg 单帧，缓存键含源 mtime/size）：坐标停行上，换机器按根表归一。 */
+  async function extractTailFrame(node: CanvasNode, index: number, name: string): Promise<void> {
+    try {
+      const res = await studio.mediaTailFrame(`output/${name}`);
+      const live = ctx.state.nodes.find((n) => n.id === node.id);
+      const shots = live?.metadata.shots;
+      if (!live || !Array.isArray(shots) || !shots[index]) return;
+      ctx.pushHistory();
+      shots[index].tailFrame = res.id;
+      ctx.markDirty();
+      ctx.renderNodes();
+    } catch {
+      /* 抽帧失败不砸行：下一行 cont 的显式拒兜底 */
+    }
   }
 
   /** 单行 [图]/[片]：提示词 = shotPrompt（景别 · 运镜。plot），家族 = 节点镜像或家族表头一个；
@@ -799,12 +819,19 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         ctx.renderNodes(); return;
       }
       if (shot.cont) {
+        // 真链优先（E1）：上一行的续接记录 → continue_from（前缀钉扎）。
+        // 记录缺失 / 被逐出（LRU 64）→ 尾帧链锚点兜底：上一行的尾帧当 first_frame
+        // （P3，host ffmpeg 抽帧；锚点腿要 keyframe_anchors）。两样都没有 = 显式拒。
         const rec = shots[index - 1]?.contRecord ?? "";
-        if (!rec) {
+        const tail = shots[index - 1]?.tailFrame ?? "";
+        if (rec) {
+          payload.continue_from = rec;
+        } else if (tail) {
+          payload.first_frame = ctx.resolveDisk(tail);
+        } else {
           st.status = "failed"; st.error = t("续接源还没有记录：先出上一行的片");
           ctx.renderNodes(); return;
         }
-        payload.continue_from = rec;
       } else {
         payload.first_frame = ctx.resolveDisk(shot.frame);
       }

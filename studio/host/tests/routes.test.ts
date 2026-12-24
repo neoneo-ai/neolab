@@ -527,6 +527,20 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(badId.json().code).toBe('media_id_invalid')
   })
 
+  it('POST /studio/media/tail-frame：name 闸 + 坐标闸 + 类型闸（尾帧只认视频）', async () => {
+    const noName = await inject('POST', '/studio/media/tail-frame', {})
+    expect(noName.statusCode).toBe(400)
+    expect(noName.json().code).toBe('media_name_required')
+    const badId = await inject('POST', '/studio/media/tail-frame', { name: 'bogus/x' })
+    expect(badId.statusCode).toBe(400)
+    expect(badId.json().code).toBe('media_id_invalid')
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    fs.writeFileSync(path.join(paths.outRoot(), 'tail.png'), PNG_1X1)
+    const notVideo = await inject('POST', '/studio/media/tail-frame', { name: 'output/tail.png' })
+    expect(notVideo.statusCode).toBe(400)
+    expect(notVideo.json().code).toBe('media_tailframe_type_unsupported')
+  })
+
   it('GET /studio/media/asset mode=file：async handler 下流式出盘满字节（破图事故回归判据）', async () => {
     // Fastify 实测（2026-12-13）：async handler 里 reply.send(stream) 回空响应体
     // （content-length: 0），sync handler 同代码满字节 —— 素材路由全是 async handler，
