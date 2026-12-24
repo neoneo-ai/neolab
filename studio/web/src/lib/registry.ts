@@ -128,12 +128,6 @@ export const STUDIO_APPS: StudioApp[] = [
     ready: true,      // M15：前端抽帧带时间戳 + 旁车 .rp.txt（不覆盖生成参数的 .txt）
   },
   {
-    id: "director", tab: t("导演"), section: "create", icon: "play",
-    title: t("导演视频"), sub: t("多段配方，生成整片视频"),
-    deep: "recipe",   // 深链 #/director?recipe= 开那一份配方
-    ready: false,     // M12（前置 = 引擎侧 E1 锚点原语，见 docs/director-continuity-spike.md）
-  },
-  {
     // 资源四页（素材 / 提示词 / 技能 / 模型）不出顶栏页签：入口是首页「资源」板块的直连卡
     // （2026-12-23 用户定夺：有首页入口就够了，页签条只留创作链与系统组）。
     id: "assets", section: "material", icon: "folder",

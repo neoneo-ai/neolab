@@ -19,6 +19,7 @@ export default defineConfig({
       "/engine": { target: "http://127.0.0.1:8765", changeOrigin: true },
       "/studio": { target: "http://127.0.0.1:8765", changeOrigin: true },
       "/ext": { target: "http://127.0.0.1:8765", changeOrigin: true },
+      "/director": { target: "http://127.0.0.1:8765", changeOrigin: true },
     },
   },
 
