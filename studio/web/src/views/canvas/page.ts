@@ -30,6 +30,7 @@ import type { Vec, Viewport } from "../../lib/canvas-geometry";
 import type { AddRow, CanvasAssetRoot, CanvasNode, CanvasNodeMeta, CanvasState } from "../../lib/canvas-store";
 import { mediaKindOf } from "../../lib/media-kind";
 import { handoffPositions, takeCanvasHandoff } from "../../lib/canvas-handoff";
+import { handoffTake } from "../../lib/handoff-bus";
 import type { HandoffItem } from "../../lib/canvas-handoff";
 import { requestToSeed } from "../../lib/gen-memory";
 import { shotPrompt, type StoryboardShot } from "../../lib/storyboard";
@@ -1128,6 +1129,24 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     toast(t("已摆到画布"));
   }
 
+  /** 导演台「送到画布」的落点（F14）：一台 director-ref 节点，meta 带镜头存档链。
+   *  卡面（扩展 canvas/nodes.js）读 meta.shot 念 label，「在导演台打开」钮走 #/director?shot=… 回导演台。 */
+  function placeDirectorNode(path: string, shot: { id?: string; label?: string } | null): void {
+    if (ctx.locked) { toast(t("离线锁住时不能改画布")); return; }
+    const room = MAX_NODES - state.nodes.length;
+    if (room <= 0) { toast(tf("节点数量到上限 {0}，先删掉一些再加", MAX_NODES)); return; }
+    const spec = faceFor("director-ref") ?? { w: 340, h: 300 };
+    const plan = handoffPositions([{ path, kind: "image", hero: true }], state.nodes, centerWorld(), () => ({ width: spec.w, height: spec.h }));
+    history.push(snapshotCanvas(state));
+    const meta = { path, kind: "image", images: [path], hero: path, ...(shot && shot.id ? { shot } : {}) } as CanvasNodeMeta;
+    const node = createCanvasNode("director-ref", plan[0].at, meta);
+    state.nodes.push(node);
+    commit();
+    selectNodes([node.id]);
+    fitView();
+    toast(t("已摆到画布"));
+  }
+
   /** 产物节点 → 出处的媒体 id：主图位优先（运行落点的图片节点只有 images），再退 path；
    *  旧画布文件里的绝对路径按根表归一 —— 出处不限根，认不出的给空（钮按了也没得读，不猜）。 */
   function provenanceIdOf(node: CanvasNode): string {
@@ -1540,6 +1559,10 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
     // 结果板那一发：出图 / 出片页按「摆到画布」切过来时，交接槽里那一批在这里取走（取走即清，过期不取）
     const handed = takeCanvasHandoff();
     if (handed.length) placeHandoff(handed);
+    // 导演台「送到画布」：扩展写的 director-canvas 总线槽。摆的是 director-ref 节点（不是内置
+    // 图片位）—— meta 带镜头存档链（F14 互链），卡面念 label、「在导演台打开」回导演台。
+    const dirCanvas = handoffTake("director-canvas") as { path?: string; shot?: { id?: string; label?: string } | null } | null;
+    if (dirCanvas?.path) placeDirectorNode(dirCanvas.path, dirCanvas.shot ?? null);
     if (!unbindGestures) unbindGestures = attachCanvasInteractions(stage, gestureHost);
   }
 

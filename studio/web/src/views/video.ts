@@ -18,6 +18,7 @@ import { myPresetsChip, stashGuideSeed } from "../lib/preset-guide";
 import { genPresetFits, readGenPresets } from "../lib/preset-store";
 import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
 import { takeVideoReverseHandoff } from "../lib/reverse-view";
+import { takeDirectorHandoff } from "../lib/director-handoff";
 import { setCanvasHandoff } from "../lib/canvas-handoff";
 import { presetSeedFits, readPreset } from "../lib/home-preset";
 import { GEN_PRESETS } from "../lib/gen-presets";
@@ -402,6 +403,32 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     const restored = firstSlot.items.length + lastSlot.items.length
       + refImages.items.length + refVideos.items.length + refAudios.items.length;
     return { restored, missing: plan.missing.map((m) => m.name), note };
+  }
+
+  /* 导演台交接（E12）：截图进**全参考**（ref2va），不是首帧 —— 导演台那一帧是 previz 的
+     构图 / 主体锚点，当首帧会把 3D  clay 渲染的开场直接锁进成片。模式档跟着素材走（同 applyMaterials）。
+     总线口径不变：取一次就没、五分钟过期、落输入根才有 path。放在模式就绪之后（modeCur 已初始化）。 */
+  const directorHandoff = takeDirectorHandoff();
+  if (directorHandoff) {
+    try {
+      const asset = await studio.mediaTake(directorHandoff.id);
+      refImages.set([{
+        path: asset.path || "",
+        name: asset.name || directorHandoff.id,
+        url: asset.url || asset.src || "",
+        kind: "image",
+        id: directorHandoff.id,
+        w: asset.w, h: asset.h,
+      }]);
+      modeCur = "ref2va";
+      applyMode();   // 家族有全参考档就保留，没有 applyMode 自会回落
+      page.setStatus(modeCur === "ref2va"
+        ? tf("导演台镜头已进全参考：{0}", directorHandoff.label)
+        : t("这一族没有全参考模式档：参考图在格里但不会进这一发请求"));
+      if (directorHandoff.note) page.prompt.value = directorHandoff.note;
+    } catch (exc) {
+      page.setStatus(tf("导演台镜头没取到：{0}", errText(exc)));
+    }
   }
 
   /** 模式 = 素材落点 + 参数面 + DiT 变体一起换（内核按资产推模式，UI 先把它不吃的控件收掉）。
