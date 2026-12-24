@@ -89,6 +89,16 @@ describe('task_center（参照实现 task_center.py 的判据镜像）', () => {
     expect(listTasks().find((r) => r.job_id === 'job-2')!.page).toBe('video')
   })
 
+  it('page 过滤：listTasks 第二参只回该落点页（生成页窗口不被别类行挤掉）', () => {
+    recordSnapshot(snap({ id: 'pg-v1', kind: 'video', created: 1000 }))
+    recordSnapshot(snap({ id: 'pg-i1', created: 1001 }))
+    recordSnapshot(snap({ id: 'pg-v2', kind: 'video', created: 1002 }))
+    expect(listTasks(10)).toHaveLength(3) // 空 page = 全部
+    expect(listTasks(10, 'video').map((r) => r.job_id)).toEqual(['pg-v2', 'pg-v1'])
+    expect(listTasks(10, 'image').map((r) => r.job_id)).toEqual(['pg-i1'])
+    expect(listTasks(10, 'nope')).toHaveLength(0) // 认不出的页：空表不炸
+  })
+
   it('产物回填 + missing 标记：成片不在盘上了了如实报', () => {
     recordSnapshot(snap({
       id: 'job-3', status: 'done',

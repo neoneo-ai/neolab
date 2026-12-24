@@ -705,8 +705,9 @@ export const studio = {
   logs: (tail = 80) => call<{ lines: StudioLogLine[]; path: string }>(`/studio/logs${q({ tail })}`),
   /** 监控页「资源占用大户」：内存 / 显存两轴前几枚进程；读不到空表，不编数。 */
   processes: () => call<StudioProcesses>("/studio/processes"),
-  /** 任务中心的持久历史（M16）：引擎队列是进程内存的，这一发读的是 Neo-Studio 落的那份 SQLite。 */
-  tasks: (limit = 48) => call<{ rows: StudioTaskRow[]; limit: number }>(`/studio/tasks${q({ limit })}`),
+  /** 任务中心的持久历史（M16）：引擎队列是进程内存的，这一发读的是 Neo-Studio 落的那份 SQLite。
+   *  `page` 落点页过滤（image / video；空 = 全部）：生成页按自己那类取窗口，不被别类的行挤掉。 */
+  tasks: (limit = 48, page = "") => call<{ rows: StudioTaskRow[]; limit: number }>(`/studio/tasks${q({ limit, page })}`),
 
   /* ---- 首页版式 ---- */
   homeLayout: () => call<HomeLayout>("/studio/home/layout"),

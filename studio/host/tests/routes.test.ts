@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as paths from '../src/core/paths.ts'
 import * as llmWindow from '../src/core/llm_window.ts'
+import { recordSnapshot } from '../src/core/task_center.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
@@ -380,7 +381,17 @@ describe('host 路由（阶段 0 已迁面）', () => {
   it('GET /studio/tasks：新数据根给空清单 + 默认 limit', async () => {
     const res = await inject('GET', '/studio/tasks')
     expect(res.statusCode).toBe(200)
-    expect(res.json()).toEqual({ rows: [], limit: 48 })
+    expect(res.json()).toEqual({ rows: [], limit: 48, page: '' })
+  })
+
+  it('GET /studio/tasks?page=video：按落点页过滤（生成页窗口不被别类行挤掉）', async () => {
+    recordSnapshot({ id: 'rt-v1', kind: 'video', status: 'done', created: 1, artifacts: [] }, 'video')
+    recordSnapshot({ id: 'rt-i1', kind: 'image', status: 'done', created: 2, artifacts: [] }, 'image')
+    const all = await inject('GET', '/studio/tasks')
+    expect(all.json().rows).toHaveLength(2)
+    const vids = await inject('GET', '/studio/tasks?page=video')
+    expect(vids.json().page).toBe('video')
+    expect(vids.json().rows.map((r: { job_id: string }) => r.job_id)).toEqual(['rt-v1'])
   })
 
   it('画布五连：存 → 列 → 读 → 改名 → 删；坏 id 显式拒', async () => {

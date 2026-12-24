@@ -359,19 +359,23 @@ function annotateMissing(rows: Array<Record<string, unknown>>): Array<Record<str
   return rows
 }
 
-/** 历史清单：进行中的排前面，其余按提交时间新在前。 */
-export function listTasks(limit: unknown = LIST_LIMIT): Array<Record<string, unknown>> {
+/** 历史清单：进行中的排前面，其余按提交时间新在前。
+ *  `page` 按落点页过滤（image / video；空 = 全部）——生成页恢复自己那类时，
+ *  窗口不再被别类的行（图像批量 / preload / agent 行）挤出自己的最近 N 发。 */
+export function listTasks(limit: unknown = LIST_LIMIT, page = ''): Array<Record<string, unknown>> {
   let parsed = strictInt(limit)
   if (parsed === null) parsed = LIST_LIMIT
   parsed = Math.max(1, Math.min(parsed, MAX_TASKS))
+  const pageFilter = String(page ?? '').trim()
   let rows: Array<Record<string, unknown>>
   try {
     const db = connect()
     try {
       const placeholders = ACTIVE_STATUSES.map(() => '?').join(',')
+      const where = pageFilter === '' ? '' : ' WHERE page = ?'
       rows = db.prepare(
-        `SELECT * FROM studio_tasks ORDER BY CASE WHEN status IN (${placeholders}) THEN 0 ELSE 1 END, created DESC LIMIT ?`,
-      ).all(...ACTIVE_STATUSES, parsed) as Array<Record<string, unknown>>
+        `SELECT * FROM studio_tasks${where} ORDER BY CASE WHEN status IN (${placeholders}) THEN 0 ELSE 1 END, created DESC LIMIT ?`,
+      ).all(...(pageFilter === '' ? [] : [pageFilter]), ...ACTIVE_STATUSES, parsed) as Array<Record<string, unknown>>
     } finally {
       db.close()
     }

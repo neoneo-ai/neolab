@@ -144,7 +144,7 @@ export function makeProgressGate(): ProgressGate {
 /* ---------------- 结果区的滚动档 ---------------- */
 
 /** 结果区留最近几发（一发 = 一次作业交回的那一批）。 */
-export const RESULT_BATCH_LIMIT = 4;
+export const RESULT_BATCH_LIMIT = 7;
 
 export interface ResultBatch {
   /** 卡上的细注：本次生成是页面现算的参数，恢复的是历史行里的参数 */

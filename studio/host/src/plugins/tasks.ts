@@ -1,6 +1,7 @@
 /**
  * 任务历史路由：GET `/studio/tasks`。参照实现 task_center.py 的对应一发。
- * 面板展开时读一次（收起不轮询）；`limit` 越上限钳到 MAX_TASKS。
+ * 面板展开时读一次（收起不轮询）；`limit` 越上限钳到 MAX_TASKS；
+ * `page` 按落点页过滤（image / video；缺省 = 全部）——生成页恢复自己那类用。
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { studioOf } from '../kernel/seam.ts'
@@ -19,7 +20,8 @@ export const tasksPlugin = {
       const text = String(query.limit ?? String(LIST_LIMIT)).trim()
       const parsed = /^[+-]?\d+$/.test(text) ? parseInt(text, 10) : LIST_LIMIT
       const limit = Math.max(1, Math.min(parsed, MAX_TASKS))
-      sendJson(reply, { rows: listTasks(limit), limit })
+      const page = String(query.page ?? '').trim()
+      sendJson(reply, { rows: listTasks(limit, page), limit, page })
     })
   },
 }

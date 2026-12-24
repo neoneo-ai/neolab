@@ -301,13 +301,13 @@ export async function renderImage(host: HTMLElement, ctx?: PageContext): Promise
     syncPlace();
   };
 
-  /* 打开这一页先把上次的成片铺进结果区（`/studio/tasks` 的落点行，最近 RESULT_BATCH_LIMIT 发）：
+  /* 打开这一页先把上次的成片铺进结果区（`/studio/tasks?page=image` 的落点行，最近 RESULT_BATCH_LIMIT 发）：
      出图是分钟级的事，人回来该看见刚出的那几张，而不是一句「写一句话，然后生成」。
      读不到就安静空着——服务不在 / 历史为空都不编话。 */
   async function restoreResults(): Promise<void> {
     let rows: StudioTaskRow[] = [];
     try {
-      rows = (await studio.tasks(24)).rows ?? [];
+      rows = (await studio.tasks(24, "image")).rows ?? [];
     } catch {
       return;
     }

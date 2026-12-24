@@ -243,14 +243,21 @@ export const BUILTIN_TOOLS: AgentTool[] = [
   },
   {
     name: 'studio_tasks_list',
-    description: '任务队列 + 历史（limit 钳 1...200，坏值回落默认不炸）：与 GET /studio/tasks 同构。',
-    inputSchema: { type: 'object', properties: { limit: { type: 'integer', description: '条数，缺省 48' } } },
+    description: '任务队列 + 历史（limit 钳 1...200，坏值回落默认不炸；page 按落点页过滤，空 = 全部）：与 GET /studio/tasks 同构。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'integer', description: '条数，缺省 48' },
+        page: { type: 'string', description: '落点页过滤（image / video；空 = 全部）' },
+      },
+    },
     run: async (_svc, args) => {
       // 参照实现吃 int()：坏值回落默认，不炸这一发（与路由逐字同口径，不是 strictInt）。
       const text = String(args.limit ?? String(LIST_LIMIT)).trim()
       const parsed = /^[+-]?\d+$/.test(text) ? parseInt(text, 10) : LIST_LIMIT
       const limit = Math.max(1, Math.min(parsed, MAX_TASKS))
-      return { rows: listTasks(limit), limit }
+      const page = String(args.page ?? '').trim()
+      return { rows: listTasks(limit, page), limit, page }
     },
   },
   {

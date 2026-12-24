@@ -591,7 +591,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     syncPlace();
   };
 
-  /* 打开这一页先把上次的成片铺进结果区（`/studio/tasks` 的落点行，最近 RESULT_BATCH_LIMIT 发）：
+  /* 打开这一页先把上次的成片铺进结果区（`/studio/tasks?page=video` 的落点行，最近 RESULT_BATCH_LIMIT 发）：
      出片是分钟级到十几分钟的事，回来看见空舞台 + 一句「选一张图，写一句话」等于没说。
      读不到就安静空着——服务不在 / 历史为空都不编话。 */
   /** 恢复 / 补卡的「续接此段」预解析：历史行只有 job_id 与产物名 —— 拿产物名去问引擎
@@ -632,7 +632,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   async function restoreResults(): Promise<void> {
     let rows: StudioTaskRow[] = [];
     try {
-      rows = (await studio.tasks(24)).rows ?? [];
+      rows = (await studio.tasks(24, "video")).rows ?? [];
     } catch {
       return;
     }
@@ -668,7 +668,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
   async function mergeNewResults(): Promise<void> {
     let rows: StudioTaskRow[] = [];
     try {
-      rows = (await studio.tasks(24)).rows ?? [];
+      rows = (await studio.tasks(24, "video")).rows ?? [];
     } catch {
       return;
     }

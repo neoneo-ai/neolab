@@ -1053,16 +1053,18 @@ ok("产物出处：sidecar 的 .json 不算一张，事件空了吃作业快照�
   assert.deepEqual(J.mediaNamesOf(null), []);
 });
 
-ok("结果区滚动档：留最近 4 发，新的一发进来摘掉最旧那一发整批，空的一发不进档", () => {
+ok("结果区滚动档：留最近 7 发，新的一发进来摘掉最旧那一发整批，空的一发不进档", () => {
   let batches = [];
-  for (let i = 1; i <= 5; i++) {
+  const dropped = [];
+  for (let i = 1; i <= 8; i++) {
     const res = J.pushBatch(batches, { meta: "m" + i, names: ["f" + i + ".png"] });
     batches = res.batches;
-    if (i < 5) assert.deepEqual(res.dropped, [], `第 ${i} 发不该摘东西`);
+    dropped.push(...res.dropped);
   }
   assert.equal(batches.length, J.RESULT_BATCH_LIMIT);
-  assert.deepEqual(J.flattenBatches(batches), ["f5.png", "f4.png", "f3.png", "f2.png"]);
-  const empty = J.pushBatch(batches, { meta: "m6", names: [] });
+  assert.deepEqual(J.flattenBatches(batches), ["f8.png", "f7.png", "f6.png", "f5.png", "f4.png", "f3.png", "f2.png"]);
+  assert.deepEqual(dropped, ["f1.png"], "只有第 8 发摘掉最旧那一发");
+  const empty = J.pushBatch(batches, { meta: "m9", names: [] });
   assert.deepEqual(empty.batches, batches, "空的一发不进档");
   assert.deepEqual(empty.dropped, []);
 });
