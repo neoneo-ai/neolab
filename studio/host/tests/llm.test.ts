@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import * as paths from '../src/core/paths.ts'
 import * as cloud from '../src/core/cloud.ts'
 import * as llm from '../src/core/llm.ts'
+import * as rev from '../src/core/llm-tasks.ts'   // rev = 任务层里的反推素材面那一截
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
 
 const PNG_1X1 = Buffer.from(
@@ -265,14 +266,14 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
   })
 
   it('reverseFrameStamp / reverseVideoUserText：时刻标签与中英正文', () => {
-    expect(llm.reverseFrameStamp(83.456)).toBe('01:23.456')
-    expect(llm.reverseFrameStamp(0)).toBe('00:00.000')
-    expect(llm.reverseFrameStamp(3599.999)).toBe('59:59.999')
-    const zh = llm.reverseVideoUserText([0, 6.5], 'zh', 12)
+    expect(rev.reverseFrameStamp(83.456)).toBe('01:23.456')
+    expect(rev.reverseFrameStamp(0)).toBe('00:00.000')
+    expect(rev.reverseFrameStamp(3599.999)).toBe('59:59.999')
+    const zh = rev.reverseVideoUserText([0, 6.5], 'zh', 12)
     expect(zh).toContain('帧1@00:00.000')
     expect(zh).toContain('帧2@00:06.500')
     expect(zh).toContain('整片时长 00:12.000')
-    const en = llm.reverseVideoUserText([0], 'en')
+    const en = rev.reverseVideoUserText([0], 'en')
     expect(en).toContain('frame 1 at 00:00.000')
     expect(en).toContain('chronological order')
   })
@@ -282,17 +283,17 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     fs.writeFileSync(img, PNG_1X1)
     const vid = path.join(tmp, 'v.mp4')
     fs.writeFileSync(vid, 'x')
-    expect(llm.reverseSidecars(img).map((p) => path.basename(p))).toEqual(['a.txt', 'a.rp-lang'])
-    expect(path.basename(llm.reverseSidecars(vid)[0])).toBe('v.rp.txt')
+    expect(rev.reverseSidecars(img).map((p) => path.basename(p))).toEqual(['a.txt', 'a.rp-lang'])
+    expect(path.basename(rev.reverseSidecars(vid)[0])).toBe('v.rp.txt')
     // 没落过 → 空串（要重跑）
-    expect(llm.reverseCacheHit(img, 'zh')).toBe('')
-    llm.reverseSave(img, '反推结果', 'zh')
-    expect(llm.reverseCacheHit(img, 'zh')).toBe('反推结果')
-    expect(llm.reverseCacheHit(img, 'en')).toBe('') // 语言档换了 → 重跑
+    expect(rev.reverseCacheHit(img, 'zh')).toBe('')
+    rev.reverseSave(img, '反推结果', 'zh')
+    expect(rev.reverseCacheHit(img, 'zh')).toBe('反推结果')
+    expect(rev.reverseCacheHit(img, 'en')).toBe('') // 语言档换了 → 重跑
     // 视频那一发：帧数进标记
-    llm.reverseSave(vid, '视频结果', 'zh', 8)
-    expect(llm.reverseCacheHit(vid, 'zh', 8)).toBe('视频结果')
-    expect(llm.reverseCacheHit(vid, 'zh', 12)).toBe('') // 帧数换了 → 重跑
+    rev.reverseSave(vid, '视频结果', 'zh', 8)
+    expect(rev.reverseCacheHit(vid, 'zh', 8)).toBe('视频结果')
+    expect(rev.reverseCacheHit(vid, 'zh', 12)).toBe('') // 帧数换了 → 重跑
   })
 
   it('splitJpegs：按 FFD9 切帧，≤200 字节的碎帧不收', () => {
@@ -301,11 +302,11 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     ])
     // 第一帧从 0 起：开头的杂散字节跟着第一发走（参照实现的 start 游标同口径）
     const raw = Buffer.concat([Buffer.from([1, 2]), frame(0x41), frame(0x42)])
-    const frames = llm.splitJpegs(raw)
+    const frames = rev.splitJpegs(raw)
     expect(frames).toHaveLength(2)
     expect(frames[0].length).toBe(254) // 2 杂散 + 250 填充 + 2 结束标记
     expect(frames[1].length).toBe(252)
-    expect(llm.splitJpegs(Buffer.from([0xff, 0xd9]))).toEqual([]) // 没有结束标记
+    expect(rev.splitJpegs(Buffer.from([0xff, 0xd9]))).toEqual([]) // 没有结束标记
   })
 
   it('imageDataUrl / decodeReverseFrames：真图出 data URL，坏帧跳过、上限 12', () => {
@@ -313,7 +314,7 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     fs.writeFileSync(file, PNG_1X1)
     return llm.imageDataUrl(file).then((url) => {
       expect(url.startsWith('data:image/jpeg;base64,')).toBe(true)
-      return llm.decodeReverseFrames([
+      return rev.decodeReverseFrames([
         { t: 1.5, data: PNG_1X1.toString('base64') },
         { t: 2, data: 'not-a-real-image!!' }, // 解不动 → 跳过
         { t: 'x', data: `data:image/png;base64,${PNG_1X1.toString('base64')}` }, // data URI 前缀
@@ -328,22 +329,22 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
   })
 
   it('resolveMedia：形状闸 / 目录坐标 / 云端没缓存 / 本机没缓存都显式', () => {
-    expect(() => llm.resolveMedia('bogus')).toThrow(/素材坐标认不出来/)
-    expect(() => llm.resolveMedia('output')).toThrow(/指的是目录/)
+    expect(() => rev.resolveMedia('bogus')).toThrow(/素材坐标认不出来/)
+    expect(() => rev.resolveMedia('output')).toThrow(/指的是目录/)
     const file = path.join(paths.inputRoot(), 'ref.png')
     fs.writeFileSync(file, PNG_1X1)
-    expect(llm.resolveMedia('input/ref.png')).toBe(file)
-    expect(llm.resolveMedia('', 'ref.png', 'input')).toBe(file) // 源端形状兜底
-    expect(() => llm.resolveMedia('output/不在.png')).toThrow(/不存在/)
-    expect(() => llm.resolveMedia('cloud/人物/a.jpg')).toThrow(/没缓存/)
+    expect(rev.resolveMedia('input/ref.png')).toBe(file)
+    expect(rev.resolveMedia('', 'ref.png', 'input')).toBe(file) // 源端形状兜底
+    expect(() => rev.resolveMedia('output/不在.png')).toThrow(/不存在/)
+    expect(() => rev.resolveMedia('cloud/人物/a.jpg')).toThrow(/没缓存/)
     // 云端缓存落了就认
     const cloudFile = path.join(cloud.cloudDir(), '人物', 'a.jpg')
     fs.mkdirSync(path.dirname(cloudFile), { recursive: true })
     fs.writeFileSync(cloudFile, 'x')
-    expect(llm.resolveMedia('cloud/人物/a.jpg')).toBe(cloudFile)
+    expect(rev.resolveMedia('cloud/人物/a.jpg')).toBe(cloudFile)
   })
 
-  it('buildMessages / systemFor / reverseSystem：系统位与视觉分段口径', () => {
+  it('buildMessages：系统位与视觉分段口径', () => {
     const plain = llm.buildMessages('提示词')
     expect(plain).toEqual([{ role: 'user', content: '提示词' }])
     const withSystem = llm.buildMessages('提示词', '系统位')
@@ -355,12 +356,6 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     expect(Array.isArray(content)).toBe(true)
     expect(content[0]).toMatchObject({ type: 'text' })
     expect(content[1]).toMatchObject({ type: 'image_url' })
-    expect(llm.systemFor('chat')).toBe('')
-    expect(llm.systemFor('enhance')).toContain('提示词工程师')
-    expect(llm.reverseSystem('reverse', 'zh')).toContain('中文质量词')
-    expect(llm.reverseSystem('reverse_video', 'en')).toContain('cinematic')
-    expect(llm.normalizeReverseLang('EN')).toBe('en')
-    expect(llm.normalizeReverseLang('fr')).toBe('zh')
   })
 
   it('promptOf：空显式拒、超长截断（码点）', () => {

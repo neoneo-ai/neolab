@@ -77,8 +77,8 @@ ok("闸门关上那句说清去哪填，闸门开着不给文案", () => {
   assert.ok(llmGateNote(null).includes("密钥"), "caps 读不到也给同一句去处");
 });
 
-ok("五条任务名都在名单里", () => {
-  for (const task of ["enhance", "reverse", "reverse_video", "storyboard", "chat"]) {
+ok("六条任务名都在名单里", () => {
+  for (const task of ["enhance", "reverse", "reverse_video", "storyboard", "storyboard_shots", "chat"]) {
     assert.ok(LLM_TASK_LABEL[task], `缺任务名 ${task}`);
   }
 });

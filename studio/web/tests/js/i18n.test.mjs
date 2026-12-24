@@ -103,7 +103,10 @@ function sourceFiles(dir) {
 
 const WRAPPED = /(?:^|[^\w$.])(?:tf|t)\($/;
 // 字典本体就是中文 key 的清单；i18n.ts 里那一栏是语言名本身（中文 / English 各自自名，不翻译）。
-const EXEMPT = new Set(["lib/i18n-en.ts", "lib/i18n.ts"]);
+// storyboard.ts 两样都不是界面文案：景别词表是数据契约（对模型回文做匹配，恒中文——系统提示词是
+// 中文常量，与界面语言无关；包了 t() 反而在 EN 档被译成英文、匹配全断），错误消息是取证文案
+// （与 host 的 LlmError 消息同族，原样上屏）。卡面真正的界面文案在 canvas-store / gen / nodes，照包。
+const EXEMPT = new Set(["lib/i18n-en.ts", "lib/i18n.ts", "lib/storyboard.ts"]);
 const missing = [];
 const unwrapped = [];
 const scanned = new Set();

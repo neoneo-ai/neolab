@@ -6,7 +6,7 @@ Usage (server already running, loopback needs no token):
 
 Checks:
   1. initialize handshake gets a session id; notifications/initialized is accepted;
-  2. tools/list = full builtin registry (48 tools);
+  2. tools/list = full builtin registry (54 tools);
   3. tools/call studio_info succeeds with required keys;
   4. tools/call studio_media_list matches GET /studio/media/list
      (deep-equal after stripping success flag and neo_token query param);
@@ -27,11 +27,13 @@ MCP = BASE + '/mcp'
 
 EXPECT_TOOLS = [
     'studio_info', 'studio_caps', 'studio_media_list', 'studio_media_text',
-    'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list',
+    'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list', 'studio_recipes_load',
+    'studio_storyboard_shots',
     'studio_skills_list', 'studio_skills_load',
     'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
     'studio_models_list', 'studio_settings_get', 'studio_logs', 'studio_telemetry', 'studio_memory',
-    'studio_gen_image', 'studio_gen_video', 'studio_job_get', 'studio_job_events', 'studio_job_cancel',
+    'studio_gen_image', 'studio_gen_video', 'studio_gen_image_batch', 'studio_gen_video_batch', 'studio_gen_preview',
+    'studio_job_get', 'studio_job_events', 'studio_job_cancel',
     'studio_session_unload', 'studio_session_load', 'studio_turbo',
     'studio_models_gaps', 'studio_model_hub_state', 'studio_model_fetch',
     'studio_continuation_record', 'studio_artifact_request',

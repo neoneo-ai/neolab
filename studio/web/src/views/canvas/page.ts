@@ -20,7 +20,7 @@ import { openPresetPicker } from "../../lib/preset-picker";
 import {
   ADD_GROUPS, menuRows, BACKGROUND_MODES, DUPLICATE_OFFSET, MAX_NODES, TITLE_MAX, assetBaseName,
   createCanvasNode, createHistory, duplicateNodes, emptyCanvasState, extNodeFor, faceFor, fitImageSize, heroOf,
-  isDisabled, limitIssue, metaStr, nodePath, readCanvas, resolveAssetId, resolveDiskPath,
+  isDisabled, limitIssue, metaStr, nodePath, nodeShots, readCanvas, resolveAssetId, resolveDiskPath,
   serializeCanvas, snapshotCanvas,
 } from "../../lib/canvas-store";
 import {
@@ -32,6 +32,7 @@ import { mediaKindOf } from "../../lib/media-kind";
 import { handoffPositions, takeCanvasHandoff } from "../../lib/canvas-handoff";
 import type { HandoffItem } from "../../lib/canvas-handoff";
 import { requestToSeed } from "../../lib/gen-memory";
+import { shotPrompt, type StoryboardShot } from "../../lib/storyboard";
 import { planMaterialRestore, type MaterialKey } from "../../lib/reuse-materials";
 import { showRequestJson } from "../../lib/result-actions";
 import { ensureActivePath, renderActiveConnection, renderConnections } from "./connections";
@@ -337,6 +338,91 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
   }
 
 
+  /** 故事板行 / 节点级的一格文本面板：与改名面板同口径（Enter / 确定交回，Esc / 遮罩 = 空串取消） */
+  function promptText(title: string, seed: string, attrs: Record<string, string> = {}): Promise<string> {
+    return new Promise((resolve) => {
+      const box = textInput(seed, attrs);
+      let done = false;
+      const finish = (value: string): void => { if (!done) { done = true; resolve(value); } };
+      const win = modal({
+        title,
+        body: el("div", { class: "ns-canvas-form" }, [
+          box,
+          el("button", {
+            class: "btn btn-primary", text: t("确定"), attrs: { type: "button" },
+            on: { click: () => { finish(box.value.trim()); win.close(); } },
+          }),
+        ]),
+      });
+      // Esc / 遮罩 / ✕ 走 modal 内部的 close：盯遮罩收起当取消（内部监听不经过返回对象，只能从 DOM 认）
+      const obs = new MutationObserver(() => {
+        if (win.root.classList.contains("ns-hidden")) { obs.disconnect(); finish(""); }
+      });
+      obs.observe(win.root, { attributes: true, attributeFilter: ["class"] });
+      document.body.appendChild(win.root);
+      win.open();
+      box.focus();
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { finish(box.value.trim()); win.close(); }
+      });
+    });
+  }
+
+  /* ---------- 故事板 ↔ 配方桥（P2）：坞上那两枚 ---------- */
+
+  /** 存为配方：整份镜头表交后端逐段落段（prompt = 景别 · 运镜。plot），行首帧 / 行参考复制进配方 assets/ */
+  async function saveRecipeFromNode(node: CanvasNode): Promise<void> {
+    const shots = nodeShots(node);
+    if (!shots.length) { ctx.toast(t("空故事板：先拆镜头")); return; }
+    const name = (await promptText(t("配方名"), node.title || "storyboard")).trim();
+    if (!name) return;
+    try {
+      const res = await studio.recipesFromStoryboard({ name, title: name, shots });
+      ctx.setStatus(tf("已存为配方：{0}（{1} 段）", res.name, res.segments));
+    } catch (exc) { ctx.toast(errNote(exc)); }
+  }
+
+  /** 载入配方：director_spec 的段表倒回镜头行（prompt 回 plot，ref_input 回 frame，mode 带回） */
+  async function loadRecipeIntoNode(node: CanvasNode): Promise<void> {
+    const name = (await promptText(t("配方名"), "")).trim();
+    if (!name) return;
+    try {
+      const { spec } = await studio.recipesSpec(name);
+      const shots: StoryboardShot[] = (spec.segments ?? []).map((seg) => ({
+        plot: String(seg.prompt ?? ""),
+        size: "",
+        camera: "",
+        duration_sec: Number(seg.duration_sec ?? 5) || 5,
+        ...(seg.mode ? { mode: String(seg.mode) } : {}),
+        ...(seg.ref_input ? { frame: `input/${String(seg.ref_input)}` } : {}),
+      }));
+      history.push(snapshotCanvas(state));
+      node.metadata.shots = shots;
+      markDirty();
+      renderNodesLayer();
+      ctx.setStatus(tf("已载入配方 · {0} 镜", shots.length));
+    } catch (exc) { ctx.toast(errNote(exc)); }
+  }
+
+  /** 行菜单 [创建生图节点]：提示词文本节点 + 生成节点（图档，家族跟板节点）接在一起 */
+  function createShotGenNode(board: CanvasNode, shot: StoryboardShot): void {
+    const prompt = shotPrompt(shot).trim();
+    const genBox = { width: 330, height: 262 };
+    const spot = placeGrid(state.nodes, genBox, { x: board.position.x + board.width + 60, y: board.position.y });
+    const textSpot = placeGrid(state.nodes, { width: 340, height: 240 }, { x: spot.x - 400, y: spot.y });
+    history.push(snapshotCanvas(state));
+    const textNode = createCanvasNode("text", textSpot, { content: prompt });
+    state.nodes.push(textNode);
+    const family = metaStr(board, "family");
+    const meta: CanvasNodeMeta = { kind: "image", ...(family ? { family } : {}) };
+    const genNode = createCanvasNode("gen", spot, meta);
+    state.nodes.push(genNode);
+    state.connections.push({ id: `conn-${textNode.id}-${genNode.id}`, fromNodeId: textNode.id, toNodeId: genNode.id });
+    commit();
+    selectNodes([genNode.id]);
+    ctx.setStatus(t("创建生图节点"));
+  }
+
   /* ---------- 节点卡面上的动作（nodes.ts 交回来的回调） ---------- */
   const hooks: NodeHooks = {
     ...gen,
@@ -361,6 +447,77 @@ export async function renderCanvas(host: HTMLElement): Promise<void> {
       if (!typingNode) { history.push(snapshotCanvas(state)); typingNode = node.id; }
       node.metadata.content = value;
       markDirty();
+    },
+    onShotText: (node, index, value) => {
+      // 故事板镜头行正文：与 onText 同一打字堆栈口径（第一次改动压一份，打字过程不堆栈）
+      const shots = node.metadata.shots;
+      const shot = Array.isArray(shots) ? shots[index] : undefined;
+      if (!shot || shot.plot === value) return;
+      if (!typingNode) { history.push(snapshotCanvas(state)); typingNode = node.id; }
+      shot.plot = value;
+      markDirty();
+    },
+    onShotAction: (node, index, action) => {
+      // 节点级（index = -1）：坞上存为 / 载入配方两枚走桥
+      if (action === "save-recipe" || action === "load-recipe") {
+        void (action === "save-recipe" ? saveRecipeFromNode(node) : loadRecipeIntoNode(node));
+        return;
+      }
+      const shots = nodeShots(node);
+      const shot = shots[index];
+      if (!shot) return;
+      if (action === "insert-above" || action === "insert-below") {
+        history.push(snapshotCanvas(state));
+        shots.splice(action === "insert-above" ? index : index + 1, 0, { plot: "", size: "", camera: "", duration_sec: 5 });
+        markDirty();
+        renderNodesLayer();
+        return;
+      }
+      if (action === "move-up" || action === "move-down") {
+        const other = action === "move-up" ? index - 1 : index + 1;
+        if (other < 0 || other >= shots.length) return;
+        history.push(snapshotCanvas(state));
+        const tmp = shots[index]; shots[index] = shots[other]; shots[other] = tmp;
+        markDirty();
+        renderNodesLayer();
+        return;
+      }
+      if (action === "delete") {
+        history.push(snapshotCanvas(state));
+        shots.splice(index, 1);
+        markDirty();
+        renderNodesLayer();
+        return;
+      }
+      if (action === "duration") {
+        void promptText(t("时长（秒，1-3600）"), String(shot.duration_sec), { type: "number", min: "1", max: "3600" }).then((raw) => {
+          const num = Number(raw);
+          if (!raw || !Number.isFinite(num)) return;
+          history.push(snapshotCanvas(state));
+          shot.duration_sec = Math.trunc(Math.min(Math.max(num, 1), 3600));
+          markDirty();
+          renderNodesLayer();
+        });
+        return;
+      }
+      if (action === "mode") {
+        void promptText(t("模式钉（t2v / i2v / fl2v / r2v，空 = 由素材派生）"), shot.mode ?? "").then((raw) => {
+          if (raw === (shot.mode ?? "")) return;
+          history.push(snapshotCanvas(state));
+          shot.mode = raw === "" || ["t2v", "i2v", "fl2v", "r2v"].includes(raw) ? raw : "";
+          markDirty();
+          renderNodesLayer();
+        });
+        return;
+      }
+      if (action === "cont") {
+        history.push(snapshotCanvas(state));
+        shot.cont = !shot.cont;
+        markDirty();
+        renderNodesLayer();
+        return;
+      }
+      if (action === "gen-node") createShotGenNode(node, shot);
     },
     onPick: (node) => {
       const accept = node.type === "video_in" ? "video" : node.type === "audio_in" ? "audio" : "image";

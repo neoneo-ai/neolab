@@ -19,10 +19,12 @@ import { splitAssetId } from "./gallery-layout";
 import { type GenParamSeed } from "./gen-params";
 import { MAX_SCALE, MIN_SCALE } from "./canvas-geometry";
 import type { ConnectionRow, Vec } from "./canvas-geometry";
+import type { StoryboardShot } from "./storyboard";
 
 /** 后端认的节点类型全集（canvas.py 的 _KNOWN_TYPES 同口径）。M10 只实现前七类的面；
- *  enhance / reverse / storyboard 三类的运行链要等 M11 的 app/neostudio/llm.py，
- *  recipe 的配方弹窗要等 M12 —— 读进来照原样存、页面上回落正文面，不铺只会报错的按钮。 */
+ *  enhance / reverse 两类的运行链要等 M11 的 app/neostudio/llm.py，storyboard 的运行链已落地
+ *  （走 /studio/llm/stream 散文档档），recipe 的配方弹窗要等 M12 ——
+ *  读进来照原样存、页面上回落正文面，不铺只会报错的按钮。 */
 export const CANVAS_NODE_TYPES = [
   "text", "image", "gen", "video", "video_in", "audio_in", "recipe", "edit",
   "enhance", "reverse", "storyboard",
@@ -77,6 +79,10 @@ export interface CanvasNodeMeta {
   /** 配方名与段序号（0 基，与后端 payload 同一口径） */
   recipe?: string;
   segment?: number;
+  /** 故事板节点的镜头表（整份随画布落盘）：行是镜头表契约（lib/storyboard.ts） */
+  shots?: StoryboardShot[];
+  /** 镜头表的模型原文：解析失败取证 + 原文视图 */
+  shotsRaw?: string;
 }
 
 /** 节点形状 = 后端 `_clean_node` 认的那七个键，一个不多一个不少 */
@@ -252,7 +258,7 @@ export const NODE_TYPES: Record<string, NodeSpec> = {
   recipe: { type: "recipe", title: t("车厢"), w: 360, h: 176, css: "recipe", body: "car", bar: null, run: "car", bodyText: true, menu: false },
   enhance: { type: "enhance", title: t("文本增强"), w: 320, h: 168, css: "fallback", body: "llm", bar: null, run: "enhance", menu: false },
   reverse: { type: "reverse", title: t("图片反推"), w: 320, h: 168, css: "fallback", body: "llm", bar: null, run: "reverse", menu: false },
-  storyboard: { type: "storyboard", title: t("文字故事板"), w: 320, h: 240, css: "storyboard", body: "storyboard", bar: null, run: "storyboard", bodyText: true, menu: false },
+  storyboard: { type: "storyboard", title: t("故事板"), w: 360, h: 480, css: "storyboard", body: "storyboard", bar: null, run: "storyboard", bodyText: true, menu: true },
 };
 
 /** 认不出的类型（后端不拦的自定义 type）一律回落正文面：内容看得见、type 存回去不丢。
@@ -398,6 +404,7 @@ export const ADD_GROUPS: { key: NodeGroup; label: string }[] = [
 
 export const ADD_MENU: AddRow[] = [
   { key: "text", label: t("加提示词"), type: "text", group: "text", icon: "list" },
+  { key: "storyboard", label: t("加故事板节点"), type: "storyboard", group: "text", icon: "list" },
   { key: "image", label: t("加图片"), type: "image", group: "image", icon: "image", act: "material", accept: "image" },
   { key: "gen", label: t("加图像生成节点"), type: "gen", group: "image", icon: "sparkles" },
   { key: "edit", label: t("加图像编辑节点"), type: "edit", group: "image", icon: "pencil" },
@@ -408,7 +415,8 @@ export const ADD_MENU: AddRow[] = [
 
 
 /** 卡上那一发说的话（源 RUN_LABELS）：运行钮、悬停提示与状态行的取值。
- *  M10 只有出图 / 出片 / 编辑三条链；enhance / reverse / storyboard / car 四条要等 M11 与 M12 */
+ *  M10 有出图 / 出片 / 编辑三条链，故事板那条（LLM 镜头表）后补；
+ *  enhance / reverse / car 三条要等 M11 与 M12 */
 export interface RunLabel {
   btn: string; tip: string; queued: string; running: string; progress: string;
   fail: string; failToast: string; done: string; cancelled: string;
@@ -442,27 +450,36 @@ export const RUN_LABELS: Record<string, RunLabel> = {
     offline: t("图像编辑需要 ComfyUI 执行队列"), out: "image", cap: "image",
     gateNote: t("图像编辑需要 ComfyUI 执行队列：点顶栏 ComfyUI 胶囊启动，好了再按一次"),
   },
+  storyboard: {
+    btn: t("故事板"), tip: t("把想法拆成镜头表"), queued: t("排队中"), running: t("拆解中"),
+    progress: t("拆解中"), fail: t("镜头表拆解失败"), failToast: t("镜头表拆解失败"),
+    done: t("已出 {n} 镜"), cancelled: t("已取消"), fell: t("镜头表已写进节点"),
+    out: "storyboard", cap: "llm",
+    offline: t("故事板要 LLM 密钥"),
+    gateNote: t("故事板要 LLM 密钥：设置 → 模型（LLM）填接口地址与密钥"),
+  },
 };
 
-/** 链还没做的四条（M11 的 llm.py 与 M12 的配方页）：卡面上说清去哪儿建，不铺运行钮 */
+/** 链还没做的三条（M11 的 llm.py 与 M12 的配方页）：卡面上说清去哪儿建，不铺运行钮 */
 export const UNIMPLEMENTED_RUNS: Record<string, string> = {
   enhance: t("文本增强要等 LLM 链（M11）"),
   reverse: t("图片反推要等 LLM 链（M11）"),
-  storyboard: t("文字故事板要等 LLM 链（M11）"),
   car: t("车厢要等配方页（M12）"),
 };
 
-/** 这一发跑哪条链：生成节点按 metadata.kind 分档（视频档走出片），编辑节点走编辑链；
- *  成片落点（video）、输入节点、车厢与三类 LLM 节点回 null —— 卡上没有运行钮 */
+/** 这一发跑哪条链：生成节点按 metadata.kind 分档（视频档走出片），编辑节点走编辑链，
+ *  故事板节点走 storyboard（LLM 镜头表，llmStream 不进生图生片口）；
+ *  成片落点（video）、输入节点、车厢与增强 / 反推回 null —— 卡上没有运行钮 */
 export function runKind(node: CanvasNode): string | null {
   const spec = NODE_TYPES[node.type];
   if (!spec || !spec.run) return null;
   if (node.type === "gen") return metaStr(node, "kind") === "video" ? "video" : "image";
   if (node.type === "edit") return "edit";
+  if (node.type === "storyboard") return "storyboard";
   return null;
 }
 
-/** 运行钮该不该出现：链没做的（enhance / reverse / storyboard / car）一律不铺按钮 */
+/** 运行钮该不该出现：链没做的（enhance / reverse / car）一律不铺按钮 */
 export function canRun(node: CanvasNode): boolean {
   return runKind(node) !== null;
 }
@@ -558,6 +575,10 @@ export function nodeParams(node: CanvasNode): GenParamSeed {
   }
   return out;
 }
+
+/** 故事板节点的镜头表（缺形状回空表；行契约见 lib/storyboard.ts） */
+export const nodeShots = (node: CanvasNode): StoryboardShot[] =>
+  Array.isArray(node.metadata.shots) ? node.metadata.shots : [];
 
 export interface UpstreamOpts {
   /** 连到停用节点的那一条也带出来（运行链要按顺序点名「已停用」，不能默默跳过） */

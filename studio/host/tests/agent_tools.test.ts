@@ -20,7 +20,8 @@ import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './
 
 const TOOL_NAMES = [
   'studio_info', 'studio_caps', 'studio_media_list', 'studio_media_text',
-  'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list',
+  'studio_prompts_list', 'studio_prompts_load', 'studio_recipes_list', 'studio_recipes_load',
+  'studio_storyboard_shots',
   'studio_skills_list', 'studio_skills_load',
   'studio_canvas_list', 'studio_canvas_get', 'studio_tasks_list',
   'studio_models_list', 'studio_settings_get', 'studio_logs', 'studio_telemetry', 'studio_memory',
@@ -89,7 +90,7 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     return { isError: Boolean(typed.isError), code: (JSON.parse(first) as { code?: string }).code ?? '' }
   }
 
-  it('注册表：52 枚工具、名字不重、入参都是 object schema', () => {
+  it('注册表：54 枚工具、名字不重、入参都是 object schema', () => {
     expect(listAgentTools().map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort())
     for (const tool of listAgentTools()) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
@@ -272,6 +273,28 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(unknown.isError).toBe(true)
     expect(unknown.code).toBe('tool_not_found')
     await client.close()
+  })
+
+  it('studio_storyboard_shots 与路由同码（空 prompt llm_prompt_missing；没密钥 llm_key_missing）', async () => {
+    const client = await connectClient()
+    try {
+      const emptyTool = toolFailure(await client.callTool({ name: 'studio_storyboard_shots', arguments: {} }))
+      expect(emptyTool.isError).toBe(true)
+      expect(emptyTool.code).toBe('llm_prompt_missing')
+      const emptyRoute = await inject('POST', '/studio/llm/storyboard', {})
+      expect(emptyRoute.statusCode).toBe(400)
+      expect((emptyRoute.json() as Record<string, unknown>).code).toBe('llm_prompt_missing')
+      const noKeyTool = toolFailure(await client.callTool({
+        name: 'studio_storyboard_shots', arguments: { prompt: '一只猫走过站台' },
+      }))
+      expect(noKeyTool.isError).toBe(true)
+      expect(noKeyTool.code).toBe('llm_key_missing')
+      const noKeyRoute = await inject('POST', '/studio/llm/storyboard', { prompt: '一只猫走过站台' })
+      expect(noKeyRoute.statusCode).toBe(409)
+      expect((noKeyRoute.json() as Record<string, unknown>).code).toBe('llm_key_missing')
+    } finally {
+      await client.close()
+    }
   })
 
   it('审计落盘：每次调用一行（tool / ok / code / ms / 参数摘要）', async () => {

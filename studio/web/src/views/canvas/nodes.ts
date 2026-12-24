@@ -8,18 +8,20 @@
  * 与源端的两处口径差：
  *  1) 素材坐标存成媒体 id（`input/xxx.png` / `output/xxx.png`），预览走 engine.assetUrl ——
  *     源端走 /neo_gallery/*，新 app 只有 /studio/media/asset 这一条口。
- *  2) 认不出的 type 与链还没做的四类（车厢 / 增强 / 反推 / 故事板）回落正文面 + 一行说明，
- *     不铺运行钮：M10 只建得出图与出片两条链。
+ *  2) 认不出的 type 与链还没做的三类（车厢 / 增强 / 反推）回落正文面 + 一行说明，
+ *     不铺运行钮：M10 只建得出图与出片两条链。故事板的镜头板面（行级 [图]/[片] +
+ *     批量明账 + 行菜单）P1 补上。
  */
 import { el } from "../../ui";
 import { setIcon, setIconLabel } from "../../lib/icons";
-import { t } from "../../lib/i18n";
+import { t, tf } from "../../lib/i18n";
 import { assetUrl } from "../../engine";
 import {
   RUN_LABELS, UNIMPLEMENTED_RUNS, assetBaseName, extNodeFor, faceFor, genStatusText, heroOf,
-  isDisabled, metaStr, nodeContent, nodeImages, nodePath, runKind,
+  isDisabled, metaStr, nodeContent, nodeImages, nodePath, nodeShots, runKind,
 } from "../../lib/canvas-store";
 import type { CanvasNode } from "../../lib/canvas-store";
+import type { StoryboardShot } from "../../lib/storyboard";
 
 /** 运行态（gen.ts 持有一份，按节点 id 记）：卡面照这一份出状态行与忙碌态 */
 export interface GenRunState {
@@ -31,6 +33,15 @@ export interface GenRunState {
 
 export interface NodeHooks {
   onText(node: CanvasNode, value: string): void;
+  /** 故事板镜头行正文（第 index 行）：与 onText 同一打字堆栈口径（页面自己接） */
+  onShotText(node: CanvasNode, index: number, value: string): void;
+  /** 故事板行级（P1）：单行 [图]/[片]、批量（fill = 只补失败） */
+  onShotRun(node: CanvasNode, index: number, which: "image" | "video"): void;
+  onShotBatch(node: CanvasNode, which: "image" | "video" | "fill"): void;
+  /** 行 ⋯ 菜单的动作（index = -1 是节点级：存为 / 载入配方）；页面自己接 */
+  onShotAction(node: CanvasNode, index: number, action: string, value?: string): void;
+  /** 行级运行态（gen.ts 的行表）：没跑过的行回 null */
+  genRowState(node: CanvasNode, index: number): GenRunState | null;
   onPick(node: CanvasNode): void;
   onPickPrompt(node: CanvasNode, anchor: HTMLElement): void;
   onHero(node: CanvasNode): void;
@@ -102,8 +113,8 @@ function handle(type: "source" | "target", side: "left" | "top" | "right" | "bot
   });
 }
 
-/** 内容面走注册表里那一位：图位 / 视频位 / 音频位 / 正文框 / 出图卡 / 编辑卡；
- *  车厢与三类 LLM 节点的链还没做（M11 / M12），落正文面 + 一行说明 */
+/** 内容面走注册表里那一位：图位 / 视频位 / 音频位 / 正文框 / 出图卡 / 编辑卡 / 故事板镜头板；
+ *  车厢与增强 / 反推的链还没做（M11 / M12），落正文面 + 一行说明 */
 function bodyFor(node: CanvasNode, desc: ReturnType<typeof faceFor>, hooks: NodeHooks): HTMLElement {
   if (desc.body === "image") return nodeImage(node, hooks);
   if (desc.body === "video") return nodeVideo(node, hooks);
@@ -116,13 +127,14 @@ function bodyFor(node: CanvasNode, desc: ReturnType<typeof faceFor>, hooks: Node
       el("div", { class: "ns-canvas-gen-model", text: hooks.genModel(node) }),
     ]);
   }
+  if (desc.body === "storyboard") return nodeStoryboard(node, hooks);
   if (desc.body === "custom") {
     // 扩展自定义面：登记过 render 的走它；没登记（半本账）回落正文面，不空屏
     const render = desc.render;
     if (typeof render === "function") return render(node, hooks);
     return nodeText(node, hooks);
   }
-  if (desc.body === "car" || desc.body === "llm" || desc.body === "storyboard") {
+  if (desc.body === "car" || desc.body === "llm") {
     return el("div", { class: "ns-canvas-gen ns-canvas-gen-fallback" }, [
       nodeText(node, hooks),
       el("div", { class: "ns-canvas-gen-note", text: UNIMPLEMENTED_RUNS[desc.body] || t("这一类节点在本页只读正文") }),
@@ -212,6 +224,156 @@ function nodeText(node: CanvasNode, hooks: NodeHooks): HTMLElement {
   }) as HTMLTextAreaElement;
   box.value = nodeContent(node);
   return box;
+}
+
+/** 故事板节点的内容：镜头板（运行钮 + 状态行 + 行列表 + 坞）。空板说清去哪儿进料；
+ *  行正文复用正文框那套手势（mousedown 不落焦点、双击进编辑），改一格走 onShotText；
+ *  坞一行是批量明账 + 四枚动作（全部图 / 全部片 / 只补失败 / 存为配方 / 载入配方） */
+function nodeStoryboard(node: CanvasNode, hooks: NodeHooks): HTMLElement {
+  const shots = nodeShots(node);
+  const rows: HTMLElement[] = shots.length
+    ? shots.map((shot, index) => sbRow(node, hooks, shot, index))
+    : [el("div", {
+        class: "ns-canvas-sb-empty",
+        text: t("空故事板：连一个提示词节点（想法 / 剧本 / 梗概）进来，按「故事板」拆镜头"),
+      })];
+  const withFrame = shots.filter((s) => s.frame).length;
+  return el("div", { class: "ns-canvas-sb" }, [
+    ...hooks.genControls(node),
+    statusRow(node, hooks),
+    el("div", { class: "ns-canvas-sb-rows" }, rows),
+    el("div", { class: "ns-canvas-sb-dock" }, [
+      el("span", {
+        class: "ns-canvas-sb-ledger",
+        text: shots.length
+          ? tf("{0} 行 · {1} 有首帧 · {2} 缺首帧", shots.length, withFrame, shots.length - withFrame)
+          : t("空板"),
+      }),
+      sbDockAct(t("全部图"), "image", () => hooks.onShotBatch(node, "image")),
+      sbDockAct(t("全部片"), "film", () => hooks.onShotBatch(node, "video")),
+      sbDockAct(t("只补失败"), "refresh", () => hooks.onShotBatch(node, "fill")),
+      sbDockAct(t("存为配方"), "save", () => hooks.onShotAction(node, -1, "save-recipe")),
+      sbDockAct(t("载入配方"), "folder", () => hooks.onShotAction(node, -1, "load-recipe")),
+    ]),
+  ]);
+}
+
+/** 一行镜头：序号 + 景别 / 运镜 / 时长 chip + 正文框 + 行级动作（[图]/[片]/⋯）+ 缩略位 */
+function sbRow(node: CanvasNode, hooks: NodeHooks, shot: StoryboardShot, index: number): HTMLElement {
+  const chips: HTMLElement[] = [el("span", { class: "ns-canvas-sb-num", text: `#${index + 1}` })];
+  if (shot.size) chips.push(el("span", { class: "ns-canvas-sb-chip", text: shot.size }));
+  if (shot.camera) chips.push(el("span", { class: "ns-canvas-sb-chip", text: shot.camera }));
+  chips.push(el("span", { class: "ns-canvas-sb-chip", text: tf("{0} 秒", shot.duration_sec) }));
+  if (shot.cont) {
+    chips.push(el("span", { class: "ns-canvas-sb-chip ns-canvas-sb-chip-cont", text: t("续接上一行") }));
+  }
+  const rowSt = hooks.genRowState(node, index);
+  const busy = rowSt?.status === "queued" || rowSt?.status === "running";
+  if (rowSt?.status === "failed" && rowSt.error) {
+    chips.push(el("span", {
+      class: "ns-canvas-sb-chip ns-canvas-sb-chip-bad",
+      text: rowSt.error, attrs: { title: rowSt.error },
+    }));
+  }
+  const plot = el("textarea", {
+    class: "ns-canvas-node-textarea ns-canvas-sb-plot",
+    attrs: { placeholder: t("画面里发生什么"), spellcheck: "false" },
+    on: {
+      mousedown: (e) => { if (document.activeElement !== e.target) e.preventDefault(); },
+      input: (e) => hooks.onShotText(node, index, (e.target as HTMLTextAreaElement).value),
+    },
+  }) as HTMLTextAreaElement;
+  plot.value = shot.plot;
+  const raw = shot.video || shot.frame || "";
+  const thumb = raw
+    ? el("img", {
+        class: "ns-canvas-sb-thumb",
+        attrs: { src: mediaUrl(raw, hooks.resolveAsset), alt: `#${index + 1}`, draggable: "false" },
+      })
+    : el("div", { class: "ns-canvas-sb-thumb ns-canvas-sb-thumb-empty", text: t("无图") });
+  return el("div", { class: "ns-canvas-sb-row" }, [
+    el("div", { class: "ns-canvas-sb-main" }, [
+      el("div", { class: "ns-canvas-sb-chips" }, chips),
+      plot,
+    ]),
+    el("div", { class: "ns-canvas-sb-acts" }, [
+      sbAct(t("分镜图"), "image", busy, () => hooks.onShotRun(node, index, "image")),
+      sbAct(t("片"), "film", busy, () => hooks.onShotRun(node, index, "video")),
+      sbMenu(node, hooks, index, shot),
+    ]),
+    thumb,
+  ]);
+}
+
+function sbAct(label: string, iconName: string, busy: boolean, onclick: () => void): HTMLElement {
+  const btn = el("button", {
+    class: "ns-canvas-sb-act",
+    attrs: { type: "button", title: label, "aria-label": label, ...(busy ? { disabled: "" } : {}) },
+    on: { click: onclick },
+  });
+  setIcon(btn, iconName);
+  return btn;
+}
+
+/** 行 ⋯ 菜单：面板挂 body（与参数面板同口径），项点下去走 onShotAction 再收 */
+function sbMenu(node: CanvasNode, hooks: NodeHooks, index: number, shot: StoryboardShot): HTMLElement {
+  const btn = el("button", {
+    class: "ns-canvas-sb-act",
+    attrs: { type: "button", title: t("行菜单"), "aria-label": t("行菜单") },
+  });
+  setIcon(btn, "sliders");
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openRowMenu(node, hooks, index, shot, btn);
+  });
+  return btn;
+}
+
+function openRowMenu(node: CanvasNode, hooks: NodeHooks, index: number, shot: StoryboardShot, anchor: HTMLElement): void {
+  const items: Array<{ label: string; icon: string; run: () => void }> = [
+    { label: t("上方插入"), icon: "plus", run: () => hooks.onShotAction(node, index, "insert-above") },
+    { label: t("下方插入"), icon: "plus", run: () => hooks.onShotAction(node, index, "insert-below") },
+    { label: t("上移"), icon: "arrow-up", run: () => hooks.onShotAction(node, index, "move-up") },
+    { label: t("下移"), icon: "arrow-up-down", run: () => hooks.onShotAction(node, index, "move-down") },
+    { label: t("改时长…"), icon: "clock", run: () => hooks.onShotAction(node, index, "duration") },
+    { label: t("模式钉…"), icon: "sliders", run: () => hooks.onShotAction(node, index, "mode") },
+    { label: shot.cont ? t("清除续接") : t("续接上一行"), icon: "plug", run: () => hooks.onShotAction(node, index, "cont") },
+    { label: t("创建生图节点"), icon: "sparkles", run: () => hooks.onShotAction(node, index, "gen-node") },
+    { label: t("删除行"), icon: "trash", run: () => hooks.onShotAction(node, index, "delete") },
+  ];
+  const panel = el("div", { class: "ns-canvas-sb-menu" });
+  for (const item of items) {
+    const row = el("button", {
+      class: "ns-canvas-sb-menu-item",
+      attrs: { type: "button" },
+      on: { click: () => { close(); item.run(); } },
+    });
+    setIconLabel(row, item.icon, item.label);
+    panel.appendChild(row);
+  }
+  const rect = anchor.getBoundingClientRect();
+  panel.style.left = `${rect.left}px`;
+  panel.style.top = `${rect.bottom + 4}px`;
+  document.body.appendChild(panel);
+  const close = (): void => {
+    panel.remove();
+    document.removeEventListener("mousedown", onOutside, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onOutside = (e: Event): void => { if (!panel.contains(e.target as Node)) close(); };
+  const onKey = (e: KeyboardEvent): void => { if (e.key === "Escape") close(); };
+  document.addEventListener("mousedown", onOutside, true);
+  document.addEventListener("keydown", onKey, true);
+}
+
+function sbDockAct(label: string, iconName: string, onclick: () => void): HTMLElement {
+  const btn = el("button", {
+    class: "ns-canvas-sb-dock-btn",
+    attrs: { type: "button", title: label, "aria-label": label },
+    on: { click: onclick },
+  });
+  setIconLabel(btn, iconName, label);
+  return btn;
 }
 
 /** 卡上那一行状态（RUN_LABELS 里的取值走 genStatusText）：出图与编辑数的是张数；

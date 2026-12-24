@@ -4,7 +4,7 @@ import path from 'node:path'
 import * as paths from '../src/core/paths.ts'
 import {
   RecipeError, addResults, assetPath, copyRecipe, deleteRecipe, deleteSample,
-  directorSpec, findRecipeDir, listRecipes, loadRecipe, makeThumb,
+  directorSpec, findRecipeDir, fromStoryboard, listRecipes, loadRecipe, makeThumb,
   normalizeSegments, normalizeShared, saveRecipe, setHero, setSegmentDuration,
   validName,
 } from '../src/core/recipes.ts'
@@ -212,6 +212,67 @@ describe('recipes（参照实现 recipes.py 的判据镜像）', () => {
       expect.unreachable()
     } catch (exc) {
       expect((exc as RecipeError).message).toContain('不是 video_director 类型')
+    }
+  })
+
+  it('fromStoryboard：一行一段 + 首帧进 assets/ + 身份参考上限 4 + 坏行跳过', () => {
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    for (const f of ['f1.png', 'i1.png', 'i2.png', 'i3.png', 'i4.png', 'i5.png']) {
+      fs.writeFileSync(path.join(paths.outRoot(), f), PNG_1X1)
+    }
+    const out = fromStoryboard({
+      name: 'sb-bridge',
+      title: '桥',
+      shots: [
+        { plot: '第一镜', size: '中景', camera: '推近', duration_sec: 5, frame: 'output/f1.png', mode: 'i2v' },
+        { plot: '', size: '特写' }, // 缺 plot 跳过
+        { plot: '第三镜', duration_sec: 99999, frame: 'output/nope.png' }, // 帧不在盘上：纯文本段
+        { plot: '第四镜', refs: { images: ['output/i1.png', 'output/i2.png', 'output/i3.png', 'output/i4.png', 'output/i5.png'] } },
+      ],
+    })
+    expect(out).toMatchObject({ name: 'sb-bridge', segments: 3, identity_images: 4 })
+    const meta = (loadRecipe('sb-bridge').recipe as Record<string, unknown>)
+    expect(meta.type).toBe('video_director')
+    const segments = meta.segments as Array<Record<string, unknown>>
+    expect(segments).toHaveLength(3)
+    expect(segments[0].prompt).toBe('中景 · 推近。第一镜')
+    expect(segments[0].mode).toBe('i2v')
+    expect(segments[0].first_frame).toBe('f1.png')
+    expect(segments[1].prompt).toBe('第三镜') // 缺 plot 的那行没进来
+    expect(segments[1].duration_sec).toBe(3600) // 越界钳上界
+    expect('first_frame' in segments[1]).toBe(false) // 帧不在盘上 → 纯文本段
+    expect((meta.identity_images as string[])).toHaveLength(4) // 上限 4
+    expect(fs.existsSync(path.join(findRecipeDir('sb-bridge')!, 'assets', 'f1.png'))).toBe(true)
+  })
+
+  it('fromStoryboard → directorSpec：存完照跑（段就是 spec 段）', () => {
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    fs.writeFileSync(path.join(paths.outRoot(), 's1.png'), PNG_1X1)
+    fromStoryboard({
+      name: 'sb-spec',
+      shots: [{ plot: '一镜', size: '全景', duration_sec: 7, frame: 'output/s1.png' }],
+    })
+    const spec = directorSpec('sb-spec')
+    const segments = spec.segments as Array<Record<string, unknown>>
+    expect(segments).toHaveLength(1)
+    expect(segments[0].prompt).toBe('全景。一镜')
+    expect(segments[0].duration_sec).toBe(7)
+    expect(segments[0].ref_input).toBeTruthy()
+    expect(fs.existsSync(path.join(paths.inputRoot(), String(segments[0].ref_input)))).toBe(true)
+  })
+
+  it('fromStoryboard：空表 / 坏名显式拒', () => {
+    try {
+      fromStoryboard({ name: 'sb-empty', shots: [] })
+      expect.unreachable()
+    } catch (exc) {
+      expect((exc as RecipeError).message).toContain('没有一行能用')
+    }
+    try {
+      fromStoryboard({ name: '../evil', shots: [{ plot: 'x' }] })
+      expect.unreachable()
+    } catch (exc) {
+      expect((exc as RecipeError).message).toContain('配方名不合法')
     }
   })
 

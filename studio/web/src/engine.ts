@@ -5,6 +5,7 @@ import {
   RECONNECT_MAX_ATTEMPTS, makeProgressGate, reconnectDelayMs,
 } from "./lib/job-stream";
 import type { GenParamSeed, GenPreset } from "./lib/gen-params";
+import type { StoryboardShot } from "./lib/storyboard";
 /**
  * 引擎契约客户端 —— 前端唯一网络出口。
  * 契约真值：engine/docs/engine_api.md + GET /engine/manifest
@@ -871,6 +872,11 @@ export const studio = {
    *  收尾那条 meta 带 `txt_file`。`signal` 是页上的取消钮。 */
   llmStream: (payload: Record<string, unknown>, onFrame: (frame: LlmFrame) => void, signal?: AbortSignal) =>
     streamLlm(payload, onFrame, signal),
+  /** 故事板镜头表（非流式，结构档）：与工具 studio_storyboard_shots 同构；
+   *  UI 腿的画布故事板节点走 llmStream（task: "storyboard_shots"）逐 token 上屏。 */
+  llmStoryboard: (payload: { prompt: string; skill?: string; system?: string; model?: string }) =>
+    studioPost<{ shots: Array<Record<string, unknown>>; raw: string; model: string; usage: Record<string, unknown> }>(
+      "/studio/llm/storyboard", payload),
 
 
 
@@ -894,6 +900,9 @@ export const studio = {
     studioPost("/studio/recipes/set_segment_duration", { name, index, duration_sec: durationSec }),
   /** 导演 spec：后端把配方素材复制进 input/，交回引擎能直接吃的相对名。 */
   recipesSpec: (name: string) => studioPost<{ spec: DirectorSpec }>("/studio/recipes/director_spec", { name }),
+  /** 故事板 → 配方：整份镜头表落一条 video_director 配方（行首帧 / 行参考复制进 assets/）。 */
+  recipesFromStoryboard: (payload: { name: string; title?: string; shots: StoryboardShot[] }) =>
+    studioPost<{ name: string; segments: number; identity_images: number }>("/studio/recipes/from-storyboard", payload),
 
   /** 画布拖入素材：一次一个文件，落进输入目录（不跑队列、不吃显存）。
    *  交回 {filename, subfolder, path}：节点存的就是 filename（输入目录相对名）。 */

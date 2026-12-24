@@ -337,31 +337,33 @@ ok("duplicateNodes：新 id、偏移落位、尺寸标题照抄；跨出选中�
   });
 });
 
-/* ---------- 5. 运行链分档（M10 只有出图 / 出片 / 编辑三条） ---------- */
+/* ---------- 5. 运行链分档（出图 / 出片 / 编辑 / 故事板四条） ---------- */
 
-ok("runKind：生成节点按 metadata.kind 分档，编辑走编辑链；输入节点与成片没有运行钮", () => {
+ok("runKind：生成节点按 metadata.kind 分档，编辑走编辑链，故事板走镜头表；输入节点与成片没有运行钮", () => {
   assert.equal(runKind(createCanvasNode("gen", { x: 0, y: 0 })), "image");
   assert.equal(runKind(createCanvasNode("gen", { x: 0, y: 0 }, { kind: "video" })), "video");
   assert.equal(runKind(createCanvasNode("edit", { x: 0, y: 0 })), "edit");
+  assert.equal(runKind(createCanvasNode("storyboard", { x: 0, y: 0 })), "storyboard");
   for (const type of ["image", "text", "video", "video_in", "audio_in"]) {
     assert.equal(runKind(createCanvasNode(type, { x: 0, y: 0 })), null, `${type} 不该有运行链`);
   }
 });
 
-ok("链没做的四条不铺按钮（enhance / reverse / storyboard / car 要等 M11 与 M12）", () => {
-  for (const type of ["enhance", "reverse", "storyboard", "recipe"]) {
+ok("链没做的三条不铺按钮（enhance / reverse / car 要等 M11 与 M12）", () => {
+  for (const type of ["enhance", "reverse", "recipe"]) {
     const one = createCanvasNode(type, { x: 0, y: 0 });
     assert.equal(canRun(one), false, `${type} 铺了运行钮`);
     assert.equal(runLabelFor(one), "");
   }
-  assert.deepEqual(Object.keys(UNIMPLEMENTED_RUNS).sort(), ["car", "enhance", "reverse", "storyboard"]);
+  assert.deepEqual(Object.keys(UNIMPLEMENTED_RUNS).sort(), ["car", "enhance", "reverse"]);
 });
 
-ok("RUN_LABELS 三条链齐全：出片落 video、出图与编辑落 image（写回读这一位，链模块不各写一份类型名）", () => {
-  assert.deepEqual(Object.keys(RUN_LABELS).sort(), ["edit", "image", "video"]);
+ok("RUN_LABELS 四条链齐全：出片落 video、出图与编辑落 image、故事板落自身（写回读这一位，链模块不各写一份类型名）", () => {
+  assert.deepEqual(Object.keys(RUN_LABELS).sort(), ["edit", "image", "storyboard", "video"]);
   assert.equal(RUN_LABELS.image.out, "image");
   assert.equal(RUN_LABELS.video.out, "video");
   assert.equal(RUN_LABELS.edit.out, "image");
+  assert.equal(RUN_LABELS.storyboard.out, "storyboard");
   for (const label of Object.values(RUN_LABELS)) {
     for (const key of ["btn", "tip", "queued", "running", "progress", "fail", "failToast",
       "done", "cancelled", "fell", "offline", "gateNote", "cap"]) {
@@ -554,15 +556,17 @@ ok("栈深度封顶 HISTORY_MAX：连续改 200 次只留最近 60 次", () => {
 
 /* ---------- 8. 加节点菜单与背景三挡 ---------- */
 
-ok("加节点菜单只铺 M10 落地的七类：车厢与三类 LLM 链不铺按钮", () => {
+ok("加节点菜单：车厢与增强 / 反推不铺按钮（故事板已落地）", () => {
   const menuTypes = new Set(ADD_MENU.map((row) => row.type));
   assert.ok(!menuTypes.has("recipe"), "车厢要等 M12 配方页");
-  for (const type of ["enhance", "reverse", "storyboard", "video"]) {
+  for (const type of ["enhance", "reverse", "video"]) {
     assert.ok(!menuTypes.has(type), `${type} 不该出现在菜单里`);
     assert.equal(NODE_TYPES[type].menu, false);
   }
+  assert.ok(menuTypes.has("storyboard"), "故事板该在菜单里");
+  assert.equal(NODE_TYPES.storyboard.menu, true);
   assert.deepEqual(ADD_MENU.map((row) => row.key),
-    ["text", "image", "gen", "edit", "video_gen", "video_in", "audio_in"]);
+    ["text", "storyboard", "image", "gen", "edit", "video_gen", "video_in", "audio_in"]);
   assert.deepEqual(ADD_GROUPS.map((g) => g.key), ["text", "image", "video"]);
   for (const row of ADD_MENU) {
     assert.ok(ADD_GROUPS.some((g) => g.key === row.group), `${row.key} 落进不存在的板块`);
@@ -672,15 +676,48 @@ ok("交互层不碰引擎：拖拽 / 框选 / 连线 / 缩放只回调页面（�
     && interactionsSrc.includes("export function attachCanvasInteractions"));
 });
 
-ok("运行链只铺三条：gen.ts 不碰 LLM 接口，四条没链的类不铺运行钮", () => {
+ok("运行链只铺四条：gen.ts 的故事板腿走 llmStream（散文档档），不碰生图生片口", () => {
   const code = stripComments(genSrc);
   assert.ok(code.includes("RUN_LABELS"), "gen.ts 的文案不读 RUN_LABELS");
-  assert.ok(!/\bsubmitLlm\b/.test(code) && !/submitStory/.test(code), "gen.ts 铺了 M11 才有的链");
-  assert.ok(!/"enhance"|"reverse"|"storyboard"|"recipe"/.test(code), "gen.ts 出现了没链的类型分支");
-  assert.ok(code.includes('kind === "video"') && code.includes("runKind(node)"), "三条链的分派不在");
+  assert.ok(!/\bsubmitLlm\b/.test(code) && !/submitStory\b/.test(code), "gen.ts 铺了别的 LLM 口");
+  assert.ok(!/"enhance"|"reverse"|"recipe"/.test(code), "gen.ts 出现了没链的类型分支");
+  assert.ok(code.includes('task: "storyboard_shots"'), "gen.ts 的故事板腿不在");
+  assert.ok(code.includes('kind === "video"') && code.includes("runKind(node)"), "四条链的分派不在");
   // 出片走 ref_images / ref_videos / ref_audios，出图与编辑同一口走 refs（连过来的第一张是要被改的那一张）
   assert.ok(code.includes("payload.ref_images = images;") && code.includes("payload.refs = images;"),
     "素材桶的分派不在（出片与出图共用参数胶囊，请求体的键集分开）");
+});
+
+ok("故事板 P1 行级运行：行状态表 / 单行 / 批量 / 只补失败 / 行菜单都有落点", () => {
+  const code = stripComments(genSrc);
+  // 行级状态表按 nodeId:index 记，结果写回 shots[i] 而非下游节点 —— 行就是落点
+  for (const sym of ["rowRuns", "trackRow", "writeRow", "runShot", "runBatch", "genRowState"]) {
+    assert.ok(code.includes(sym), `gen.ts 缺 ${sym}`);
+  }
+  assert.ok(code.includes("shots[index].frame") && code.includes("shots[index].video"),
+    "行结果没写回 metadata.shots[i]");
+  // 续接链：片腿领上一行的记录，没有记录显式拒不静默回落
+  assert.ok(code.includes("continue_from") && code.includes("shots[index - 1]?.contRecord"),
+    "续接源没领上一行的记录");
+  // 帧网格：片腿的 frames 从行时长算（17n+5），不是钉死一个数
+  assert.ok(code.includes("shotFrames(shot.duration_sec)"), "片腿没走帧网格");
+  // 只补失败：runBatch 的第三档（无 frame → 图；有 frame 无 video → 片；有 video → 跳）
+  assert.ok(code.includes('"image" | "video" | "fill"'), "runBatch 缺只补失败那一档");
+  // NodeHooks 四枚回调：nodes.ts 声明、gen.ts 交回、page.ts 接
+  const nodesCode = stripComments(nodesSrc);
+  for (const sym of ["onShotRun", "onShotBatch", "onShotAction", "genRowState"]) {
+    assert.ok(nodesCode.includes(sym), `nodes.ts 的 NodeHooks 缺 ${sym}`);
+  }
+  const pageCode = stripComments(pageSrc);
+  for (const sym of ["onShotAction", "saveRecipeFromNode", "loadRecipeIntoNode", "recipesFromStoryboard", "recipesSpec"]) {
+    assert.ok(pageCode.includes(sym), `page.ts 缺 ${sym}`);
+  }
+  // 行菜单动作词：nodes.ts 发得出、page.ts 接得住，同一张词表
+  for (const action of ["insert-above", "insert-below", "move-up", "move-down",
+    "duration", "mode", "cont", "gen-node", "delete", "save-recipe", "load-recipe"]) {
+    assert.ok(nodesSrc.includes(`"${action}"`), `nodes.ts 没发行菜单的 ${action}`);
+    assert.ok(pageCode.includes(`"${action}"`), `page.ts 没接行菜单的 ${action}`);
+  }
 });
 
 ok("画布用到的样式类在 styles.css 里都要有（页面不靠内联样式）", () => {

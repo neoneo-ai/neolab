@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as fsutil from './fsutil.ts'
 import { jpegThumbBuffer } from './imaging.ts'
+import * as media from './media.ts'
 import * as paths from './paths.ts'
 import * as uploads from './uploads.ts'
 
@@ -333,6 +334,18 @@ export function normalizeShared(rawShared: unknown): Record<string, unknown> {
   return shared
 }
 
+/** 角色参考图（identity_images）：单层安全名、去重、封顶 DIRECTOR_IDENTITY_CAP。
+ *  directorSpec 读回这一键；写侧（saveRecipe / fromStoryboard）落同一份，两边不再各认各的。 */
+function normalizeIdentity(raw: unknown): string[] {
+  const out: string[] = []
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const asset = safeAsset(item)
+    if (asset && !out.includes(asset)) out.push(asset)
+    if (out.length >= DIRECTOR_IDENTITY_CAP) break
+  }
+  return out
+}
+
 /** 整份配方校验后原子落盘（只写 custom/）：presets 是随包只读，改不动。 */
 export function saveRecipe(payload: unknown): Record<string, unknown> {
   ensureDirs()
@@ -347,6 +360,7 @@ export function saveRecipe(payload: unknown): Record<string, unknown> {
   const meta = (fsutil.readJson(path.join(target, 'recipe.json'), 'recipe') || {}) as Record<string, unknown>
   const title = (fsutil.text(body.title || name, NAME_MAX) || name)
   const hero = safeAsset(body.hero ?? meta.hero)
+  const identity = normalizeIdentity(body.identity_images ?? meta.identity_images)
   const doc: Record<string, unknown> = {
     type: fsutil.text(body.type ?? meta.type ?? 'video_director', 40) || 'video_director',
     title,
@@ -355,9 +369,90 @@ export function saveRecipe(payload: unknown): Record<string, unknown> {
     updated: Date.now() / 1000,
   }
   if (hero) doc.hero = hero
+  if (identity.length) doc.identity_images = identity
   fs.mkdirSync(path.join(target, 'assets'), { recursive: true })
   fsutil.writeJsonAtomic(path.join(target, 'recipe.json'), doc)
   return { name, source: 'custom', recipe: doc }
+}
+
+/** 镜头行 → 段提示词：与 web 侧 shotPrompt 同一口径（景别 · 运镜。plot；没有就只剩 plot）。
+ *  plot 空的行给空串 —— fromStoryboard 按这一位跳行（与 web 解析器「缺 plot 的行跳过」同据）。
+ *  词表与系统提示词都是中文常量，这一格不进 i18n（与 lib/storyboard.ts 的豁免同理）。 */
+function shotPromptOf(shot: Record<string, unknown>): string {
+  const plot = fsutil.text(shot.plot, PROMPT_MAX)
+  if (!plot) return ''
+  const head = [fsutil.text(shot.size, 40), fsutil.text(shot.camera, 120)].filter(Boolean).join(' · ')
+  return head ? `${head}。${plot}` : plot
+}
+
+/** 媒体坐标（output/… 等）→ 配方 assets/ 里的一份：resolveId 认磁盘真身再复制，交回配方内资产名。
+ *  同一坐标一次只复制一份；坐标认不出 / 文件已不在盘上给空 —— 那一行落纯文本段
+ *  （与 directorSpec 的 resolve 同一容忍：帧可能被清走，镜头表照样值得存）。 */
+function importFrameToAssets(recipeDir: string, raw: unknown, copied: Map<string, string>): string {
+  const id = String(raw ?? '').trim()
+  if (!id) return ''
+  const hit = copied.get(id)
+  if (hit !== undefined) return hit
+  let name = ''
+  const resolved = media.resolveId(id)
+  if (resolved.ok) {
+    try {
+      const [stem, safeExt] = fsutil.dropName(path.basename(resolved.target))
+      const dest = fsutil.uniquePath(path.join(recipeDir, 'assets'), stem, safeExt)
+      fs.copyFileSync(resolved.target, dest)
+      name = path.basename(dest)
+    } catch {
+      name = ''
+    }
+  }
+  copied.set(id, name)
+  return name
+}
+
+/** 故事板镜头表 → video_director 配方（画布坞「存为配方」那一发）：逐行一段
+ *  （prompt = shotPromptOf），行首帧复制进 assets/ 落 first_frame，行参考图去重落
+ *  identity_images（≤ DIRECTOR_IDENTITY_CAP），mode 认 DIRECTOR_MODES 才钉。
+ *  段表交 saveRecipe 归一落盘 —— 存完 directorSpec 照跑（段就是 spec 段）。 */
+export function fromStoryboard(payload: unknown): Record<string, unknown> {
+  ensureDirs()
+  const body = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {}
+  const name = String(body.name ?? '').trim()
+  if (!validName(name)) {
+    throw new RecipeError('配方名不合法：不能含斜杠、`..`、点开头，长度上限 80')
+  }
+  const target = path.join(customDir(), name)
+  fs.mkdirSync(path.join(target, 'assets'), { recursive: true })
+  const copied = new Map<string, string>()
+  const identity: string[] = []
+  const segments: Array<Record<string, unknown>> = []
+  for (const raw of (Array.isArray(body.shots) ? body.shots : []).slice(0, SEGMENTS_MAX)) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const shot = raw as Record<string, unknown>
+    const prompt = shotPromptOf(shot)
+    if (!prompt) continue
+    const seg: Record<string, unknown> = { prompt }
+    if (shot.duration_sec !== undefined && shot.duration_sec !== null) seg.duration_sec = shot.duration_sec
+    const mode = String(shot.mode ?? '')
+    if ((DIRECTOR_MODES as readonly string[]).includes(mode)) seg.mode = mode
+    const frame = importFrameToAssets(target, shot.frame, copied)
+    if (frame) seg.first_frame = frame
+    const refs = shot.refs !== null && typeof shot.refs === 'object' && !Array.isArray(shot.refs)
+      ? shot.refs as Record<string, unknown>
+      : {}
+    for (const ref of Array.isArray(refs.images) ? refs.images : []) {
+      const asset = importFrameToAssets(target, ref, copied)
+      if (asset && !identity.includes(asset)) identity.push(asset)
+      if (identity.length >= DIRECTOR_IDENTITY_CAP) break
+    }
+    segments.push(seg)
+  }
+  if (!segments.length) {
+    throw new RecipeError('故事板里没有一行能用的镜头（表为空或逐行都缺 plot）')
+  }
+  saveRecipe({ name, title: body.title, type: 'video_director', segments, identity_images: identity })
+  return { name, segments: segments.length, identity_images: identity.length }
 }
 
 /** 预设 → 用户配方：整目录复制（含 assets/），同名追加序号。 */

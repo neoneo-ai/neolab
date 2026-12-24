@@ -349,9 +349,9 @@ function notes(
     out.push('引擎无 controlnet 能力位：姿势走「控制图当第二张参考图」这条腿。')
   }
   if (!Object.keys(videoFamilies).length) {
-    out.push('引擎无视频家族：导演页与出视频页自述不可用。')
+    out.push('引擎无视频家族：故事板节点与出视频页自述不可用。')
   } else if (!Object.values(videoFamilies).some((entry) => entry.caps.keyframe_anchors)) {
-    out.push('视频家族未验收首/尾帧锚点：导演页首尾帧控件不出。')
+    out.push('视频家族未验收首/尾帧锚点：故事板节点 [片] 腿与出视频页首尾帧档不出。')
   }
   if (!features.llm) {
     out.push('未配置 LLM 密钥：提示词增强 / 图片反推 / 画布的增强·反推·故事板三条链自述'

@@ -3,8 +3,9 @@
  *
  * M10 只建得出两条链：出图（含图像编辑）与出片，请求走新 app 的引擎口
  * （engine.submitImage / submitVideo + openJobEvents 的 SSE），源端那套 /neo_gen/* 技能路由不在这一版里。
- * enhance / reverse / storyboard 三条要等 M11 的 llm.py，recipe 车厢要等 M12 配方页 ——
- * 注册表里那四行没有 run，卡面上不铺运行钮（见 lib/canvas-store.ts 的 runKind）。
+ * 故事板那条后补（LLM 镜头表：llmStream 收帧 → lib/storyboard.ts 解析 → 写 metadata.shots，
+ * 不进生图生片口）；enhance / reverse 两条要等 M11 的 llm.py，recipe 车厢要等 M12 配方页 ——
+ * 注册表里那几行没有 run，卡面上不铺运行钮（见 lib/canvas-store.ts 的 runKind）。
  *
  * 三条口径写在最前面：
  *  1) 只吃直接上游：素材与正文按连线顺序取，停用节点跳过；
@@ -14,15 +15,17 @@
 import { el, toast } from "../../ui";
 import { icon, setIconLabel } from "../../lib/icons";
 import { t, tf } from "../../lib/i18n";
-import { EngineError, engine, openJobEvents } from "../../engine";
+import { EngineError, engine, openJobEvents, studio } from "../../engine";
 import type { Manifest } from "../../engine";
 import { applyStoredValues, genParamChips, type GenParamChips } from "../../composer";
 import {
   RUN_LABELS, createCanvasNode, downstreamNodes, faceFor, genStatusText, isDisabled, metaNum, metaStr,
-  nodeContent, nodeParams, nodePath, runKind, runLabelFor, upstreamNodes,
+  nodeContent, nodeParams, nodePath, nodeShots, runKind, runLabelFor, upstreamNodes,
 } from "../../lib/canvas-store";
 import { placeGrid } from "../../lib/canvas-geometry";
 import { GEN_KIND_DEFAULTS, familyShortName } from "../../lib/gen-params";
+import { applyLlmFrame, createLlmAccumulator } from "../../lib/llm-view";
+import { parseStoryboardShots, shotFrames, shotPrompt } from "../../lib/storyboard";
 import { queueTrack } from "../../lib/queue-panel";
 import type { CanvasNode } from "../../lib/canvas-store";
 import type { GenRunState, NodeHooks } from "./nodes";
@@ -46,6 +49,15 @@ interface RunEntry extends GenRunState {
   provider?: boolean;
 }
 
+/** 故事板行级一发（P1）：按 `nodeId:index` 记，结果写回 metadata.shots[i] 而非下游节点
+ *  —— 行就是落点。settled 是批量腿的等待把手（行落终态收口）。 */
+interface RowRun extends GenRunState {
+  jobId: string | null;
+  stop: (() => void) | null;
+  settled?: Promise<void>;
+  settle: (() => void) | null;
+}
+
 /** 生成节点上的共用参数胶囊按节点存一份（签名 + 那一套控件）：画布每改一格参数就整层重画，
  *  签名没变接同一块（下拉的焦点与滚动位置留着，挂在 body 上的面板不被重建）；家族换了、
  *  manifest 到手、这一发开跑 —— 签名变了才换新的。 */
@@ -67,6 +79,9 @@ export interface GenCtl extends NodeHooks {
   stopAll(): void;
   /** 闸门：离线 / 这一链没有可用家族时说清缺哪一项 */
   gateNote(node: CanvasNode): string;
+  /** 故事板行级（P1）：单行 [图]/[片]、批量（fill = 只补失败） */
+  runShot(node: CanvasNode, index: number, which: "image" | "video"): void;
+  runBatch(node: CanvasNode, which: "image" | "video" | "fill"): void;
   /** manifest 到手就把画布上每台生成节点的控件建起来（参数弹窗一开就有东西，不等运行那一发） */
   warm(): Promise<void>;
   /** 节点没了（删节点、切画布）就把这台节点的控件与面板一起收掉 */
@@ -76,6 +91,7 @@ export interface GenCtl extends NodeHooks {
 /** 画布运行侧：状态表 + 三条回调 + 运行入口。页面把这一份交进节点卡面 */
 export function createGenCtl(ctx: CanvasCtx): GenCtl {
   const runs = new Map<string, RunEntry>();
+  const rowRuns = new Map<string, RowRun>();
   const chipCache = new Map<string, ChipEntry>();
   let manifest: Manifest | null = null;
 
@@ -84,6 +100,17 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     if (!got) {
       got = { status: "", done: 0, total: 0, jobId: null, stop: null };
       runs.set(nodeId, got);
+    }
+    return got;
+  };
+
+  const rowKey = (nodeId: string, index: number): string => `${nodeId}:${index}`;
+  const rowEntry = (nodeId: string, index: number): RowRun => {
+    const key = rowKey(nodeId, index);
+    let got = rowRuns.get(key);
+    if (!got) {
+      got = { status: "", done: 0, total: 0, jobId: null, stop: null, settle: null };
+      rowRuns.set(key, got);
     }
     return got;
   };
@@ -134,6 +161,10 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     const kind = runKind(node);
     if (!kind) return "";
     const labels = RUN_LABELS[kind];
+    // 故事板腿走宿主的 LLM 链，不吃 ComfyUI 执行队列：闸门只有 LLM 密钥这一道
+    if (kind === "storyboard") {
+      return ctx.caps?.features?.llm ? "" : labels.gateNote;
+    }
     if (ctx.locked) return labels.gateNote;
     if (!familiesFor(kind).length) {
       return tf("这一链没有可用家族：{0}", kind === "video" ? t("出片") : t("出图"));
@@ -149,6 +180,29 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     const kind = runKind(node);
     if (!kind) return [];
     const labels = RUN_LABELS[kind];
+    // 故事板腿没有参数胶囊（镜头表那条链吃的是上游正文与 LLM 密钥，不读卡不占显存）：
+    // 一行运行钮，跑着时多一枚取消
+    if (kind === "storyboard") {
+      const sbSt = entry(node.id);
+      const busy = sbSt.status === "queued" || sbSt.status === "running";
+      const runBtn = el("button", {
+        class: "ns-canvas-gen-btn ns-canvas-gen-go",
+        attrs: { type: "button", title: labels.tip, "aria-label": labels.tip, ...(busy ? { disabled: "" } : {}) },
+      });
+      setIconLabel(runBtn, "wand", labels.btn);
+      runBtn.addEventListener("click", () => run(node));
+      const tail: HTMLElement[] = [runBtn];
+      if (busy) {
+        tail.push(el("button", {
+          class: "ns-canvas-gen-btn ns-canvas-gen-stop",
+          text: t("取消"), attrs: { type: "button", title: t("取消这一发任务") },
+          on: { click: () => stop(node.id) },
+        }));
+      }
+      return [el("div", { class: "ns-canvas-gen-ctl" }, [
+        el("div", { class: "ns-canvas-gen-params" }, tail),
+      ])];
+    }
     const kept = chipsEntry(node, kind);
     if (!kept) {
       // manifest / 家族表没到手（引擎没起来、刚进页）：卡上不铺空壳控件，缺什么由这一行说清
@@ -297,6 +351,11 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
       kept.chips.dispose();
       chipCache.delete(id);
     }
+    for (const key of Array.from(rowRuns.keys())) {
+      const nodeId = key.slice(0, key.indexOf(":"));
+      if (ctx.state.nodes.some((n) => n.id === nodeId)) continue;
+      rowRuns.delete(key);
+    }
   }
 
   /** manifest 到手就把每台生成节点的胶囊建起来：参数弹窗一开就有内容，不等运行那一发 */
@@ -305,7 +364,8 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     let made = false;
     for (const node of ctx.state.nodes) {
       const kind = runKind(node);
-      if (kind && chipsEntry(node, kind)) made = true;
+      // 故事板腿没有胶囊（运行钮在 controls 里单独铺）：不进这一炉
+      if (kind && kind !== "storyboard" && chipsEntry(node, kind)) made = true;
     }
     // 首层卡面是在 manifest 到手之前画的（那一行「生成参数读取中…」）：控件建起来就把节点层重画一次
     if (made) ctx.renderNodes();
@@ -500,6 +560,7 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     if (note) { ctx.toast(note); ctx.setStatus(note); return; }
     const st = entry(node.id);
     if (st.status === "queued" || st.status === "running") return;
+    if (kind === "storyboard") { await runStoryboard(node); return; }
     const fams = familiesFor(kind);
     const family = metaStr(node, "family") || fams[0]?.value || "";
     const { prompt, images, videos, audios, skipped } = inputs(node);
@@ -583,9 +644,249 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     }
   }
 
+  /** 故事板腿：上游正文 → LLM 镜头表（流式口收帧）→ 解析校验 → 写 metadata.shots。
+   *  没有作业 id、没有作业流 —— engine.llmStream 收帧（[ERROR] 帧抛 EngineError），
+   *  取消口是 AbortController（stop 的无作业 id 分支走它）。解析失败显式上屏，
+   *  原文进 metadata.shotsRaw 取证，不静默回落散文。 */
+  async function runStoryboard(node: CanvasNode): Promise<void> {
+    const st = entry(node.id);
+    const { prompt } = inputs(node);
+    if (!prompt.trim()) {
+      const tip = t("故事板要一段想法：连一个提示词节点（想法 / 剧本 / 梗概）进来再按");
+      ctx.toast(tip); ctx.setStatus(tip); return;
+    }
+    st.status = "running"; st.error = undefined; st.done = 0; st.total = 0;
+    ctx.renderNodes();
+    const acc = createLlmAccumulator();
+    const ctrl = new AbortController();
+    st.stop = () => ctrl.abort();
+    try {
+      await studio.llmStream(
+        { task: "storyboard_shots", prompt },
+        (frame) => {
+          applyLlmFrame(acc, frame);
+          ctx.updateGenStatus(node.id);
+        },
+        ctrl.signal,
+      );
+      const shots = parseStoryboardShots(acc.content);
+      const live = ctx.state.nodes.find((n) => n.id === node.id);
+      if (live) {
+        ctx.pushHistory();
+        live.metadata.shots = shots;
+        live.metadata.shotsRaw = acc.content.slice(0, 20000);
+      }
+      st.stop = null;
+      st.status = "succeeded"; st.done = shots.length; st.total = 0;
+      ctx.commit();
+      ctx.setStatus(tf("已拆好故事板 · {0} 镜", shots.length));
+    } catch (exc) {
+      st.stop = null;
+      const cancelled = ctrl.signal.aborted;
+      st.status = cancelled ? "cancelled" : "failed";
+      st.error = cancelled
+        ? t("已取消")
+        : (exc instanceof EngineError ? `${exc.code} · ${exc.message}` : textOf(exc));
+      ctx.renderNodes();
+      ctx.setStatus(st.error);
+      if (!cancelled) toast(RUN_LABELS.storyboard.failToast);
+    }
+  }
+
+  /* ---------------- 故事板行级运行（P1）：[图]/[片] 逐行 + 批量明账 ----------------
+   *  行级状态表按 `nodeId:index` 记，结果写回 metadata.shots[i]（frame / video）
+   *  而非下游节点 —— 行就是落点。续接记录跟着行的视频成功走（引擎账
+   *  metrics.continuation_record.id），下一行 [片] 领它。 */
+
+  /** 行级收流：与 track() 同形，差在结果写回 shots[i]、续接记录跟行 */
+  function trackRow(node: CanvasNode, index: number, which: "image" | "video", jobId: string): void {
+    const st = rowEntry(node.id, index);
+    st.status = "queued"; st.jobId = jobId; st.done = 0; st.total = 0; st.error = undefined;
+    queueTrack(jobId, "canvas");
+    ctx.renderNodes();
+    let resolveSettle!: () => void;
+    st.settled = new Promise<void>((resolve) => { resolveSettle = resolve; });
+    const finish = (status: string, names: string[], error: string, contRecord: string): void => {
+      st.stop?.();
+      st.stop = null;
+      st.jobId = null;
+      st.status = status === "succeeded" ? "succeeded" : status === "failed" ? "failed" : "cancelled";
+      st.error = error || undefined;
+      if (status === "succeeded") {
+        st.done = names.length;
+        st.total = 0;
+        writeRow(node, index, which, names[0] ?? "", contRecord);
+      }
+      resolveSettle();
+      st.settle = null;
+      ctx.renderNodes();
+      if (status === "failed") ctx.setStatus(error);
+    };
+    st.stop = openJobEvents(jobId, (_kind, snap) => {
+      const status = String(snap.status ?? "");
+      st.done = Number(snap.step ?? 0);
+      st.total = Number(snap.steps ?? 0);
+      if (status === "running" || status === "queued") st.status = status;
+      if (!TERMINAL.includes(status)) {
+        ctx.updateGenStatus(node.id);
+        return;
+      }
+      const metrics = snap.metrics as Record<string, unknown> | undefined;
+      const contRecord = String(
+        ((metrics?.continuation_record as Record<string, unknown> | undefined)?.id) ?? "",
+      );
+      finish(
+        status,
+        (snap.artifacts as string[] | undefined) ?? [],
+        status === "failed" ? `${String(snap.code ?? "unknown")} · ${String(snap.error ?? "")}` : "",
+        contRecord,
+      );
+    }, (msg) => {
+      finish("failed", [], msg, "");
+    });
+  }
+
+  /** 行结果写回 metadata.shots[i] + 续接记录（每行写压一份栈，与 applyResult 同口径） */
+  function writeRow(node: CanvasNode, index: number, which: "image" | "video", name: string, contRecord: string): void {
+    const live = ctx.state.nodes.find((n) => n.id === node.id);
+    const shots = live?.metadata.shots;
+    if (!live || !Array.isArray(shots) || !shots[index]) return;
+    ctx.pushHistory();
+    if (name) {
+      if (which === "image") shots[index].frame = `output/${name}`;
+      else shots[index].video = `output/${name}`;
+    }
+    if (contRecord) shots[index].contRecord = contRecord;
+    ctx.markDirty();
+  }
+
+  /** 单行 [图]/[片]：提示词 = shotPrompt（景别 · 运镜。plot），家族 = 节点镜像或家族表头一个；
+   *  片腿：first_frame = 行的 frame（磁盘路径）、frames = 17n+5，续接标记带上一行的记录
+   *  （上一行没出片 = 没记录，显式拒不静默回落）。 */
+  async function runShot(node: CanvasNode, index: number, which: "image" | "video"): Promise<void> {
+    const shots = nodeShots(node);
+    const shot = shots[index];
+    if (!shot) return;
+    const st = rowEntry(node.id, index);
+    if (st.status === "queued" || st.status === "running") return;
+    const isVideo = which === "video";
+    await ensureManifest();
+    const fams = familiesFor(isVideo ? "video" : "image");
+    if (!fams.length) {
+      const note = tf("这一链没有可用家族：{0}", isVideo ? t("出片") : t("出图"));
+      ctx.toast(note); ctx.setStatus(note); return;
+    }
+    if (ctx.locked) {
+      const note = RUN_LABELS[isVideo ? "video" : "image"].gateNote;
+      ctx.toast(note); ctx.setStatus(note); return;
+    }
+    const prompt = shotPrompt(shot).trim();
+    if (!prompt) {
+      st.status = "failed"; st.error = t("这一行没有画面描述");
+      ctx.renderNodes(); return;
+    }
+    const def = isVideo ? GEN_KIND_DEFAULTS.video : GEN_KIND_DEFAULTS.image;
+    const payload: Record<string, unknown> = {
+      prompt,
+      family: metaStr(node, "family") || fams[0].value,
+      width: metaNum(node, "width", def.width),
+      height: metaNum(node, "height", def.height),
+      steps: def.steps,
+    };
+    if (isVideo) {
+      if (!shot.frame) {
+        st.status = "failed"; st.error = t("缺首帧：先按「图」出分镜图");
+        ctx.renderNodes(); return;
+      }
+      if (shot.cont) {
+        const rec = shots[index - 1]?.contRecord ?? "";
+        if (!rec) {
+          st.status = "failed"; st.error = t("续接源还没有记录：先出上一行的片");
+          ctx.renderNodes(); return;
+        }
+        payload.continue_from = rec;
+      } else {
+        payload.first_frame = ctx.resolveDisk(shot.frame);
+      }
+      payload.frames = shotFrames(shot.duration_sec);
+    }
+    try {
+      const job = isVideo ? await engine.submitVideo(payload) : await engine.submitImage(payload);
+      trackRow(node, index, which, job.id);
+    } catch (exc) {
+      st.status = "failed";
+      st.error = `${codeOf(exc)} · ${textOf(exc)}`;
+      ctx.renderNodes();
+      ctx.setStatus(st.error);
+    }
+  }
+
+  /** 批量：[全部图]/[全部片] 跑所有行；[只补失败] 跳过有结果的行
+   *  （无 frame → 图；有 frame 无 video → 片；有 video → 跳）。串行按行过引擎队列；
+   *  节点级取消口（stop）连坐行级，循环见 cancelled 收工。 */
+  async function runBatch(node: CanvasNode, which: "image" | "video" | "fill"): Promise<void> {
+    const shots = nodeShots(node);
+    if (!shots.length) return;
+    const st = entry(node.id);
+    if (st.status === "queued" || st.status === "running") return;
+    const targets: Array<{ index: number; run: "image" | "video" }> = [];
+    shots.forEach((shot, index) => {
+      if (which === "image") targets.push({ index, run: "image" });
+      else if (which === "video") targets.push({ index, run: "video" });
+      else if (!shot.frame) targets.push({ index, run: "image" });
+      else if (!shot.video) targets.push({ index, run: "video" });
+    });
+    if (!targets.length) { ctx.setStatus(t("没有要跑的行")); return; }
+    st.status = "running"; st.error = undefined; st.done = 0; st.total = targets.length;
+    ctx.renderNodes();
+    let ok = 0;
+    for (const target of targets) {
+      if (entry(node.id).status === "cancelled") break;
+      await runShot(node, target.index, target.run);
+      const rowSt = rowRuns.get(rowKey(node.id, target.index));
+      if (rowSt?.settled) await rowSt.settled;
+      if (rowSt?.status === "succeeded") ok += 1;
+    }
+    const nodeSt = entry(node.id);
+    if (nodeSt.status !== "cancelled") {
+      nodeSt.status = "succeeded";
+      nodeSt.done = ok;
+      nodeSt.total = targets.length;
+    }
+    ctx.commit();
+    ctx.setStatus(tf("批量收工 · {0}/{1} 行成功", ok, targets.length));
+  }
+
   function stop(nodeId: string): void {
     const st = runs.get(nodeId);
-    if (!st?.jobId) return;
+    // 行级腿：这个前缀下的行一起收（批量的停止与单行的停止同一条出口）
+    let rows = 0;
+    for (const [key, rowSt] of Array.from(rowRuns.entries())) {
+      if (!key.startsWith(`${nodeId}:`)) continue;
+      rows += 1;
+      if (rowSt.jobId) {
+        const jobId = rowSt.jobId;
+        rowSt.jobId = null;
+        engine.cancel(jobId).catch(() => { /* 作业已经收尾：取消晚到一步不算错 */ });
+      }
+      rowSt.stop?.();
+      rowSt.stop = null;
+      rowSt.status = "cancelled";
+      rowSt.error = t("已取消");
+      rowSt.settle?.();
+      rowSt.settle = null;
+    }
+    if (rows > 0) ctx.renderNodes();
+    if (!st) return;
+    if (!st.jobId) {
+      // 故事板腿（LLM 流）或批量壳：没有作业 id，取消口是 AbortController / 批量循环见 cancelled 收工
+      st.stop?.();
+      st.stop = null;
+      st.status = "cancelled";
+      st.error = t("已取消");
+      ctx.renderNodes();
+      return;
+    }
     const jobId = st.jobId;
     const external = st.provider === true;
     st.provider = false;
@@ -602,6 +903,11 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
   function stopAll(): void {
     for (const st of runs.values()) st.stop?.();
     runs.clear();
+    for (const st of rowRuns.values()) {
+      st.stop?.();
+      st.settle?.();
+    }
+    rowRuns.clear();
   }
 
   return {
@@ -622,10 +928,20 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     stop,
     stopAll,
     gateNote,
+    runShot: (node, index, which) => { void runShot(node, index, which); },
+    runBatch: (node, which) => { void runBatch(node, which); },
+    genRowState: (node, index) => {
+      const st = rowRuns.get(rowKey(node.id, index));
+      return st ? { status: st.status, done: st.done, total: st.total, error: st.error } : null;
+    },
+    onShotRun: (node, index, which) => { void runShot(node, index, which); },
+    onShotBatch: (node, which) => { void runBatch(node, which); },
+    onShotAction: () => undefined,
     warm,
     pruneNodes,
     // 节点卡面上与运行无关的三枚由页面自己接（取素材 / 设主图 / 提示词库 / 删除 / 复制 / 停用）
     onText: () => undefined,
+    onShotText: () => undefined,
     onPick: () => undefined,
     onPickPrompt: () => undefined,
     onHero: () => undefined,

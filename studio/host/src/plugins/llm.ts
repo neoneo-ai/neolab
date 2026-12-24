@@ -11,11 +11,13 @@ import type { FastifyReply } from 'fastify'
 import { studioOf } from '../kernel/seam.ts'
 import { sendJson } from '../kernel/http.ts'
 import {
-  LlmError, REPLY_CHARS_MAX, TASK_SYSTEMS, bodyOf, buildMessages, chat, detectLocalServices,
-  listModels, requireKey, loadConfig, normalizeReverseLang, promptOf, publicConfig, reverseCacheHit,
-  reverseInputs, reverseModelOf, reverseSave, reverseSidecars, reverseSystem,
-  saveConfig, streamChat, systemFor,
+  LlmError, REPLY_CHARS_MAX, bodyOf, buildMessages, chat, detectLocalServices,
+  listModels, requireKey, loadConfig, promptOf, publicConfig, saveConfig, streamChat,
 } from '../core/llm.ts'
+import {
+  TASK_SYSTEMS, normalizeReverseLang, parseStoryboardShots, reverseCacheHit, reverseInputs,
+  reverseModelOf, reverseSave, reverseSidecars, reverseSystem, systemFor,
+} from '../core/llm-tasks.ts'
 
 function fail(reply: FastifyReply, text: string, status = 400, code = 'llm_bad_request'): void {
   sendJson(reply, { success: false, code, error: text }, status)
@@ -109,6 +111,31 @@ export const llmPlugin = {
         sendJson(reply, {
           success: true,
           text: out.text.slice(0, REPLY_CHARS_MAX),
+          model: out.model,
+          usage: out.usage,
+        })
+      } catch (exc) {
+        if (!respondLlmError(reply, exc)) throw exc
+      }
+    })
+
+    // 故事板镜头表（非流式，结构档）：chat 收完解析校验，坏 JSON 显式 llm_storyboard_invalid。
+    // UI 腿（画布故事板节点）走 /studio/llm/stream 的散文档档逐 token 上屏；这一条是 agent 腿
+    // （工具 studio_storyboard_shots 与它同构：LlmError 同码转抛 AgentToolError）。
+    svc.http.post('/studio/llm/storyboard', async (req, reply) => {
+      try {
+        const body = bodyOf(req.body)
+        const prompt = promptOf(body)
+        const cfg = loadConfig()
+        requireKey(cfg)
+        const out = await chat(cfg, buildMessages(
+          prompt,
+          systemFor('storyboard_shots', String(body.skill ?? ''), String(body.system ?? '')),
+        ), String(body.model ?? ''))
+        sendJson(reply, {
+          success: true,
+          shots: parseStoryboardShots(out.text),
+          raw: out.text.slice(0, REPLY_CHARS_MAX),
           model: out.model,
           usage: out.usage,
         })

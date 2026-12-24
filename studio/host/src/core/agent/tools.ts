@@ -20,7 +20,11 @@ import { buildCaps } from '../caps.ts'
 import * as canvas from '../canvas.ts'
 import { cloudStatusPayload } from '../cloud.ts'
 import { forwardEngine } from '../engine_forward.ts'
-import { isReady as llmReady } from '../llm.ts'
+import {
+  LlmError, REPLY_CHARS_MAX, buildMessages, chat, isReady as llmReady, loadConfig,
+  promptOf, requireKey,
+} from '../llm.ts'
+import { parseStoryboardShots, systemFor } from '../llm-tasks.ts'
 import * as media from '../media.ts'
 import * as modelFamilies from '../model_families.ts'
 import { scan as scanGaps } from '../model_catalog.ts'
@@ -221,6 +225,60 @@ export const BUILTIN_TOOLS: AgentTool[] = [
     description: '配方清单（custom + presets）：与 POST /studio/recipes/list 同构。',
     inputSchema: { type: 'object', properties: {} },
     run: async () => ({ recipes: recipes.listRecipes(), recipes_dir: paths.recipesDir() }),
+  },
+  {
+    name: 'studio_recipes_load',
+    description: '取一份配方的导演 spec（与 POST /studio/recipes/director_spec 同构）：'
+      + '后端把配方 assets/ 复制进 input/ 后交回引擎可用的相对名 —— segments[]（index / prompt / duration_sec / mode / ref_input / refs / results）'
+      + '+ shared + identity_images（有才写）。镜头表存成配方后从这里读回。',
+    inputSchema: { type: 'object', properties: { name: { type: 'string', description: '配方名' } }, required: ['name'] },
+    run: async (_svc, args) => {
+      try {
+        return { spec: recipes.directorSpec(String(args.name ?? '')) }
+      } catch (exc) {
+        // mcp 那层只接 AgentToolError：RecipeError 同码转抛，与路由逐字同源
+        if (exc instanceof recipes.RecipeError) throw new AgentToolError('recipes_spec_rejected', exc.message)
+        throw exc
+      }
+    },
+  },
+  {
+    name: 'studio_storyboard_shots',
+    description: '故事板镜头表（只读类）：把想法 / 剧本 / 梗概拆成结构化镜头表 —— 与 POST /studio/llm/storyboard 同构。'
+      + '回 shots[]（plot / size / camera / duration_sec）+ raw 原文 + model / usage 明账；'
+      + '坏 JSON 显式 llm_storyboard_invalid，不静默回落散文。镜头表喂画布故事板节点（metadata.shots）或配方段；不落盘。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: { type: 'string', description: '想法 / 剧本 / 梗概' },
+        skill: { type: 'string', description: '系统位技能 id（可空）' },
+        system: { type: 'string', description: '调用方临时附加的系统位（可空）' },
+        model: { type: 'string', description: '模型名（空 = 配置档）' },
+      },
+      required: ['prompt'],
+    },
+    run: async (_svc, args) => {
+      try {
+        const prompt = promptOf(args)
+        const cfg = loadConfig()
+        requireKey(cfg)
+        const out = await chat(
+          cfg,
+          buildMessages(prompt, systemFor('storyboard_shots', String(args.skill ?? ''), String(args.system ?? ''))),
+          String(args.model ?? ''),
+        )
+        return {
+          shots: parseStoryboardShots(out.text),
+          raw: out.text.slice(0, REPLY_CHARS_MAX),
+          model: out.model,
+          usage: out.usage,
+        }
+      } catch (exc) {
+        // mcp 那层只接 AgentToolError（别的照旧掀桌）：LlmError 同码转抛，与路由逐字同源
+        if (exc instanceof LlmError) throw new AgentToolError(exc.code, exc.message)
+        throw exc
+      }
+    },
   },
   {
     name: 'studio_canvas_list',

@@ -624,6 +624,15 @@ describe('host 路由（阶段 0 已迁面）', () => {
     expect(noKey.json().code).toBe('llm_key_missing')
   })
 
+  it('POST /studio/llm/storyboard：空 prompt 400 与没密钥 409 都在开火之前给码（与工具同构）', async () => {
+    const noPrompt = await inject('POST', '/studio/llm/storyboard', {})
+    expect(noPrompt.statusCode).toBe(400)
+    expect(noPrompt.json().code).toBe('llm_prompt_missing')
+    const noKey = await inject('POST', '/studio/llm/storyboard', { prompt: '一只猫走过站台' })
+    expect(noKey.statusCode).toBe(409)
+    expect(noKey.json().code).toBe('llm_key_missing')
+  })
+
   it('POST /studio/llm/reverse：密钥闸在素材解析之前（没密钥连旁车缓存都不给吃）', async () => {
     const res = await inject('POST', '/studio/llm/reverse', { id: 'bogus' })
     expect(res.statusCode).toBe(409)

@@ -182,7 +182,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   const runBar = el("div", { class: "ns-agent-runbar" }, [
     atBtn, skillChip.el, modelChip.el, reasoningChip.el, skillBound, planToggle,
   ]);
-  runBar.append(runBtn);
+  // 状态 chip 挂进底栏（runBtn 前）：setStatus 一直在写它，缺这一挂它就是悬空节点 ——
+  // 运行中 / 已完成那枚状态徽标上不了屏（浏览器 smoke 抓到）。
+  runBar.append(statusChip, runBtn);
   /** @ 提及浮层：自输入盒上缘向上弹（kilo 式菜单浮层，不占流）；开时铺行、关时收掉。 */
   const mentionBox = el("div", { class: "ns-agent-mention", attrs: { hidden: "" } });
   /** kilo 式输入框：textarea 与底栏（胶囊 + 单枚钮）同住一个带边框的盒；

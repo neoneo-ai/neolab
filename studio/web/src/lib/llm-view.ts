@@ -15,8 +15,8 @@ import { t, tf } from "./i18n";
 import type { Caps, LlmConfigView, LlmFrame, LlmLocalService, LlmModelRow, LlmProviderSpec, SkillRow } from "../engine";
 import { SKILL_GEN_CATEGORIES, groupSkillRows, skillCategoryOf } from "./skills-view";
 
-/** 五条任务的入口名（与后端 `llm.py` 的 TASK_SYSTEMS 同名单）。 */
-export type LlmTask = "enhance" | "reverse" | "reverse_video" | "storyboard" | "chat";
+/** 六条任务的入口名（与后端 `llm.py` 的 TASK_SYSTEMS 同名单）。 */
+export type LlmTask = "enhance" | "reverse" | "reverse_video" | "storyboard" | "storyboard_shots" | "chat";
 
 /** 本机 / 局域网主机名（与后端 `llm.py` 的 LOCAL_HOST_NAMES / PRIVATE_IPV4_RE 同一口径）：
  *  取模型列表时本机端点不吃密钥，前端挡在发请求之前，状态行才说得出「为什么没去取」。 */
@@ -35,6 +35,7 @@ export const LLM_TASK_LABEL: Record<LlmTask, string> = {
   reverse: t("图片反推"),
   reverse_video: t("视频反推"),
   storyboard: t("故事板"),
+  storyboard_shots: t("镜头表"),
   chat: t("自由对话"),
 };
 

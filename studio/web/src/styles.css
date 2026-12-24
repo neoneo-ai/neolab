@@ -4878,6 +4878,66 @@ textarea.ns-guide-prompt {
 .ns-canvas-gen-fallback .ns-canvas-node-textarea { padding: 6px 10px; }
 .ns-canvas-gen-note { color: var(--ns-warn); font-size: 11px; line-height: 1.4; }
 
+/* ---------- 故事板节点（镜头板）：运行钮一行 + 状态行 + 行列表（行内滚动） ----------
+ * 行正文复用 .ns-canvas-node-textarea（手势层让位认的就是这一类），height 100% 是整卡
+ * 正文框的口径，行里盖成 auto；缩略位固定 52px 方块，没货落虚线占位 */
+.ns-canvas-sb { display: flex; flex-direction: column; gap: 6px; height: 100%; box-sizing: border-box; padding: 10px; overflow: hidden; }
+.ns-canvas-sb-rows { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
+.ns-canvas-sb-empty { padding: 6px 2px; color: var(--ns-faint); font-size: 11px; line-height: 1.5; }
+.ns-canvas-sb-row { display: flex; gap: 6px; align-items: flex-start; padding: 5px 6px; border: 1px solid var(--ns-border); border-radius: 8px; }
+.ns-canvas-sb-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ns-canvas-sb-chips { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.ns-canvas-sb-num { color: var(--ns-faint); font-size: 10px; font-weight: 600; }
+.ns-canvas-sb-chip {
+  padding: 0 6px; border: 1px solid var(--ns-border); border-radius: 999px;
+  color: var(--ns-muted); font-size: 10px; line-height: 16px; white-space: nowrap;
+}
+.ns-canvas-sb-plot { height: auto; min-height: 36px; resize: none; font-size: 11px; line-height: 1.45; }
+.ns-canvas-sb-thumb { flex: none; width: 52px; height: 52px; object-fit: cover; border-radius: 6px; }
+.ns-canvas-sb-thumb-empty {
+  display: flex; align-items: center; justify-content: center;
+  border: 1px dashed var(--ns-border); color: var(--ns-faint); font-size: 9px;
+}
+/* P1 行级动作列 / 续接与失败 chip / 坞（批量明账 + 动作钮）/ 行菜单（挂 body，与 .ns-menu 同口径） */
+.ns-canvas-sb-acts { flex: none; display: flex; flex-direction: column; gap: 3px; }
+.ns-canvas-sb-act {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; border: 1px solid var(--ns-border); border-radius: 6px;
+  background: transparent; color: var(--ns-muted); cursor: pointer;
+}
+.ns-canvas-sb-act:hover { background: var(--ns-hover); color: var(--ns-fg); }
+.ns-canvas-sb-act:disabled { opacity: 0.45; cursor: default; }
+.ns-canvas-sb-act svg { width: 13px; height: 13px; }
+.ns-canvas-sb-chip-cont { color: var(--ns-accent); border-color: var(--ns-accent); }
+.ns-canvas-sb-chip-bad {
+  color: var(--ns-err); border-color: var(--ns-err-bd);
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis;
+}
+.ns-canvas-sb-dock {
+  display: flex; gap: 4px; align-items: center; flex-wrap: wrap;
+  padding-top: 5px; border-top: 1px solid var(--ns-border);
+}
+.ns-canvas-sb-ledger { margin-right: auto; color: var(--ns-faint); font-size: 10px; white-space: nowrap; }
+.ns-canvas-sb-dock-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+  border: 1px solid var(--ns-border); border-radius: 999px; background: transparent;
+  color: var(--ns-muted); font-size: 10px; line-height: 16px; cursor: pointer; white-space: nowrap;
+}
+.ns-canvas-sb-dock-btn:hover { background: var(--ns-hover); color: var(--ns-fg); }
+.ns-canvas-sb-dock-btn svg { width: 12px; height: 12px; }
+.ns-canvas-sb-menu {
+  position: fixed; z-index: 60; min-width: 150px; padding: 5px;
+  border: 1px solid var(--ns-border); border-radius: 9px;
+  background: var(--ns-raised); box-shadow: var(--ns-pop-shadow);
+}
+.ns-canvas-sb-menu-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--ns-fg);
+  font-size: 12px; text-align: left; cursor: pointer;
+}
+.ns-canvas-sb-menu-item:hover { background: var(--ns-hover); }
+.ns-canvas-sb-menu-item svg { width: 13px; height: 13px; flex: none; color: var(--ns-fg-6); }
+
 /* ---------- 手势期间的让位 ----------
  * 拖动与缩放进行中，铺满卡面的那几片内容（正文框 / 片 / 播控）不吃指针：不然每帧的落点被
  * 文本框与视频截走，节点拖到一半焦点跑掉。框选框与拉线虚线本来就在独立层。 */

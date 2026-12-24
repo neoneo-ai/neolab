@@ -1,6 +1,7 @@
 /**
- * 配方路由：九条 POST 写侧 + 两条 GET 直链（asset / thumbnail）。
- * 参照实现 recipes.py 的对应十一条。错误面是扁平形状（success/code/error）。
+ * 配方路由：十一条 POST 写侧 + 两条 GET 直链（asset / thumbnail）。
+ * 参照实现 recipes.py 的对应十一条，另加自研的一条 from-storyboard（画布故事板 → 配方桥）。
+ * 错误面是扁平形状（success/code/error）。
  */
 import path from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -12,7 +13,7 @@ import * as fsutil from '../core/fsutil.ts'
 import * as paths from '../core/paths.ts'
 import {
   RecipeError, THUMB_SIZE, addResults, assetPath, copyRecipe, deleteRecipe,
-  deleteSample, directorSpec, findRecipeDir, listRecipes, loadRecipe,
+  deleteSample, directorSpec, findRecipeDir, fromStoryboard, listRecipes, loadRecipe,
   makeThumb, saveRecipe, setHero, setSegmentDuration,
 } from '../core/recipes.ts'
 
@@ -129,6 +130,16 @@ export const recipesPlugin = {
         sendJson(reply, { success: true, spec: directorSpec(String(jsonBody(req).name ?? '')) })
       } catch (exc) {
         if (exc instanceof RecipeError) return fail(reply, exc.message, 400, 'recipes_spec_rejected')
+        throw exc
+      }
+    })
+
+    // 画布故事板 → 配方：整份镜头表落一条 video_director（行首帧 / 行参考复制进 assets/）。
+    svc.http.post('/studio/recipes/from-storyboard', (req, reply) => {
+      try {
+        sendJson(reply, { success: true, ...fromStoryboard(jsonBody(req)) }, 201)
+      } catch (exc) {
+        if (exc instanceof RecipeError) return fail(reply, exc.message, 400, 'recipes_save_rejected')
         throw exc
       }
     })

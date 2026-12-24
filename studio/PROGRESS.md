@@ -4127,3 +4127,291 @@ sharedManager.state 本就带 inFlight，app 接线不动。
 
 **判据**：host `npm test` **592 全绿**（+2：收口期放行 / 在飞照旧拦）+ `tsc --noEmit`
 干净；服务重建重启。
+
+## 2026-12-24 · 导演故事板设计定稿：故事板主线先做，导演台后置走扩展
+
+**调研**：LibTV（libtv.com）首页 bundle 内嵌 i18n 字典 + `/blender` 插件页。结论：LibTV
+**没有导演页**——镜头列表以画布**分镜组**形态存在（脚本节点 → 分镜图组 ≤25 宫格 → 批量出图 →
+视频组批量出片；逐镜头缺件校验、只补失败、脚本持久关联），成片合成在剪辑器；全库唯一的
+「时间线」在**导演台节点**里，是 Three.js 浏览器内 3D 舞台的动画时间线（轨道/关键帧/机位轨迹/
+速度曲线/陀螺仪动捕），Blender 只是插件式内容管线（「在 Blender 内完成白模视频，一键导出到
+LibTV 创作成片」），时间线不驱动 Blender。
+
+**决策**：① 故事板主线先做（想法 → 结构化镜头表 → 配方段 → 逐段出片 → 装配），导演页
+Board-first（§20 的 68px 时间轴降级为排序+预览带）；② 导演台以后走扩展机制（姿势扩展同谱系），
+可能结合 Blender；③ 装配不做剪辑器（E1 连续性 / ffmpeg 接缝）。
+
+**落点**：设计计划 `director-storyboard.md`（临时，落 kilo plans：LibTV 证据、现状盘点、
+`storyboard_shots` 任务档、段卡板 + 生成坞明账、画布「落成配方」桥、P0-P4 分期）。顺手记
+两处写侧缺口：`saveRecipe` 不落 `identity_images`（`directorSpec` 读它但写侧丢）、没有
+「清空结果」路由。未动代码。
+
+## 2026-12-24 · 导演故事板改形：不做导演页，落画布故事板节点
+
+**决策**（用户定夺，推翻同日上一条的决策②）：neolab 不增导演页——挨着出片页容易混淆；
+故事板台直接落**画布节点**（LibTV 也是画布中心：脚本 → 分镜组 → 批量，没有导演页，唯一的
+时间线在 3D 导演台里）。§20 导演页规格冻结，配方数据模型降级为故事板节点的存取桥。
+
+**落点**：`.kilo/plans/1798082960701-director-storyboard.md` 修订——故事板节点 = 镜头板
+（`metadata.shots` 镜头行：分镜图 / 视频 / 批量明账 / 只补失败 / 逐行创建生图节点 / cont
+续接），决策表 §0 五条、设计 §3.2-3.4、分期 §5、判据 §6 全改画布路。同轮补 agent 支持
+（新增 §3.5）：49 枚工具盘点——画布四枚 / 配方三枚（无 load）/ 生成批量两枚 / 预览 / 媒体
+五枚全在、**LLM 零枚**；补法 = 非 stream 路由 `POST /studio/llm/storyboard` + 工具
+`studio_storyboard_shots` 与 `studio_recipes_load` 两枚同构；两腿一契约（UI 走 stream、agent
+走非 stream + 批量工具 + canvas_save），shots 契约共用、解析 parity 判据；流程剧本
+`storyboard_craft`（P2），P4 一键成片 = 它在 agent 循环里跑。未动代码。
+
+## 2026-12-24 · 故事板节点 P0：LLM 镜头表落画布（host + web 两腿）
+
+**落点**（`.kilo/plans/1798082960701-director-storyboard.md` §3.1/3.2 的 P0 期）：
+
+- **host**：`llm.ts` 加 `storyboard_shots` 任务档（STORYBOARD_SHOTS_SYSTEM 结构档：JSON
+  镜头表）+ `parseStoryboardShots`（围栏 / 前言容忍、坏行跳过、size 枚举落空、duration 钳
+  1-3600、超 32 行截断、一条不剩显式 llm_storyboard_invalid）；路由
+  `POST /studio/llm/storyboard`（非流式，agent 腿）；工具 `studio_storyboard_shots`
+  （第 53 枚，与路由同构；LlmError 同码转抛 AgentToolError——mcp 那层只接 AgentToolError，
+  别的掀桌）。
+- **web**：`lib/storyboard.ts`（同口径第二份解析器，parity fixture 与 host 共用）；
+  `canvas-store.ts`（storyboard 行：标题故事板 / 360×480 / menu:true，RUN_LABELS.storyboard，
+  runKind 加 storyboard，UNIMPLEMENTED_RUNS 摘掉，ADD_MENU 落一行，metadata.shots/shotsRaw，
+  nodeShots）；`gen.ts`（故事板腿：inputs 正文 → `studio.llmStream` 收帧 → 解析 → 写回
+  metadata.shots + shotsRaw 取证，AbortController 取消，闸只认 LLM 密钥，controls 无胶囊、
+  warm 不进炉）；`nodes.ts`（nodeStoryboard 卡面：运行钮 + 状态行 + 行列表，chips + 正文框 +
+  缩略位）；`page.ts` onShotText（与 onText 同一打字堆栈）；styles.css ns-canvas-sb* 一套；
+  llm-view 六条任务名；engine.ts llmStoryboard 包装。
+- **i18n**：新串 15 枚；i18n.test 的 EXEMPT 加 `lib/storyboard.ts`——景别词表是数据契约
+  （恒中文：字典里 特写/中景/远景 已有英译，包 t() 会让 EN 档匹配全断），错误消息是取证
+  文案（与 host 的 LlmError 同族）。
+
+**踩到的两个坑**：① edit 的模糊匹配吞了一行——cleanConfig 测试的 oldString 把期望值按注释
+「出厂档」猜写成厂 URL，原文是 `x/api/v1`，全套红才暴露，改回；② llmStream 挂在 studio
+对象（M6 迁移层）上，不在 engine 上。
+
+**判据**：host `npm test` **606 全绿**（+3：解析形状闸 / 任务档并存 / 工具-路由同码）+
+`tsc --noEmit` 干净；web `test:js` **全绿**（storyboard 6 条 + canvas / llm / i18n 同轮改）+
+`tsc --noEmit` 干净 + `vite build` 干净。
+
+**没做**（P1）：行级 [图]/[片]、批量明账、只补失败、cont 续接、行 ⋯ 菜单、逐行创建生图
+节点；镜头板卡面已立，出图出片两条腿下一期。
+
+## 2026-12-24 · llm.ts 任务层拆出：llm-tasks.ts（系统位 + 解析）
+
+**现象**：llm.ts 1601 行，每加一条任务系统位与回文解析都往里长（镜头表档刚塞进去 ~70 行）。
+
+**拆法**：新 `host/src/core/llm-tasks.ts`（160 行）——五条系统位模板（ENHANCE / REVERSE /
+VIDEO_REVERSE / STORYBOARD / STORYBOARD_SHOTS）+ TASK_SYSTEMS + `systemFor` + 镜头表解析
+（`parseStoryboardShots` / SHOT_SIZES / SHOTS_MAX）+ 反推语言位（`REVERSE_LANGS` /
+`REVERSE_LANG_NOTES` / `normalizeReverseLang` / `reverseSystem`）。`buildMessages` / 旁车 /
+抽帧 / 请求体留 llm.ts（1601 → 1463）。
+
+**口径**：依赖单向（llm-tasks → llm 的 `LlmError`），llm.ts 不回看、不重导出——消费方
+（plugins/llm.ts、agent/tools.ts）各自认两个名字；`reverseVideoUserText` 被 llm.ts 里的
+`reverseInputs` 调着，留原地，语言位检查内联（`=== 'en'` 与 normalizeReverseLang 同口径，
+不为这一格回看）。
+
+**落点**：`tests/llm-tasks.test.ts` 新立（3 条：系统位装配 / 镜头表形状闸 / 语言位）；
+llm.test.ts 的两条与混合测试的 systemFor 部分搬出。host `npm test` **607 全绿**（46 文件）+
+`tsc --noEmit` 干净。
+
+## 2026-12-24 · 任务层拆出：llm-tasks.ts（系统位 + 解析 + 反推素材面；llm.ts 1601 → 1190）
+
+**现象**：llm.ts 1601 行，每加一条任务系统位与回文解析都往里长（镜头表档刚塞进去 ~70 行）；
+反推素材面那一簇（旁车缓存 / 抽帧 / 入参装配）也全在里面。
+
+**拆法**：新 `host/src/core/llm-tasks.ts`（441 行）——① 系统位模板 ×5 + TASK_SYSTEMS +
+`systemFor`；② 镜头表解析（`parseStoryboardShots` / SHOT_SIZES / SHOTS_MAX）；③ 反推语言位
+（`REVERSE_LANGS` / `REVERSE_LANG_NOTES` / `normalizeReverseLang` / `reverseSystem`）；
+④ 反推素材面（旁车四件 / 帧五件 / `reverseInputs` / `reverseModelOf` / `resolveMedia` /
+`mediaOf` + `VIDEO_*` 常量 + 私有 isFile / readTextLenient）。`imageDataUrl` / `IMAGE_LONG_EDGE`
+是 agent 循环 deps 也在用的公共件，留 llm.ts。llm.ts 去掉 cloud / files / media / preview /
+pyRound 五枚 import（连带 fs / execFile / promisify）。
+
+**口径**：依赖单向 llm-tasks → llm，llm.ts 不回看、不重导出；消费方（plugins/llm.ts、
+agent/tools.ts、tests）各自认名字。反推素材面先单拆过一版 llm-reverse.ts（285 行），tasks
+才 160 行、两份同属任务层，同日并回一份（用户定夺：少一个名字）。
+
+**落点**：`tests/llm-tasks.test.ts` 新立（3 条：系统位装配 / 镜头表形状闸 / 语言位）；
+llm.test.ts 加 `rev` 命名空间（指 llm-tasks，任务层里的反推那一截；五个测试块引用改 rev.*）。
+host `npm test` **607 全绿**（46 文件）+ `tsc --noEmit` 干净。
+
+## 2026-12-24 · 故事板链端到端测试立起：五条腿，进程内宿主 + 假 LLM 端点
+
+**背景**：故事板链只有纯逻辑判据（test:js / llm-tasks.test）与源码契约，缺「真跑一遍」的
+端到端。E2E 家底盘点：vitest 进程内宿主（createStudioHost + 临时数据根 + inject，不占端口）、
+Python 真进程 smoke（e2e_continuation_chain / smoke_agent）、无 Playwright（浏览器层靠源码
+契约兜）。
+
+**关键缝**：loop.ts 的 `__setLoopDeps` 测试缝 + `chatScript / toolCall / finishAction`
+脚本化大脑（agent_loop.test 现成）；工具内部的 chat 打本地假端点（配置档 base_url 指它）
+——零真模型、零引擎。
+
+**落点**：`tests/storyboard_e2e.test.ts` 新立（5 条，1.4s）：
+1. 非流式路由：假端点 JSON → shots 归一；散文 → 显式 llm_storyboard_invalid；
+2. SSE 路由（UI 腿进料）：收帧累计 → 解析 → 与非流式腿逐位一致；
+3. 画布往返：POST project（文本 + 故事板节点 + 连线 + shots）→ GET 读回，shots /
+   shotsRaw / 连线逐位落盘 + 列表认得出；
+4. MCP 工具：studio_storyboard_shots 回 items；canvas_save（写闸 config.update 打开）→
+   project 读回；
+5. agent 会话全路径：脚本化大脑 storyboard_shots → canvas_save → finish → succeeded →
+   画布有 shots + 会话日志序列（goal / action / tool_result ×3）+ 步骤账两枚 tool_call +
+   审计账两枚工具（readAudit entries）。
+
+**顺手修**：smoke_agent.py 的 EXPECT_TOOLS 缺 4 枚（storyboard_shots / image_batch /
+video_batch / gen_preview，注册表 49 → 53），docstring 计数 48 → 53；GET canvas/project
+回 `{success, project}` 包一层，E2E 读侧跟着（首跑三条红就是它）。
+
+**判据**：host `npm test` **612 全绿**（47 文件，+5）+ `tsc --noEmit` 干净。
+
+**边界**：浏览器层（节点按钮真按下去）无 Playwright，维持 test:js 源码契约 + 纯逻辑判据
+兜着；Python 真进程 smoke（真 key、内容非确定、只校形状）等 P1 出图出片腿落地时再配。
+
+## 2026-12-24 · 故事板真进程端对端验证：smoke_storyboard.py（十七查两跑全绿）
+
+**背景**：故事板链的端对端只有进程内一档（storyboard_e2e.test.ts 五腿，vitest inject
+不占端口）与纯逻辑判据，缺「真子进程 + 真线上」的一遍。同日 P0 落点全量验证轮：
+host 612 / web test:js / 双 typecheck / vite build 全绿之后，补真进程 smoke 把链再走一遍。
+
+**落点**：`studio/scripts/smoke_storyboard.py` 新立（纯 stdlib、控制台 ASCII、退出码 =
+红数）。自足三件：① 临时数据根（`--data-dir`，用户配置零污染，llm_config 指假端点）；
+② 假 OpenAI 兼容端点（threaded http.server 随机端口）：系统位含「拆成镜头表」→ canned
+镜头表（散文开关供显式拒腿），其余（agent 循环 chat）→ 脚本化动作队列
+（storyboard_shots → canvas_save → finish），GET models / tags → 模型清单（视觉探测腿）；
+③ host 子进程（`node dist/host.js --port 随机 --listen loopback --no-handoff --data-dir 临时根`，
+stdout 排空线程 + 失败印日志尾；teardown `taskkill /T /F` 连引擎子进程一起收）。
+十七查与 storyboard_e2e 同五腿、跨真进程边界（HTTP + MCP 真线）：L0 host 就绪；
+L1 非流式路由（shots 归一 / usage 明账 / 散文 → 400 llm_storyboard_invalid）；
+L2 SSE 路由（收帧累计 → 与非流式腿逐位一致 → 契约形状）；L3 画布往返（存 → 读回
+shots / shotsRaw / 连线 → 列表认得出）；L4 MCP（握手 / tools=list 五十三枚 /
+storyboard_shots 回 items / 写闸开合 / canvas_save → 读回）；L5 agent 全路径
+（201 发起 → 轮询到终态 succeeded → summary 明账 → 画布 shots → 会话日志六条序 →
+步骤账两枚 tool_call → 审计账两枚工具 × MCP 与循环两腿 → 闸收）。
+
+**踩到的坑**：GET /studio/agent/runs/:id 回 `{run, steps}` 包一层（进程内判据直读
+agentRuns.getRun 看不见这层形状差）——首跑 L5.2 / L5.3 两枚红，而画布 / 日志 / 审计
+三处已绿，说明运行真完成了、只是读侧形状错；顺手把 steps 也收进判据（L5.3b）。
+
+**判据**：host `npm test` **612 全绿**（47 文件，storyboard_e2e 五腿 608ms）+
+`tsc --noEmit` 干净；web `tsc --noEmit` + `test:js` 全绿（storyboard 6 + canvas 95 +
+llm 33 同轮）+ `vite build` 干净；`smoke_storyboard.py` **exit 0**（十七查，两跑稳定，
+无孤儿子进程、临时根收掉）。
+
+**边界**：引擎子进程不在验证面（host 照起、链不碰它，taskkill 收走）；浏览器层维持
+test:js 源码契约 + 纯逻辑判据；真 key 真模型那档（内容非确定、只校形状）仍等 P1
+出图出片腿落地时再配。
+
+## 2026-12-24 · 故事板浏览器档端对端：smoke_storyboard_browser.mjs（真进程 + Playwright + 真 LLM）
+
+**背景**：端对端前两档都还「假」：进程内 vitest（inject 不占端口）与 smoke_storyboard.py
+（真进程但假 LLM 端点、脚本化大脑）。缺最后一档：**真浏览器里真按下去、真模型真拆出来**
+—— 上一条留给「P1 落地再配」的真 key 真模型档（内容非确定、只校形状）这轮一并补上。
+
+**工具底座**：playwright 1.66.1 进 studio/web devDep（脚本仍住 scripts/，createRequire
+借 web/node_modules）；chromium-1260 进本机浏览器缓存（npx playwright install chromium）。
+
+**落点** `studio/scripts/smoke_storyboard_browser.mjs`（十五查，退出码 = 红数）：自足 ——
+临时数据根 + 真 LLM 档（用户 llm_config.json 的本机 Strata 档，max_tokens 抬 8192：
+thinking 也吃这个额度，2048 有截断镜头表的风险）；host 真子进程（--data-dir / --no-handoff）；
+画布先经 API 铺好（文本 + 故事板 + 连线 —— 画布页起手自动打开最近一张）；写闸走 API 打开；
+浏览器 context 钉 locale zh-CN + 整程录屏。两腿：
+L1 画布腿 —— 故事板节点运行钮真按下：SSE 收帧 → 解析 → 行列表上屏（≥1 行、每行正文非空、
+时长 chip），状态行报数，API 读回 shots 与行数对账（三跑 14 / 13 / 12 镜 —— 真模型非确定，
+只校形状）；
+L2 Agent 腿 —— composer 填目标 → 真大脑：storyboard_shots → canvas_list/get 摸形状 →
+canvas_save 新工程 → canvas_get 回读校验 → finish；运行记录 succeeded + 摘要、新画布故事板
+节点带 shots、写闸收回。五处截图 + 录屏。
+
+**踩到的三个坑**（都是浏览器档独有）：① GET canvas/project 回 `{success, project}` 包一层，
+L2.4 首跑忘内层红；② **状态 chip 是悬空节点** —— views/agent.ts 的 statusChip 只创建、被
+setStatus 写，从没 appendChild 过：运行中 / 已完成那枚徽标上不了屏，L2.1 的 chip 等待白轮
+480s（当时屏上唯一终态信号是完成卡与运行钮回发起形）；③ 浏览器报 en-US → 界面切英文档
+（已完成→Done、发起→Start，detectLang 看 navigator.language），中文词判据全 miss。
+
+**顺手修产品一处**：② = `runBar.append(statusChip, runBtn)` 一行（04 截图运行栏「运行中」
+上屏）；③ = context 钉 locale zh-CN + 判据中英双认。
+
+**判据**：`smoke_storyboard_browser.mjs` **exit 0**（十五查：L1 12 镜上屏且对账、L2 新画布
+「ramen 故事板」12 镜落盘）；截图 + 录屏在 scripts/tmp/sb-browser/；web `test:js` 复跑全绿
+（chip 修同轮）+ tsc + vite build 干净。
+
+**边界**：这脚本是手跑档（要真 host + 真 LLM + 浏览器缓存，不进 test:js 闸清单）；假端点档
+smoke_storyboard.py 留作轻量档（零真模型零浏览器）；DOM 判据全走类名 + 页内
+waitForFunction，没有 page-object 式逐层断言。
+
+## 2026-12-24 · 故事板 P1 + P2：行级 [图]/[片] + 批量明账 + 配方桥（行菜单 / 创建生图节点 / 存为·载入配方）
+
+**背景**：P0 把镜头表落上了画布（运行钮 → SSE → metadata.shots），但行只是能看的列表。
+P1 = 行能跑：每行 [分镜图] / [片] 钮 + ⋯ 行菜单（插入 / 移动 / 时长 / 模式钉 / 续接 /
+创建生图节点 / 删除）+ 节点坞（全部图 / 全部片 / 只补失败 / 存为配方 / 载入配方 + 明账）。
+P2 = 配方桥：整份镜头表落一条 video_director 配方（行 → 段，首帧 / 行参考复制进 assets/），
+director_spec 读回落行；agent 侧第 54 枚工具 studio_recipes_load（与 director_spec 路由同构）。
+
+**落点**（web）：
+- `lib/storyboard.ts`：`shotPrompt`（景别 · 运镜。plot，host fromStoryboard 同口径）+
+  `shotFrames`（17n+5 帧网格，n = ceil((sec·fps−5)/17)，至少一段）。
+- `views/canvas/gen.ts`：行级运行 —— `rowRuns` 状态表按 `nodeId:index` 记（settled 是批量腿
+  的等待把手）；`runShot`（prompt = shotPrompt，家族 = 节点镜像或家族表头一个，片腿
+  first_frame = 行 frame 磁盘路径 / frames = 帧网格 / 续接领上一行 contRecord，没记录显式拒）；
+  `runBatch`（全部图 / 全部片 / 只补失败：无 frame → 图、有 frame 无 video → 片、有 video → 跳，
+  串行按行过引擎队列）；`trackRow` / `writeRow`（结果写回 shots[i].frame/video + 续接记录 ——
+  行就是落点，不是下游节点）；`stop` / `stopAll` 连坐行级。
+- `views/canvas/nodes.ts`：行面（序号 + 景别 / 运镜 / 时长 / 续接 / 失败 chip + 正文 textarea +
+  [分镜图] / [片] / ⋯ + 缩略位）；坞（明账 `{0} 行 · {1} 有首帧 · {2} 缺首帧` + 五枚钮）；
+  行菜单（九项，面板挂 body，与 .ns-menu 同口径）。
+- `views/canvas/page.ts`：`onShotAction` 接十一个动作词（节点级配方桥两枚 + 行级九枚）；
+  `promptText`（与改名面板同口径：Enter / 确定交回，Esc / 遮罩取消）；`saveRecipeFromNode` /
+  `loadRecipeIntoNode`（桥）；`createShotGenNode`（提示词文本节点 + 生成节点接一起，家族跟板节点）。
+- `engine.ts`：`recipesFromStoryboard` 包装；`styles.css` 九枚类（acts / act / chip-cont /
+  chip-bad / dock / ledger / dock-btn / menu / menu-item）；`i18n-en.ts` 31 条新项（字典 2167）。
+
+**落点**（host）：
+- `core/recipes.ts`：`fromStoryboard`（逐行段：prompt = shotPromptOf、时长钳、mode 认
+  DIRECTOR_MODES、首帧 resolveId → 复制进 assets/ → first_frame、行参考图去重 → identity_images
+  ≤ 4；plot 空的行跳过 —— 与 web 解析器同据；帧不在盘上落纯文本段 —— 与 directorSpec 的 resolve
+  同一容忍）+ `normalizeIdentity`（saveRecipe 落 identity_images —— directorSpec 读得回、写侧
+   previously 丢的那道缝补上）。
+- `plugins/recipes.ts`：`POST /studio/recipes/from-storyboard`（201，RecipeError →
+  recipes_save_rejected）。
+- `core/agent/tools.ts`：第 54 枚工具 `studio_recipes_load`（与 director_spec 同构，
+  RecipeError → AgentToolError('recipes_spec_rejected')）。
+
+**判据**：host `npm test` **616 全绿**（47 文件：recipes.test +3 枚 fromStoryboard 腿、
+storyboard_e2e + 腿 6 配方桥（from-storyboard → director_spec → MCP 同构）、agent_tools
+54 枚）+ `tsc --noEmit` 干净；web `test:js` 全绿（canvas 96：新行级运行契约一条；storyboard
+8：shotPrompt + shotFrames；i18n 2167 全覆盖）+ `tsc --noEmit` + `vite build` 干净；
+smoke_agent.py / smoke_storyboard.py 工具数同步 54。
+
+**踩到的坑**：① 行的跳过判据原看 shotPromptOf 的输出 —— plot 空但有景别的行拼出「景别。」
+是 truthy 混进来；改按 plot 空跳（与 web 解析器同据）。② directorSpec 不幂等：两发各自把
+assets/ 复制进 input/，uniquePath 给第二发追加序号（f1.png → f1_1.png）—— MCP 同构判据
+ref_input 看形状不看这一位。③ icons.ts 没有 arrow-down（只有 arrow-up / arrow-up-down），
+下移菜单项落 arrow-up-down。
+
+**边界**：行级状态住 gen.ts 闭包表（不落盘，切页即失 —— 行结果本身在 metadata.shots）；
+续接记录领上一行的引擎账 metrics.continuation_record.id；模式钉四值（t2v / i2v / fl2v / r2v，
+host 侧再认 DIRECTOR_MODES 七值白名单）；配方桥单向（故事板 → 配方），配方 → 故事板走
+director_spec 段表倒映射（prompt → plot、ref_input → frame、mode 带回）。
+
+## 2026-12-24 · 故事板 P2 收尾：技能 storyboard_craft + caps 自述对账（导演页 → 故事板节点）
+
+**背景**：P2 清单里还差两条 —— 流程剧本技能 `storyboard_craft`（§3.5 明列，同
+`gen_preset_craft` 手法）与 §6 末条的 caps 自述对账（冻结口径：导演页自述挪到故事板
+节点闸门）。P3（E1 parity → 首尾帧链）与 P4（一键成片 + 导演台扩展）本就是后置。
+
+**技能** `studio/skills/presets/storyboard_craft/skill.md`（task 类、只读）：八节 ——
+自检（caps / models / canvas_list）→ 拆镜头（studio_storyboard_shots，坏形状显式拒不
+回落散文）→ 落画布（canvas_get/save，shots + shotsRaw）→ 预检（studio_gen_preview，
+17n+5 帧网格，frames_invalid 原码）→ 分镜图批量（studio_gen_image_batch ≤8/发）→
+成片逐行（first_frame 批共享 → 行首帧各不同拆逐行 studio_gen_video detach；续接带
+上一行 continue_from 记录）→ 配方桥（recipes_save → recipes_load 读回 spec）→ 纪律
+（错误码原样回喂、读类不进审计、写侧 canvas_save / recipes_save 总闸）。
+
+**caps 对账**（`core/caps.ts` 两行）：「引擎无视频家族：导演页与出视频页自述不可用」→
+「故事板节点与出视频页自述不可用」；「视频家族未验收首/尾帧锚点：导演页首尾帧控件不出」→
+「故事板节点 [片] 腿与出视频页首尾帧档不出」。caps.test 只认冒号前缀（「视频家族未验收
+首/尾帧锚点」），两行改后判据照绿。
+
+**判据**：host `npm test` **616 全绿**（skills.test 守门扩成两枚剧本循环；caps.test 同轮）+
+`tsc --noEmit` 干净。web 无改动（caps 文案是 host 侧，不进 i18n 闸）。
+
+**边界**：剧本只能引导不能执法（硬契约全在工具里）；`storyboard_craft` 进 agent 循环跑
+= P4 的一键成片，不另写编排器。
