@@ -22,7 +22,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify'
 import * as paths from './paths.ts'
 import { sendErr, type FallbackHandler, type RouteHandler } from '../kernel/http.ts'
 import type { StudioService } from '../kernel/studio.ts'
-import { BUILTIN_TOOLS, setExtAgentTools } from './agent/tools.ts'
+import { AgentToolError, BUILTIN_TOOLS, setExtAgentTools } from './agent/tools.ts'
 import type { AgentTool } from './agent/toolkit.ts'
 
 export const EXT_API_VERSION = '1'
@@ -752,11 +752,22 @@ export class ExtLoader {
         continue
       }
       taken.add(name)
+      // 错误归一：扩展抛什么都收成 AgentToolError（code 取所抛错的 code 位，逐字上账）——
+      // 否则循环侧码掉 internal、审计行缺一拍（runTool 只给 AgentToolError 记败账）。
+      const rawRun = item.run as AgentTool['run']
       led.tools.push({
         name,
         description: item.description,
         inputSchema: (item.inputSchema && typeof item.inputSchema === 'object' ? item.inputSchema : {}) as Record<string, unknown>,
-        run: item.run as AgentTool['run'],
+        run: async (svc, args) => {
+          try {
+            return await rawRun(svc, args)
+          } catch (exc) {
+            if (exc instanceof AgentToolError) throw exc
+            const code = String((exc as { code?: unknown })?.code ?? 'internal')
+            throw new AgentToolError(code, String((exc as Error)?.message ?? exc))
+          }
+        },
         ...(typeof item.auditDetail === 'function' ? { auditDetail: item.auditDetail as AgentTool['auditDetail'] } : {}),
       })
     }

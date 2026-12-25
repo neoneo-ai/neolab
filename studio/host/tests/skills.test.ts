@@ -175,7 +175,7 @@ describe('skills（参照实现 skills.py 的判据镜像）', () => {
     expect(fs.existsSync(poolDir('custom') + path.sep + 'sk')).toBe(false)
   })
 
-  it('随包剧本技能守门：gen_preset_craft / storyboard_craft 在预设池、task 类、只读、正文齐全', () => {
+  it('随包剧本技能守门：gen_preset_craft / storyboard_craft / director_craft 在预设池、task 类、只读、正文齐全', () => {
     // 钉到仓库随包池（studio/skills）；测试内覆盖 + finally 还原（照 beforeEach/afterEach 式样）。
     // 不断言精确条数：随包池会长，这里只守这几枚剧本的 frontmatter 与正文没坏。
     process.env.NEO_STUDIO_PACKAGED_SKILLS = path.resolve(
@@ -183,7 +183,7 @@ describe('skills（参照实现 skills.py 的判据镜像）', () => {
     )
     paths.resetPathCache()
     try {
-      for (const id of ['gen_preset_craft', 'storyboard_craft']) {
+      for (const id of ['gen_preset_craft', 'storyboard_craft', 'director_craft']) {
         const row = scanSkills().find((item) => item.id === id)
         expect(row, `${id} 应在随包预设池里`).toBeTruthy()
         expect(row!.category).toBe('task')

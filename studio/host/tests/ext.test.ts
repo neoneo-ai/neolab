@@ -52,6 +52,8 @@ interface ExtSpec {
   /** host 模块源码（null = 不写 host 文件）。 */
   hostSrc?: string | null
   tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }> | null
+  /** tools 模块源码原样写入（错误归一判据用：run 抛带 code 的错 / 抛裸错）。 */
+  toolsRaw?: string | null
   pageModule?: string | null
   staticPrefix?: string | null
 }
@@ -60,7 +62,8 @@ interface ExtSpec {
 function writeExt(id: string, spec: ExtSpec = {}): string {
   const base = path.join(dataDir, 'plugins', id)
   const hostRel = spec.hostRel ?? 'host/index.js'
-  const toolsRel = spec.tools !== null && spec.tools !== undefined ? 'host/tools.js' : undefined
+  const wantsTools = (spec.tools !== null && spec.tools !== undefined) || (spec.toolsRaw !== null && spec.toolsRaw !== undefined)
+  const toolsRel = wantsTools ? 'host/tools.js' : undefined
   const pageModule = spec.pageModule === null ? undefined : (spec.pageModule ?? 'web/page.js')
   const manifest: Record<string, unknown> = {
     id,
@@ -78,7 +81,10 @@ function writeExt(id: string, spec: ExtSpec = {}): string {
     fs.mkdirSync(path.join(base, 'host'), { recursive: true })
     fs.writeFileSync(path.join(base, 'host', 'index.js'), spec.hostSrc ?? DEFAULT_HOST_SRC, 'utf8')
   }
-  if (toolsRel && spec.tools) {
+  if (toolsRel && spec.toolsRaw) {
+    fs.mkdirSync(path.join(base, 'host'), { recursive: true })
+    fs.writeFileSync(path.join(base, 'host', 'tools.js'), spec.toolsRaw, 'utf8')
+  } else if (toolsRel && spec.tools) {
     fs.mkdirSync(path.join(base, 'host'), { recursive: true })
     const rows = spec.tools
       .map((tool) => `  { name: ${JSON.stringify(tool.name)}, description: ${JSON.stringify(tool.description ?? '')}, inputSchema: ${JSON.stringify(tool.inputSchema ?? { type: 'object', properties: {} })}, run: async () => ({ ok: true }) },`)
@@ -227,6 +233,26 @@ describe('扩展加载器（转发层模型）', () => {
     expect(names).toContain('dup_ok')
     // 撞内置的那条没进注册表（内置 studio_info 还在，但扩展那份没盖上去）
     expect(names.filter((n) => n === 'studio_info')).toHaveLength(1)
+  })
+
+  it('工具错误归一：扩展抛什么都收成 AgentToolError（code 取所抛错的 code 位；裸错落 internal）', async () => {
+    writeExt('err-tool', {
+      toolsRaw: [
+        'export default [',
+        '  { name: "err_coded", description: "coded", inputSchema: { type: "object", properties: {} },',
+        '    run: async () => { const e = new Error("导演台页没有回话"); e.code = "director_page_timeout"; throw e } },',
+        '  { name: "err_bare", description: "bare", inputSchema: { type: "object", properties: {} },',
+        '    run: async () => { throw new Error("plain failure") } },',
+        ']',
+      ].join('\n'),
+    })
+    await boot()
+    const coded = listAgentTools().find((tool) => tool.name === 'err_coded')
+    const bare = listAgentTools().find((tool) => tool.name === 'err_bare')
+    expect(coded).toBeTruthy()
+    expect(bare).toBeTruthy()
+    await expect(coded!.run({} as never, {})).rejects.toMatchObject({ name: 'AgentToolError', code: 'director_page_timeout' })
+    await expect(bare!.run({} as never, {})).rejects.toMatchObject({ name: 'AgentToolError', code: 'internal' })
   })
 
   it('static 前缀：撞别的扩展与撞保留前缀都显式拒；伺服越界 / 缺件显式错误', async () => {

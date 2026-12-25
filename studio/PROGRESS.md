@@ -4459,3 +4459,50 @@ venv imageio-ffmpeg v9.0.2 出 testsrc 真片抽尾帧 + 缓存命中同路径�
 **边界**：parity A/B（源端桌面 v0.44.0）要 GPU，流程在 spike 文档 §3，不过则走降级路径
 （首帧链锚点已就位）；尾帧锚点腿要家族 `keyframe_anchors`（H3 已验收）；`chain_id` /
 `hide_tail` 两字段 studio 侧还没接（引擎透传落账，一键链编排 P4 的事）。
+
+---
+## 2026-12-25 · 导演台 D3：agent 命令桥 + 四枚扩展工具 + director_craft 技能
+
+**背景**：3D 导演台扩展（neolab-director-ext 独立仓库，姿势扩展已并同仓）D0-D2 与
+Blender 出帧闭环已就位（舞台 / 镜头存档 / 时间轴 / 截图出口 / 送生成 / 送画布互链），
+agent 腿是空的：manifest 无 tools 键、host/tools.js 是空占位表。D3 = 补上 ——
+硬处在 **3D 舞台在浏览器页里、工具跑在宿主进程里**，中间只有 HTTP 一条线。
+
+**命令桥**（ext 仓 `host/src/agent.ts` + `web/src/agent-bridge.ts`）：
+- host：内存命令队列 + 页存活判（PAGE_ALIVE_MS=4s 内有轮询才算活）；路由
+  `GET /director/agent/poll`（页领命令，poll 即心跳）+ `POST /director/agent/result`
+  （结果回账，未知 id 回 matched:false 不算错）；超时 / 队列溢出 / 执行失败各自显式拒
+  （`director_page_timeout` / `director_page_action_failed`），不静默等。
+- web：startAgentBridge 每 700ms 轮询（在飞单发不叠发），三个 handler ——
+  scene/export（序列化 live 舞台）/ scene/apply（整场替换 + 记 currentShot，「送到画布」
+  带链回去）/ snapshot（按页上已选输出规格裁切的干净帧）；离页 stop，还挂的等待方
+  由宿主超时收回。
+
+**四枚工具**（ext 仓 `host/src/tools.ts`，manifest.tools 指产物）：
+`director_scene_list`（只读）/ `director_scene_save`（写闸；file 给了直存不要页）/
+`director_scene_load`（写闸；读档 → 套场 → 回计数）/ `director_screenshot`（写闸；落
+gallery/Director/ 回媒体坐标）。写闸与 studio requireWrites 同源（agent_writes !== true
+显式拒 `agent_writes_disabled`）；三枚写工具带 auditDetail。
+
+**host 错误归一**（studio `core/ext.ts` loadTools）：扩展抛什么都收成 AgentToolError
+（code 取所抛错的 code 位逐字上账；裸错落 internal）—— 否则循环侧码掉 internal、
+审计行缺一拍（runTool 只给 AgentToolError 记败账）。
+
+**技能** `studio/skills/presets/director_craft/skill.md`（task 类五节：自检 → 摆场面 →
+截图 → 喂故事板行 → 纪律）：截图 id（`gallery/Director/…`）可直接写进故事板行 `frame`
+（resolveDisk 认 gallery/ 根），行级 [片] first_frame 吃它 —— 导演台截图与批量分镜图
+是两条并行的帧来源。
+
+**判据**：ext 仓 typecheck + build 干净、`npm test` **17/17 全绿**（+11：路由在账 /
+只读不受写闸 / 写闸显式拒 / file 直存 / 页未开显式拒 / 三枚命令桥往返 / 失败回账 /
+未知 id / 超时）；studio host `npm test` **619 全绿**（+2：ext.test 错误归一判据 /
+skills.test 守门加 director_craft）+ `tsc --noEmit` 干净。
+
+**产物文件**：ext 仓 `host/src/agent.ts`、`host/src/tools.ts`、`host/src/index.ts`、
+`manifest.json`、`web/src/agent-bridge.ts`、`web/src/page.ts`、`tests/host.test.mjs`、
+`README.md`；studio `host/src/core/ext.ts`、`host/tests/ext.test.ts`、
+`host/tests/skills.test.ts`、`skills/presets/director_craft/skill.md`、`README.md`。
+
+**下一步**：D3 验收 = agent 循环跑 director_craft（页打开 → 摆场面 → 截图落素材库 →
+故事板行 frame 有图）；ext 侧余账（E12 送编辑、E13 批量出图、A3 时长 / 转场、道具坐标
+喂 AI 提示词）独立排期，不阻塞主线。
