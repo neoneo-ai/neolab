@@ -2269,12 +2269,17 @@ function plainRole(role: string): string {
 
 /* ---------- 「我的预设」chip（生成页 chip 行，排在参数 chip 后） ----------
  *  这一枚只管「用」：点行钉回 / 行尾 × 删 / 引导入口。存预设不在这里 ——
- *  生成页 dock 的「存预设」钮直存当前这一发（默认名 = 家族名片 + 摘要）。 */
+ *  生成页 dock 的「存预设」钮直存当前这一发（默认名 = 家族名片 + 摘要）。
+ *  出图页 / 出片页 / 画布生成节点共用这一枚：点行 = apply（家族先换、
+ *  再钉存过的那几格、预填提示词），调用方自己落盘（画布 writeParams、页面 flush）。 */
 export function myPresetsChip(o: {
   kind: "image" | "video";
   families: string[];
   chips: GenParamChips;
-  promptField: HTMLTextAreaElement;
+  /** 提示词落点（画布生成节点没有提示词框：不交就不预填） */
+  promptField: HTMLTextAreaElement | null;
+  /** 点行钉回成功之后交回这一行（画布写回节点存档；页面不用就忽略） */
+  onApplied?: (row: GenPresetRow) => void;
   /** 引导入口（独立页 #/preset-guide）；不交就不摆这行 */
   onNewPreset?: () => void;
 }): HTMLElement {
@@ -2287,6 +2292,15 @@ export function myPresetsChip(o: {
     panelClass: "ns-chip-list-panel-auto",
     body: listBody,
     onPanelOpen: () => fillList(),
+  });
+  // 有预设才显示（用户口径 2026-12-25「krea2 没有预设，显示是干扰」）：库是异步读的
+  // （一次一发缓存），读到之前先藏着；这一 kind 一条都没有就整枚不摆 —— 空库不占一颗空
+  // chip。显隐与浮层内容同一判据（presetsOfPage 按 page 筛）；家族对不上的行在浮层里
+  // 禁用并说破（presetRow），显隐不绑节点现选家族 —— image / video 页的 chip 建一次不
+  // 重建，绑了家族会在换家族后停在旧判据上。
+  chip.el.hidden = true;
+  void readGenPresets(studio).then((rows) => {
+    if (presetsOfPage(rows, o.kind).length) chip.el.hidden = false;
   });
 
   function fillList(): void {
@@ -2350,6 +2364,7 @@ export function myPresetsChip(o: {
       applyGenPresetSeed(o, row);
       toast(tf("已应用预设「{0}」", row.name));
       chip.close();
+      o.onApplied?.(row);
     });
     // fit 徽标按家族去重异步补（缓存命中就不多打请求）；seed 钉了 LoRA 就按钉的算
     if (row.seed.family) {
@@ -2368,10 +2383,11 @@ export function myPresetsChip(o: {
   return chip.el;
 }
 
-/** 预设钉回生成页：家族换了先重铺家族面，再钉存过的那几格 + 预填提示词。 */
-function applyGenPresetSeed(o: { chips: GenParamChips; promptField: HTMLTextAreaElement }, row: GenPresetRow): void {
+/** 预设钉回生成页：家族换了先重铺家族面，再钉存过的那几格 + 预填提示词。
+ *  promptField 可空（画布生成节点没有提示词框：提示词不预填，参数照钉）。 */
+function applyGenPresetSeed(o: { chips: GenParamChips; promptField: HTMLTextAreaElement | null }, row: GenPresetRow): void {
   const fam = String(row.seed.family ?? "");
   if (fam && fam !== o.chips.family()) o.chips.model.setFamily(fam);
   applyStoredValues({ chips: o.chips, seed: row.seed });
-  if (String(row.prompt ?? "").trim()) o.promptField.value = row.prompt;
+  if (o.promptField && String(row.prompt ?? "").trim()) o.promptField.value = row.prompt;
 }

@@ -54,6 +54,7 @@ const pageSrc = srcOf("../../src/views/canvas/page.ts");
 const nodesSrc = srcOf("../../src/views/canvas/nodes.ts");
 const connectionsSrc = srcOf("../../src/views/canvas/connections.ts");
 const genSrc = srcOf("../../src/views/canvas/gen.ts");
+const presetGuideSrc = srcOf("../../src/lib/preset-guide.ts");
 const interactionsSrc = srcOf("../../src/views/canvas/interactions.ts");
 const registrySrc = srcOf("../../src/lib/registry.ts");
 const mainSrc = srcOf("../../src/main.ts");
@@ -639,7 +640,7 @@ ok("注册表把画布置为已落地，主入口据此映射 renderCanvas（核
   assert.equal(appById("canvas").ready, true);
   assert.equal(appById("canvas").section, "create", "画布是创作板块的一张直连卡");
   assert.equal(appById("skills").ready, true, "技能页 M11 已落地");
-  assert.equal(appById("director").ready, false, "导演页要等 M12");
+  assert.equal(appById("director"), null, "导演台由扩展承载，内置注册表不占位");
   assert.equal(pageId("canvas"), "canvas", "深链 #/canvas 落画布页");
 });
 
@@ -1474,6 +1475,12 @@ ok("生成节点吃共用参数胶囊：画布不各铺一份控件，改一格�
   assert.ok(interactionsSrc.includes(".ns-canvas-gen-ctl .ns-chip"),
     "点在参数胶囊上要先起拖动（下拉与面板开不出来）");
   assert.ok(genSrc.includes('tf("家族 {0} · {1}×{2}",'), "主模型摘要要说清是哪一家（参考端 modelText 口径）");
+  assert.ok(genSrc.includes("myPresetsChip("), "生成节点没铺「我的预设」chip（与出图 / 出片页同一件）");
+  assert.ok(/promptField: null/.test(genSrc), "生成节点没有提示词框：预设提示词不预填");
+  assert.ok(genSrc.includes("onApplied:"), "点行钉回要把整份参数写回节点存档（落盘与复制节点都读这一位）");
+  assert.ok(/chip\.el\.hidden = true/.test(presetGuideSrc), "「我的预设」chip 没做「有预设才显示」（空库也占一颗空 chip）");
+  assert.ok(stylesSrc.includes(".ns-chip-wrap[hidden]"),
+    "chip 壳的 [hidden] 没收 display —— .ns-chip-wrap 自带 display（inline-flex / 画布里 block），author 规则压过 UA 的 [hidden]，不补这条空壳收不掉");
 });
 
 console.log(`\n 画布：${n} 项通过`);

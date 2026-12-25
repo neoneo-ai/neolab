@@ -18,6 +18,7 @@ import { t, tf } from "../../lib/i18n";
 import { EngineError, engine, openJobEvents, studio } from "../../engine";
 import type { Manifest } from "../../engine";
 import { applyStoredValues, genParamChips, type GenParamChips } from "../../composer";
+import { myPresetsChip, stashGuideSeed } from "../../lib/preset-guide";
 import {
   RUN_LABELS, createCanvasNode, downstreamNodes, faceFor, genStatusText, isDisabled, metaNum, metaStr,
   nodeContent, nodeParams, nodePath, nodeShots, runKind, runLabelFor, upstreamNodes,
@@ -236,6 +237,19 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         kept.chips.chips.size,
         ...(kept.chips.chips.duration ? [kept.chips.chips.duration] : []),
         kept.chips.chips.param,
+        myPresetsChip({
+          kind: kind === "video" ? "video" : "image",
+          families: familiesFor(kind).map((f) => f.value),
+          chips: kept.chips,
+          promptField: null,
+          // 点行钉回：家族与整份参数已进控件（myPresetsChip 内），落盘 = writeParams 随画布走
+          onApplied: () => { writeParams(node); ctx.renderNodes(); },
+          // 菜单里的「＋ 新建预设…」：把这台的现值交棒进引导页当起手（与出图 / 出片页同一条）
+          onNewPreset: () => {
+            stashGuideSeed(kept.chips.values());
+            location.hash = `#/preset-guide?kind=${kind === "video" ? "video" : "image"}`;
+          },
+        }),
         ...(contId ? [contChipEl(node)] : []),
         ...tail,
       ]),

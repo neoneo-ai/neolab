@@ -4820,6 +4820,10 @@ textarea.ns-guide-prompt {
 /* 壳在 wrap 里吃满那一格（wrap 自己按 flex 分宽）；没裹 wrap 的裸胶囊才按内容占宽 */
 .ns-canvas-gen-ctl .ns-chip-wrap > .ns-chip,
 .ns-canvas-gen-ctl .ns-chip-wrap > .ns-chip-btn { width: 100%; }
+/* 「我的预设」chip 有预设才显示（显隐走 hidden 属性）：.ns-chip-wrap 自带 display
+   （基础 inline-flex、画布里 block），author 规则压过 UA 的 [hidden] —— 这条排在两处
+   display 规则之后，基础页与画布节点都收得掉空壳。 */
+.ns-chip-wrap[hidden] { display: none; }
 .ns-canvas-gen-ctl .ns-chip,
 .ns-canvas-gen-ctl .ns-chip-btn {
   max-width: none;
