@@ -4553,8 +4553,11 @@ member/add → preset/apply → member/move → prop/add → camera/frame → sc
 **补两枚页级动作**（`director_stage` 词表 +2，pose.ts 的共用腿抽出）：
 - `pose/list`（只读，豁免写闸）：q 关键词命中 label / id / 中文分类 / 英文 tags / 组键，
   group 组键过滤（stand|sit|kneel|lie|move|fight|calm|express|dance|hand|other），
-  gender 过滤（male|female）；回 total / matched / categories（分组词表）/ 条目投影
-  （id / label / groups / categories / tags / gender / 人数 / 道具数 —— 预览图不进工具结果）；
+  gender 过滤（male|female）；**结果有顶** —— 默认 16 条（TOOL_RESULT_MAX 4000 字
+  回喂预算内），limit 提到顶 100，超顶 truncated 明账（收窄 q 或提 limit 是显式决定，
+  不静默截断）；条目投影（id / label / groups / categories / tags / gender / 人数 /
+  道具数 —— 预览图不进工具结果）；分组词表 `withCategories: true` 显式才给
+  （58 条 zh / group 要钱）；
 - `pose/apply`（写闸）：id → 库条目 → 第一副 rig 经 `stage.applySubject` 只套当前素体
   （与面板卡片点击同一条腿，pose.ts 抽 `applyLibEntry` / `loadPoseIndex` 共用，
   面板的 i18n 消息不丢）。

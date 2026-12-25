@@ -31,7 +31,9 @@ live 场面的遥控 = `director_stage`（action = 页的动作词表；写闸�
 2. **姿势**（二选一，都只打当前素体）：
    - 库条目（上百条，可检索）：`pose/list`（q 关键词命中 label / id / 中文分类 / 英文 tags，
      group = 组键 stand|sit|kneel|lie|move|fight|calm|express|dance|hand|other，
-     gender = male|female；回 id / label / groups / categories / tags）→ `pose/apply`（id）；
+     gender = male|female；回 matched / limit / truncated 明账 + 条目投影
+     id / label / groups / categories / tags —— 默认只回 16 条，truncated 就收窄 q
+     或提 limit（顶 100）；分组词表 `withCategories: true` 才带）→ `pose/apply`（id）；
    - 程序化预设（8 条）：`preset/list` → `preset/apply`（key）；
 3. **走位**：`member/move`（x / z / rotationY 绝对，或 dx / dz / dRot 相对步进）→
    `member/list` 回读；
