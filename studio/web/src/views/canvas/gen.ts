@@ -438,7 +438,7 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
    *  图片节点把整批写进 metadata.images（主图位清掉，第一张自然当主图）；视频节点一段片一个落点 */
   function applyResult(node: CanvasNode, kind: string, names: string[]): void {
     const outType = RUN_LABELS[kind].out;
-    const paths = names.map((name) => `output/${name}`);
+    const paths = names.map((name) => assetCoord(name));
     ctx.pushHistory();
     const targets = downstreamNodes(ctx.state, node.id).filter((n) => n.type === outType && !nodePath(n));
     let at = 0;
@@ -760,6 +760,16 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     });
   }
 
+  /** 作业产物 → 媒体坐标：引擎 artifacts 是绝对路径（`D:\...\output\x.png`），先按根表归一；
+   *  根表认不出就取文件名落产出根（出图 / 出片的产物根就是 output）。此前直接拼 `output/${name}`：
+   *  name 是绝对路径时拼成 `output/D:\...` 的坏坐标 —— 卡面破图、换机器全烂在这一条。 */
+  function assetCoord(name: string): string {
+    const id = ctx.resolveAsset(name);
+    if (id) return id;
+    const base = String(name).replace(/^.*[\\/]/, "");
+    return base ? `output/${base}` : "";
+  }
+
   /** 行结果写回 metadata.shots[i] + 续接记录（每行写压一份栈，与 applyResult 同口径） */
   function writeRow(node: CanvasNode, index: number, which: "image" | "video", name: string, contRecord: string): void {
     const live = ctx.state.nodes.find((n) => n.id === node.id);
@@ -767,21 +777,22 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
     if (!live || !Array.isArray(shots) || !shots[index]) return;
     ctx.pushHistory();
     if (name) {
-      if (which === "image") shots[index].frame = `output/${name}`;
-      else shots[index].video = `output/${name}`;
+      const coord = assetCoord(name);
+      if (which === "image") shots[index].frame = coord;
+      else shots[index].video = coord;
     }
     if (contRecord) shots[index].contRecord = contRecord;
     ctx.markDirty();
     // 尾帧链锚点（P3）：出片成功顺手抽尾帧停行上 —— 下一行 cont 行在续接记录
     // 缺失 / 被逐出时领它当 first_frame。抽帧是 fire-and-forget：失败不砸行
     // （下一行 cont 的显式拒兜底，不静默）。
-    if (which === "video" && name) void extractTailFrame(node, index, name);
+    if (which === "video" && name) void extractTailFrame(node, index, assetCoord(name));
   }
 
   /** 尾帧抽帧（host ffmpeg 单帧，缓存键含源 mtime/size）：坐标停行上，换机器按根表归一。 */
-  async function extractTailFrame(node: CanvasNode, index: number, name: string): Promise<void> {
+  async function extractTailFrame(node: CanvasNode, index: number, coord: string): Promise<void> {
     try {
-      const res = await studio.mediaTailFrame(`output/${name}`);
+      const res = await studio.mediaTailFrame(coord);
       const live = ctx.state.nodes.find((n) => n.id === node.id);
       const shots = live?.metadata.shots;
       if (!live || !Array.isArray(shots) || !shots[index]) return;
@@ -850,6 +861,13 @@ export function createGenCtl(ctx: CanvasCtx): GenCtl {
         payload.first_frame = ctx.resolveDisk(shot.frame);
       }
       payload.frames = shotFrames(shot.duration_sec);
+    } else {
+      // 行参考图（用户指定，行契约 refs.images）：图腿多参考口径 —— 角色 / 风格一致性
+      // 进分镜图。坐标换磁盘路径（引擎只吃磁盘路径，engine_gaps.md:17）；认不出的收掉
+      // （根表归不了坐标 = 素材已不在盘上）。片腿不重发参考：first_frame 锚点与全参考
+      // 是两条管线（引擎显式拒同时请求），参考已经进分镜图。
+      const refs = (shot.refs?.images ?? []).map((r) => ctx.resolveDisk(r)).filter(Boolean);
+      if (refs.length) payload.refs = refs;
     }
     try {
       const job = isVideo ? await engine.submitVideo(payload) : await engine.submitImage(payload);

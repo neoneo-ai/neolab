@@ -5,6 +5,8 @@ kilo.json
 .venv/
 # JS/TS 工具链缓存不入库（任意层级；studio/host 的依赖锁定走它自己的 package-lock.json）
 node_modules/
+# playwright MCP 的截图 / trace 落点（验证证据临时件，不入库）
+.playwright-mcp/
 
 # 运行时产物（engine/reports/engine/ 是 DEFAULT_OUT_ROOT，逐发落点不入库）
 engine/reports/engine/*.json

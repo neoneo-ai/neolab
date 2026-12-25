@@ -3,6 +3,44 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-25 · 引擎重启后数据缝停死端口 + 任务账挂「运行中」：runHooks 摘钩子与落定收陈旧态
+
+- **背景**：用户两问 —— ① 「不是默认就使用 pika Lora 加速 8 步的么」（出片默认没落出厂配对，
+  跑了 20 步）；② 「监控里面不应该有多个运行中」（监控同时挂多枚运行中）。真机排查：引擎经
+  监控页重启换端口后，`studio_gen_video` 报 `fetch failed`（MCP -32603）、`/studio/models` 500、
+  `caps.engine_ready` 假 false；任务账里旧作业永远挂「运行中」。
+- **根因**：
+  1. **数据缝停死端口**：`engine_link.ts` 的 `runHooks()` 用 `splice(0)` 摘钩子 —— boot 落定
+     放一遍后钩子清空；监控页重启引擎（换端口）再落定时回调不再放，`host.ts` 的
+     `HttpEngineProvider` 停在 boot 那枚死端口，而代理走 `handle.base` 是活的。于是凡走
+     `svc.engine` 的腿（`turboContext`→`listingCached`→`models()`）fetch 死端口炸 `fetch failed`；
+     `withFactoryVideoLora` 因 `manifest()` 落 null 提前 return —— 出厂配对（pika + 8 步）不补，
+     引擎缺省 20 步。图像腿不走 `withFactoryVideoLora`，故独善其身（只视频腿炸）。
+  2. **任务账挂运行中**：引擎队列是进程内存的，重启即空；旧引擎在飞作业随旧进程没了，但任务账
+     （SQLite）里它们还是 queued/running。`markStaleActive()` 只在**服务启动**（app.ts）收陈旧态，
+     **引擎重启**不收 —— 旧作业永远挂「运行中」，监控同时多枚。
+- **做了什么**：
+  1. **`engine_link.ts` `runHooks` 不摘钩子**：遍历副本、每次落定（boot / 重启 / 崩溃）都回调
+     一遍。同一程内 resolve/fail 由 `settled` 守卫只落定一次，不会重放。
+  2. **`host.ts` 落定回调收陈旧态**：`onSettled` 回调头部落 `markStaleActive()` —— 引擎（重）
+     落定即把账里 queued/running 收进 failed。boot 那发是 no-op（启动时 app.ts 已收过，且引擎
+     未就绪前提交被闸门拦着，账里无在飞）。覆盖引擎重启与崩溃退出两条路径。
+  3. **回归判据**：`engine_link.test.ts` 新增「onSettled 回调不摘钩子：重启再落定回调再放一遍」
+     —— 假引擎（`neolab.core.server` 起 HTTP 服务应答 health，免 torch/GPU）boot 落定放一遍、
+     重启再落定再放一遍，缝落在活地址上。
+- **判据结果**：host vitest **626/626** 全绿（47 文件，含新增回归判据）；host typecheck 零错。
+  真机：引擎重启后 `caps.engine_ready=true`、`/studio/models` 200（852 模型）、`studio_gen_video`
+  落 **steps=8 + pika LoRA + euler + shift 12**；连发两枚（f3de74b0 / a4edc3f5）succeeded，
+  decode 5.98s / 3.83s、`promote_counts` 两枚 vae 全 promote（decode 设备错配消失）、
+  mean_step 6.16s（TE 驻留改判后）、`dit partial_stream(43/52)`。重启收陈旧态：在飞 job
+  920220c3 经引擎重启后账里落 `failed/stale_task`；账内 active 归零、监控不再挂多枚运行中。
+  （同轮已验的引擎侧改判一并复核：minimax_h3 decode 角色提升、TE `te_residency=cpu`、
+  krea2 `edit_multi_ref=False`、host 出厂配对默认与素材面坐标归一。）
+- **产物文件**：`studio/host/src/core/engine_link.ts`、`studio/host/src/host.ts`、
+  `studio/host/tests/engine_link.test.ts`。
+- **下一步**：真机监控页复核：引擎重启后不再挂多枚「运行中」；出片默认落 pika + 8 步。
+
+---
 ## 2026-12-23 · 清单 v4：Singularity ref2va v3 pruned int8 入册 + `recommended` 推荐标识
 
 - **背景**：用户要把 ModelScope `DataifyTeam/Minimax-h3_Singularity_V3` 的
@@ -4572,3 +4610,36 @@ member/add → preset/apply → member/move → prop/add → camera/frame → sc
 环境 → 动画 → 出图）、`PROGRESS.md`。
 
 **下一步**：同上（按成员摆姿势要库给入口；道具坐标喂 AI 提示词）。
+
+---
+## 2026-12-25 · 摆到画布带上当时的素材 + 故事板行参考图也上画布
+
+**背景**：用户指正 —— 「摆到画布不能只看当前插槽」：插槽会被下一发挪走，历史发的素材
+是当时的；agent 故事板腿用户也可以逐行指定参考图，参考图同样要摆到画布。
+
+**出片页**（`web/src/views/video.ts`）：`placeToCanvas(names)` = 成片 + **它生成时记下
+的素材** —— 产物内嵌 request 的素材位（提前记的那一份；与「复用参数」同源：
+`planMaterialRestore` 按根表把磁盘路径换回媒体 id），不是插槽现值；批量钮（batches[0]）
+与每张历史卡的「摆到画布」同一条腿。出处没有（链全片没内嵌 request）= 只落成片、不编素材；
+已不在盘上的素材 toast 说破；音频交接没有对应节点，落不进去。
+
+**故事板行参考图**（行契约 `refs.images`，两腿一契约）：
+- `web/src/views/canvas/gen.ts` `runShot` 图腿：`payload.refs` = 行参考换磁盘路径
+  （引擎只吃磁盘路径）；片腿不重发 —— 首尾帧锚点与全参考是两条管线（引擎显式拒同时
+  请求），参考已经进分镜图；
+- `skills/presets/storyboard_craft/skill.md`：§三 行契约补 `refs`（images ≤9 /
+  videos ≤3 / audios ≤3，坐标与 frame/video 同口径）+ 坐标 / 磁盘路径的分工；§五 带 refs
+  的行拆逐行 `studio_gen_image`（批的参考面共享）；§六 片腿不重发参考的理由；§七 流程图
+  加「参考」列（唯一坐标一枚去重、连它服务的每行分镜图，其后各列右移一格）。
+
+**判据**：web typecheck / build / test:js 全绿（画布 96 项，新增 `shot.refs` /
+`payload.refs = refs` 判据）；真机：sbflow_shot_v1 历史卡「摆到画布」→ 画布落
+`video_in output/sbflow_shot_v1.mp4` + `image output/sbflow_shot.png`（当时的 first_frame），
+坐标不是绝对路径、画布已保存。
+
+**产物文件**：`web/src/views/video.ts`、`web/src/views/canvas/gen.ts`、
+`web/src/lib/i18n-en.ts`、`web/tests/js/canvas.test.mjs`、
+`skills/presets/storyboard_craft/skill.md`、`PROGRESS.md`。
+
+**下一步**：agent 腿的参考图节点落位是剧本引导 —— 等故事板技能真跑一发带 refs 的画布，
+验参考列布局；音频素材节点（交接只有 image / video）仍落不进去。

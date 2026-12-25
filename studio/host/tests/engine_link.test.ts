@@ -3,9 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
 import {
   EngineHandle, HttpEngineProvider, STATE_FAILED, STATE_READY, STATE_STARTING,
-  failureFromExit, isAccessHeartbeat, resolvePython, startEngineLink, stderrLevel,
+  failureFromExit, isAccessHeartbeat, pickEnginePort, resolvePython, startEngineLink, stderrLevel,
 } from '../src/core/engine_link.ts'
 import { gateBlocked } from '../src/core/engine_forward.ts'
 import * as paths from '../src/core/paths.ts'
@@ -187,6 +188,57 @@ describe('engine_link（参照实现 engine_link.py 的 Node 形态：引擎 HTT
       expect(await dead.manifest()).toBeNull()
     } finally {
       await new Promise<void>((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()) })
+    }
+  })
+
+  it('onSettled 回调不摘钩子：引擎重启再落定时回调再放一遍（接数据缝换到新址）', async () => {
+    // 2026-12-25 真机账：runHooks 摘钩子（splice）使重启后接数据缝的回调只剩 boot 那一发，
+    // host.ts 的 HttpEngineProvider 停在死端口 —— 视频工具 fetch failed。这里用假引擎
+    // （neolab.core.server 起 HTTP 服务应答 /engine/health，免 torch / GPU）钉住：
+    // 注册一次、boot 落定放一遍、重启再落定再放一遍，且缝落在活的引擎地址上。
+    const src = path.join(tmp, 'fake-src')
+    fs.mkdirSync(path.join(src, 'neolab', 'core'), { recursive: true })
+    fs.writeFileSync(path.join(src, 'neolab', '__init__.py'), '')
+    fs.writeFileSync(path.join(src, 'neolab', 'core', '__init__.py'), '')
+    fs.writeFileSync(path.join(src, 'neolab', 'core', 'server.py'), [
+      'import argparse, http.server',
+      'p = argparse.ArgumentParser()',
+      'p.add_argument("--host"); p.add_argument("--port", type=int)',
+      'p.add_argument("--device"); p.add_argument("--out")',
+      'p.add_argument("--yield-idle-s", type=float)',
+      'a = p.parse_args()',
+      'class H(http.server.BaseHTTPRequestHandler):',
+      '    def do_GET(self):',
+      '        b = b\'{"ok": true, "device": "cpu", "cuda": false}\'',
+      '        self.send_response(200); self.send_header("Content-Type", "application/json")',
+      '        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)',
+      '    def log_message(self, *x): pass',
+      'http.server.ThreadingHTTPServer((a.host, a.port), H).serve_forever()',
+    ].join('\n'))
+    const here = path.dirname(fileURLToPath(import.meta.url))
+    const repoRoot = path.resolve(here, '..', '..', '..')
+    const venv = process.platform === 'win32'
+      ? path.join(repoRoot, '.venv', 'Scripts', 'python.exe')
+      : path.join(repoRoot, '.venv', 'bin', 'python')
+    const python = fs.existsSync(venv) ? venv : 'python.exe'
+    const port = await pickEnginePort(0)
+    const link = startEngineLink({
+      device: 'cpu', enginePort: port, outRoot: tmp, python, srcRoot: src, labRoot: tmp,
+    })
+    let fired = 0
+    let lastBase = ''
+    link.onSettled(() => { fired += 1; lastBase = link.handle.base })
+    try {
+      await link.settled
+      expect(link.handle.state).toBe(STATE_READY)
+      expect(fired).toBe(1)
+      await link.restart()
+      await link.settled
+      expect(link.handle.state).toBe(STATE_READY)
+      expect(fired).toBe(2)
+      expect(lastBase).toBe(link.handle.base)
+    } finally {
+      link.stop()
     }
   })
 })

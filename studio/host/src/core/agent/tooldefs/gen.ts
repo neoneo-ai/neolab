@@ -11,6 +11,7 @@ import { listPresets, type GenPresetRow } from '../../gen_presets.ts'
 import * as llmWindow from '../../llm_window.ts'
 import * as modelFamilies from '../../model_families.ts'
 import { recordSnapshot } from '../../task_center.ts'
+import { resolveId } from '../../media.ts'
 import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../../turbo.ts'
 import {
   AgentToolError, type AgentTool, engineErrorOf, injectRoute, jobFirstError,
@@ -87,6 +88,36 @@ export function applySeedRoll(payload: Record<string, unknown>): Record<string, 
   return { ...payload, seed: 1 + Math.floor(Math.random() * 2_147_483_646) }
 }
 
+/** 素材面只吃磁盘路径（engine_gaps.md:17）：画布节点 / 行契约 / agent 目标里流的是媒体坐标
+ *  （``input/…`` 等），单发与批量都见过坐标直进引擎换 internal FileNotFoundError（2026-12-25
+ *  真机账）。这里统一换回磁盘路径（与媒体路由同源 resolveId，带存在闸）；绝对路径透传；
+ *  裸名按画布约定落输入根。认不出 / 不在盘上 = 显式拒，不把半截坐标扔进引擎。 */
+const MATERIAL_PATH_KEYS = ['refs', 'ref_images', 'ref_videos', 'ref_audios', 'first_frame', 'last_frame'] as const
+
+function materialPath(raw: string): string {
+  const item = String(raw ?? '').trim()
+  if (item === '') return item
+  if (nodePath.isAbsolute(item)) return item
+  const resolved = resolveId(item)
+  if (resolved.ok) return resolved.target
+  const candidate = nodePath.join(paths.inputRoot(), item)
+  if (fs.existsSync(candidate)) return candidate
+  throw new AgentToolError(resolved.code, `素材面只吃磁盘路径：${resolved.message}`)
+}
+
+export function withMaterialPaths(payload: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...payload }
+  for (const key of MATERIAL_PATH_KEYS) {
+    const value = out[key]
+    if (Array.isArray(value)) {
+      out[key] = value.map((item) => materialPath(String(item ?? '')))
+    } else if (typeof value === 'string' && value.trim() !== '') {
+      out[key] = materialPath(value.trim())
+    }
+  }
+  return out
+}
+
 /** 开窗参数：从转发后形态取（family / quant / models.dit / lora 路径——与单发同口径）。 */
 function windowArgsOf(forwarded: Record<string, unknown>):
   [family: string, quant: string, ditFile: string, lora: string[]] {
@@ -113,7 +144,7 @@ async function forwardGenPayload(
   svc: StudioService, suffix: 'image/generate' | 'video/generate',
   payload: Record<string, unknown>, opened: boolean,
 ): Promise<Record<string, unknown>> {
-  const forwarded = applySeedRoll(withLoraField(withModelField(payload)))
+  const forwarded = applySeedRoll(withLoraField(withModelField(withMaterialPaths(payload))))
   let outcome: ForwardOutcome
   try {
     outcome = await forwardEngine(svc, 'POST', suffix, { bodyText: JSON.stringify(forwarded) })
@@ -167,7 +198,7 @@ async function runBatchGen(
   delete shared.prompt
   delete shared.provider
   const presetExpanded = withGenPreset(shared, kind, listPresets())
-  const expanded = await applyTurboArg(svc, presetExpanded, kind)
+  const expanded = await withFactoryVideoLora(svc, await applyTurboArg(svc, presetExpanded, kind), kind)
   if (kind === 'video') {
     const def = turboById(String(presetExpanded.turbo ?? '').trim())
     if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
@@ -175,7 +206,10 @@ async function runBatchGen(
     }
   }
   let base = withSizeFields(expanded)
-  if (kind === 'video') base = withVideoModeFields(base)
+  if (kind === 'video') {
+    base = withVideoModeFields(base)
+    base = (await withMaterialVaeFields(base, svc)).payload
+  }
   // 窗口开一次：N 发共用（引擎串行队列、会话保温——发与发之间没有卸载来回）。
   assertLoraPathsExist(withLoraField(withModelField(base)))
   const [family, quant, ditFile, lora] = windowArgsOf(withLoraField(withModelField(base)))
@@ -261,6 +295,84 @@ export function withLoraField(payload: Record<string, unknown>): Record<string, 
     throw new AgentToolError('lora_entry_invalid', `lora 条目形状不认识：${JSON.stringify(entry)}`)
   })
   return out
+}
+
+/* 锚点 / 参考素材面的 VAE 件自动补（2026-12-25）：引擎 resolve_models 会按家族默认回落，
+ *  但请求不明说 video_vae / audio_vae 时锚点作业的账本不自描述 —— agent 腿与任何消费方都看不出
+ *  这一发出片用了哪些 VAE 件。发前按素材面所需角色补家族 manifest 默认（显式件优先、不覆盖）。
+ *  引擎侧 resolve_models 落的是同一份默认，故本补纯为契约澄清：请求自描述、会话复用账
+ *  （cache_key 吃已解析路径）不变。真正的锚点显式拒修复在引擎 ensure 缝（被逐出的 VAE 重读）。 */
+
+/** 家族 manifest 角色默认（role -> 默认文件名）。家族认不出 / manifest 不可用 / family=auto = 空表。 */
+async function familyRoleDefaults(svc: StudioService, family: string): Promise<Record<string, string>> {
+  const id = String(family ?? '').trim()
+  if (id === '' || id === 'auto' || svc.engine === null) return {}
+  try {
+    const manifest = (await svc.engine.manifest()) as { families?: Record<string, unknown> } | null
+    const hit = manifest?.families?.[id] as { roles?: unknown } | undefined
+    const roles = Array.isArray(hit?.roles) ? hit!.roles : []
+    const out: Record<string, string> = {}
+    for (const row of roles) {
+      if (row !== null && typeof row === 'object') {
+        const role = String((row as Record<string, unknown>).role ?? '')
+        const def = String((row as Record<string, unknown>).default ?? '')
+        if (role !== '' && def !== '') out[role] = def
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** 视频素材面（锚点 / 参考）-> 必备 VAE 角色表：首尾帧锚点与图 / 视频参考要 video_vae；
+ *  音轨参考要 audio_vae。空表 = 无素材面（纯文生视频，引擎按默认全resolve）。 */
+export function materialVaeRoles(payload: Record<string, unknown>): string[] {
+  const roles = new Set<string>()
+  const present = (key: string): boolean => {
+    const value = payload[key]
+    if (Array.isArray(value)) return value.length > 0
+    return String(value ?? '').trim() !== ''
+  }
+  if (present('first_frame') || present('last_frame') || present('ref_images') || present('ref_videos')) {
+    roles.add('video_vae')
+  }
+  if (present('ref_audios')) roles.add('audio_vae')
+  return [...roles]
+}
+
+/** 纯补件：按给定家族默认填缺的 VAE 件（显式件优先、不覆盖）。返回补后请求体 + 补件账。 */
+export function fillMaterialVae(payload: Record<string, unknown>, defaults: Record<string, string>): {
+  payload: Record<string, unknown>
+  filled: Record<string, string>
+} {
+  const roles = materialVaeRoles(payload)
+  const filled: Record<string, string> = {}
+  if (roles.length === 0) return { payload, filled }
+  const modelsIn = payload.models
+  const models = modelsIn !== null && typeof modelsIn === 'object' && !Array.isArray(modelsIn)
+    ? { ...(modelsIn as Record<string, unknown>) }
+    : {}
+  for (const role of roles) {
+    if (String(models[role] ?? '').trim() !== '') continue
+    const def = defaults[role]
+    if (def !== undefined) {
+      models[role] = def
+      filled[role] = def
+    }
+  }
+  if (Object.keys(filled).length === 0) return { payload, filled }
+  return { payload: { ...payload, models }, filled }
+}
+
+/** 异步包装：取家族 manifest 默认后补件。无素材面 / 全显式 = 原样返回、空账。 */
+export async function withMaterialVaeFields(
+  payload: Record<string, unknown>,
+  svc: StudioService,
+): Promise<{ payload: Record<string, unknown>; filled: Record<string, string> }> {
+  if (materialVaeRoles(payload).length === 0) return { payload, filled: {} }
+  const defaults = await familyRoleDefaults(svc, String(payload.family ?? ''))
+  return fillMaterialVae(payload, defaults)
 }
 
 /* LoRA 路径存在性闸（发与 preview 之前先判，省得烧显存才显式拒）：
@@ -525,6 +637,47 @@ async function applyTurboArg(
   return out
 }
 
+/** 出厂配对默认（2026-12-25 用户指正）：家族声明了 `sampling.default_lora` 且调用方
+ *  没显式给加速档 / LoRA / 步数时，补出厂配对 —— H3 的 pika：默认 LoRA + 出厂步数 + euler
+ *  （与 turbo `pika` 同一张表、同一展开序）。真机账：不挂配对跑 20 步，几秒成片十分钟起步
+ *  （partial 流式档 ~150 s/步）；挂上配对步数落出厂 8。显式位一律优先于默认 —— 默认是
+ *  「补空位」不是「盖显式」；配对落了明账进日志（不静默）。 */
+export async function withFactoryVideoLora(
+  svc: StudioService, args: Record<string, unknown>, kind: 'image' | 'video',
+): Promise<Record<string, unknown>> {
+  if (kind !== 'video') return args
+  if (String(args.turbo ?? '').trim() !== '') return args
+  if (args.lora !== undefined && args.lora !== null) return args
+  const family = String(args.family ?? '').trim()
+  if (family === '') return args
+  const { fam, rows, loaded } = await turboContext(svc, family)
+  if (!loaded || fam === null) return args
+  const sampling = (fam.sampling ?? {}) as Record<string, unknown>
+  if (String(sampling.default_lora ?? '').trim() === '') return args
+  const def = turboById('pika')
+  if (def === null) return args
+  const patch = expandTurbo(def, fam, rows, family,
+    String((args.models !== null && typeof args.models === 'object'
+      ? (args.models as Record<string, unknown>).dit : '') ?? ''))
+  const out: Record<string, unknown> = { ...args }
+  const existing = out.models !== null && typeof out.models === 'object' && !Array.isArray(out.models)
+    ? { ...(out.models as Record<string, unknown>) }
+    : {}
+  for (const [role, name] of Object.entries(patch.models)) {
+    if (name === '') delete existing[role]
+    else existing[role] = name
+  }
+  if (Object.keys(existing).length > 0) out.models = existing
+  if (Array.isArray(patch.lora) && out.lora === undefined) out.lora = patch.lora
+  for (const key of ['sampler', 'steps', 'shift'] as const) {
+    if (patch[key] !== undefined && out[key] === undefined) out[key] = patch[key]
+  }
+  logLine('info', 'gen', `factory pairing default family=${family} `
+    + `lora=${Array.isArray(patch.lora) ? String((patch.lora[0] as Record<string, unknown>)?.path ?? '') : ''} `
+    + `steps=${String(patch.steps ?? '')}`)
+  return out
+}
+
 /** 出片素材面在不在场（t2va 系预设带素材显式拒；页面侧是清素材切模式）。 */
 function hasVideoMaterial(payload: Record<string, unknown>): boolean {
   return String(payload.first_frame ?? '').trim() !== ''
@@ -542,9 +695,9 @@ function hasVideoMaterial(payload: Record<string, unknown>): boolean {
  */
 async function buildPreviewPayload(
   svc: StudioService, args: Record<string, unknown>, kind: 'image' | 'video',
-): Promise<Record<string, unknown>> {
+): Promise<{ payload: Record<string, unknown>; material?: Record<string, unknown> }> {
   const presetExpanded = withGenPreset(args, kind, listPresets())
-  const expanded = await applyTurboArg(svc, presetExpanded, kind)
+  const expanded = await withFactoryVideoLora(svc, await applyTurboArg(svc, presetExpanded, kind), kind)
   if (kind === 'video') {
     const def = turboById(String(presetExpanded.turbo ?? '').trim())
     if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
@@ -553,13 +706,34 @@ async function buildPreviewPayload(
     }
   }
   let payload = withSizeFields(expanded)
-  if (kind === 'video') payload = withVideoModeFields(payload)
+  let material: Record<string, unknown> | undefined
+  if (kind === 'video') {
+    payload = withVideoModeFields(payload)
+    // 素材面明账（dry-run 检测）：锚点 / 参考作业要哪些 VAE 件、各件怎么落（显式 / 家族默认 / 落空）。
+    // 补件与生成工具同一腿（withMaterialVaeFields）；明账只多一步 coverage，让 agent 腿烧显存前
+    // 就看清「这一发是锚点作业、VAE 件齐不齐」，而不是发出去才显式拒。
+    const roles = materialVaeRoles(payload)
+    if (roles.length) {
+      const modelsIn = payload.models
+      const original = modelsIn !== null && typeof modelsIn === 'object' && !Array.isArray(modelsIn)
+        ? (modelsIn as Record<string, unknown>) : {}
+      const filled = await withMaterialVaeFields(payload, svc)
+      payload = filled.payload
+      const coverage: Record<string, string> = {}
+      for (const role of roles) {
+        coverage[role] = String(original[role] ?? '').trim() !== '' ? 'explicit'
+          : filled.filled[role] !== undefined ? 'family_default'
+          : 'unresolved'
+      }
+      material = { required: roles, coverage }
+    }
+  }
   payload = withLoraField(withModelField(payload))
   assertLoraPathsExist(payload)
   delete payload.kind
   delete payload.predict
   delete payload.provider
-  return payload
+  return { payload, material }
 }
 
 export const GEN_TOOLS: AgentTool[] = [
@@ -614,7 +788,7 @@ export const GEN_TOOLS: AgentTool[] = [
   },
   {
     name: 'studio_gen_video',
-    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。模式位做校验（引擎按素材面推导模式，契约无 mode 字段）；素材位 = 首尾帧锚点与图 / 视频 / 音频参考。同家族同参数多发请走 studio_gen_video_batch（一窗串行队列、免卸载来回、免每发冷装权重）。',
+    description: '提交一发视频生成作业（detach 语义；帧网格 17n+5 由引擎校验）：与 POST /engine/video/generate 同一条转发路径。尺寸走 width/height；`size`（"WxH"）是 CLI 同口径便利位，发出前换算。模式位做校验（引擎按素材面推导模式，契约无 mode 字段）；素材位 = 首尾帧锚点与图 / 视频 / 音频参考。锚点 / 参考素材面的 video_vae / audio_vae 缺件发出前按家族默认自动补（显式件优先）——请求自描述，免 agent 腿绕「显式拒 → 补件重发」。同家族同参数多发请走 studio_gen_video_batch（一窗串行队列、免卸载来回、免每发冷装权重）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -663,14 +837,14 @@ export const GEN_TOOLS: AgentTool[] = [
     },
     run: async (svc, args) => {
       const presetExpanded = withGenPreset(args, 'video', listPresets())
-      const expanded = await applyTurboArg(svc, presetExpanded, 'video')
+      const expanded = await withFactoryVideoLora(svc, await applyTurboArg(svc, presetExpanded, 'video'), 'video')
       const def = turboById(String(presetExpanded.turbo ?? '').trim())
       if (def !== null && def.t2vaOnly && hasVideoMaterial(expanded)) {
         throw new AgentToolError('mode_material_conflict', `${def.label} 只吃文生视频：去掉素材，或不挂加速档`)
       }
       const provider = String(expanded.provider ?? '').trim()
       if (provider !== '' && provider !== 'neolab') {
-        const sized = withSizeFields(expanded)
+        const sized = withMaterialPaths(withSizeFields(expanded))
         return submitExternalGen(svc, provider, {
           prompt: sized.prompt,
           width: sized.width, height: sized.height,
@@ -683,7 +857,9 @@ export const GEN_TOOLS: AgentTool[] = [
           ref_audios: Array.isArray(sized.ref_audios) ? sized.ref_audios : [],
         })
       }
-      return submitGen(svc, 'video/generate', withVideoModeFields(withSizeFields(expanded)))
+      const sized = withVideoModeFields(withSizeFields(withMaterialPaths(expanded)))
+      const filled = await withMaterialVaeFields(sized, svc)
+      return submitGen(svc, 'video/generate', filled.payload)
     },
   },
   {
@@ -785,7 +961,8 @@ export const GEN_TOOLS: AgentTool[] = [
     name: 'studio_gen_preview',
     description: '生成前预检（**不入队、不生成、不读卡、不占显存、不开窗**）：与 submit 共用同一条解析链，拒绝码逐字一致——烧显存前先判「家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格过不过」。'
       + '只校验请求面，回解析账（family / models / grid / tokens / params）。入参展开（preset / turbo / size / model / lora / mode）与对应生成工具逐字一致：**预览即所发**。'
-      + 'kind 选 image / video；外部 provider 没有这一面（预览只校验 neolab 引擎请求面）。拿不准参数先 preview 再发，省得烧显存才显式拒。',
+      + 'kind 选 image / video；外部 provider 没有这一面（预览只校验 neolab 引擎请求面）。拿不准参数先 preview 再发，省得烧显存才显式拒。'
+      + '视频锚点 / 参考素材面另回 `material` 明账：`required`（该素材面必备的 VAE 角色）与 `coverage`（各件 explicit / family_default / unresolved）——烧显存前就看清锚点作业的 VAE 件齐不齐。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -837,14 +1014,16 @@ export const GEN_TOOLS: AgentTool[] = [
         throw new AgentToolError('preview_kind_invalid', `kind 只认 image / video：${String(args.kind ?? '')}`)
       }
       const kind = kindRaw as 'image' | 'video'
-      const payload = await buildPreviewPayload(svc, args, kind)
+      const built = await buildPreviewPayload(svc, args, kind)
       // dry_run：只解析 + 校验，不读卡、不占显存、不开窗。
       const outcome = await forwardEngine(svc, 'POST', 'dry-run', {
-        query: `?kind=${kind}`, bodyText: JSON.stringify(payload),
+        query: `?kind=${kind}`, bodyText: JSON.stringify(built.payload),
       })
       const err = engineErrorOf(outcome)
       if (err) throw err
-      return (outcome.body ?? {}) as Record<string, unknown>
+      const body = { ...(outcome.body ?? {}) } as Record<string, unknown>
+      if (built.material) body.material = built.material
+      return body
     },
   },
   {

@@ -892,6 +892,7 @@ export const EN: Record<string, string> = {
   "镜头表": "Shot list",
   /* ---------- 故事板 P1/P2：行级动作 + 坞 + 行菜单 + 配方桥 ---------- */
   "分镜图": "Frame",
+  "成片": "Clip",
   "片": "Clip",
   "行菜单": "Row menu",
   "上方插入": "Insert above",
@@ -903,7 +904,8 @@ export const EN: Record<string, string> = {
   "续接上一行": "Continue previous row",
   "创建生图节点": "Create gen node",
   "删除行": "Delete row",
-  "{0} 行 · {1} 有首帧 · {2} 缺首帧": "{0} rows · {1} with first frame · {2} missing",
+  "{0} 行 · {1} 分镜图 · {2} 成片{3}": "{0} rows · {1} frames · {2} clips{3}",
+  " · 已存配方": " · recipe saved",
   "空板": "Empty board",
   "全部图": "All frames",
   "全部片": "All clips",
@@ -1006,7 +1008,8 @@ export const EN: Record<string, string> = {
   "没有可摆放的图": "Nothing to place",
   "把这一张摆进画布": "Place this image on the canvas",
   "把这一发生成的图一次铺进画布（主图排最前）": "Place this run's images on the canvas (hero first)",
-  "把这一发生成的成片一次铺进画布（主图排最前）": "Place this run's clips on the canvas (hero first)",
+  "把这一发的成片连同它用过的素材（出处 request 里的首尾帧 / 参考图 / 参考视频）一次铺进画布（主图排最前）": "Place this run's clips plus the materials it used (first/last frame, refs - from the recorded request) on the canvas (hero first)",
+  "{0} 件素材已不在盘上，没跟着进画布": "{0} material(s) are gone from disk and were not placed on the canvas",
   "节点数量到上限 {0}，只铺得下 {1} 张": "Node limit {0} reached - only {1} fit",
   /* 拖进来的输入（本地文件与素材卡片）：不收的扩展名、正文截断、类型对不上那三句 */
   "画布不吃这个文件：{0}": "The canvas does not take this file: {0}",

@@ -496,7 +496,8 @@ LoRA 文件没有基模键（键 = `<基模权重键> + LoRA 尾巴`），所以
   `unsupported(...)` 条目要显式刷新，否则面板照旧报「认不出」。
 - **这一发就是"这颗 LoRA 属于哪家"的唯一权威**：Studio 的编辑页把扩图 / 换头 / 换身钉在
   它那颗 LoRA 的这一发上（`/studio/caps` 的 LoRA 行带 `family`）。按能力位挑第一家会钉错 ——
-  本机 krea2 的 `capabilities.lora` 与 `edit_multi_ref` 两位都真，而那三发文件签出来是 `qwen21`，
+  本机 krea2 的 `capabilities.lora` 真（`edit_multi_ref` 2026-12-25 关：Turbo 少步档不吃参考
+  token，带参考满屏噪点；参考面走 qwen21），而那三发文件签出来是 `qwen21`，
   钉到 krea2 就是内核一句显式 `lora_family_*`。
 - **成本**：签名只读 header，本机 750 发 LoRA 全量判族 2.4 s（`list_models` 扫盘时顺带做完）。
 
