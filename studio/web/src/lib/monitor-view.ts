@@ -186,6 +186,9 @@ export interface ResidentRole {
   place: "gpu" | "host" | "partial" | "unknown";
   loads: number;
   promotes: number;
+  /** 磁盘装载字节（file_bytes → GB）：这枚角色装载时从盘上读了多少；null = 没记。
+   *  量化件 file_bytes < resident_bytes（int8 文件、内存反量化 fp16）——两列对着看才见码制账。 */
+  disk_gb: number | null;
 }
 
 export interface ResidentReport {
@@ -209,6 +212,10 @@ export interface ResidentLedger {
   released?: unknown;
   load_modes?: unknown;
   blocks?: unknown;
+  file_bytes?: unknown;
+  /** 驻留流水账（会话级累积、跨发跨 unload）：装载/升回/落档/卸除/流式/重夹/让卡时间线。
+   *  老账本行没落 —— 缺就空着，不编。 */
+  residency_log?: unknown;
 }
 
 export function residentRows(session: unknown, ledger?: ResidentLedger | null): ResidentReport {
@@ -216,6 +223,7 @@ export function residentRows(session: unknown, ledger?: ResidentLedger | null): 
   const loaded = isRecord(sessionRec?.loaded) ? sessionRec.loaded : null;
   const source = loaded ?? (ledger ?? null);
   const bytes = isRecord(source?.resident_bytes) ? source.resident_bytes : {};
+  const fileBytes = isRecord(source?.file_bytes) ? source.file_bytes : {};
   const residency = isRecord(source?.residency) ? source.residency : {};
   const loads = isRecord(source?.load_counts) ? source.load_counts : {};
   const promotes = isRecord(source?.promote_counts) ? source.promote_counts : {};
@@ -267,6 +275,7 @@ export function residentRows(session: unknown, ledger?: ResidentLedger | null): 
       residencyOut = "session";
       if (typeof sessionRec?.device === "string") place = cuda ? "gpu" : "host";
     }
+    const fb = numberOf(fileBytes[role]);
     roles.push({
       role,
       gb: value === null ? null : value / 1024 ** 3,
@@ -277,6 +286,7 @@ export function residentRows(session: unknown, ledger?: ResidentLedger | null): 
       place,
       loads: numberOf(loads[role]) ?? 0,
       promotes: numberOf(promotes[role]) ?? 0,
+      disk_gb: fb === null ? null : fb / 1024 ** 3,
     });
   }
   // 大的在前：一眼看见占显存的那一副；同尺寸按角色名定序 —— 每次重画顺序都不跳。
@@ -425,6 +435,88 @@ function hhmmss(epochSec: number): string {
   const d = new Date(epochSec * 1000);
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** 驻留流水账事件名（引擎 `session.residency_log` 的 event）→ 页面文案。 */
+export function logEventLabel(event: string): string {
+  if (event === "load") return t("磁盘装载");
+  if (event === "promote") return t("升回");
+  if (event === "keep") return t("落档");
+  if (event === "release") return t("卸除");
+  if (event === "stream") return t("流式档");
+  if (event === "rebalance") return t("重夹");
+  if (event === "yield") return t("让卡");
+  return event || "—";
+}
+
+/** 驻留流水账一行（引擎 `residency_log` 条目）：t = 会话起算秒（相对时间）；
+ *  at = 墙钟秒（绝对时间，与让卡账同口径；老账本行没落 = null 不编）；
+ *  label = 事件中文；detail = 该事件的明细串（字节 / 档位 / K/N / 释放量）。 */
+export interface ResidencyLogRow {
+  t: number;
+  at: number | null;
+  event: string;
+  label: string;
+  role: string;
+  detail: string;
+}
+
+/** 流水账归一化：`source` 可以是会话对象（取 `.residency_log`）、账本指标行
+ *  （`timing_ledger` 回填，同键）或裸数组。返回**时间序**（旧的在前、新的在底）——
+ *  与日志面板同纪律，自动滚动跟最新一条。 */
+export function residencyLogRows(source: unknown): ResidencyLogRow[] {
+  const raw = isRecord(source) ? source.residency_log : source;
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .filter(isRecord)
+    .map((row): ResidencyLogRow | null => {
+      const event = String(row.event ?? "");
+      if (event === "") return null;
+      const gib = numberOf(row.gib);
+      const freed = numberOf(row.freed_gib);
+      const est = numberOf(row.est_mib);
+      const budget = numberOf(row.budget_mib);
+      const pinned = row.pinned === true;
+      const ramFreed = numberOf(row.ram_freed_gib);
+      const vramFreed = numberOf(row.vram_freed_gib);
+      let detail = "";
+      if (event === "load") {
+        detail = [gib !== null ? `${gib}G` : "", String(row.mode ?? "")].filter(Boolean).join(" · ");
+      } else if (event === "promote") {
+        detail = pinned ? t("pinned") : t("非 pinned");
+      } else if (event === "keep") {
+        detail = [
+          residencyText(String(row.want ?? "")),
+          freed !== null ? tf("释放 {0}G", freed) : "",
+          pinned ? t("pinned") : "",
+        ].filter(Boolean).join(" · ");
+      } else if (event === "release") {
+        detail = freed !== null ? tf("释放 {0}G", freed) : "";
+      } else if (event === "stream") {
+        detail = [
+          String(row.mode ?? ""),
+          est !== null ? `${est}M` : "",
+          budget !== null ? tf("预算 {0}M", budget) : "",
+        ].filter(Boolean).join(" · ");
+      } else if (event === "rebalance") {
+        const k = numberOf(row.k);
+        const n = numberOf(row.n);
+        detail = k !== null && n !== null ? `${k}/${n}` : "";
+      } else if (event === "yield") {
+        detail = [
+          String(row.reason ?? ""),
+          ramFreed !== null ? tf("内存 {0}G", ramFreed) : "",
+          vramFreed !== null ? tf("显存 {0}G", vramFreed) : "",
+        ].filter(Boolean).join(" · ");
+      }
+      return {
+        t: numberOf(row.t) ?? 0,
+        at: numberOf(row.at),
+        event, label: logEventLabel(event),
+        role: String(row.role ?? ""), detail,
+      };
+    })
+    .filter((row): row is ResidencyLogRow => row !== null);
 }
 
 /** 计时账落点（`metrics.timing_log`）：引擎把这一发追加进 `timings.jsonl` 的那份路径。 */

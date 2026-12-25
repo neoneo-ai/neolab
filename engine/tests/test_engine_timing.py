@@ -98,6 +98,32 @@ def test_timing_log_keeps_prompts_and_paths_out_of_the_ledger(tmp_path):
     assert "style.safetensors" not in text
 
 
+def test_timing_log_projects_residency_log_file_bytes_and_unwraps_status_shape(tmp_path):
+    """驻留回填三件：residency_log 原样落账、file_bytes 投影；batch 的 metrics["session"]
+    是 status()（info 嵌在 "loaded" 下）—— 解成与 image/video 平铺 info 同一形状，
+    回填账本才不缺 batch 行。"""
+    log = [{"t": 1.2, "event": "load", "role": "dit", "gib": 6.0, "mode": "resident"},
+           {"t": 3.4, "event": "promote", "role": "dit", "pinned": True}]
+    info = {"resident_bytes": {"dit": 6 * 1024 ** 3}, "file_bytes": {"dit": 5 * 1024 ** 3},
+            "residency": {"te": "cpu"}, "dit_load_mode": "resident"}
+    # 平铺形状（image/video：session = session.info）
+    timing_log.append_job_timing(tmp_path, _job(),
+                                 {"family": "h3", "residency_log": log, "session": info})
+    # status() 形状（batch/CLI：session = status()，info 嵌 "loaded"）
+    timing_log.append_job_timing(tmp_path, _job(id="job-2"),
+                                 {"family": "h3", "residency_log": log,
+                                  "session": {"device": "cuda:0", "loaded": info}})
+    lines = (tmp_path / "timings.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    for line in lines:
+        record = json.loads(line)
+        assert record["residency_log"] == log
+        assert record["resident_bytes"] == {"dit": 6 * 1024 ** 3}
+        assert record["file_bytes"] == {"dit": 5 * 1024 ** 3}
+        assert record["residency"] == {"te": "cpu"}
+        assert record["load_modes"] == {"dit": "resident"}
+
+
 def test_timing_log_honours_the_override_and_never_breaks_a_job(tmp_path, monkeypatch):
     """`NEO_TIMING_LOG` 改落点；落点写不进去（父级是文件）返回 None，不抛。"""
     override = tmp_path / "logs" / "custom.jsonl"

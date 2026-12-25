@@ -159,6 +159,11 @@ export interface TimingMetrics {
   residency: Record<string, string>
   load_modes: Record<string, string>
   blocks: Record<string, [number, number]>
+  /** 磁盘装载字节投影（file_bytes）：角色装载时从盘上读了多少；老账本行可能缺。 */
+  file_bytes: Record<string, number>
+  /** 驻留流水账（会话级累积、跨发投影）：load/promote/keep/release/stream/rebalance/yield
+   *  时间线，行原样 {t, event, ...}（web 层归一化）。老账本行没有就空表。 */
+  residency_log: unknown[]
 }
 
 function isObj(value: unknown): value is Record<string, unknown> {
@@ -225,6 +230,11 @@ export function metricsFor(jobId: unknown): TimingMetrics | null {
     residency: strMap(record.residency),
     load_modes: strMap(record.load_modes),
     blocks: blockMap(record.blocks),
+    file_bytes: intMap(record.file_bytes),
+    // 流水账收对象行（账本机器写、坏行罕见但账本要能整份贴）：整形在 web 层，这里只滤非对象。
+    residency_log: Array.isArray(record.residency_log)
+      ? record.residency_log.filter((row) => row !== null && typeof row === 'object')
+      : [],
   }
 }
 

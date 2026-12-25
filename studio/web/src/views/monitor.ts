@@ -20,11 +20,13 @@ import { fmtMib, jobStatusLabel, memFreedText, seedJobs } from "../lib/tasks-vie
 import {
   GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, jobRows, jobSpeed,
   mergeStepBars, numberOf,
-  STAGE_MIN_SECONDS, procRows, pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf,
+  STAGE_MIN_SECONDS, procRows, pushSample, ratioLevel, residentRows, residencyLogRows, residencyText,
+  sampleOf, seriesOf,
   snapshotText, sourceLabel, sparkPaths, stageBars, stageFloor, stepSeries, tempLevel,
   timingLogPath, timingSpans, vramLevel,
   yieldFact,
-  type EnginePhase, type JobRow, type MonitorSample, type ProcRow, type Telemetry, type TimingWindow,
+  type EnginePhase, type JobRow, type MonitorSample, type ProcRow, type ResidencyLogRow,
+  type Telemetry, type TimingWindow,
 } from "../lib/monitor-view";
 
 /** 分阶段的显示名（引擎写的是契约串，页面上补一句人话；认不出的原样上屏）。 */
@@ -171,6 +173,10 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const gap = logView.scrollHeight - logView.scrollTop - logView.clientHeight;
     logStick = gap < 40;
   });
+
+  /** 驻留流水的滚动粘性：与日志面板同纪律 —— 往上翻旧行不拽回底部；贴着底就跟最新条。
+   *  流水容器每轮重画重建，监听器随建随挂；标志跨重画留存。 */
+  let resLogStick = true;
 
   host.appendChild(el("div", { class: "ns-monitor" }, [
     el("header", { class: "ns-monitor-head" }, [
@@ -537,64 +543,99 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   function paintResident(): void {
     const live = residentRows(state.health?.session);
     if (live.roles.length) {
-      paintResidentBody(live, null);
+      paintResidentBody(live, null, residencyLogRows(state.health?.session));
       return;
     }
     // 引擎刚起 / 已卸载：驻留账退回最近一发历史（宿主从 timings.jsonl 回填的落档字节）。
     // 明账标来源，不把上一发的账冒充成「现在驻留」；账本里也没有这一发就照旧空着。
     const hist = historyResident();
     paintResidentBody(residentRows(null, hist.metrics ?? null),
-      hist.jobId ? tf("来源：最近一发历史 {0}", hist.jobId) : null);
+      hist.jobId ? tf("来源：最近一发历史 {0}", hist.jobId) : null,
+      residencyLogRows(hist.metrics));
   }
 
-  function paintResidentBody(report: ReturnType<typeof residentRows>, source: string | null): void {
+  function paintResidentBody(
+    report: ReturnType<typeof residentRows>,
+    source: string | null,
+    logRows: ResidencyLogRow[],
+  ): void {
     clear(residentHost);
     if (source) {
       residentHost.appendChild(el("p", { class: "ns-monitor-foot", text: source }));
     }
-    if (!report.roles.length) {
+    if (report.roles.length) {
+      const rows = report.roles.map((role) => [
+        el("td", { class: "ns-monitor-mono", text: role.role }),
+        el("td", {
+          text: role.note ? `${residencyText(role.residency)} · ${role.note}` : residencyText(role.residency),
+          attrs: role.residency === "session"
+            ? { title: t("引擎没给这个角色的落档（非政策角色，随会话常驻）") } : {},
+        }),
+        el("td", { class: "ns-monitor-num", text: role.gb === null ? "—" : `${role.gb.toFixed(1)}G` }),
+        // 磁盘装载列：这枚角色装载时从盘上读了多少（file_bytes）。量化件比驻留字节小 —— 码制账。
+        el("td", {
+          class: "ns-monitor-num",
+          text: role.disk_gb === null ? "—" : `${role.disk_gb.toFixed(1)}G`,
+          attrs: role.disk_gb === null ? {} : { title: t("装载时从磁盘读的字节（file_bytes）") },
+        }),
+        el("td", { class: "ns-monitor-num", text: String(role.loads) }),
+        el("td", { class: "ns-monitor-num", text: String(role.promotes) }),
+      ]);
+      residentHost.appendChild(table(
+        [t("角色"), t("驻留位置"), t("占用"), t("磁盘"), t("装载"), t("升回")],
+        rows,
+        t("这一发还没装载过权重（引擎刚起 / 已卸载）"),
+      ));
+      const facts: string[] = [];
+      if (report.peak_gb !== null) facts.push(tf("GPU 峰值 {0}", `${report.peak_gb.toFixed(1)}G`));
+      if (report.host_shadow_gb !== null) {
+        facts.push(tf("主机 pinned 影子 {0}", `${report.host_shadow_gb.toFixed(1)}G`));
+      }
+      if (report.released.length) facts.push(tf("已卸 {0}", report.released.join(" / ")));
+      // 卡上 / 主机两轴合计：partial 角色不拆字节，不进这两轴（它的 K/N 在行上明账）。
+      if (report.card_gb !== null) facts.push(tf("卡上驻留 {0}G", report.card_gb.toFixed(1)));
+      if (report.host_gb !== null) facts.push(tf("主机驻留 {0}G", report.host_gb.toFixed(1)));
+      // 对账脚注：引擎声称的驻留合计 vs 卡上实际占用——不一致是明账，不报错也不藏。
+      if (report.roles.length) {
+        const used = numberOf(state.telemetry?.vram_used_mb);
+        if (used !== null) {
+          const sum = report.roles.reduce((acc, role) => acc + (role.gb ?? 0), 0);
+          facts.push(tf("驻留合计 {0}G · 卡上占用 {1}G", sum.toFixed(1), (used / 1024).toFixed(1)));
+        }
+      }
+      const yieldNote = yieldFact(state.health?.session);
+      if (yieldNote) facts.push(yieldNote);
+      if (facts.length) residentHost.appendChild(el("p", { class: "ns-monitor-foot", text: facts.join(" · ") }));
+    } else {
       residentHost.appendChild(el("p", {
         class: "ns-monitor-empty",
         text: t("这一发还没装载过权重（引擎刚起 / 已卸载）"),
       }));
-      return;
     }
-    const rows = report.roles.map((role) => [
-      el("td", { class: "ns-monitor-mono", text: role.role }),
-      el("td", {
-        text: role.note ? `${residencyText(role.residency)} · ${role.note}` : residencyText(role.residency),
-        attrs: role.residency === "session"
-          ? { title: t("引擎没给这个角色的落档（非政策角色，随会话常驻）") } : {},
-      }),
-      el("td", { class: "ns-monitor-num", text: role.gb === null ? "—" : `${role.gb.toFixed(1)}G` }),
-      el("td", { class: "ns-monitor-num", text: String(role.loads) }),
-      el("td", { class: "ns-monitor-num", text: String(role.promotes) }),
-    ]);
-    residentHost.appendChild(table(
-      [t("角色"), t("驻留位置"), t("占用"), t("装载"), t("升回")],
-      rows,
-      t("这一发还没装载过权重（引擎刚起 / 已卸载）"),
-    ));
-    const facts: string[] = [];
-    if (report.peak_gb !== null) facts.push(tf("GPU 峰值 {0}", `${report.peak_gb.toFixed(1)}G`));
-    if (report.host_shadow_gb !== null) {
-      facts.push(tf("主机 pinned 影子 {0}", `${report.host_shadow_gb.toFixed(1)}G`));
+    // 驻留流水账（会话级累积、跨 unload 存活）：装载/升回/落档/卸除/流式/重夹/让卡时间线。
+    // 卸了卡账还在 —— 这正是「驻留账为什么空了」的答案，空账也摆流水。
+    // 与日志面板同纪律：时间序（新的在底）+ 自动滚动跟最新条；每行给绝对时间（墙钟）
+    // 与相对时间（会话起算秒）；老账本行没落 at = 绝对时间给 "—"，不编。
+    if (logRows.length) {
+      residentHost.appendChild(el("p", {
+        class: "ns-monitor-foot",
+        text: tf("驻留流水（最近 {0} 条）", logRows.length),
+      }));
+      const logHost = el("div", { class: "ns-monitor-reslog" },
+        logRows.map((row) => el("div", { class: "ns-monitor-reslog-row" }, [
+          el("span", { class: "ns-monitor-logtime", text: row.at === null ? "—" : clockOf(row.at) }),
+          el("span", { class: "ns-monitor-mono ns-monitor-reslog-t", text: `+${row.t.toFixed(1)}s` }),
+          el("span", { class: "ns-monitor-reslog-event", text: row.label }),
+          row.role ? el("span", { class: "ns-monitor-mono", text: row.role }) : null,
+          row.detail ? el("span", { class: "ns-monitor-reslog-detail", text: row.detail }) : null,
+        ])));
+      logHost.addEventListener("scroll", () => {
+        const gap = logHost.scrollHeight - logHost.scrollTop - logHost.clientHeight;
+        resLogStick = gap < 40;
+      });
+      residentHost.appendChild(logHost);
+      if (resLogStick) logHost.scrollTop = logHost.scrollHeight;
     }
-    if (report.released.length) facts.push(tf("已卸 {0}", report.released.join(" / ")));
-    // 卡上 / 主机两轴合计：partial 角色不拆字节，不进这两轴（它的 K/N 在行上明账）。
-    if (report.card_gb !== null) facts.push(tf("卡上驻留 {0}G", report.card_gb.toFixed(1)));
-    if (report.host_gb !== null) facts.push(tf("主机驻留 {0}G", report.host_gb.toFixed(1)));
-    // 对账脚注：引擎声称的驻留合计 vs 卡上实际占用——不一致是明账，不报错也不藏。
-    if (report.roles.length) {
-      const used = numberOf(state.telemetry?.vram_used_mb);
-      if (used !== null) {
-        const sum = report.roles.reduce((acc, role) => acc + (role.gb ?? 0), 0);
-        facts.push(tf("驻留合计 {0}G · 卡上占用 {1}G", sum.toFixed(1), (used / 1024).toFixed(1)));
-      }
-    }
-    const yieldNote = yieldFact(state.health?.session);
-    if (yieldNote) facts.push(yieldNote);
-    if (facts.length) residentHost.appendChild(el("p", { class: "ns-monitor-foot", text: facts.join(" · ") }));
   }
 
   function stageRow(name: string, label: string, seconds: number, share: number, title?: string): HTMLElement {

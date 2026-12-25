@@ -489,6 +489,9 @@ class EngineAPI:
         metrics["promote_counts"] = dict(info.get("promote_counts") or {})
         metrics["residency"] = dict(info.get("residency") or {})
         metrics["resident_bytes"] = dict(info.get("resident_bytes") or {})
+        log = getattr(self.session, "residency_log", None)
+        if log is not None:
+            metrics["residency_log"] = list(log)
 
     def _progress_cb(self, job, timing=None):
         """执行体的进度回调（出图/出片/预装载共用一份）：阶段/步快照走 `JobStore.progress`；

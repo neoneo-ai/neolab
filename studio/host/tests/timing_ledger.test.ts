@@ -102,21 +102,28 @@ describe('timing_ledger（参照实现 timing_ledger.py 的判据镜像）', () 
       JSON.stringify({
         job: 'j4',
         resident_bytes: { dit: 7250927616, te: '9343820256', bad: 'x' },
+        file_bytes: { dit: 6000000000, bad: 'x' },
         load_counts: { dit: 1, te: 1 },
         promote_counts: { te: 2 },
         released: ['vae'],
+        residency_log: [{ t: 1.2, event: 'load', role: 'dit', gib: 5.6 }, 'garbage'],
       }),
       JSON.stringify({ job: 'j5' }),
     ])
     const m = metricsFor('j4')
     expect(m!.resident_bytes).toEqual({ dit: 7250927616, te: 9343820256 })
+    expect(m!.file_bytes).toEqual({ dit: 6000000000 })
     expect(m!.load_counts).toEqual({ dit: 1, te: 1 })
     expect(m!.promote_counts).toEqual({ te: 2 })
     expect(m!.released).toEqual(['vae'])
+    // 流水账原样收（坏行 web 层再滤）：整形不是账本的事
+    expect(m!.residency_log).toEqual([{ t: 1.2, event: 'load', role: 'dit', gib: 5.6 }])
     // 老行没这些键：空块不编数
     const old = metricsFor('j5')
     expect(old!.resident_bytes).toEqual({})
     expect(old!.released).toEqual([])
+    expect(old!.file_bytes).toEqual({})
+    expect(old!.residency_log).toEqual([])
   })
 
   it('phases：spans 与 stage_seconds 两条路的优先级', () => {

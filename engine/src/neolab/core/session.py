@@ -93,6 +93,9 @@ YIELD_OTHER_GROWTH_MIB = 512
 YIELD_PLATEAU_S = 3.0
 YIELD_CAP_S = 20.0
 YIELD_LEDGER_CAP = 20
+# 驻留流水账帽子：装载/升回/落档/卸除/流式决策/重夹/让卡逐条落账、跨 unload 存活，
+# 保留最近 RESIDENCY_LOG_CAP 条（监控页「驻留流水」与事后分析的数据源）。
+RESIDENCY_LOG_CAP = 100
 # stderr 账前缀与 perflog.PREFIX 同形 —— session 不 import perflog（鸭子口径见 self.perf 注）。
 _YIELD_LOG_PREFIX = "[neolab]"
 
@@ -162,6 +165,12 @@ class EngineSession:
         # **跨 unload 存活**（unload 清 info，让卡账不清——「为什么放了卡」是事后要能对账的），
         # 保留最近 YIELD_LEDGER_CAP 条。
         self.yield_ledger: list = []
+        # 驻留流水账：每条 {t, at, event, role?, ...}，t = 会话起算秒、at = 墙钟秒
+        # （与让卡账同口径）。事件 = load（磁盘装载，带文件 GiB 与流式档）/ promote（升回）/
+        # keep（落档）/ release（卸除）/ stream（流式档决策）/ rebalance（partial K/N 重夹）/
+        # yield（让卡）。**跨 unload 存活**（与让卡账同纪律：挂 self 不挂 info），
+        # 保留最近 RESIDENCY_LOG_CAP 条。
+        self.residency_log: list = []
 
 
     def cuda(self):
@@ -662,6 +671,11 @@ class EngineSession:
             # 流式档标记：驻留政策（keep_role / promote_roles）对它是另一套语义——
             # 块组本来就住宿主内存、hook 逐发搬运，整副搬卡/搬内存都是错的（见两处注释）。
             streamed[role] = mode == STREAM_BLOCK
+            # 流式账：档位决策逐条落账（est = 常驻预估；block 档带预算）——事后分析
+            # 「为什么这发是流式 / 为什么 K 是这个数」的数据源。
+            budget = opts.get(f"{role}_resident_budget_mib")
+            self._log_residency("stream", role=role, mode=mode, est_mib=est,
+                                budget_mib=int(budget) if budget is not None else None)
         return opts
 
     def _capture_identities(self, paths, roles):
@@ -747,6 +761,8 @@ class EngineSession:
                     self.perf.strategy("partial_rebalance", role=role, budget_mib=budget,
                                        resident_blocks=k,
                                        total_blocks=int(getattr(ctl, "total_blocks", 0) or 0))
+                self._log_residency("rebalance", role=role, budget_mib=budget,
+                                    k=int(k), n=int(getattr(ctl, "total_blocks", 0) or 0))
         self.promote_roles(want)
         missing = tuple(r for r in want if self.assets.get(r) is None)
         if not missing:
@@ -788,6 +804,12 @@ class EngineSession:
                 self.assets[r] = v
                 if r in want:      # 只数角色（`arch`/`tokenizer` 这类装载副产物不进装载账）
                     counts[r] = counts.get(r, 0) + 1
+        # 流水账：本次真从磁盘读的角色（missing 全在 want 里），带文件 GiB 与流式档。
+        for r in missing:
+            self._log_residency(
+                "load", role=r,
+                gib=round(int(self.info.get("file_bytes", {}).get(r, 0)) / 1024**3, 1),
+                mode=str(self.info.get(f"{r}_load_mode", "")))
 
 
         if self.cuda():
@@ -871,6 +893,7 @@ class EngineSession:
         self.info.get("residency", {}).pop(role, None)
         gc.collect()
         self.info["released"] = self.info.get("released", []) + [role]
+        self._log_residency("release", role=role, freed_gib=round(freed / 1024**3, 2))
         return freed
 
     def keep_role(self, role, want=RESIDENCY_VRAM):
@@ -886,6 +909,8 @@ class EngineSession:
             if isinstance(entries, dict) and role in entries:
                 entries.pop(role)
         mode, freed, pinned = self._keep_role_impl(role, want)
+        self._log_residency("keep", role=role, want=want, mode=mode,
+                            freed_gib=round(freed / 2**30, 2), pinned=bool(pinned))
         if self.perf is not None:
             fields = {"role": role, "want": want, "mode": mode,
                       "freed_gib": round(freed / 2**30, 2), "pinned": bool(pinned)}
@@ -1026,6 +1051,7 @@ class EngineSession:
             residency[role] = RESIDENCY_VRAM
             counts = self.info.setdefault("promote_counts", {})
             counts[role] = counts.get(role, 0) + 1
+            self._log_residency("promote", role=role, pinned=bool(pinned))
             if self.perf is not None:
                 # 真升回才落行（流式档角色与本就驻卡的不进这条）：升回 = 这发没重读磁盘
                 self.perf.strategy("promote", role=role, pinned=bool(pinned))
@@ -1165,6 +1191,13 @@ class EngineSession:
                  "seconds": round(monotonic() - t0, 1)}
         self.yield_ledger.append(entry)
         del self.yield_ledger[:-YIELD_LEDGER_CAP]
+        # 流水账同步一条让卡（时间线上「为什么放了卡」与装载/升回可对账）；
+        # 权威明细仍在 yield_ledger（两轴读数 + 平台实测），这里只带两轴释放量摘要。
+        ram = entry.get("ram_freed_mib")
+        vram = entry.get("vram_freed_mib")
+        self._log_residency("yield", reason=reason,
+                            ram_freed_gib=round(ram / 1024, 1) if ram is not None else None,
+                            vram_freed_gib=round(vram / 1024, 1) if vram is not None else None)
         line = (f"{_YIELD_LOG_PREFIX} yield reason={reason} "
                 f"vram_freed_mib={entry['vram_freed_mib']} "
                 f"vram_recovered={str(entry['vram_recovered']).lower()} "
@@ -1204,8 +1237,17 @@ class EngineSession:
         return {"count": len(self.yield_ledger),
                 "last": self.yield_ledger[-1] if self.yield_ledger else None}
 
+    def _log_residency(self, event, **fields):
+        """驻留流水账一条：{t, at, event, ...} —— t = 会话起算秒（perf_counter 差），
+        at = 墙钟秒（与让卡账同口径，页面摆绝对时间用）。
+        挂 self 不挂 info（unload 清 info 不清它），帽子见 RESIDENCY_LOG_CAP。"""
+        self.residency_log.append({"t": round(time.perf_counter() - self.t0, 1),
+                                   "at": time.time(), "event": event, **fields})
+        del self.residency_log[:-RESIDENCY_LOG_CAP]
+
     def status(self):
         return {"device": self.device, "dtype": str(self.dtype),
                 "loaded": self.info or None, "vram_free_mib": self.free_vram_mib(),
-                "yield": self.yield_state()}
+                "yield": self.yield_state(),
+                "residency_log": list(self.residency_log)}
 

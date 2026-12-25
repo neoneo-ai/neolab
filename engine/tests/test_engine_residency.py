@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from neolab.core.session import (
     RESIDENCY_CPU,
+    RESIDENCY_LOG_CAP,
     RESIDENCY_OFF,
     RESIDENCY_VRAM,
     STREAM_MARGIN_MIB,
@@ -594,3 +595,37 @@ def test_plan_decisions_reports_modes_budget_and_residency(monkeypatch, tmp_path
     assert te["want"] == "vram" and te["predicted"] == "vram"
     assert te["room_mib"] == 0 and te["need_mib"] >= 0       # 余量/需求账随行（复升回参考）
     assert out["margins"]["stream_default_mib"] == STREAM_MARGIN_MIB
+
+
+# ------------------------------------------------- 驻留流水账：逐条落账 + 跨 unload 存活 + 帽子
+def test_residency_log_records_load_keep_release_with_session_relative_time():
+    """流水账逐条落账：load（带 gib / mode）/ keep / release，t = 会话起算秒。
+    监控页「驻留流水」与事后分析吃这份，事件字段必须齐。"""
+    session = EngineSession(device="cpu")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    load = session.residency_log[-1]
+    assert (load["event"], load["role"]) == ("load", "te")
+    assert "gib" in load and "mode" in load and load["t"] >= 0
+    assert load["at"] > 0                       # 墙钟秒（与让卡账同口径，页面绝对时间用）
+    session.keep_role("te", RESIDENCY_CPU)
+    keep = session.residency_log[-1]
+    assert keep["event"] == "keep" and keep["want"] == RESIDENCY_CPU
+    session.release_role("te")
+    release = session.residency_log[-1]
+    assert release["event"] == "release" and "freed_gib" in release
+    assert [row["event"] for row in session.residency_log] == ["load", "keep", "release"]
+    assert session.status()["residency_log"] == session.residency_log
+
+
+def test_residency_log_survives_unload_and_respects_the_cap():
+    """跨发跨 unload 的证据（与让卡账同纪律：挂 self 不挂 info）：unload 清 info 不清流水账；
+    超 RESIDENCY_LOG_CAP 截旧留新。"""
+    session = EngineSession(device="cpu")
+    session.get_assets(_stub_spec(), PATHS, roles=("te",))
+    for i in range(RESIDENCY_LOG_CAP + 10):
+        session._log_residency("promote", role="te", pinned=bool(i % 2))
+    assert len(session.residency_log) == RESIDENCY_LOG_CAP
+    assert session.residency_log[-1]["role"] == "te"          # 最新的在尾部
+    session.unload()
+    assert session.info == {}
+    assert len(session.residency_log) == RESIDENCY_LOG_CAP

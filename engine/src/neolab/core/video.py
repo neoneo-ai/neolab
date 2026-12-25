@@ -299,6 +299,8 @@ def _generate_video(req, spec, session, paths, out_dir, write_video, progress, c
         "load_counts": dict(session.info.get("load_counts", {})),
         "promote_counts": dict(session.info.get("promote_counts", {})),
         "residency": dict(session.info.get("residency", {})),
+        # 驻留流水账（会话级累积、跨发跨 unload）：装载/升回/落档/卸除/流式/让卡时间线
+        "residency_log": list(getattr(session, "residency_log", []) or []),
         "te_freed_bytes": runner.te_freed, "te_residency": runner.te_residency,
         "dit_freed_bytes": runner.dit_freed, "dit_residency": runner.dit_residency,
         "dit_pinned": runner.dit_pinned,

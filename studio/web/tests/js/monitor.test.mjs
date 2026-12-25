@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import {
   GPU_TEMP_CRIT_C, GPU_TEMP_WARN_C, MONITOR_SAMPLES, STAGE_MIN_SECONDS, aggregate, enginePhase,
   jobRows, jobSpeed, mergeStepBars,
-  numberOf, phaseSeconds, procRows, pushSample, ratioLevel, residentRows, residencyText, sampleOf, seriesOf,
+  numberOf, phaseSeconds, procRows, pushSample, ratioLevel, residentRows, residencyLogRows,
+  residencyText, sampleOf, seriesOf,
   snapshotText,
   sourceLabel,
   sparkPaths, stageBars, stageFloor, stepSeries, tempLevel, timingLogPath, timingSpans,
@@ -291,6 +292,7 @@ async function main() {
     const report = residentRows({
       loaded: {
         resident_bytes: { te: 2 * gib, dit: 6 * gib },
+        file_bytes: { dit: 5 * gib },
         residency: { dit: "vram", te: "cpu" },
         load_counts: { dit: 2, te: 1 },
         promote_counts: { te: 1 },
@@ -304,6 +306,8 @@ async function main() {
     assert.equal(report.roles[0].residency, "vram");
     assert.equal(report.roles[0].loads, 2);
     assert.equal(report.roles[1].promotes, 1);
+    assert.equal(report.roles[0].disk_gb, 5, "磁盘装载列：int8 文件比 fp16 驻留小");
+    assert.equal(report.roles[1].disk_gb, null, "没记 = null 不编");
     assert.equal(report.peak_gb, 8);
     assert.equal(report.host_shadow_gb, 1);
     assert.deepEqual(report.released, ["vae"]);
@@ -393,6 +397,50 @@ async function main() {
     assert.deepEqual(histByRole.dit.blocks, { k: 45, n: 52 });
     assert.equal(hist.host_gb, 5);
     assert.equal(hist.card_gb, null, "账本没有设备：随会话/无档角色不进卡上轴");
+  });
+
+  ok("residencyLogRows：流水账整形（时间序新在底、绝对+相对时间、逐事件明细；读不出的不编）", () => {
+    const log = [
+      { t: 1.2, at: 1703500000.0, event: "load", role: "dit", gib: 6.0, mode: "resident" },
+      { t: 3.4, at: 1703500002.0, event: "stream", role: "te", mode: "block_stream", est_mib: 2048, budget_mib: null },
+      { t: 5.6, at: 1703500004.0, event: "promote", role: "dit", pinned: true },
+      { t: 7.8, at: 1703500006.0, event: "keep", role: "te", want: "cpu", mode: "cpu", freed_gib: 2.0, pinned: false },
+      { t: 9.0, at: 1703500007.0, event: "release", role: "dit", freed_gib: 6.5 },
+      { t: 9.5, at: 1703500008.0, event: "rebalance", role: "dit", budget_mib: 4096, k: 45, n: 52 },
+      { t: 12.0, at: 1703500010.0, event: "yield", reason: "host_ram_gate", ram_freed_gib: 8.0, vram_freed_gib: 20.0 },
+      { t: 13.0, event: "unknown_event" },
+      "garbage",
+    ];
+    // 会话对象（实时）与账本指标行（回填）同键同路
+    const rows = residencyLogRows({ residency_log: log });
+    assert.deepEqual(rows.map((row) => row.event),
+      ["load", "stream", "promote", "keep", "release", "rebalance", "yield", "unknown_event"],
+      "时间序（新的在底，自动滚动跟最新）");
+    assert.deepEqual(residencyLogRows(log).map((row) => row.event),
+      rows.map((row) => row.event), "裸数组同路");
+    const byEvent = Object.fromEntries(rows.map((row) => [row.event, row]));
+    assert.equal(byEvent.load.at, 1703500000.0, "绝对时间（墙钟秒）原样收");
+    assert.equal(byEvent.unknown_event.at, null, "老账本行没落 at = null 不编");
+    assert.equal(byEvent.load.label, "磁盘装载");
+    assert.equal(byEvent.load.detail, "6G · resident");
+    assert.equal(byEvent.load.role, "dit");
+    assert.equal(byEvent.stream.detail, "block_stream · 2048M", "budget null 不编");
+    assert.equal(byEvent.promote.label, "升回");
+    assert.equal(byEvent.promote.detail, "pinned");
+    assert.equal(byEvent.keep.label, "落档");
+    assert.ok(byEvent.keep.detail.includes("主机内存") && byEvent.keep.detail.includes("释放 2G"),
+      byEvent.keep.detail);
+    assert.equal(byEvent.release.detail, "释放 6.5G");
+    assert.equal(byEvent.rebalance.detail, "45/52");
+    assert.equal(byEvent.yield.role, "", "让卡没有角色");
+    assert.ok(byEvent.yield.detail.includes("host_ram_gate")
+      && byEvent.yield.detail.includes("内存 8G") && byEvent.yield.detail.includes("显存 20G"),
+      byEvent.yield.detail);
+    assert.equal(byEvent.unknown_event.label, "unknown_event", "认不出的原样上屏");
+    // 空账 / 垃圾输入：空数组，不编
+    assert.deepEqual(residencyLogRows(null), []);
+    assert.deepEqual(residencyLogRows({}), []);
+    assert.deepEqual(residencyLogRows({ residency_log: "nope" }), []);
   });
 
   ok("资源占用大户：procRows 两轴整形（≥1G 说 G、否则 M；名字带 PID；读不出的枚不收）", () => {

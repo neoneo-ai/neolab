@@ -351,5 +351,7 @@ class BatchRunner:
                 "load_counts": dict(self.session.info.get("load_counts", {})),
                 "promote_counts": dict(self.session.info.get("promote_counts", {})),
                 "residency": dict(self.session.info.get("residency", {})),
+                # 驻留流水账（会话级累积、跨发跨 unload）：装载/升回/落档/卸除/流式/让卡时间线
+                "residency_log": list(getattr(self.session, "residency_log", []) or []),
                 "settle_seconds": self.session.info.get("settle_seconds", 0),
                 "session": self.session.status()}

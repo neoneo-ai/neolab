@@ -392,16 +392,18 @@ export function listTasks(limit: unknown = LIST_LIMIT, page = ''): Array<Record<
   return dictRows
 }
 
-/** 服务刚起来：上次留下的 queued/running 全收进 failed —— 它们早随旧进程没了。 */
+/** 服务刚起来：上次留下的 queued/running 全收进 failed —— 它们早随旧进程没了。
+ *  `finished` 与 `updated` 同刻落账：耗时按收标时刻冻结，不随 now 一直涨。 */
 export function markStaleActive(message = STALE_MESSAGE): number {
   try {
     const db = connect()
     let changed = 0
     try {
       const placeholders = ACTIVE_STATUSES.map(() => '?').join(',')
+      const now = Date.now() / 1000
       const result = db.prepare(
-        `UPDATE studio_tasks SET status = 'failed', code = 'stale_task', error = ?, updated = ? WHERE status IN (${placeholders})`,
-      ).run(message, Date.now() / 1000, ...ACTIVE_STATUSES)
+        `UPDATE studio_tasks SET status = 'failed', code = 'stale_task', error = ?, finished = ?, updated = ? WHERE status IN (${placeholders})`,
+      ).run(message, now, now, ...ACTIVE_STATUSES)
       changed = Number(result.changes ?? 0)
     } finally {
       db.close()

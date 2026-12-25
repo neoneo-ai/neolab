@@ -36,6 +36,9 @@ export interface JobSnapshot {
   created: number;
   started: number | null;
   finished: number | null;
+  /** 末次写库时刻（task_center 行的 `updated` 列）：终态作业缺 `finished` 时的兜底结束时刻
+   *  （stale_task 收标那一发）；实时引擎作业没这枚 = undefined。 */
+  updated?: number | null;
   artifacts: string[];
   metrics: Record<string, unknown>;
   code: string | null;

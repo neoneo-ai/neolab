@@ -124,6 +124,8 @@ describe('task_center（参照实现 task_center.py 的判据镜像）', () => {
     expect(stale.status).toBe('failed')
     expect(stale.code).toBe('stale_task')
     expect(stale.error).toBe(STALE_MESSAGE)
+    // finished 与 updated 同刻落账：耗时按收标时刻冻结，不随 now 一直涨
+    expect(stale.finished).not.toBeNull()
     expect(rows.find((r) => r.job_id === 'done-1')!.status).toBe('done')
   })
 

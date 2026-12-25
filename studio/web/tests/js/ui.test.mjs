@@ -94,6 +94,10 @@ ok("耗时不吃 created：排队中就是 0，运行中吃当下，终态吃 fi
   assert.equal(jobElapsedMs(job({ status: "running", started: 100, finished: null }), 106.5), 6500);
   assert.equal(jobElapsedMs(job({ status: "succeeded", started: 100, finished: 103 })), 3000);
   assert.equal(jobElapsedMs(job({ status: "running", started: 100 }), 90), 0, "时钟倒走不报负数");
+  // 终态缺 finished（stale_task 收标等异常腿）：拿 updated（收标时刻）冻结，不随 now 涨
+  assert.equal(jobElapsedMs(job({ status: "failed", started: 100, finished: null, updated: 130 }), 999), 30000);
+  // 终态 finished / updated 都没有（老账本行）：兜底 now，不编
+  assert.equal(jobElapsedMs(job({ status: "failed", started: 100, finished: null }), 999), 899000);
 });
 
 ok("耗时说人话：毫秒 / 秒 / 分秒 / 时分四档", () => {
@@ -747,6 +751,10 @@ ok("历史行 → 面板行：形状对齐 JobSnapshot，耗时吃 started/finis
   assert.equal(jobPromptOf(job), "一只在雨里的猫", "行注与搜索都吃整份请求");
   const queued = taskRowToJob(histRow({ status: "queued", started: null, finished: null }));
   assert.equal(jobElapsedMs(queued), 0, "排队中的作业不拿提交时间冒充耗时");
+  // stale 行（finished 没落账）：耗时拿 updated（收标时刻）冻结，不随 now 涨
+  const stale = taskRowToJob(histRow({ status: "failed", code: "stale_task", finished: null }));
+  assert.equal(stale.updated, 1060, "updated 原样带出");
+  assert.equal(jobElapsedMs(stale, 99999), 50000);
 });
 
 ok("播种：历史先铺、实时覆盖同 id、新的在前", () => {

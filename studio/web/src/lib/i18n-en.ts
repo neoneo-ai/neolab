@@ -2432,4 +2432,18 @@ export const EN: Record<string, string> = {
   "共 {0} 条 · 显示 {1} · 跳过坏行 {2}": "{0} entries total · showing {1} · {2} bad lines skipped",
   "还没有审计记录": "No audit records yet",
   "{0} ms": "{0} ms",
+  /* 驻留流水账（monitor 页：流水账 + 磁盘装载列） */
+  "驻留流水（最近 {0} 条）": "Residency log (last {0})",
+  "装载时从磁盘读的字节（file_bytes）": "Bytes read from disk at load time (file_bytes)",
+  "磁盘装载": "Disk load",
+  "卸除": "Release",
+  "流式档": "Streaming",
+  "重夹": "Rebalance",
+  "让卡": "Yield",
+  "非 pinned": "unpinned",
+  "pinned": "pinned",
+  "释放 {0}G": "Freed {0}G",
+  "预算 {0}M": "Budget {0}M",
+  "内存 {0}G": "RAM {0}G",
+  "显存 {0}G": "VRAM {0}G",
 };

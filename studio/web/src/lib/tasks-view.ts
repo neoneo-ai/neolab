@@ -89,12 +89,17 @@ export function jobProgress(job: JobSnapshot): JobProgress {
 }
 
 
-/** 跑了多久：排队中的作业没有「开始」，就是 0（不拿 created 冒充，那是进队时间）。 */
+/** 跑了多久：排队中的作业没有「开始」，就是 0（不拿 created 冒充，那是进队时间）。
+ *  终态作业缺 `finished`（stale_task 收标等异常腿）拿 `updated`（收标时刻）冻结 ——
+ *  耗时不随 now 一直涨；running 才跟 now 走。 */
 export function jobElapsedMs(job: JobSnapshot, nowSec = Date.now() / 1000): number {
   const started = Number(job.started ?? 0);
   if (!started) return 0;
   const finished = Number(job.finished ?? 0);
-  const end = finished > 0 ? finished : Math.max(started, Number(nowSec) || started);
+  let end: number;
+  if (finished > 0) end = finished;
+  else if (isTerminal(job.status) && Number(job.updated ?? 0) > 0) end = Number(job.updated);
+  else end = Math.max(started, Number(nowSec) || started);
   return Math.max(0, Math.round((end - started) * 1000));
 }
 
@@ -255,6 +260,8 @@ export function taskRowToJob(row: StudioTaskRow): JobSnapshot {
     created: Number(row.created) || 0,
     started: row.started === null || row.started === undefined ? null : Number(row.started),
     finished: row.finished === null || row.finished === undefined ? null : Number(row.finished),
+    // 末次写库时刻带出：终态缺 finished 的兜底结束时刻（jobElapsedMs 吃）。
+    updated: Number(row.updated) || null,
     artifacts: mediaArtifacts(row.artifacts),
     // 历史行的计时摘要由服务端从引擎账本回填（采样秒/步 / 装载 / 峰值）；没有就是空对象，
     // 表格里那几格保持 `—` —— 不拿墙钟打折冒充读数。

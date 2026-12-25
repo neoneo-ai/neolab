@@ -58,6 +58,10 @@ def append_job_timing(out_root, job, metrics):
     path = timing_path(out_root)
     started = getattr(job, "started", None)
     session = metrics.get("session") if isinstance(metrics.get("session"), dict) else {}
+    # metrics["session"] 两种形状：image/video 是 session.info（平铺），batch/CLI 是
+    # status()（info 嵌在 "loaded" 下）—— 解成同一形状再投影，回填账本才不缺 batch 行。
+    if isinstance(session.get("loaded"), dict):
+        session = session["loaded"]
     record = {
         "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "job": getattr(job, "id", ""),
@@ -73,7 +77,9 @@ def append_job_timing(out_root, job, metrics):
         "peak_bytes": metrics.get("peak_bytes"),
         "load_counts": metrics.get("load_counts", {}),
         "promote_counts": metrics.get("promote_counts", {}),
+        "residency_log": metrics.get("residency_log", []),
         "resident_bytes": session.get("resident_bytes", {}),
+        "file_bytes": session.get("file_bytes", {}),
         **_residency_projection(session),
         "request": _request_shape(job, metrics),
     }
