@@ -9,7 +9,7 @@ category: task
 # 导演台场面流程（3D 导演台扩展的 agent 腿）
 
 **适用**：目标涉及在导演台摆 3D 场面、截图当分镜帧 / 参考图、或存取镜头。
-导演台是扩展（neolab-director-ext）：3D 舞台在浏览器页里，agent 经四枚工具驱动 ——
+导演台是扩展（neolab-director-ext）：3D 舞台在浏览器页里，agent 经五枚工具驱动 ——
 工具在宿主侧入队命令，页轮询领取执行、结果回账。**页必须打开**（创作板块点「3D 导演台」）；
 没开时工具显式拒 `director_page_unavailable`：告诉用户去开页，不自行重试。
 行契约与画布形状详见姊妹剧本 `storyboard_craft`（本文只管导演台这一段）。
@@ -23,13 +23,25 @@ category: task
 
 ## 二、摆场面
 
+live 场面的遥控 = `director_stage`（action = 页的动作词表；写闸；页须打开）。
+先 `action="actions"` 拿全清单、`action="meta/list"` 拿素体 / 姿势预设 / 道具 / 外观词表
+（**别猜键**）。摆场面一条链：
+
+1. **演员**：`member/add`（key = 素体）→ `preset/apply`（key = 姿势预设，只打当前素体）→
+   `member/move`（x / z / rotationY 绝对，或 dx / dz / dRot 相对步进）→ `member/list` 回读位置；
+2. **道具**：`prop/add`（key）→ `prop/attach`（挂手骨）/ `prop/ground`（落地）→ `prop/list` 回读；
+3. **机位**：`camera/frame`（factor>1 拉远全景 / <1 推近特写，elev>0 俯 / <0 仰）→
+   `camera/read` 回读；要精确复位用 `camera/pose`（position / target / fov）；
+4. **环境**：`look/set`（外观档）/ `hdri/set`（name = HDRI 库条目名，`clear` 回纯色）/
+   `materials/set`（clay 黏土 previz ｜ source 源材质出片级）；
+5. **动画**（可选）：`timeline/script`（节拍脚本）+ `playback/set`（播放 / 跳时刻）；
+6. **出图**：`director_screenshot` → 要存档再 `director_scene_save`。
+
+场面读写（存储层，与上面的遥控分开）：
 - 载入已有镜头：`director_scene_load`（id 从清单里挑）→ 整场替换
   （角色 / 姿势 / 道具 / 机位全复原；页上 currentShot 记上这条，之后「送到画布」带链回去）；
 - 存 live 舞台：`director_scene_save`（label 必填、note 可空）→ 页序列化当前场面 →
-  落 `<数据根>/director/shots/`，回镜头 id；
-- 给了 `file`（3dpose.scene/1 场景文件，带 subjects 数组）= 直存这份，不要页 ——
-  但场景文件的词表（素体键 / 姿势预设 / 道具键）由页从库里现读，**拼文件别猜键**：
-  先 load 一条现成的照改，再存。
+  落 `<数据根>/director/shots/`，回镜头 id；给了 `file` = 直存这份，不要页。
 
 ## 三、截图
 
@@ -50,6 +62,7 @@ category: task
 - 错误码显式原样回喂（`director_page_unavailable` / `director_page_timeout` /
   `director_page_action_failed` / `agent_writes_disabled` / `director_not_found` /
   `director_bad_request`），不吞不改写；
-- 只读工具不受写闸；写侧全走 scene_save / scene_load / screenshot
-  （`agent_writes` 总闸 + 审计 jsonl 同一本账）；
+- 只读工具与只读动作（director_scene_list；director_stage 的 actions / meta/list /
+  member/list / camera/read 等）不受写闸；改场面的动作与 scene_save / scene_load /
+  screenshot 同受 `agent_writes` 总闸（审计 jsonl 同一本账）；
 - 本剧本只能引导、不能执法 —— 硬契约全在工具里，与本文不符时以工具的显式拒为准。

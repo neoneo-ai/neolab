@@ -4506,3 +4506,39 @@ skills.test 守门加 director_craft）+ `tsc --noEmit` 干净。
 **下一步**：D3 验收 = agent 循环跑 director_craft（页打开 → 摆场面 → 截图落素材库 →
 故事板行 frame 有图）；ext 侧余账（E12 送编辑、E13 批量出图、A3 时长 / 转场、道具坐标
 喂 AI 提示词）独立排期，不阻塞主线。
+
+---
+## 2026-12-25 · 导演台 D3 补：director_stage 通用动作工具——摆场面的全词表遥控
+
+**背景**：D3 首落只有四枚工具（列 / 存 / 读 / 截图），agent 摆不了场面 ——
+导演台页上那一整套操作（加角色 / 套姿势 / 走位 / 道具 / 机位 / HDRI / 动画）
+agent 够不着。用户口径：「导演台那么多操作，如果要摆场景呢」。
+
+**第五枚工具 `director_stage`**（ext 仓）：live 场面的通用遥控器，action = 页的动作词表 ——
+- **库命令通道**（hostCommands 的 HOST_ACTIONS，原样透出）：member/add / member/remove /
+  model/set / preset/list / preset/apply / look/set / prop/list / prop/add / prop/attach /
+  prop/ground / prop/remove / posemode/set / timeline/script / playback/state / playback/set /
+  scene/reset / export/images / meta/list / state / motion/list …
+- **页级动作**（page.ts 新增 PAGE_ACTIONS，与页上按钮同源）：`member/list`（回读位置）、
+  `member/move`（x / z / rotationY 绝对或 dx / dz / dRot 相对 —— 走位钮同一支）、
+  `camera/read` / `camera/frame`（景别 factor · 俯仰 elev，景别角度钮同一支 frameShot）、
+  `camera/pose`（精确复位）、`camera/fov`（滑杆同窗 20-75 收口）、`hdri/set`（库名 / clear）、
+  `materials/set`（clay｜source）、`subjects/visible`、`actions`（全清单自述 = 两表合并）。
+- 词表住库、页自述，宿主不复刻（与「词表住家族声明、经 manifest 透出」同一条纪律）；
+- 写闸分流：只读动作（actions / meta/list / state / motion/list / preset/list / prop/list /
+  playback/state / member/list / camera/read）不受闸，其余过 `agent_writes`；
+  等待上限 60s（素体裁齐 / 脚本动画逐帧是最重的动作）。
+
+**判据**：ext 仓 typecheck + build 干净、`npm test` **22/22 全绿**（+5：工具表五枚在账 /
+写闸分流 / 空 action 显式拒 / 动作往返原样交回 / 页上动作失败原样上抛）；
+studio host `npm test` 全绿（skills.test 守门照旧）+ `tsc --noEmit` 干净；
+真机冒烟：MCP `director_stage` 全链跑通（actions 自述 → meta/list 词表 → member/add →
+member/move → camera/frame → director_screenshot 落 gallery）。
+
+**产物文件**：ext 仓 `host/src/tools.ts`、`web/src/page.ts`、`tests/host.test.mjs`、
+`README.md`；studio `skills/presets/director_craft/skill.md`（§二 摆场面链重写：
+member/add → preset/apply → member/move → prop/add → camera/frame → screenshot）、
+`README.md`、`PROGRESS.md`。
+
+**下一步**：姿势预设只打当前素体（按成员摆姿势要库给入口）；道具坐标喂 AI 提示词
+（「走到桌边」才准）仍是 ext 侧余账。
