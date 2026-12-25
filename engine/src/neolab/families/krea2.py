@@ -184,7 +184,11 @@ KREA2 = register(FamilySpec(
                           # 出厂 8 步 = 已验口径（scripts/m5_b12.py 与 m6_engine_smoke --steps=8 都是 8 步出片）：
                           # 这张 Turbo 是少步档，前端照 manifest 铺 8，不给用户一个 25 步的默认。
                           default_steps=8),
-    capabilities=Capabilities(t2i=True, edit_multi_ref=True, negative_cfg=False,
+    # edit_multi_ref 关（2026-12-25 真机账）：Turbo 少步档不吃参考 token —— 带 refs 出图
+    # 满屏块状噪点（同几何 8 步无参考干净；带参考 8 步噪、25 步 OOM），用户口径「krea2
+    # 不支持图生图」。参考面走 qwen21（edit_multi_ref 真，25 步干净且跟随参考图）。
+    # 换满步 checkpoint（models.dit 显式指）能不能吃参考是另一本账，要验再开，不静默。
+    capabilities=Capabilities(t2i=True, edit_multi_ref=False, negative_cfg=False,
                               lora=True, tae_preview=False, video=False),
     quant_formats=("int8", "fp8", "nvfp4"),   # 请求档：int8/fp8/fp4 码直挂（码制事实在 header，见 registry.check_role_quant）
     # 开窗实测（reports/M6_te_first_krea2.json，256x256/8步/int8）：TE-first 后 allocated 峰 13146 /

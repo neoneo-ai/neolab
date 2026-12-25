@@ -19,6 +19,7 @@ import {
   HttpEngineProvider, pickEnginePort, releaseEngineResidency, resolvePython, startEngineLink,
 } from './core/engine_link.ts'
 import * as llmWindow from './core/llm_window.ts'
+import { markStaleActive } from './core/task_center.ts'
 import { invalidateListing } from './core/model_families.ts'
 import { startModelWatch } from './core/model_watch.ts'
 import * as paths from './core/paths.ts'
@@ -151,8 +152,13 @@ async function main(): Promise<void> {
   llmWindow.sharedManager.setEngineRelease(() => releaseEngineResidency(engine.handle))
   // 模型根加删改监听：挪完立刻作废清单（防抖合并），hub / 重扫写侧作废照旧
   startModelWatch()
-  // 每次落定（boot / 监控页重启）都接数据缝：模型库 / caps 的 manifest 与家族清单同时转真值。
+  // 每次落定（boot / 监控页重启 / 崩溃退出）都走这里：接数据缝 + 收任务账。
   engine.onSettled(() => {
+    // 旧子进程的在飞作业随旧进程没了 —— 把账里的 queued/running 收进 failed，面板不挂
+    // 永远跑不完的进度。与服务启动那发 markStaleActive（app.ts）同口径，这一发覆盖引擎
+    // 重启路径（2026-12-25 真机账：引擎重启后旧作业永远挂「运行中」，监控同时多个运行中）。
+    // boot 那发是 no-op（启动时 app.ts 已收过，且引擎未就绪前提交被闸门拦着，账里无在飞）。
+    markStaleActive()
     const handle = app.studio.engineHandle
     if (handle === null) return
     if (handle.ready) {

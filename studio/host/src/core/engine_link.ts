@@ -253,9 +253,12 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
   let generation = 0
   let current: Promise<void> = Promise.resolve()
   const hooks: Array<() => void> = []
+  // 不摘钩子：每次落定（boot / 重启 / 失败）都回调一遍。接数据缝的调用方（host.ts）
+  // 只注册一次；引擎重启换端口后必须再收到回调，才能把 HttpEngineProvider 的基址
+  // 换到新址（2026-12-25 真机账：摘钩子使重启后缝停在死端口，视频工具 fetch failed）。
+  // 同一程内 resolve/fail 由 settled 守卫只落定一次，故每程至多回调一遍，不会重放。
   const runHooks = (): void => {
-    const list = hooks.splice(0)
-    for (const cb of list) {
+    for (const cb of [...hooks]) {
       try { cb() } catch { /* 钩子炸不拖引擎 */ }
     }
   }

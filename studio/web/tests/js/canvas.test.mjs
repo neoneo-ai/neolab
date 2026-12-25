@@ -702,6 +702,10 @@ ok("故事板 P1 行级运行：行状态表 / 单行 / 批量 / 只补失败 / 
     "续接源没领上一行的记录");
   // 帧网格：片腿的 frames 从行时长算（17n+5），不是钉死一个数
   assert.ok(code.includes("shotFrames(shot.duration_sec)"), "片腿没走帧网格");
+  // 行参考图（用户指定，行契约 refs.images）：图腿吃 refs（坐标换磁盘路径）；
+  // 片腿不重发 —— 锚点与全参考是两条管线（引擎显式拒同时请求）
+  assert.ok(code.includes("shot.refs"), "runShot 没吃行参考图（refs.images）");
+  assert.ok(code.includes("payload.refs = refs"), "图腿的参考图没进请求体");
   // 只补失败：runBatch 的第三档（无 frame → 图；有 frame 无 video → 片；有 video → 跳）
   assert.ok(code.includes('"image" | "video" | "fill"'), "runBatch 缺只补失败那一档");
   // NodeHooks 四枚回调：nodes.ts 声明、gen.ts 交回、page.ts 接

@@ -25,6 +25,10 @@ import torch
 from neolab.core import timing
 from neolab.families.base import EngineError
 
+# 核心往 assets 挂的「角色在场保证」回调键（与 timing.TIMING_OPTION 同构）：家族钩子在
+# `assets.get(role)` 为空时经它重读被让卡全放逐出的角色（核心不写角色名，家族递自己的角色名）。
+ENSURE_OPTION = "_ensure_role"
+
 
 def step_trace(session):
     """采样循环的显存轨迹回调：每 5 步记一条（全记会淹掉快照表，24G 卡要逐段可见）。
@@ -135,11 +139,32 @@ class StageRunner:
                                                                             False))))
 
     def _attach_timing(self):
-        """把本发计时账挂进 assets：家族钩子（condition / prepare_streams / decode_video）
-        不收 options，家族经 `timing.span(assets, "<名>")` 打内部段（无 collector = 空操作）。
-        会话复用命中缓存时 assets 可能是上一发的 —— 每次家族钩子调用前都重挂本发的账。"""
+        """把本发计时账与角色在场保证缝挂进 assets：家族钩子（condition / prepare_streams /
+        decode_video）不收 options，家族经 `timing.span(assets, "<名>")` 打内部段（无 collector =
+        空操作）、经 `assets[ENSURE_OPTION](role)` 重读被逐出的角色。会话复用命中缓存时 assets
+        可能是上一发的 —— 每次家族钩子调用前都重挂本发的账。"""
         if isinstance(self.assets, dict):
             self.assets[timing.TIMING_OPTION] = self.timing
+            self.assets[ENSURE_OPTION] = self._ensure_role
+
+    def _ensure_role(self, role):
+        """角色在场保证：被让卡全放（host_ram 闸 `yield_release` 整卸）逐出后，按已解析路径重读
+        并按驻留政策落回。家族钩子（锚点 / 参考行）在 `assets.get(role)` 为空时调它 —— 否则
+        整卸把 CPU 常驻的 VAE 一并丢掉，锚点编码拿不到 video_vae 显式 `model_required`（实测
+        8d515afe：显式带 models.video_vae 也救不回，逐出发生在装载期、与请求是否明说无关）。
+        重读走会话 get_assets（同 cache_key = 会话复用命中）；落策略行明账，不静默。"""
+        if not isinstance(self.assets, dict):
+            return None
+        if self.assets.get(role) is not None:
+            return self.assets.get(role)
+        if not (self.paths or {}).get(role):
+            return None
+        self.assets = self.session.get_assets(self.spec, self.paths, options=self.options,
+                                              roles=(role,))
+        value = self.assets.get(role) if isinstance(self.assets, dict) else None
+        if value is not None and self.perf is not None:
+            self.perf.strategy("role_ensure", role=role, reason="evicted_reload")
+        return value
 
     def load(self, roles, stage):
         """按角色分阶段装载 + 显存快照（角色集由家族声明，核心不写家族角色名）。
@@ -329,6 +354,12 @@ class StageRunner:
         with self.timing.span("trim.pool"):
             self.session.trim_pool("decode")
         self.load(roles, "decode_load")
+        # 2026-12-25 真机账（队列里一成一败交替）：驻留政策把解码权重留在宿主
+        # （上一发成功后会话持着 cpu 常驻那份），这一发解码输入在卡上、权重在宿主 ——
+        # RuntimeError 设备不一致，decode_failed。解码前统一升回卡上：keep_role 的
+        # "vram" 对已在卡的是空操作，对 pinned 常驻是升回；失败腿的会话本就卸净，同一条路。
+        for role in roles:
+            self.session.keep_role(role, "vram")
         if self.progress is not None:
             self.progress("decode", self.req.steps, self.req.steps)
         with self.timing.span("decode"):

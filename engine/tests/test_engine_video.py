@@ -409,6 +409,26 @@ def test_ref_media_normalization_contract(tmp_path):
     assert tuple(decode_audio(mono).shape) == (2, 32000)
 
 
+def test_ensure_asset_reloads_evicted_role():
+    """`_ensure_asset`：读角色资产，空（被 host_ram 闸整卸逐出）→ 经核心 ensure 缝重读；
+    仍空 → None（调用方显式报，不静默回落）。条件阶段的 VAE 在 DiT 装载期可能被让卡逐出，
+    锚点 / 参考行在采样期才消费 —— 不经这条缝就拿到 None 显式 `model_required`（实测 8d515afe）。"""
+    from neolab.core.pipeline import ENSURE_OPTION
+    from neolab.families.minimaxh3 import _ensure_asset
+
+    calls = []
+
+    def ensure(role):
+        calls.append(role)
+        return "reloaded-" + role
+
+    assert _ensure_asset({ENSURE_OPTION: ensure}, "video_vae") == "reloaded-video_vae"
+    assert calls == ["video_vae"], "空角色经 ensure 缝重读"
+    assert _ensure_asset({"video_vae": "obj", ENSURE_OPTION: ensure}, "video_vae") == "obj"
+    assert calls == ["video_vae"], "在场角色不走缝"
+    assert _ensure_asset({}, "video_vae") is None, "无缝且空 -> None（调用方显式报）"
+
+
 def test_ref_media_error_paths(tmp_path):
     """M8b/c：参考视频/音频的解码失败是显式错误（不静默丢参考）。"""
     from PIL import Image

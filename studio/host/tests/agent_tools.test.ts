@@ -12,7 +12,8 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset, applySeedRoll } from '../src/core/agent/tools.ts'
+import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset, applySeedRoll, materialVaeRoles, fillMaterialVae, withMaterialPaths, withFactoryVideoLora } from '../src/core/agent/tools.ts'
+import type { StudioService } from '../src/kernel/studio.ts'
 import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../src/core/turbo.ts'
 import type { GenPresetRow } from '../src/core/gen_presets.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
@@ -745,6 +746,126 @@ describe('model 便利位（点名衍生模型 → models.dit，引擎契约只�
     // 既有 models 带其他角色 → model 并进 dit。
     expect(withModelField({ prompt: 'p', model: 'a.safetensors', models: { te: 'te.safetensors' } }))
       .toEqual({ prompt: 'p', models: { te: 'te.safetensors', dit: 'a.safetensors' } })
+  })
+})
+describe('锚点 / 参考素材面 VAE 件自动补（video_vae / audio_vae）', () => {
+  it('materialVaeRoles：首尾帧锚点与图 / 视频参考 → video_vae；音轨参考 → audio_vae；无素材 = 空表', () => {
+    expect(materialVaeRoles({ prompt: 'p' })).toEqual([])
+    expect(materialVaeRoles({ prompt: 'p', first_frame: 'a.png' })).toEqual(['video_vae'])
+    expect(materialVaeRoles({ prompt: 'p', last_frame: 'b.png' })).toEqual(['video_vae'])
+    expect(materialVaeRoles({ prompt: 'p', ref_images: ['a.png'] })).toEqual(['video_vae'])
+    expect(materialVaeRoles({ prompt: 'p', ref_videos: ['b.mp4'] })).toEqual(['video_vae'])
+    expect(materialVaeRoles({ prompt: 'p', ref_audios: ['c.wav'] })).toEqual(['audio_vae'])
+    expect(materialVaeRoles({ prompt: 'p', first_frame: 'a.png', ref_audios: ['c.wav'] }))
+      .toEqual(['video_vae', 'audio_vae'])
+    // 空串 / 空数组不算有素材
+    expect(materialVaeRoles({ prompt: 'p', first_frame: '', ref_images: [] })).toEqual([])
+  })
+  it('fillMaterialVae：缺件按家族默认补；显式件优先不覆盖；无素材面原样；家族无默认不补', () => {
+    const defaults = { video_vae: 'h3_vae.safetensors', audio_vae: 'h3_audio_vae.safetensors' }
+    // 锚点作业缺 video_vae → 按默认补
+    const r1 = fillMaterialVae({ prompt: 'p', first_frame: 'a.png' }, defaults)
+    expect(r1.payload.models).toEqual({ video_vae: 'h3_vae.safetensors' })
+    expect(r1.filled).toEqual({ video_vae: 'h3_vae.safetensors' })
+    // 显式 video_vae 优先，不覆盖
+    const r2 = fillMaterialVae(
+      { prompt: 'p', first_frame: 'a.png', models: { video_vae: 'mine.safetensors' } }, defaults)
+    expect(r2.payload.models).toEqual({ video_vae: 'mine.safetensors' })
+    expect(r2.filled).toEqual({})
+    // 音轨参考补 audio_vae
+    const r3 = fillMaterialVae({ prompt: 'p', ref_audios: ['c.wav'] }, defaults)
+    expect(r3.payload.models).toEqual({ audio_vae: 'h3_audio_vae.safetensors' })
+    // 无素材面 → 原样、空账
+    const r4 = fillMaterialVae({ prompt: 'p' }, defaults)
+    expect(r4.payload).toEqual({ prompt: 'p' })
+    expect(r4.filled).toEqual({})
+    // 家族对该件无默认 → 不补（引擎 resolve 显式拒）
+    const r5 = fillMaterialVae({ prompt: 'p', first_frame: 'a.png' }, {})
+    expect(r5.payload.models).toBeUndefined()
+    expect(r5.filled).toEqual({})
+  })
+})
+
+describe('素材面坐标换磁盘路径（withMaterialPaths）', () => {
+  it('坐标 / 裸名换回磁盘路径；绝对路径透传；空位透传；认不出显式拒', () => {
+    const saved = process.env.NEO_STUDIO_DATA
+    const tmp = makeTmpDir('mat-')
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    try {
+      const probe = path.join(paths.inputRoot(), 'probe.png')
+      fs.mkdirSync(path.dirname(probe), { recursive: true })
+      fs.writeFileSync(probe, 'x')
+      // 坐标（画布节点 / 行契约口径）换回磁盘路径
+      expect(withMaterialPaths({ refs: ['input/probe.png'] }).refs).toEqual([probe])
+      // 裸名按画布约定落输入根
+      expect(withMaterialPaths({ ref_images: ['probe.png'] }).ref_images).toEqual([probe])
+      // 绝对路径（磁盘口径）原样透传
+      expect(withMaterialPaths({ first_frame: probe }).first_frame).toBe(probe)
+      // 空串 / 空数组不算素材面，透传
+      expect(withMaterialPaths({ prompt: 'p', refs: [], first_frame: '' }))
+        .toEqual({ prompt: 'p', refs: [], first_frame: '' })
+      // 非素材位不动
+      expect(withMaterialPaths({ prompt: 'input/looks-like-coord.png' }).prompt)
+        .toBe('input/looks-like-coord.png')
+      // 认不出的根 = 显式拒，不把半截坐标扔进引擎
+      expect(() => withMaterialPaths({ refs: ['zzz/none.png'] })).toThrow(/素材面只吃磁盘路径/)
+      // 坐标在盘上不存在同样显式拒
+      expect(() => withMaterialPaths({ refs: ['input/ghost.png'] })).toThrow(/素材面只吃磁盘路径/)
+    } finally {
+      if (saved === undefined) delete process.env.NEO_STUDIO_DATA
+      else process.env.NEO_STUDIO_DATA = saved
+      paths.resetPathCache()
+      rmTmp(tmp)
+    }
+  })
+})
+
+describe('H3 出厂配对默认（withFactoryVideoLora）', () => {
+  const loraPath = 'F:/models/loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors'
+  const engineStub = {
+    manifest: async () => ({
+      families: {
+        minimax_h3: {
+          sampling: {
+            default_lora: 'loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors',
+            default_steps: 8, shift: 12,
+            kernels: ['euler', 'er_sde'], schedulers: ['simple', 'beta'],
+          },
+        },
+        krea2: { sampling: { default_lora: '', default_steps: 8, kernels: ['euler'] } },
+      },
+    }),
+    models: async () => [{
+      name: 'pika_h3_flex_fl2va_v1_bf16.safetensors', path: loraPath,
+      dir: 'loras/MMH3', role: 'lora', engine_family: 'minimax_h3', family: 'minimax_h3',
+    }],
+  }
+  const svc = { engine: engineStub } as unknown as StudioService
+
+  it('家族有出厂 LoRA 且调用方没显式给位：补配对（lora + 出厂步数 + euler）', async () => {
+    const out = await withFactoryVideoLora(svc, { prompt: 'p', family: 'minimax_h3' }, 'video')
+    expect(out.lora).toEqual([{ path: loraPath, strength: 1.0 }])
+    expect(out.steps).toBe(8)
+    expect(out.sampler).toBe('euler')
+    expect(out.shift).toBe(12)
+  })
+
+  it('显式步数优先于出厂步数；配对照补', async () => {
+    const out = await withFactoryVideoLora(svc, { prompt: 'p', family: 'minimax_h3', steps: 20 }, 'video')
+    expect(out.steps).toBe(20)
+    expect(Array.isArray(out.lora)).toBe(true)
+  })
+
+  it('显式加速档 / 显式 LoRA / 无出厂配对家族 / 图像位：都不补', async () => {
+    const turbo = await withFactoryVideoLora(svc, { prompt: 'p', family: 'minimax_h3', turbo: 'pika' }, 'video')
+    expect(turbo.lora).toBeUndefined()
+    const lora = await withFactoryVideoLora(svc, { prompt: 'p', family: 'minimax_h3', lora: [{ path: 'x', strength: 1 }] }, 'video')
+    expect(lora.lora).toEqual([{ path: 'x', strength: 1 }])
+    const krea2 = await withFactoryVideoLora(svc, { prompt: 'p', family: 'krea2' }, 'video')
+    expect(krea2.lora).toBeUndefined()
+    const img = await withFactoryVideoLora(svc, { prompt: 'p', family: 'minimax_h3' }, 'image')
+    expect(img.lora).toBeUndefined()
   })
 })
 describe('lora 表归一（引擎契约 [{path, strength}]；也收 ["path"]）', () => {

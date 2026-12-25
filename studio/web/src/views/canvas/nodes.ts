@@ -16,6 +16,7 @@ import { el } from "../../ui";
 import { setIcon, setIconLabel } from "../../lib/icons";
 import { t, tf } from "../../lib/i18n";
 import { assetUrl } from "../../engine";
+import { Lightbox } from "../../lib/lightbox";
 import {
   RUN_LABELS, UNIMPLEMENTED_RUNS, assetBaseName, extNodeFor, faceFor, genStatusText, heroOf,
   isDisabled, metaStr, nodeContent, nodeImages, nodePath, nodeShots, runKind,
@@ -238,6 +239,8 @@ function nodeStoryboard(node: CanvasNode, hooks: NodeHooks): HTMLElement {
         text: t("空故事板：连一个提示词节点（想法 / 剧本 / 梗概）进来，按「故事板」拆镜头"),
       })];
   const withFrame = shots.filter((s) => s.frame).length;
+  const withVideo = shots.filter((s) => s.video).length;
+  const recipeNote = metaStr(node, "recipe") ? t(" · 已存配方") : "";
   return el("div", { class: "ns-canvas-sb" }, [
     ...hooks.genControls(node),
     statusRow(node, hooks),
@@ -246,7 +249,7 @@ function nodeStoryboard(node: CanvasNode, hooks: NodeHooks): HTMLElement {
       el("span", {
         class: "ns-canvas-sb-ledger",
         text: shots.length
-          ? tf("{0} 行 · {1} 有首帧 · {2} 缺首帧", shots.length, withFrame, shots.length - withFrame)
+          ? tf("{0} 行 · {1} 分镜图 · {2} 成片{3}", shots.length, withFrame, withVideo, recipeNote)
           : t("空板"),
       }),
       sbDockAct(t("全部图"), "image", () => hooks.onShotBatch(node, "image")),
@@ -284,13 +287,7 @@ function sbRow(node: CanvasNode, hooks: NodeHooks, shot: StoryboardShot, index: 
     },
   }) as HTMLTextAreaElement;
   plot.value = shot.plot;
-  const raw = shot.video || shot.frame || "";
-  const thumb = raw
-    ? el("img", {
-        class: "ns-canvas-sb-thumb",
-        attrs: { src: mediaUrl(raw, hooks.resolveAsset), alt: `#${index + 1}`, draggable: "false" },
-      })
-    : el("div", { class: "ns-canvas-sb-thumb ns-canvas-sb-thumb-empty", text: t("无图") });
+  const thumb = sbThumb(shot, index, hooks);
   return el("div", { class: "ns-canvas-sb-row" }, [
     el("div", { class: "ns-canvas-sb-main" }, [
       el("div", { class: "ns-canvas-sb-chips" }, chips),
@@ -303,6 +300,42 @@ function sbRow(node: CanvasNode, hooks: NodeHooks, shot: StoryboardShot, index: 
     ]),
     thumb,
   ]);
+}
+
+/** 行缩略位（媒体类型对元素）：有成片走 `<video>`（`preload=metadata` 浏览器自取首帧当封面，
+ *  分镜图在则当 `poster` —— 图看得见、片点开放大）；只有分镜图走 `<img>`；两样都无落占位。
+ *  此前把 `shot.video || shot.frame` 一律塞进 `<img>`：视频行拿 mp4 当 img src 必破图，
+ *  分镜图被成片顶掉 —— 用户看画布只剩一排破图、成片像没写回。点击一律开灯箱（agent 页产物位同一条路）。 */
+function sbThumb(shot: StoryboardShot, index: number, hooks: NodeHooks): HTMLElement {
+  const frameUrl = shot.frame ? mediaUrl(shot.frame, hooks.resolveAsset) : "";
+  const videoUrl = shot.video ? mediaUrl(shot.video, hooks.resolveAsset) : "";
+  if (videoUrl) {
+    const movie = el("video", {
+      class: "ns-canvas-sb-thumb",
+      attrs: {
+        src: videoUrl, ...(frameUrl ? { poster: frameUrl } : {}),
+        preload: "metadata", playsinline: "true", draggable: "false", title: t("成片"),
+      },
+    }) as HTMLVideoElement;
+    movie.muted = true;   // 静音走属性赋值（media-slot / composer 同口径：content attribute 反射不稳）
+    movie.addEventListener("click", (event) => {
+      event.stopPropagation();
+      Lightbox.open({ items: [{ kind: "video", url: videoUrl, title: t("成片") }] });
+    });
+    return movie;
+  }
+  if (frameUrl) {
+    const img = el("img", {
+      class: "ns-canvas-sb-thumb",
+      attrs: { src: frameUrl, alt: `#${index + 1}`, draggable: "false", title: t("分镜图") },
+    });
+    img.addEventListener("click", (event) => {
+      event.stopPropagation();
+      Lightbox.open({ items: [{ kind: "image", url: frameUrl, title: t("分镜图") }] });
+    });
+    return img;
+  }
+  return el("div", { class: "ns-canvas-sb-thumb ns-canvas-sb-thumb-empty", text: t("无图") });
 }
 
 function sbAct(label: string, iconName: string, busy: boolean, onclick: () => void): HTMLElement {

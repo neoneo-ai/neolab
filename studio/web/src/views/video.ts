@@ -20,6 +20,7 @@ import { promptDisplayName, takePromptHandoff } from "../lib/prompts-view";
 import { takeVideoReverseHandoff } from "../lib/reverse-view";
 import { takeDirectorHandoff } from "../lib/director-handoff";
 import { setCanvasHandoff } from "../lib/canvas-handoff";
+import { type CanvasAssetRoot } from "../lib/canvas-store";
 import { presetSeedFits, readPreset } from "../lib/home-preset";
 import { GEN_PRESETS } from "../lib/gen-presets";
 import { flushGenMemory, readGenMemory, rememberGenMemory } from "../lib/gen-memory";
@@ -535,12 +536,46 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     (/\.(mp4|mov|webm|mkv|avi)$/i.test(name) ? "video" : "image");
   const placeBtn = el("button", {
     class: "ns-chip ns-chip-btn",
-    attrs: { type: "button", title: t("把这一发生成的成片一次铺进画布（主图排最前）"), disabled: "true" },
+    attrs: { type: "button", title: t("把这一发的成片连同它用过的素材（出处 request 里的首尾帧 / 参考图 / 参考视频）一次铺进画布（主图排最前）"), disabled: "true" },
   }, [el("span", { class: "ns-chip-label", text: t("摆到画布") })]) as HTMLButtonElement;
-  placeBtn.addEventListener("click", () => {
-    const names = batches[0]?.names ?? [];
-    sendToCanvas(names.map((name, i) => ({ path: artifactMediaId(name), kind: handoffKindOf(name), hero: i === 0 })));
-  });
+  /* 摆到画布 = 成片 + 它**生成时记下的素材**：产物内嵌 request 的素材位（提前记的那一份）——
+   *  不是插槽现值：插槽会被下一发挪走，历史发的素材是当时的（历史卡与批量钮同一条腿）。
+   *  出处没有（链全片没内嵌 request）= 只落成片，不编素材。坐标归一与「复用参数」同源
+   *  （planMaterialRestore 按根表换回媒体 id）。交接只有 image / video 两枚 kind，
+   *  音频素材没有对应节点，落不进去。 */
+  placeBtn.addEventListener("click", () => { void placeToCanvas(batches[0]?.names ?? []); });
+  const placeToCanvas = async (names: string[]): Promise<void> => {
+    const out: HandoffItem[] = names.map((name, i) => ({ path: artifactMediaId(name), kind: handoffKindOf(name), hero: i === 0 }));
+    const seen = new Set(out.map((it) => it.path));
+    for (const it of await materialHandoff(names)) {
+      if (seen.has(it.path)) continue;
+      seen.add(it.path);
+      out.push(it);
+    }
+    sendToCanvas(out);
+  };
+  const materialHandoff = async (names: string[]): Promise<HandoffItem[]> => {
+    let request: Record<string, unknown> | null = null;
+    for (const name of names) {
+      try {
+        const res = await studio.mediaProvenance(artifactMediaId(name));
+        if (res.request && typeof res.request === "object") { request = res.request as Record<string, unknown>; break; }
+      } catch { /* 这一件没内嵌出处（链全片）：问下一件 */ }
+    }
+    if (!request) return [];
+    let roots: CanvasAssetRoot[] = [];
+    try {
+      const res = await studio.mediaRoots();
+      roots = (res.roots || []).map((r) => ({ id: r.id, dir: r.path }));
+    } catch { return []; }   // 根表拿不到：素材归不回坐标，只落成片
+    const plan = planMaterialRestore(request, roots);
+    if (plan.missing.length) toast(tf("{0} 件素材已不在盘上，没跟着进画布", plan.missing.length));
+    const out: HandoffItem[] = [];
+    for (const key of ["first_frame", "last_frame", "ref_images", "ref_videos"] as const) {
+      for (const m of plan.byKey[key] ?? []) out.push({ path: m.mediaId, kind: m.kind === "video" ? "video" : "image" });
+    }
+    return out;
+  };
   page.resultsBar.append(placeBtn);
 
   const syncPlace = (): void => { placeBtn.disabled = !(batches[0]?.names.length); };
@@ -558,7 +593,7 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
     const node = resultCard({
       kind: isVideo ? "video" : "image",
       name: artifactName(name), url: artifactUrl(name), meta: isChain ? t("拼接全片") : meta,
-      onPlace: () => sendToCanvas([{ path: artifactMediaId(name), kind: handoffKindOf(name), hero: true }]),
+      onPlace: () => void placeToCanvas([name]),
       // 复用参数：这一段内嵌的 request 钉回面板（素材位/锚点回填得动，回不了的 toast 说破）
       ...(isVideo ? {
         ...(isChain ? {} : {

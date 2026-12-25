@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from neolab.families import FAMILIES
 from neolab.families.base import EngineError
 from neolab.core.pipeline import (
+    ENSURE_OPTION,
     StageRunner,
     lora_stats_empty,
     require_media_hooks,
@@ -66,7 +67,10 @@ class FakeSession:
         want = tuple(roles) if roles else tuple(sorted(paths))
         self.loaded.append(want)
         for r in want:
-            self.assets.setdefault(r, f"{r}-obj")
+            # 与 EngineSession 同口径：None / 缺位 = 重读（整卸逐出后 assets[role]=None 的那一发）；
+            # 在场照留（setdefault 语义不变）。ensure 缝的重读靠这一条。
+            if self.assets.get(r) is None:
+                self.assets[r] = f"{r}-obj"
         return self.assets
 
     def snapshot(self, stage):
@@ -154,6 +158,25 @@ def test_fragmentation_guard_fires_only_for_te_first_families():
         runner.load_dit()
         assert len(session.guards) == expect, f"condition_before_dit={flag}"
         assert session.info["stages"] == ["dit_load"]
+
+
+def test_ensure_role_reloads_evicted_role():
+    """ensure 缝（ENSURE_OPTION）：host_ram 闸整卸把 CPU 常驻角色逐出后，家族钩子经
+    `assets[ENSURE_OPTION](role)` 按已解析路径重读（核心不写角色名 —— 家族递自己的角色名）。
+    实测 8d515afe：显式带 models.video_vae 也救不回 —— 逐出发生在装载期、与请求明说与否无关；
+    锚点 / 参考行在采样期才消费 VAE，那时已被逐出。重读走会话 get_assets（同 cache_key 复用命中）。"""
+    session = FakeSession()
+    runner = StageRunner(make_req(), make_spec(), session, PATHS)
+    runner.load_dit()
+    assert ENSURE_OPTION in runner.assets, "ensure 缝必须挂进 assets"
+    assert runner.assets.get("vae") is None
+    runner.assets["vae"] = None                       # 模拟被整卸逐出
+    assert runner.assets[ENSURE_OPTION]("vae") == "vae-obj"
+    assert ("vae",) in session.loaded, "重读经会话 get_assets"
+    n = len(session.loaded)
+    assert runner.assets[ENSURE_OPTION]("dit") == "dit-obj"
+    assert len(session.loaded) == n, "在场角色 no-op，不重读"
+    assert runner.assets[ENSURE_OPTION]("nonexistent") is None, "解析路径外的角色给 None"
 
 
 def test_post_condition_guard_covers_the_sampling_boundary():
@@ -556,8 +579,11 @@ def test_family_dit_residency_moves_instead_of_dropping():
     session = FakeSession(resident={"dit": 8192})
     runner, _, _ = run_skeleton(spec=spec, session=session)
     assert runner.dit_residency == "cpu" and runner.dit_freed == 0
-    assert session.kept[-1] == ("dit", "cpu")
+    assert ("dit", "cpu") in session.kept
     assert session.info["residency"]["dit"] == "cpu"
+    # 2026-12-25 真机账（一成一败交替的 decode_failed）：解码角色解码前统一升回卡上 ——
+    # 驻留政策把解码权重留在宿主时，解码输入在卡上、权重在宿主 = RuntimeError 设备不一致。
+    assert ("vae", "vram") in session.kept
 
 
 def test_request_dit_residency_overrides_the_family_declaration():

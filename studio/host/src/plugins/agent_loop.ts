@@ -171,7 +171,10 @@ export const agentLoopPlugin = {
     })
 
     // SSE 步骤流：先补发落盘历史，再接 live tail；终态推 final 后收流。
-    svc.http.get('/studio/agent/runs/:id/events', (req, reply) => {
+    // 背压队列（2026-12-25 真机账）：`raw.write` 回 false 是内核缓冲满、不是客户端收走 ——
+    // 旧口径把它当收流当场 end，72 步的补发被截到 12 步就收流，前端每次重订阅都卡在
+    // 第 4 步"看着停住"。现在 false 等 drain 再发，队列保序不丢帧。
+    svc.http.get('/studio/agent/runs/:id/events', async (req, reply) => {
       const id = String((req.params as Record<string, string>)?.id ?? '')
       const record = agentRuns.getRun(id)
       if (record === null) {
@@ -187,31 +190,48 @@ export const agentLoopPlugin = {
       reply.raw.flushHeaders()
       reply.raw.on('error', () => { /* 客户端先断：收流即停 */ })
       const alive = (): boolean => !reply.raw.destroyed && !reply.raw.writableEnded
-      const write = (event: string, payload: unknown): boolean => {
-        if (!alive()) return false
-        return reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`) !== false
-      }
-      // 补发历史步骤。
-      for (const step of agentRuns.readSteps(id)) {
-        if (!write('step', step)) {
-          reply.raw.end()
-          return
+      const rawWrite = (event: string, payload: unknown): boolean =>
+        alive() && reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`) !== false
+      const drain = (): Promise<void> => new Promise((resolve) => { reply.raw.once('drain', resolve) })
+      const queue: Array<[string, unknown]> = []
+      let draining = false
+      const pump = async (): Promise<void> => {
+        draining = true
+        while (alive() && queue.length > 0) {
+          const head = queue[0]
+          if (rawWrite(head[0], head[1])) queue.shift()
+          else await drain()
         }
+        draining = false
       }
+      const send = (event: string, payload: unknown): void => {
+        queue.push([event, payload])
+        if (!draining) void pump()
+      }
+      const settle = (): Promise<void> => new Promise((resolve) => {
+        const tick = (): void => {
+          if (!alive() || !draining) resolve()
+          else setTimeout(tick, 40)
+        }
+        tick()
+      })
+      // 补发历史步骤。
+      for (const step of agentRuns.readSteps(id)) send('step', step)
       if (agentRuns.TERMINAL_STATUSES.has(record.status)) {
-        write('final', record)
-        reply.raw.end()
+        send('final', record)
+        await settle()
+        if (alive()) reply.raw.end()
         return
       }
       // live tail。
       let unsubscribe = (): void => {}
       const finish = (): void => {
         unsubscribe()
-        if (alive()) reply.raw.end()
+        void settle().then(() => { if (alive()) reply.raw.end() })
       }
       unsubscribe = agentRuns.subscribeRun(id, (event, payload) => {
         if (!alive()) { finish(); return }
-        write(event, payload)
+        send(event, payload)
         if (event === 'final') finish()
       })
       reply.raw.on('close', () => {
@@ -219,8 +239,8 @@ export const agentLoopPlugin = {
         const fresh = agentRuns.getRun(id)
         if (fresh && !agentRuns.TERMINAL_STATUSES.has(fresh.status) && alive()) {
           // 收流时若已终态（订阅错过），补一发 final，不让前端挂着转圈。
-          write('final', fresh)
-          reply.raw.end()
+          send('final', fresh)
+          void settle().then(() => { if (alive()) reply.raw.end() })
         }
       })
     })

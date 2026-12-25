@@ -37,6 +37,7 @@ from neolab.families.base import (Capabilities, EngineError, FamilySpec, LatentS
                                   PluginSpec, RoleSpec, SamplingSpec, default_attn_for,
                                   register, validate_plugins)
 from neolab.core import timing
+from neolab.core.pipeline import ENSURE_OPTION
 from neolab.core.sampler import beta_sigmas, pi_flow_sigmas, simple_sigmas
 from neolab.core.vram_telemetry import read_pin_limits
 from neolab.parts.q21.dit import resident_bytes
@@ -1281,6 +1282,19 @@ def anchor_pixels(path, height, width, anchor):
     return (arr - mean) / std
 
 
+def _ensure_asset(assets, role):
+    """读角色资产：空（被 host_ram 闸整卸逐出）→ 经核心 ensure 缝（`assets[ENSURE_OPTION]`）重读；
+    仍空 → None（调用方显式报，不静默回落）。条件阶段的 VAE 在 DiT 装载期可能被让卡逐出，
+    锚点 / 参考行在采样期才消费 —— 不经这条缝就拿到 None 显式 `model_required`。"""
+    value = assets.get(role)
+    if value is not None:
+        return value
+    ensure = assets.get(ENSURE_OPTION)
+    if callable(ensure):
+        value = ensure(role)
+    return value
+
+
 def anchor_condition_rows(assets, req, cond, gen, device, dtype):
     """锚点 -> 视频条件潜变量行（官方链：seed 42 编码 -> 归一化 -> 0.999 锚点噪声 -> patchify）。
 
@@ -1293,7 +1307,7 @@ def anchor_condition_rows(assets, req, cond, gen, device, dtype):
         patchify_video_latents,
     )
 
-    vae = assets.get("video_vae")
+    vae = _ensure_asset(assets, "video_vae")
     if vae is None:
         raise EngineError("model_required", "首尾帧锚点需要 video_vae（请求 models.video_vae）")
     rows = []
@@ -1340,7 +1354,7 @@ def ref_condition_rows(assets, media, gen, device, dtype):
         patchify_video_latents,
     )
 
-    vae = assets.get("video_vae")
+    vae = _ensure_asset(assets, "video_vae")
     if vae is None:
         raise EngineError("model_required", "全参考需要 video_vae（请求 models.video_vae）")
     mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1)
@@ -1383,7 +1397,7 @@ def ref_audio_rows(assets, media, device, dtype):
     立体声两声道是 batch 的两项（channel-major），归一化后 reshape 成 `[latents*2, 32]`，
     与官方 `audio_condition_latents` 同形。音频行不进请求 generator（mode 无随机性）。
     """
-    avae = assets.get("audio_vae")
+    avae = _ensure_asset(assets, "audio_vae")
     if avae is None:
         raise EngineError("model_required", "参考音轨需要 audio_vae（请求 models.audio_vae）")
     mean = torch.tensor(avae.config.latents_mean).view(1, 1, -1)
@@ -1706,6 +1720,10 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
     from diffusers.modular_pipelines.minimax_h3.modular_pipeline import (
         audio_latent_num_frames,
     )
+    # 2026-12-25 真机账（队列里一成一败交替的 decode_failed）：条件腿的钩子把 VAE
+    # 落回宿主（module_to_cpu），解码腿假设它在卡上 —— 输入在卡上、权重在宿主 =
+    # RuntimeError 设备不一致。解码前把要用到的件统一升卡（与条件腿对称）。
+    from neolab.quant.mount import module_to_device
 
     # DWD 载体的 pop 必须在**原 meta 对象**上做（res["meta"] 同对象）：核心 latents
     # 存档会序列化它（video.py:186），张量不得入；refiner 从 assets pop 即弃（零残留，
@@ -1769,6 +1787,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
             up = assets.get("upscaler")
             if up is None:
                 raise EngineError("model_required", "upscale>0 需要 upscaler（请求 models.upscaler）")
+            module_to_device(up, device)
             mean, std = assets["upscaler_stats"]
             size = (lt, int(round(lh * float(req.upscale))), int(round(lw * float(req.upscale))))
             with timing.span(assets, "family.decode.upscale"), torch.no_grad():
@@ -1779,6 +1798,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
             tae = assets.get("tae")
             if tae is None:
                 raise EngineError("model_required", "tae=True 需要 TAE（请求 models.tae）")
+            module_to_device(tae, device)
             with timing.span(assets, "family.decode.tae"), torch.no_grad():
                 frames = tae_decode(tae, latents.to(device, torch.float16))
             frames = frames.float().clamp(0, 1)
@@ -1786,6 +1806,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
             vae = assets.get("video_vae")
             if vae is None:
                 raise EngineError("model_required", "解码需要 video_vae（请求 models.video_vae）")
+            module_to_device(vae, device)
             mean = torch.tensor(vae.config.latents_mean, device=device).view(1, -1, 1, 1, 1)
             std = torch.tensor(vae.config.latents_std, device=device).view(1, -1, 1, 1, 1)
             with (timing.span(assets, "family.decode.video_vae"),
@@ -1797,6 +1818,7 @@ def decode_video(assets, xs, req, device, dtype, meta=None):
     avae = assets.get("audio_vae")
     if avae is None:
         raise EngineError("model_required", "音轨解码需要 audio_vae（请求 models.audio_vae）")
+    module_to_device(avae, device)
     a_mean = torch.tensor(avae.config.latents_mean, device=device).view(1, -1, 1)
     a_std = torch.tensor(avae.config.latents_std, device=device).view(1, -1, 1)
     with timing.span(assets, "family.decode.audio_vae"), torch.no_grad():
@@ -2149,10 +2171,12 @@ MINIMAXH3 = register(FamilySpec(
     stream_margin_mib=_h3_stream_margin,
     # advisory 形状感知（与流式余量同一瞬态模型）：预估 = 档基准 + tokens×斜率×安全系数
     budget_transient_mib=_h3_transient_mib,
-    # TE 块组跨发住宿主内存（流式 hook），编完卸是白扔；DiT 解码前落 CPU（dit_residency
-    # "cpu" = pinned 宿主影子，下一发升回不重读磁盘）；流式档下该政策位只是落账（hook
-    # 布局本就是可复用状态，keep_role 不搬张量）。
-    te_unload_after_condition=False,
+    # 2026-12-25 真机账改判：te_unload_after_condition=False 让 TE 采样期整副占卡，
+    # DiT 预算被挤到 partial_stream(23/52) —— ~150 s/步、几秒成片十分钟起步。改编完落
+    # CPU pinned（te_residency "cpu"）：采样期只留 DiT，K 回整驻；pinned 影子跨发不重读
+    # 磁盘（下一发升回，与 krea2 同序）。流式档下 keep_role 不搬张量的旧口径随本改作废。
+    te_unload_after_condition=True,
+    te_residency="cpu",
     unload_dit_before_decode=True,
     dit_residency="cpu",
     # 条件先装（TE→编码→VAE 离卡→再装 DiT）：驻留档 DiT 整副上卡时不能与条件集同驻

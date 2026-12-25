@@ -151,7 +151,7 @@ def test_latent_grid_and_align():
 
 def test_capability_matrix_snapshot():
     assert capability_matrix() == {
-        "krea2": {"t2i": True, "edit_multi_ref": True, "img2img": False,
+        "krea2": {"t2i": True, "edit_multi_ref": False, "img2img": False,
                   "negative_cfg": False, "lora": True, "tae_preview": False,
                   "controlnet": False, "outpaint": False, "mask_edit": False, "video": False,
                   "audio": False, "t2va": False, "keyframe_anchors": False,
