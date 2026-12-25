@@ -27,15 +27,21 @@ live 场面的遥控 = `director_stage`（action = 页的动作词表；写闸�
 先 `action="actions"` 拿全清单、`action="meta/list"` 拿素体 / 姿势预设 / 道具 / 外观词表
 （**别猜键**）。摆场面一条链：
 
-1. **演员**：`member/add`（key = 素体）→ `preset/apply`（key = 姿势预设，只打当前素体）→
-   `member/move`（x / z / rotationY 绝对，或 dx / dz / dRot 相对步进）→ `member/list` 回读位置；
-2. **道具**：`prop/add`（key）→ `prop/attach`（挂手骨）/ `prop/ground`（落地）→ `prop/list` 回读；
-3. **机位**：`camera/frame`（factor>1 拉远全景 / <1 推近特写，elev>0 俯 / <0 仰）→
+1. **演员**：`member/add`（key = 素体，素体词表在 meta/list 的 models）→ `member/list` 回读；
+2. **姿势**（二选一，都只打当前素体）：
+   - 库条目（上百条，可检索）：`pose/list`（q 关键词命中 label / id / 中文分类 / 英文 tags，
+     group = 组键 stand|sit|kneel|lie|move|fight|calm|express|dance|hand|other，
+     gender = male|female；回 id / label / groups / categories / tags）→ `pose/apply`（id）；
+   - 程序化预设（8 条）：`preset/list` → `preset/apply`（key）；
+3. **走位**：`member/move`（x / z / rotationY 绝对，或 dx / dz / dRot 相对步进）→
+   `member/list` 回读；
+4. **道具**：`prop/add`（key）→ `prop/attach`（挂手骨）/ `prop/ground`（落地）→ `prop/list` 回读；
+5. **机位**：`camera/frame`（factor>1 拉远全景 / <1 推近特写，elev>0 俯 / <0 仰）→
    `camera/read` 回读；要精确复位用 `camera/pose`（position / target / fov）；
-4. **环境**：`look/set`（外观档）/ `hdri/set`（name = HDRI 库条目名，`clear` 回纯色）/
+6. **环境**：`look/set`（外观档）/ `hdri/set`（name = HDRI 库条目名，`clear` 回纯色）/
    `materials/set`（clay 黏土 previz ｜ source 源材质出片级）；
-5. **动画**（可选）：`timeline/script`（节拍脚本）+ `playback/set`（播放 / 跳时刻）；
-6. **出图**：`director_screenshot` → 要存档再 `director_scene_save`。
+7. **动画**（可选）：`timeline/script`（节拍脚本）+ `playback/set`（播放 / 跳时刻）；
+8. **出图**：`director_screenshot` → 要存档再 `director_scene_save`。
 
 场面读写（存储层，与上面的遥控分开）：
 - 载入已有镜头：`director_scene_load`（id 从清单里挑）→ 整场替换
@@ -63,6 +69,6 @@ live 场面的遥控 = `director_stage`（action = 页的动作词表；写闸�
   `director_page_action_failed` / `agent_writes_disabled` / `director_not_found` /
   `director_bad_request`），不吞不改写；
 - 只读工具与只读动作（director_scene_list；director_stage 的 actions / meta/list /
-  member/list / camera/read 等）不受写闸；改场面的动作与 scene_save / scene_load /
-  screenshot 同受 `agent_writes` 总闸（审计 jsonl 同一本账）；
+  pose/list / member/list / camera/read 等）不受写闸；改场面的动作与 scene_save /
+  scene_load / screenshot 同受 `agent_writes` 总闸（审计 jsonl 同一本账）；
 - 本剧本只能引导、不能执法 —— 硬契约全在工具里，与本文不符时以工具的显式拒为准。

@@ -4542,3 +4542,30 @@ member/add → preset/apply → member/move → prop/add → camera/frame → sc
 
 **下一步**：姿势预设只打当前素体（按成员摆姿势要库给入口）；道具坐标喂 AI 提示词
 （「走到桌边」才准）仍是 ext 侧余账。
+
+---
+## 2026-12-25 · 导演台 D3 补二：姿势库检索 pose/list + 套用 pose/apply（agent 腿补齐）
+
+**背景**：用户口径「人物姿势较多，是否支持搜索」。姿势面板（UI）早有搜索框 +
+分组 chip + 分页；**agent 腿没有** —— `preset/list` 只回库的 8 条程序化预设，
+100 条姿势库（pose-lib，带中文分类 / 英文 tags / gender / charKey）只能经面板点。
+
+**补两枚页级动作**（`director_stage` 词表 +2，pose.ts 的共用腿抽出）：
+- `pose/list`（只读，豁免写闸）：q 关键词命中 label / id / 中文分类 / 英文 tags / 组键，
+  group 组键过滤（stand|sit|kneel|lie|move|fight|calm|express|dance|hand|other），
+  gender 过滤（male|female）；回 total / matched / categories（分组词表）/ 条目投影
+  （id / label / groups / categories / tags / gender / 人数 / 道具数 —— 预览图不进工具结果）；
+- `pose/apply`（写闸）：id → 库条目 → 第一副 rig 经 `stage.applySubject` 只套当前素体
+  （与面板卡片点击同一条腿，pose.ts 抽 `applyLibEntry` / `loadPoseIndex` 共用，
+  面板的 i18n 消息不丢）。
+
+**判据**：ext 仓 typecheck + build 干净、`npm test` 22/22 全绿（写闸判据扩 pose/list
+豁免 + pose/apply 受闸）；真机冒烟：pose/list q=站 检索命中 → pose/apply 套上 →
+截图落 gallery。studio host `npm test` 全绿（skills.test 守门照旧）+ typecheck 干净。
+
+**产物文件**：ext 仓 `web/src/pose.ts`、`web/src/page.ts`、`host/src/tools.ts`、
+`tests/host.test.mjs`、`README.md`；studio `skills/presets/director_craft/skill.md`
+（§二 摆场面链改八步：演员 → 姿势二选一（库检索 / 程序化预设）→ 走位 → 道具 → 机位 →
+环境 → 动画 → 出图）、`PROGRESS.md`。
+
+**下一步**：同上（按成员摆姿势要库给入口；道具坐标喂 AI 提示词）。
