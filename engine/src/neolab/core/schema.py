@@ -242,6 +242,93 @@ class VideoRequest:
         return _from_dict(cls, d)
 
 
+# 批量上限（视频批：一作业承载 N 发；超出拆批不囤队列——与宿主 BATCH_SHOTS_MAX 同口径）。
+BATCH_SHOTS_MAX = 8
+
+
+@dataclass
+class BatchVideoRequest(VideoRequest):
+    """批量视频请求：`prompts[]` 替代单发 `prompt`，其余位与 VideoRequest 逐字同形。
+
+    一作业承载 N 发（1..8）：共享参数（family / models / quant / attn / lora / 几何 / frames /
+    参考面）全批一致——这些位进会话缓存键（`session.cache_key`），差一条整会话逐出重读；
+    `prompts[]` 是唯一逐发变化位。`seeds[]` 可选（长度 = prompts 数），缺省全批用 `seed`。
+
+    **逐段首尾帧**（故事板：上一段尾帧 ≈ 下一段首帧，或每段各自关键帧）：`first_frames[]` /
+    `last_frames[]` 可选（长度 = prompts 数），给了则逐发取用（空串 = 该发无此锚点）；
+    缺省全批用共享 `first_frame` / `last_frame`。锚点是媒体路径、不进会话缓存键（不逐出），
+    逐段锚点各自进该发条件编码与家族条件缓存键（磁盘 embeds / 会话条件缓存）。
+
+    **逐段参考面**：`ref_images` / `ref_videos` / `ref_audios` 收 `list[str]`（全批共享，与单发
+    同形）或 `list[list[str]]`（逐发组，长度 = prompts 数）。逐发组由 `_shot_request` 逐发取用；
+    上限/空判在 `validate_video` 逐组查。参考同样不进会话缓存键。
+
+    `prompt` 与 `prompts` 互斥：给了 `prompts` 时 `prompt` 必须为空（显式拒，不静默偏袒）。
+    画幅 / 帧数批内一致是调用方纪律（故事板天然如此；几何进条件缓存键与流式余量判据）。
+    """
+    prompts: list = field(default_factory=list)
+    seeds: list = field(default_factory=list)
+    first_frames: list = field(default_factory=list)
+    last_frames: list = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, d):
+        """JSON -> 批量请求：未知字段显式失败；prompts 必填（1..8 非空）；prompt 与 prompts 互斥；
+        seeds / first_frames / last_frames 给则长度必须等于 prompts 数。
+
+        不复用 `_from_dict`：那条强制 prompt 必填，批量模式 prompt 为空、内容由 prompts 承载。
+        """
+        known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
+        unknown = [k for k in d if k not in cls.__dataclass_fields__]
+        if unknown:
+            raise EngineError("request_field_unknown", f"unknown request field(s): {sorted(unknown)}")
+        known.setdefault("prompt", "")
+        if str(known.get("prompt", "")).strip():
+            raise EngineError("request_invalid",
+                              "prompt and prompts are mutually exclusive: batch mode uses prompts[] (drop prompt)")
+        prompts = known.get("prompts") or []
+        if not isinstance(prompts, list):
+            raise EngineError("request_invalid", "prompts must be a list of strings")
+        prompts = [str(p).strip() for p in prompts]
+        prompts = [p for p in prompts if p != ""]
+        if len(prompts) == 0:
+            raise EngineError("request_invalid", "prompts must contain at least one non-empty string")
+        if len(prompts) > BATCH_SHOTS_MAX:
+            raise EngineError("batch_prompts_overflow",
+                              f"batch carries at most {BATCH_SHOTS_MAX} shots (got {len(prompts)}): "
+                              f"split the batch, do not hoard the queue")
+        known["prompts"] = prompts
+        seeds = known.get("seeds") or []
+        if seeds:
+            if not isinstance(seeds, list) or len(seeds) != len(prompts):
+                raise EngineError("request_invalid",
+                                  f"seeds must be a list with the same length as prompts ({len(prompts)})")
+            known["seeds"] = [int(s) for s in seeds]
+        # 逐段首尾帧：给了（非空列表）则长度必须等于 prompts 数；空串 = 该发无此锚点。
+        # 缺省（空/缺席）= 全批用共享 first_frame / last_frame。
+        for fname in ("first_frames", "last_frames"):
+            arr = known.get(fname) or []
+            if arr:
+                if not isinstance(arr, list) or len(arr) != len(prompts):
+                    raise EngineError("request_invalid",
+                                      f"{fname} must be a list with the same length as prompts ({len(prompts)})")
+                known[fname] = [str(p).strip() for p in arr]
+        # 逐段参考面：ref_images / ref_videos / ref_audios 收 list[str]（全批共享，与单发同形）
+        # 或 list[list[str]]（逐发组，长度 = prompts 数）。判据 = 元素是否 list。逐发组由
+        # `_shot_request` 逐发取用；共享组照旧。上限/空判在 validate_video 逐组查（嵌套感知）。
+        for fname in ("ref_images", "ref_videos", "ref_audios"):
+            arr = known.get(fname) or []
+            if arr and isinstance(arr[0], list):
+                if len(arr) != len(prompts):
+                    raise EngineError("request_invalid",
+                                      f"{fname} per-shot groups must have the same length as prompts "
+                                      f"({len(prompts)})")
+                known[fname] = [[str(p).strip() for p in inner] for inner in arr]
+            else:
+                known[fname] = [str(p).strip() for p in arr]
+        return cls(**known)
+
+
 @dataclass
 class PreloadRequest:
     """预装载请求（常驻会话预热，`POST /engine/session/load`）：家族必填，其余是可选覆盖位。
@@ -474,14 +561,21 @@ def validate_video(req, spec):
     if anchors and not spec.capabilities.keyframe_anchors:
         raise EngineError("capability_unsupported",
                           f"{spec.id} keyframe anchors not certified (keyframe_anchors), got {list(anchors)}")
-    refs = {k: [str(p) for p in getattr(req, k)] for k in REF_LIMITS}
+    # 参考面：共享（list[str]）或逐发嵌套（list[list[str]]，批量）。嵌套逐组查空与上限——
+    # 批级预校验按组判，逐发上限不拿发数顶替；共享照旧直接查。
+    refs = {k: list(getattr(req, k) or []) for k in REF_LIMITS}
     for k, items in refs.items():
-        for p in items:
-            if not p.strip():
-                raise EngineError("request_invalid", f"{k} path is empty")
-        if len(items) > REF_LIMITS[k]:
-            raise EngineError("refs_limit", f"{k} allows at most {REF_LIMITS[k]}, got {len(items)}")
-    if any(refs.values()) and not spec.capabilities.references:
+        nested = bool(items) and isinstance(items[0], list)
+        groups = items if nested else [items]
+        for group in groups:
+            for p in group:
+                if not str(p).strip():
+                    raise EngineError("request_invalid", f"{k} path is empty")
+            if len(group) > REF_LIMITS[k]:
+                raise EngineError("refs_limit",
+                                  f"{k} allows at most {REF_LIMITS[k]}"
+                                  f"{' per shot' if nested else ''}, got {len(group)}")
+    if any(items for items in refs.values()) and not spec.capabilities.references:
         raise EngineError("capability_unsupported",
                           f"{spec.id} full-reference input not certified (references; "
                           f"requires DiT weights with conditional projection slots + TE visual tower)")

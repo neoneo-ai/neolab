@@ -969,7 +969,26 @@ async function executeRun(
                 })
               })
               finalStatus = String(final.status ?? '')
-              shots.push(compactGenResult(jobId, final))
+              const metrics = (final.metrics ?? null) as Record<string, unknown> | null
+              if (metrics !== null && metrics.batch === true && Array.isArray(metrics.shots)) {
+                // batch_video 作业：一条作业承载 N 发——展开成逐发 shot（每发一条产物引用），
+                // 与 N 发口径回喂形状一致。逐发判据独立（引擎解码段一败记 error 不砸整批）。
+                for (const shot of metrics.shots as Array<Record<string, unknown>>) {
+                  const shotErr = (shot.error ?? null) as Record<string, unknown> | null
+                  const row: Record<string, unknown> = {
+                    job_id: jobId, index: shot.index, prompt: shot.prompt,
+                    status: shotErr !== null ? 'failed' : 'succeeded',
+                    artifacts: shot.mp4 ? [shot.mp4] : [],
+                  }
+                  if (shotErr !== null) {
+                    row.code = String(shotErr.code ?? '')
+                    row.error = String(shotErr.message ?? '')
+                  }
+                  shots.push(row)
+                }
+              } else {
+                shots.push(compactGenResult(jobId, final))
+              }
             } catch (exc) {
               const err = exc instanceof AgentToolError ? exc : null
               shots.push({ job_id: jobId, code: err?.code ?? 'internal', error: String(err?.message ?? exc) })

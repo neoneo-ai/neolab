@@ -57,6 +57,8 @@ PRIVATE_WHITELIST = {
     ("tests/test_h3_dwd.py", "_rope"),
     ("tests/test_h3_dwd.py", "_rotate_"),
     ("tests/test_h3_dwd.py", "_window_rows"),
+    # 批量逐发装配专测：_shot_request 就是被测对象本身（逐发首尾帧 / 种子取用与共享回落口径）
+    ("tests/test_batch_video.py", "_shot_request"),
 }
 
 # ---- 基线（立宪时点实测，S1-S4 逐步清零）----

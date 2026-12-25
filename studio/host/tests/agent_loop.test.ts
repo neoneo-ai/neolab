@@ -312,6 +312,49 @@ describe('程序内 agent 循环', () => {
     expect(feed?.text).toContain('jb-2.mp4')
   })
 
+  it('批量视频批作业腿：一条 batch_video 作业展开成逐发 shot 回喂（只轮询一次）', async () => {
+    const polled: string[] = []
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_gen_video_batch', { prompts: ['a', 'b', 'c'] }),
+        finishAction('批量完成'),
+      ]),
+      runTool: async () => ({ batch: true, count: 3, job_ids: ['jb-batch'], status: 'queued' }),
+      pollGen: async (_svc, jobId) => {
+        polled.push(jobId)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        const mp4 = (name: string) => path.join(paths.outRoot(), `${jobId}_${name}.mp4`)
+        return {
+          id: jobId,
+          kind: 'batch_video',
+          status: 'succeeded',
+          artifacts: [mp4('a'), mp4('b'), mp4('c')],
+          metrics: {
+            batch: true, count: 3, succeeded: 3, failed: 0,
+            shots: [
+              { index: 0, prompt: 'a', mp4: mp4('a'), video: {} },
+              { index: 1, prompt: 'b', mp4: mp4('b'), video: {} },
+              { index: 2, prompt: 'c', mp4: mp4('c'), video: {} },
+            ],
+          },
+        }
+      },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '三发批量' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    // 一条批作业只轮询一次（不是逐发 N 次）
+    expect(polled).toEqual(['jb-batch'])
+    expect(record.jobs).toEqual(['jb-batch'])
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('"batch":true')
+    // 展开成三发：逐发产物引用各自回喂
+    expect(feed?.text).toContain('jb-batch_a.mp4')
+    expect(feed?.text).toContain('jb-batch_b.mp4')
+    expect(feed?.text).toContain('jb-batch_c.mp4')
+  })
+
   it('预热腿：session_load 同吃生成腿轮询（detach 回 job id → 轮到终态回喂；无产物不探视觉）', async () => {
     let polledWith = ''
     __setLoopDeps({

@@ -92,7 +92,8 @@ export function applySeedRoll(payload: Record<string, unknown>): Record<string, 
  *  （``input/…`` 等），单发与批量都见过坐标直进引擎换 internal FileNotFoundError（2026-12-25
  *  真机账）。这里统一换回磁盘路径（与媒体路由同源 resolveId，带存在闸）；绝对路径透传；
  *  裸名按画布约定落输入根。认不出 / 不在盘上 = 显式拒，不把半截坐标扔进引擎。 */
-const MATERIAL_PATH_KEYS = ['refs', 'ref_images', 'ref_videos', 'ref_audios', 'first_frame', 'last_frame'] as const
+const MATERIAL_PATH_KEYS = ['refs', 'ref_images', 'ref_videos', 'ref_audios',
+  'first_frame', 'last_frame', 'first_frames', 'last_frames'] as const
 
 function materialPath(raw: string): string {
   const item = String(raw ?? '').trim()
@@ -110,7 +111,12 @@ export function withMaterialPaths(payload: Record<string, unknown>): Record<stri
   for (const key of MATERIAL_PATH_KEYS) {
     const value = out[key]
     if (Array.isArray(value)) {
-      out[key] = value.map((item) => materialPath(String(item ?? '')))
+      // 逐发嵌套（list[list]，批量逐段参考面）：逐组各自解析；共享 / 逐发锚点数组照旧逐条解析
+      if (value.length > 0 && Array.isArray(value[0])) {
+        out[key] = value.map((group) => (group as unknown[]).map((item) => materialPath(String(item ?? ''))))
+      } else {
+        out[key] = value.map((item) => materialPath(String(item ?? '')))
+      }
     } else if (typeof value === 'string' && value.trim() !== '') {
       out[key] = materialPath(value.trim())
     }
@@ -214,11 +220,42 @@ async function runBatchGen(
   assertLoraPathsExist(withLoraField(withModelField(base)))
   const [family, quant, ditFile, lora] = windowArgsOf(withLoraField(withModelField(base)))
   const opened = await openWindowForGen(svc, family, quant, ditFile, lora)
+  if (kind === 'video') {
+    // 批量视频：一条 batch_video 作业（引擎 BatchRunner——TE 一次编码全部、DiT 全程驻留、
+    // 解码前只散一次、settle 一次）。逐发种子与 N 发口径一致：seed 未钉则逐发滚一颗
+    // （故事板要 variety）；钉了全批共享。会话缓存键全批一致（共享参数），发间不重读磁盘。
+    const withFields = withLoraField(withModelField(withMaterialPaths(base)))
+    const pinnedSeed = Number(withFields.seed)
+    const forwarded: Record<string, unknown> = { ...withFields, prompts }
+    if (!(Number.isFinite(pinnedSeed) && pinnedSeed > 0)) {
+      forwarded.seeds = prompts.map(() => 1 + Math.floor(Math.random() * 2_147_483_646))
+    }
+    let outcome: ForwardOutcome
+    try {
+      outcome = await forwardEngine(svc, 'POST', 'video/batch', { bodyText: JSON.stringify(forwarded) })
+    } catch (exc) {
+      if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+      throw exc
+    }
+    const err = engineErrorOf(outcome)
+    if (err !== null) {
+      if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+      throw err
+    }
+    llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, outcome.body)
+    const body = (outcome.body ?? {}) as Record<string, unknown>
+    const id = String(body.id ?? '')
+    if (id === '') {
+      throw new AgentToolError('batch_submit_no_id', '批量提交没回作业 id：这一批无法追踪')
+    }
+    recordJobSnapshot(body)
+    return { batch: true, count: prompts.length, job_ids: [id], status: 'queued' }
+  }
+  // 批量图像：N 发 image 作业（引擎暂无图像批作业；串行队列 + 会话保温已够快）。
   const ids: string[] = []
   try {
     for (const prompt of prompts) {
-      const body = await forwardGenPayload(
-        svc, kind === 'image' ? 'image/generate' : 'video/generate', { ...base, prompt }, opened)
+      const body = await forwardGenPayload(svc, 'image/generate', { ...base, prompt }, opened)
       const id = String(body.id ?? '')
       if (id === '') {
         throw new AgentToolError('batch_submit_no_id', '提交没回作业 id：这一发无法追踪（收账按无 id 口径已走）')
@@ -334,7 +371,8 @@ export function materialVaeRoles(payload: Record<string, unknown>): string[] {
     if (Array.isArray(value)) return value.length > 0
     return String(value ?? '').trim() !== ''
   }
-  if (present('first_frame') || present('last_frame') || present('ref_images') || present('ref_videos')) {
+  if (present('first_frame') || present('last_frame') || present('first_frames')
+      || present('last_frames') || present('ref_images') || present('ref_videos')) {
     roles.add('video_vae')
   }
   if (present('ref_audios')) roles.add('audio_vae')
@@ -467,10 +505,14 @@ export function withVideoModeFields(payload: Record<string, unknown>): Record<st
   }
   const first = String(out.first_frame ?? '').trim()
   const last = String(out.last_frame ?? '').trim()
+  const firsts = Array.isArray(out.first_frames) ? out.first_frames : []
+  const lasts = Array.isArray(out.last_frames) ? out.last_frames : []
+  const hasFirst = first !== '' || firsts.some((f) => String(f ?? '').trim() !== '')
+  const hasLast = last !== '' || lasts.some((l) => String(l ?? '').trim() !== '')
   const imgs = Array.isArray(out.ref_images) ? out.ref_images.length : 0
   const vids = Array.isArray(out.ref_videos) ? out.ref_videos.length : 0
   const auds = Array.isArray(out.ref_audios) ? out.ref_audios.length : 0
-  if (mode === 'fl2va' && !first && !last) {
+  if (mode === 'fl2va' && !hasFirst && !hasLast) {
     throw new AgentToolError('mode_material_missing', '首尾帧模式至少要填首帧或尾帧')
   }
   if (mode === 'ref2va' && !imgs && !vids && !auds) {
@@ -479,7 +521,7 @@ export function withVideoModeFields(payload: Record<string, unknown>): Record<st
   if (auds > 0 && !imgs && !vids) {
     throw new AgentToolError('ref_audio_lone', '参考音频必须与图 / 视频同发（内核拒纯音频参考）')
   }
-  if (mode === 't2va' && (first !== '' || last !== '' || imgs > 0 || vids > 0 || auds > 0)) {
+  if (mode === 't2va' && (hasFirst || hasLast || imgs > 0 || vids > 0 || auds > 0)) {
     throw new AgentToolError('mode_material_conflict',
       '文生视频模式不吃素材：去掉素材，或换首尾帧（fl2va）/ 全参考（ref2va）模式')
   }
@@ -680,8 +722,12 @@ export async function withFactoryVideoLora(
 
 /** 出片素材面在不在场（t2va 系预设带素材显式拒；页面侧是清素材切模式）。 */
 function hasVideoMaterial(payload: Record<string, unknown>): boolean {
+  const nonEmptyList = (v: unknown): boolean =>
+    Array.isArray(v) && v.some((x) => String(x ?? '').trim() !== '')
   return String(payload.first_frame ?? '').trim() !== ''
     || String(payload.last_frame ?? '').trim() !== ''
+    || nonEmptyList(payload.first_frames)
+    || nonEmptyList(payload.last_frames)
     || (Array.isArray(payload.ref_images) && payload.ref_images.length > 0)
     || (Array.isArray(payload.ref_videos) && payload.ref_videos.length > 0)
     || (Array.isArray(payload.ref_audios) && payload.ref_audios.length > 0)
@@ -868,6 +914,8 @@ export const GEN_TOOLS: AgentTool[] = [
       + '窗口只开一次、发与发之间没有卸载来回、会话全程保温（不反复重装载权重），串行执行、总时长 ≈ 各发之和。'
       + 'detach 语义：回 job_ids[]，循环逐发到终态再回喂。参数面 = studio_gen_video 除 prompt 外的共享位'
       + '（每发的提示词就是 prompts[] 条目）；外部 provider 腿没搬（批量只吃 neolab 引擎队列）。'
+      + '逐段素材：首尾帧走 first_frames[]/last_frames[]（长度 = prompts 数，逐发取用），参考面走嵌套 ref_images/ref_videos/ref_audios'
+      + '（数组的数组，逐段各自参考）；缺省全批共享 first_frame/last_frame/ref_*。素材是媒体路径、不进会话缓存键（逐段换素材不逐出）。'
       + '提交前先用 studio_media_list / 本次运行产物账查已有产物——已经成功的发次不要重烧。',
     inputSchema: {
       type: 'object',
@@ -878,11 +926,31 @@ export const GEN_TOOLS: AgentTool[] = [
           description: '提示词清单（1..8 发；空串条目剔除，全空显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
         },
         mode: { type: 'string', description: '视频模式（校验口径与 studio_gen_video 逐字一致；发出前摘除）' },
-        first_frame: { type: 'string', description: '首帧锚点（图路径；需家族 keyframe_anchors）' },
-        last_frame: { type: 'string', description: '尾帧锚点（图路径；同上）' },
-        ref_images: { type: 'array', items: { type: 'string' }, description: '参考图路径（≤9）' },
-        ref_videos: { type: 'array', items: { type: 'string' }, description: '参考视频路径（≤3）' },
-        ref_audios: { type: 'array', items: { type: 'string' }, description: '参考音频路径（≤3；必须伴随图 / 视频）' },
+        first_frame: { type: 'string', description: '首帧锚点（图路径；全批共享；需家族 keyframe_anchors）' },
+        last_frame: { type: 'string', description: '尾帧锚点（图路径；全批共享；同上）' },
+        first_frames: {
+          type: 'array', items: { type: 'string' },
+          description: '逐段首帧锚点（图路径数组，长度 = prompts 数；空串 = 该发无首帧）。给了逐发取用，缺省全批用 first_frame。故事板逐段关键帧走这里',
+        },
+        last_frames: {
+          type: 'array', items: { type: 'string' },
+          description: '逐段尾帧锚点（图路径数组，长度 = prompts 数；空串 = 该发无尾帧）。给了逐发取用，缺省全批用 last_frame',
+        },
+        ref_images: {
+          type: 'array',
+          items: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+          description: '参考图路径（≤9/发）。扁平 = 全批共享；嵌套（数组的数组，长度 = prompts 数）= 逐段各自参考图',
+        },
+        ref_videos: {
+          type: 'array',
+          items: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+          description: '参考视频路径（≤3/发）。扁平 = 全批共享；嵌套（长度 = prompts 数）= 逐段各自参考视频',
+        },
+        ref_audios: {
+          type: 'array',
+          items: { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+          description: '参考音频路径（≤3/发；必须伴随图 / 视频）。扁平 = 全批共享；嵌套（长度 = prompts 数）= 逐段各自参考音频',
+        },
         keyframe_noise: { type: 'number', description: '锚点噪声档（缺省 0.999）' },
         continue_from: { type: 'string', description: '续接源：记录 id 或成片 mp4 路径（需 capabilities.continuation）' },
         lora: { type: 'array', description: 'LoRA 注入 DiT：[{path, strength}] 或 ["path"]' },

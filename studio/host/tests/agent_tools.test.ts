@@ -758,6 +758,9 @@ describe('锚点 / 参考素材面 VAE 件自动补（video_vae / audio_vae）',
     expect(materialVaeRoles({ prompt: 'p', ref_audios: ['c.wav'] })).toEqual(['audio_vae'])
     expect(materialVaeRoles({ prompt: 'p', first_frame: 'a.png', ref_audios: ['c.wav'] }))
       .toEqual(['video_vae', 'audio_vae'])
+    // 逐段首尾帧锚点数组（批量）也算素材面 → video_vae
+    expect(materialVaeRoles({ prompt: 'p', first_frames: ['a.png', ''] })).toEqual(['video_vae'])
+    expect(materialVaeRoles({ prompt: 'p', last_frames: ['', 'b.png'] })).toEqual(['video_vae'])
     // 空串 / 空数组不算有素材
     expect(materialVaeRoles({ prompt: 'p', first_frame: '', ref_images: [] })).toEqual([])
   })
@@ -802,6 +805,12 @@ describe('素材面坐标换磁盘路径（withMaterialPaths）', () => {
       expect(withMaterialPaths({ ref_images: ['probe.png'] }).ref_images).toEqual([probe])
       // 绝对路径（磁盘口径）原样透传
       expect(withMaterialPaths({ first_frame: probe }).first_frame).toBe(probe)
+      // 逐段首尾帧数组：逐条解析（空串透传）
+      expect(withMaterialPaths({ first_frames: ['probe.png', ''] }).first_frames).toEqual([probe, ''])
+      expect(withMaterialPaths({ last_frames: [probe] }).last_frames).toEqual([probe])
+      // 逐段嵌套参考面（数组的数组）：逐组各自解析
+      expect(withMaterialPaths({ ref_images: [['probe.png'], ['probe.png']] }).ref_images)
+        .toEqual([[probe], [probe]])
       // 空串 / 空数组不算素材面，透传
       expect(withMaterialPaths({ prompt: 'p', refs: [], first_frame: '' }))
         .toEqual({ prompt: 'p', refs: [], first_frame: '' })
@@ -942,6 +951,18 @@ describe('视频模式位（引擎契约无 mode 字段：校验与意图声明�
     code = ''
     try {
       withVideoModeFields({ prompt: 'p', mode: 't2va', first_frame: 'a.png' })
+    } catch (exc) {
+      code = String((exc as { code?: string }).code ?? '')
+    }
+    expect(code).toBe('mode_material_conflict')
+    // 逐段首尾帧（批量）：fl2va 认逐段锚点（任一非空即可）；t2va 带逐段锚点显式拒。
+    expect(withVideoModeFields({ prompts: ['a', 'b'], mode: 'fl2va', first_frames: ['x.png', ''] }))
+      .toEqual({ prompts: ['a', 'b'], first_frames: ['x.png', ''] })
+    expect(withVideoModeFields({ prompts: ['a', 'b'], mode: 'fl2va', last_frames: ['', 'y.png'] }))
+      .toEqual({ prompts: ['a', 'b'], last_frames: ['', 'y.png'] })
+    code = ''
+    try {
+      withVideoModeFields({ prompts: ['a', 'b'], mode: 't2va', first_frames: ['x.png', ''] })
     } catch (exc) {
       code = String((exc as { code?: string }).code ?? '')
     }

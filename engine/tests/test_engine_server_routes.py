@@ -41,6 +41,13 @@ class StubAPI:
             raise EngineError("cfg_out_of_range", "guidance 蒸馏权重无负向分支")
         return {"id": "j2", "status": "queued", "kind": "video", "request": payload}
 
+    def submit_batch_video(self, payload):
+        if payload.get("family") == "bad":
+            raise EngineError("family_unsupported", "stub 家族未注册")
+        if not payload.get("prompts"):
+            raise EngineError("request_invalid", "prompts must contain at least one non-empty string")
+        return {"id": "j3", "status": "queued", "kind": "batch_video", "request": payload}
+
     def dry_run(self, payload, kind="image"):
         if payload.get("family") == "bad":
             raise EngineError("family_unsupported", "stub 家族未注册")
@@ -90,6 +97,15 @@ def test_routes():
             r = await client.post("/engine/video/generate", data=b"not json")
             assert r.status == 400
             assert (await r.json())["error"]["code"] == "request_invalid"
+            # 批量视频路由：入队 202 + kind=batch_video；prompts 闸在入队前挡掉
+            r = await client.post("/engine/video/batch", json={"prompts": ["a", "b"]})
+            assert r.status == 202 and (await r.json())["kind"] == "batch_video"
+            r = await client.post("/engine/video/batch", json={"prompts": []})
+            assert r.status == 400
+            assert (await r.json())["error"]["code"] == "request_invalid"
+            r = await client.post("/engine/video/batch", json={"prompts": ["a"], "family": "bad"})
+            assert r.status == 400
+            assert (await r.json())["error"]["code"] == "family_unsupported"
             # 预览路由（dry-run）：解析校验——不入队、不占显存，kind 走查询位
             r = await client.post("/engine/dry-run?kind=image", json={"prompt": "hi"})
             assert r.status == 200 and (await r.json())["kind"] == "image"
@@ -128,5 +144,5 @@ def test_app_routes_are_the_contract():
             ("POST", "/engine/dry-run"), ("POST", "/engine/image/generate"),
             ("POST", "/engine/jobs/{job_id}/cancel"),
             ("POST", "/engine/session/load"), ("POST", "/engine/session/unload"),
-            ("POST", "/engine/video/generate")]
+            ("POST", "/engine/video/batch"), ("POST", "/engine/video/generate")]
     assert routes == want

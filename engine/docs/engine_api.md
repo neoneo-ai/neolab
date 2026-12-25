@@ -18,12 +18,13 @@
 | GET  | `/engine/models`               | `{models: [...]}` 模型索引（LoRA / TE / VAE 条目带 `engine_family`，见「LoRA 家族识别」「TE / VAE 家族识别」） |
 | POST | `/engine/image/generate`       | 202 + 作业快照                             |
 | POST | `/engine/video/generate`       | 202 + 作业快照（`kind="video"`）           |
+| POST | `/engine/video/batch`          | 202 + 作业快照（`kind="batch_video"`）：一作业承载 N 发（`prompts[]` 1..8），共享参数全批一致（进会话缓存键），`prompts[]` 为唯一逐发变化位；批路径 TE 一次编码全部、DiT 全程驻留、解码前只散一次、settle 一次（见「批量出片」） |
 | GET  | `/engine/jobs`                 | `{jobs: [...]}` 按创建时间排序             |
 | GET  | `/engine/jobs/{job_id}`        | 作业快照                                   |
 | POST | `/engine/jobs/{job_id}/cancel` | 取消后的作业快照                           |
 | POST | `/engine/session/load`         | 202 + 作业快照（`kind="preload"`）：预装载常驻会话（与生成同一条串行队列，见「预装载与就绪探测」） |
 | POST | `/engine/session/unload`       | `{unloaded: true}` 释放常驻权重            |
-| POST | `/engine/dry-run?kind=image\|video` | 入队前解析账（**不入队、不占显存、不读卡**）：与 generate 共用同一条解析链（`from_dict → resolve_* → validate*`），拒绝码与逐字消息一致；烧显存前先判家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格过不过 |
+| POST | `/engine/dry-run?kind=image\|video\|batch_video` | 入队前解析账（**不入队、不占显存、不读卡**）：与 generate 共用同一条解析链（`from_dict → resolve_* → validate*`），拒绝码与逐字消息一致；烧显存前先判家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格过不过 |
 | GET  | `/engine/continuation/record` | `{record_id}` 成片名 → 续接记录 id（`null` = 没记录 / 已逐出；记录在盘上不在内存，引擎重启不影响，见「续接链」） |
 
 ## 命令行入口（`neolab`，agent 工具口径）
@@ -1151,6 +1152,40 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 
 未知字段 = `request_field_unknown`。参考面拆两条能力位：锚点走 `keyframe_anchors`（已验收），
 全参考走 `references`（需要 TE 视觉塔）——请求带参考而家族没验收 = 显式失败，**不静默丢参考**。
+
+### 批量出片（`POST /engine/video/batch`）
+
+一作业承载 N 发（`prompts[]` 1..8）：请求体与单发视频**同形**，只把 `prompt` 换成
+`prompts`（字符串数组），可选 `seeds`（逐发种子，长度 = `prompts` 数；缺省全批用 `seed`）。
+`prompt` 与 `prompts` 互斥——给了 `prompts` 时 `prompt` 必须为空（`request_invalid`）；
+空 `prompts` = `request_invalid`；超 8 发 = `batch_prompts_overflow`（拆批不囤队列）。
+
+**逐段首尾帧**（故事板：上一段尾帧 ≈ 下一段首帧，或每段各自关键帧）：可选 `first_frames[]` /
+`last_frames[]`（长度 = `prompts` 数），给了则逐发取用（空串 = 该发无此锚点）；缺省全批用共享
+`first_frame` / `last_frame`。锚点是媒体路径、**不进会话缓存键**（不逐出），逐段锚点各自进该发
+条件编码与家族条件缓存键（磁盘 embeds / 会话条件缓存）。
+
+**逐段参考面**：`ref_images` / `ref_videos` / `ref_audios` 收 `list[str]`（全批共享，与单发同形）
+或 `list[list[str]]`（逐发组，长度 = `prompts` 数）。逐发组逐发取用；上限 / 空判在 `validate_video`
+逐组查（嵌套感知——逐发上限不拿发数顶替）。参考同样不进会话缓存键。
+
+**共享参数全批一致**：family / models / quant / attn / lora / 几何 / frames
+进会话缓存键（`session.cache_key`），差一条整会话逐出重读；`prompts[]`（与可选 `seeds[]` /
+`first_frames[]` / `last_frames[]` / 嵌套参考面）是逐发变化位。画幅 / 帧数批内一致是调用方纪律
+（故事板天然如此；几何进条件缓存键与流式余量判据）。
+
+**批路径编排**（`core/batch.py` 的 `BatchRunner`，与单发共用会话与家族钩子，只编排不同）：
+- **条件批**：条件角色装一次（TE 升回/装载只付一次）→ 逐条调家族 `condition` 钩子 →
+  家族条件缓存（磁盘 embeds / 会话条件缓存）逐条写满 → 条件塔按 `te_residency` 落档一次；
+- **采样批**：DiT 装一次、全程驻留（批内不散）→ 逐条 `prepare_streams + sample_streams`、
+  潜变量落宿主 → LoRA / 插件批级 apply / release 一次；
+- **解码批**：解码前 DiT 只散一次（`dit_residency`）→ VAE 装一次 → 逐条解码写盘；
+- **settle 一次**：批末尾统一交还缓存池，批内不发不清池。
+
+逐条判据独立：解码段一败记 `error` 不砸整批；采样段硬错（OOM / 取消）掀整批。
+取消整批生效（步间生效，与单发同口径）。产物 metrics 带 `batch=true` / `count` /
+`succeeded` / `failed` / `shots[]`（逐发 mp4 + video 判据 + error）与 `te_residency` /
+`dit_residency` / `load_counts` / `promote_counts` / `settle_seconds`（批优化证据）。
 
 ### 锚点腿的权重口径
 

@@ -98,10 +98,14 @@ def test_progress_cb_appends_step_seconds_and_publishes():
 
 
 def test_live_publish_wired_into_both_media_paths():
-    """接线护栏：出图/出片两条执行体都注入 collector 与进度回调；采样器逐拍带墙钟。"""
+    """接线护栏：出图/出片/批量出片三条执行体都注入 collector 与进度回调；采样器逐拍带墙钟。
+
+    批量出片整批走 BatchRunner（timing/进度批级注入一次）——计数随执行体形态走，
+    改 wiring 必同步改这条。
+    """
     api_src = (ROOT / "src" / "neolab" / "core" / "api.py").read_text(encoding="utf-8")
-    assert api_src.count("timing_mod.TIMING_OPTION: timing") == 2
-    assert api_src.count("self._progress_cb(job, timing)") == 2
+    assert api_src.count("timing_mod.TIMING_OPTION: timing") == 3
+    assert api_src.count("self._progress_cb(job, timing)") == 3
     assert "self._progress_cb(job)" in api_src          # 预装载也走同一条进度回调
     sampler_src = (ROOT / "src" / "neolab" / "core" / "sampler.py").read_text(encoding="utf-8")
     assert 'progress("denoise", i + 1, nsteps, dt)' in sampler_src

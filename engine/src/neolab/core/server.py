@@ -102,6 +102,19 @@ def create_app(api):
         except EngineError as e:
             return _err(e)
 
+    @routes.post("/engine/video/batch")
+    async def batch_video_route(request):
+        """批量视频作业入队：一作业承载 N 发（prompts[] 1..8），202 + 作业快照
+        （`kind="batch_video"`，与出图/出片同一条串行队列）。共享参数全批一致
+        （进会话缓存键），prompts[] 为唯一逐发变化位；能力位/参数不足 = 400 显式 code。"""
+        try:
+            payload = await request.json()
+            return _json(request.app["api"].submit_batch_video(payload), 202)
+        except json.JSONDecodeError as e:
+            return _json({"error": {"code": "request_invalid", "message": str(e)}}, 400)
+        except EngineError as e:
+            return _err(e)
+
     @routes.post("/engine/dry-run")
     async def dry_run_route(request):
         """入队前解析 + 校验（**不入队、不占显存、不读卡**）：与 submit / submit_video 共用同一条
@@ -110,9 +123,9 @@ def create_app(api):
         try:
             payload = await request.json()
             kind = request.query.get("kind", "image")
-            if kind not in ("image", "video"):
+            if kind not in ("image", "video", "batch_video"):
                 return _json({"error": {"code": "request_invalid",
-                                        "message": f"dry-run kind 只认 image / video：{kind}"}}, 400)
+                                        "message": f"dry-run kind 只认 image / video / batch_video：{kind}"}}, 400)
             return _json(request.app["api"].dry_run(payload, kind))
         except json.JSONDecodeError as e:
             return _json({"error": {"code": "request_invalid", "message": str(e)}}, 400)

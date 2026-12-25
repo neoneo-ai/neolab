@@ -15,14 +15,15 @@ import torch
 import neolab.families  # noqa: F401  import 即注册家族插件
 from neolab.core import registry
 from neolab.core import vram_telemetry
+from neolab.core.batch import BatchRunner
 from neolab.families.base import FAMILIES, EngineError, default_attn_for, default_quant_for
 from neolab.core import timing as timing_mod
 from neolab.core.image import generate
 from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
 from neolab.core.perflog import PerfLog
-from neolab.core.schema import (GenerateRequest, PreloadRequest, VideoRequest, validate,
-                                validate_video)
+from neolab.core.schema import (BatchVideoRequest, GenerateRequest, PreloadRequest,
+                                VideoRequest, validate, validate_video)
 from neolab.core.session import (EngineSession, HOST_FLOOR_MIN_MIB, HOST_FLOOR_PCT,
                                  YIELD_LEDGER_CAP, YIELD_OTHER_GROWTH_MIB, yield_trigger)
 from neolab.core.timing_log import append_job_timing
@@ -139,9 +140,25 @@ class EngineAPI:
         validate_video(req, spec)
         return self.store.submit(req, kind="video").snapshot()
 
+    def submit_batch_video(self, payload):
+        """批量视频作业入队：一作业承载 N 发（prompts[] 1..8），同一串行队列，
+        `kind="batch_video"` 走批量出片管线。
+
+        校验与单发视频同一条（validate_video）：共享参数位校验一次（批量模式 prompt 为空，
+        validate_video 不吃 prompt）。缺件 / 能力不足 = 入队前显式失败，不排队。
+        """
+        req = BatchVideoRequest.from_dict(payload)
+        spec, paths = registry.resolve_video_request(req)
+        validate_video(req, spec)
+        return self.store.submit(req, kind="batch_video").snapshot()
+
     def _resolve(self, payload, kind):
         """dry_run / plan 共用的解析链（`from_dict` → `resolve_*` → `validate*`）：
         两条面共用同一份执法，拒绝码与逐字消息一致。"""
+        if kind == "batch_video":
+            req = BatchVideoRequest.from_dict(payload)
+            spec, paths = registry.resolve_video_request(req)
+            return req, spec, paths, validate_video(req, spec)
         if kind == "video":
             req = VideoRequest.from_dict(payload)
             spec, paths = registry.resolve_video_request(req)
@@ -152,11 +169,14 @@ class EngineAPI:
 
     def _resolved_view(self, req, spec, paths, v, kind):
         """解析账视图（dry_run 与 plan 的 `resolved` 逐字同一份）。"""
-        if kind == "video":
+        if kind in ("video", "batch_video"):
             detail = {"anchors": list(v["anchors"]), "keyframe_noise": v["keyframe_noise"],
                       "refs": v["refs"], "fps": v["fps"], "shift_audio": v["shift_audio"],
                       "decoded_frames": v["decoded_frames"], "lora": list(req.lora),
                       "tae": req.tae, "upscale": float(req.upscale), "audio": bool(req.audio)}
+            if kind == "batch_video":
+                detail["prompts"] = list(req.prompts)
+                detail["seeds"] = list(req.seeds)
         else:
             detail = {"lora": v["lora"], "refs": list(req.refs), "attn": req.attn,
                       "residency": req.residency, "dit_residency": req.dit_residency}
@@ -187,7 +207,7 @@ class EngineAPI:
         """
         req, spec, paths, v = self._resolve(payload, kind)
         options = {"quant": req.quant, "width": req.width, "height": req.height}
-        if kind == "video":
+        if kind in ("video", "batch_video"):
             options["frames"] = req.frames
         # 驻留档的请求位覆盖（plan 预测 want 档要吃；家族声明兜底在会话侧）
         options["residency"] = getattr(req, "residency", "")
@@ -410,6 +430,13 @@ class EngineAPI:
         validate_video(req, spec)
         return self._run_sync(req, spec, kind="video")
 
+    def run_batch_video(self, payload):
+        """阻塞执行批量视频作业（冒烟脚本与测试用）。返回 {job, metrics, artifacts}。"""
+        req = BatchVideoRequest.from_dict(payload)
+        spec, paths = registry.resolve_video_request(req)
+        validate_video(req, spec)
+        return self._run_sync(req, spec, kind="batch_video")
+
     def _run_sync(self, req, spec, kind):
         job = Job(id=f"sync-{time.time_ns():x}", request=req.to_dict(), steps=req.steps,
                   family=spec.id, kind=kind, status="running", started=time.time())
@@ -552,9 +579,11 @@ class EngineAPI:
         return self._run_tracked(job, lambda: self._dispatch_job(job))
 
     def _dispatch_job(self, job):
-        """按 `job.kind` 分派出图 / 出片管线 / 预装载（家族中立）。"""
+        """按 `job.kind` 分派出图 / 出片 / 批量出片管线 / 预装载（家族中立）。"""
         if job.kind == "video":
             return self._run_video_job(job)
+        if job.kind == "batch_video":
+            return self._run_batch_video_job(job)
         if job.kind == "preload":
             return self._preload_job(job)
         perf = self._perf_log(job)
@@ -602,4 +631,66 @@ class EngineAPI:
         except Exception as exc:
             perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
             raise
+
+    def _run_batch_video_job(self, job):
+        """批量出片执行体（M2-M4）：一作业承载 N 发，整批走 BatchRunner.run()。
+
+        条件批（TE 一次装载、逐条编码、缓存写满、落档一次）→ 采样批（DiT 装一次全程驻留、
+        逐条采样、潜变量落宿主、LoRA/插件批级 apply/release 一次）→ 解码批（DiT 只散一次、
+        VAE 装一次、逐条解码写盘、逐条判据独立一败不砸整批）→ settle 一次。
+
+        会话缓存键全批一致（共享参数），发间不重读磁盘。采样段硬错（OOM/取消）掀整批；
+        解码段逐条判据独立。取消整批生效（步间生效，与单发同口径）。
+        """
+        perf = self._perf_log(job)
+        timing = timing_mod.Timing(perf=perf)
+        try:
+            batch = BatchVideoRequest.from_dict(job.request)
+            spec, paths = registry.resolve_video_request(batch)
+            progress = self._progress_cb(job, timing)
+            cancel = lambda: self.store.is_cancelled(job.id)
+            shots = [_shot_request(batch, i) for i in range(len(batch.prompts))]
+            runner = BatchRunner(batch, spec, self.session, paths, shots,
+                                 out_root=self.out_root,
+                                 options={"quant": batch.quant, "lora": batch.lora,
+                                          timing_mod.TIMING_OPTION: timing},
+                                 progress=progress, perf=perf)
+            out = runner.run(cancel=cancel)
+            metrics = out["metrics"]
+            self._log_timing(job, metrics)
+            perf.done(time.time() - float(job.started or job.created),
+                      family=spec.id, frames=shot_frames(batch), steps=batch.steps)
+            return {"artifacts": out["artifacts"], "metrics": metrics}
+        except Exception as exc:
+            perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
+            raise
+
+
+def _shot_request(batch, index):
+    """批量请求 -> 单发 VideoRequest：prompt=prompts[index]、seed=seeds[index]（给了才换），
+    首尾帧取 first_frames[index] / last_frames[index]（给了才换，空串 = 该发无此锚点），
+    参考面嵌套（list[list[str]]）取第 index 组、共享（list[str]）照旧，
+    其余位逐字拷贝批量请求（共享参数；attn/lora 已在入队前解析归一）。"""
+    base = batch.to_dict()
+    base.pop("prompts", None)
+    base.pop("seeds", None)
+    base.pop("first_frames", None)
+    base.pop("last_frames", None)
+    base["prompt"] = batch.prompts[index]
+    if batch.seeds:
+        base["seed"] = int(batch.seeds[index])
+    if batch.first_frames:
+        base["first_frame"] = batch.first_frames[index]
+    if batch.last_frames:
+        base["last_frame"] = batch.last_frames[index]
+    for fname in ("ref_images", "ref_videos", "ref_audios"):
+        val = getattr(batch, fname) or []
+        if val and isinstance(val[0], list):
+            base[fname] = list(val[index])
+    return VideoRequest.from_dict(base)
+
+
+def shot_frames(batch):
+    """批作业 perf 用的帧数账：批内共享 frames，取第一发的即可（全批同形）。"""
+    return getattr(batch, "frames", 0)
 

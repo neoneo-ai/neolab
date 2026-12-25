@@ -3,6 +3,52 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-25 · 批量出片 `batch_video`：一作业 N 发（TE 一次 / DiT 全程驻留 / settle 一次）+ 逐段首尾帧与参考面
+
+- **背景**：故事板连发——同一 DiT + 同一 TE、逐段换提示词（首尾帧 / 参考面也逐段不同）。逐发
+  每发重走条件阶段（TE 升回/重读）、解码前散 DiT、下一发再升回、每发各 settle——来回装载是主浪费。
+  用户口径：批量共享参数、逐发只变 prompts；首尾帧每段不一样、全参考可保持一致。
+- **做了什么**：
+  1. **引擎批作业**：`core/schema.py` `BatchVideoRequest`（`prompts[]` 1..8，`prompt` 与 `prompts`
+     互斥；`seeds[]`/`first_frames[]`/`last_frames[]` 逐发位；`ref_images/ref_videos/ref_audios`
+     收扁平共享或嵌套逐发组）；`core/{jobs,api,server}.py` kind `batch_video` +
+     `POST /engine/video/batch` + `run_batch_video`；`core/batch.py` `BatchRunner`——条件批（条件角色
+     装一次 → 逐条调家族 `condition` → 条件缓存逐条写满 → 条件塔落档一次）→ 采样批（DiT 装一次
+     **全程驻留**、逐条采样潜变量落宿主、LoRA/插件批级 apply/release 一次）→ 解码批（DiT 只散一次、
+     VAE 装一次、逐条解码写盘、逐条判据独立一败不砸整批）→ settle 一次。`validate_video` 嵌套感知
+     （逐发参考面上限逐组查、不拿发数顶替）。
+  2. **宿主接线**：`runBatchGen` 视频改投单条 `batch_video` 作业（逐发种子与 N 发口径一致）；
+     `loop.ts` 批作业展开成逐发 shot 回喂（只轮询一次）；`MATERIAL_PATH_KEYS`+`withMaterialPaths`
+     支持嵌套/逐段锚点解析；`materialVaeRoles`/`withVideoModeFields`/`hasVideoMaterial` 认逐段锚点；
+     工具面加 `first_frames[]`/`last_frames[]`、`ref_*` 支持嵌套。素材是媒体路径、不进会话缓存键
+     （逐段换素材不逐出）。
+  3. **对比脚本**：`scripts/harness/batch_vs_sequential.py`（批 vs 逐发，两侧独立冷会话引擎、
+     不同提示词避免 embeds 缓存串味）。
+- **判据结果**：
+  - 引擎 fast lane **1174 passed**（新增契约 20 + 批编排 7；6 failed 为存量环境账——缺权重文件，
+    `git stash` 对照确认与本次无关）；架构守卫 R1–R8 全过（`batch.py` 家族中立）。
+  - 宿主 vitest **625 passed**（新增批展开 + 逐段素材回归；2 providers 为并发 flaky，单独跑
+    43/43 过）；typecheck 零错。
+  - **GPU 真机对比**（3 发、8 步、480×256×22、int8）：干净环境（Strata 关）逐发 131.26 s vs
+    批 51.55 s → **快 2.55×、省 79.71 s**；settle 3→1、升回 5→2、TE 磁盘装载 2→1、3 发全出片。
+    带 Strata 一轮 121.79 s vs 59.26 s → 2.05×、省 62.53 s。
+  - **关键真机账（RAM 闸逼 TE 重读、批路径免疫）**：逐发路径 TE 被磁盘逐发重读——**不是驻留政策
+    卸的、也不全靠 Strata，是宿主内存容量逼的**：`te_residency="cpu"` 把 TE（25.26 GiB）pinned 常驻
+    宿主，紧接着装 DiT（20 GiB）时宿主只剩 15 GiB → `paged` → `_host_ram_gate` `yield_release`
+    把 TE 放掉 → 下一发磁盘重读 TE（23.1 s / 14.1 s）。关 Strata 只腾 ~12 GiB，TE(25)+DiT(20)=45 GiB
+    本身顶穿宿主内存、**闸照触发**（h3 大模型内生矛盾）。批路径免疫：条件批一次装 TE 编完全部，
+    装 DiT 时宿主剩 21 GiB `headroom +1584 paged=False` → 闸不触发、TE 不必逐发重读。
+- **产物文件**：`engine/src/neolab/core/{batch,api,jobs,schema,server}.py`、
+  `engine/tests/{test_batch_video,test_batch_runner}.py`、`engine/tests/test_architecture.py`（R4 白名单）、
+  `engine/scripts/harness/{batch_vs_sequential,batch_video_smoke}.py`、`engine/docs/engine_api.md`、
+  `studio/host/src/core/agent/tooldefs/gen.ts`、`studio/host/src/core/agent/loop.ts`、
+  `studio/host/tests/{agent_tools,agent_loop}.test.ts`；证据档 `engine/reports/engine-core/batch-video.md`
+  + `reports/Batch_vs_sequential.json`（干净轮账本，verdict 全绿）。
+- **下一步**：图像批量仍走 N 发（无 `batch_image` kind、优先级低）；批路径暂不支持 `two_pass`
+  （显式拒、拆单发）；逐发 TE 编码仍是 N 次独立前向（未拼成单次批前向——拼批可再省条件段，
+  需家族 `condition` 钩子支持多 prompt）。
+
+---
 ## 2026-12-25 · 引擎重启后数据缝停死端口 + 任务账挂「运行中」：runHooks 摘钩子与落定收陈旧态
 
 - **背景**：用户两问 —— ① 「不是默认就使用 pika Lora 加速 8 步的么」（出片默认没落出厂配对，
