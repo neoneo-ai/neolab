@@ -1,7 +1,69 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
-// 前端只有一份构建：桌面壳（WebView2）与浏览器直连都打同一份 dist，
-// 由 app/neostudio 的 aiohttp 服务静态托管。基准路径 '/' —— 服务挂在根上。
+const HOST = "http://127.0.0.1:8765";
+
+type ProxyEntry = { target: string; changeOrigin: boolean };
+
+// studio 自己的命名空间（非扩展）：恒代理到宿主。
+const STUDIO_PROXY: Record<string, ProxyEntry> = {
+  "/engine": { target: HOST, changeOrigin: true },
+  "/studio": { target: HOST, changeOrigin: true },
+  "/ext": { target: HOST, changeOrigin: true },
+};
+
+// 数据根 plugins 目录：NEO_STUDIO_DATA 优先，否则从 config 位置 / 进程 cwd 回落仓库内 studio/data。
+function pluginsDir(): string {
+  const env = (process.env.NEO_STUDIO_DATA ?? "").trim();
+  if (env) return path.join(env, "plugins");
+  const anchors: string[] = [];
+  try {
+    anchors.push(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "plugins"));
+  } catch {
+    /* import.meta.url 不可用：换下一个锚 */
+  }
+  anchors.push(path.resolve(process.cwd(), "..", "data", "plugins"));
+  for (const a of anchors) {
+    try {
+      if (fs.existsSync(a)) return a;
+    } catch {
+      /* 读不动：试下一个锚 */
+    }
+  }
+  return anchors[anchors.length - 1] ?? "";
+}
+
+// 扩展自报的 dev 代理前缀：扫 plugins/*/manifest.json 的 devProxy 字段收进代理。
+// 加扩展不用再改这里——扩展在 manifest 声明自己的宿主路由前缀即可。
+function extDevProxy(): Record<string, ProxyEntry> {
+  const dir = pluginsDir();
+  const out: Record<string, ProxyEntry> = {};
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return out; // 没数据根 / 没装扩展：只剩 studio 自己的代理
+  }
+  for (const name of names) {
+    let prefixes: unknown;
+    try {
+      const raw: unknown = JSON.parse(fs.readFileSync(path.join(dir, name, "manifest.json"), "utf8"));
+      prefixes = (raw as { devProxy?: unknown } | null)?.devProxy;
+    } catch {
+      continue; // 坏 manifest / 缺件：跳过这一家，不连累别的
+    }
+    if (!Array.isArray(prefixes)) continue;
+    for (const p of prefixes) {
+      if (typeof p !== "string" || !p.startsWith("/")) continue;
+      if (Object.prototype.hasOwnProperty.call(STUDIO_PROXY, p)) continue; // 不盖 studio 命名空间
+      out[p] = { target: HOST, changeOrigin: true };
+    }
+  }
+  return out;
+}
+
 export default defineConfig({
   base: "/",
   build: {
@@ -13,14 +75,7 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
-    // dev 模式下 /engine 与 /studio 代理到引擎服务：前端与生产同址，代码零分支。
-    // /ext 是扩展页模块与 css 的伺服位（加载器挂 /ext/<id>/*），同一条代理。
-    proxy: {
-      "/engine": { target: "http://127.0.0.1:8765", changeOrigin: true },
-      "/studio": { target: "http://127.0.0.1:8765", changeOrigin: true },
-      "/ext": { target: "http://127.0.0.1:8765", changeOrigin: true },
-      "/director": { target: "http://127.0.0.1:8765", changeOrigin: true },
-    },
+    // dev 模式前端与生产同址：studio 命名空间恒代理；扩展宿主路由前缀由 manifest devProxy 自报、这里扫进来。
+    proxy: { ...STUDIO_PROXY, ...extDevProxy() },
   },
-
 });

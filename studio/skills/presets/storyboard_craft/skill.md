@@ -34,9 +34,30 @@ category: task
 
 ## 三、落画布
 
-`studio_canvas_get`（已有画布）→ 镜头表进 `metadata.shots`（原文进 `shotsRaw` 取证）→
-`studio_canvas_save`。新工程同一条口（不给 id 即新落一份）。
+`studio_canvas_get`（已有画布；不给 id 即新落一份）→ 镜头表进画布 → `studio_canvas_save`。
 
+节点形状（`nodes[]` 里的一枚，`cleanNode` 逐字透传 `type` 与 `metadata`）：
+
+```json
+{
+  "id": "sb1",
+  "type": "storyboard",
+  "position": { "x": 0, "y": 0 },
+  "width": 360, "height": 480,
+  "metadata": {
+    "title": "故事板",
+    "shots": [
+      { "plot": "站台上，女孩回头。", "size": "中景", "camera": "缓推", "duration_sec": 5 }
+    ],
+    "shotsRaw": "<拆镜头那一发的原文，取证用>"
+  }
+}
+```
+
+- `shots[]` 每行 = `plot`（必填，空行的跳）/ `size`（特写｜近景｜中景｜全景｜远景，认不出落空）/
+  `camera` / `duration_sec`（1-3600）/ `cont`（接上一行）；行跑出来的 `frame` / `video` /
+  `tailFrame` / `contRecord` 是运行侧写的，拆镜头那一发不用填；
+- 行提示词 = `景别 · 运镜。plot`（缺哪格落哪格），出图出片都吃这一份；
 - 写闸 `agent_writes` 关着 → 显式拒 `agent_writes_disabled`：告诉用户去设置页开，不绕不重试；
 - 撤销栈口径是前端口径（画布侧每改一格压一份），agent 侧整份保存一份账就够。
 
