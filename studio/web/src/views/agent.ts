@@ -18,7 +18,7 @@ import {
   type AgentLogEntry, type AgentRun, type AgentSession, type AgentStep,
   type LlmModelRow, type MediaAsset, type SkillRow,
 } from "../engine";
-import { clear, el, errorBox, toast } from "../ui";
+import { clear, el, errorBox, toast, button } from "../ui";
 import { shellInvoke, tauriCore } from "../lib/shell";
 import { icon, setIconLabel } from "../lib/icons";
 import { chipPanel } from "../composer";
@@ -1258,6 +1258,19 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     pendingTool.clear();
   }
 
+  /** 闸关提醒：工具结果带 agent_writes_disabled / agent_shell_disabled 才挂红提醒
+   *  （码 + 关的是哪道闸 + 去设置入口），不整页铺 —— 用户口径：响应到工具时才提醒。 */
+  function gateReminderFor(text: string): HTMLElement | null {
+    const closed: string[] = [];
+    if (text.includes("agent_writes_disabled")) closed.push("agent_writes 写闸");
+    if (text.includes("agent_shell_disabled")) closed.push("agent_shell 终端");
+    if (!closed.length) return null;
+    const box = errorBox("permissions_closed",
+      t(`Agent 权限未开：${closed.join("、")} 关着 —— 这一发工具被显式拒。去设置打开即热生效。`));
+    box.append(button(t("去设置"), () => { location.hash = "#/settings"; }, "danger"));
+    return box;
+  }
+
   function pushToolUnit(kind: "call" | "result", text: string): void {
     if (kind === "call") {
       const name = /^([A-Za-z0-9_]+)/.exec(text)?.[1] ?? "";
@@ -1279,10 +1292,14 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
         pending.body.appendChild(strip);
       }
       pending.body.appendChild(el("pre", { class: "ns-agent-tool-raw", text }));
+      const rem = gateReminderFor(text);
+      if (rem !== null) pending.body.appendChild(rem);
       pendingTool.delete(feed.name);
       return;
     }
     stream.appendChild(toolResultBox(text));
+    const rem = gateReminderFor(text);
+    if (rem !== null) stream.appendChild(rem);
   }
 
   /** 生成在飞明账：每发作业一行，进度帧原地替换（终态后留最后一发读数）。 */

@@ -390,7 +390,8 @@ export const engine = {
   /** 预装载（引导页试装载 / 就绪闸门）：作业快照与生成同形，kind="preload"。 */
   sessionLoad: (payload: { family: string; models: Record<string, unknown>; quant?: string }) =>
     call<JobSnapshot>("/engine/session/load", { method: "POST", body: JSON.stringify(payload) }),
-  settings: () => call<Record<string, unknown>>("/studio/settings"),
+  /** 设置面：GET 带 cb 破浏览器启发缓存 —— 开关热生效，翻面回来必须见新状态。 */
+  settings: () => call<Record<string, unknown>>(`/studio/settings?cb=${Date.now()}`),
   /** 外部 provider 注册表状态面（可用性 + 降级明账）；探测失败不炸这一发。
    *  comfyui 行带 proc（常驻管理腿态）：界面把「未启动」与「不可用」分开说。 */
   providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string; proc?: { running: boolean; ready: boolean | null; port: number; started_at: number; exe_set: boolean } }>; external_in_flight: boolean }>("/studio/providers"),

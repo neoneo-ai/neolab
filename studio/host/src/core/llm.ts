@@ -740,13 +740,26 @@ export async function chat(
 ): Promise<{ text: string; model: string; usage: Record<string, unknown> }> {
   assertInteractionAllowed(cfg)
   requireKey(cfg)
-  const use = model || cfg.model
+  let use = model || cfg.model
   if (!use) {
     throw new LlmError('llm_model_missing', '模型名是空的：设置 → 模型（LLM）里填模型名')
   }
-  const data = await request(cfg, 'chat/completions',
-    payloadOf(cfg, messages, use, temperature, maxTokens, false, jsonMode),
-    'POST', hasImagePart(messages))
+  let data: Record<string, unknown>
+  try {
+    data = await request(cfg, 'chat/completions',
+      payloadOf(cfg, messages, use, temperature, maxTokens, false, jsonMode),
+      'POST', hasImagePart(messages))
+  } catch (exc) {
+    // 当前档瞬态连不上：换 custom 表里的档重试一发（本地 LLM 关了自动忽略）。
+    const fb = fallbackCfgOf(cfg)
+    if (!fb || !isTransientLlmError(exc)) throw exc
+    console.warn(`[llm] ${cfg.provider} transient (${exc instanceof LlmError ? exc.code : 'unknown'}), auto-fallback ${fb.provider}`)
+    const useFb = model || fb.model || use
+    if (!useFb) throw new LlmError('llm_model_missing', '模型名是空的：设置 → 模型（LLM）里填模型名')
+    data = await request(fb, 'chat/completions',
+      payloadOf(fb, messages, useFb, temperature, maxTokens, false, jsonMode),
+      'POST', hasImagePart(messages))
+  }
   return { text: textOf(data), model: String(data.model ?? '') || use, usage: usageOf(data) }
 }
 
@@ -761,6 +774,27 @@ export function isLocalEndpoint(baseUrl: string): boolean {
   if (!host) return false
   if (LOCAL_HOST_NAMES.has(host) || host.endsWith('.local')) return true
   return PRIVATE_IPV4_RE.test(host)
+}
+
+/** 当前档瞬态连不上时换另一枚配置档（custom 表按序，base_url / key / model 齐的才认）：
+ *  本地 LLM 关了 → neolab 自动忽略、不把整条链吊死在它上（2026-12-26 用户口径）。
+ *  只换 custom 表里的档；内置档不自动轮转（model 空 / 要密钥的档换过去也跑不了）。 */
+export function fallbackCfgOf(cfg: LlmConfig): LlmConfig | null {
+  const customs = Array.isArray(cfg.custom_providers) ? cfg.custom_providers : []
+  const cur = String(cfg.provider ?? '')
+  for (const c of customs) {
+    const id = CUSTOM_PREFIX + c.id
+    if (id === cur) continue
+    if (!String(c.base_url ?? '').trim()) continue
+    return {
+      ...cfg,
+      provider: id,
+      base_url: String(c.base_url),
+      api_key: String(c.api_key ?? '') || cfg.api_key,
+      model: String(c.model ?? '') || cfg.model,
+    }
+  }
+  return null
 }
 
 /**
@@ -1125,23 +1159,37 @@ export async function* streamChat(
   if (!use) {
     throw new LlmError('llm_model_missing', '模型名是空的：设置 → 模型（LLM）里填模型名')
   }
-  const url = endpointOf(cfg, 'chat/completions')
-  const payload = payloadOf(cfg, messages, use, temperature, maxTokens, true, false)
+  let cfgUse = cfg
+  let url = endpointOf(cfgUse, 'chat/completions')
+  let payload = payloadOf(cfgUse, messages, use, temperature, maxTokens, true, false)
   const usage: Record<string, unknown> = {}
   let used = use
   let buf = ''
   let res: Response
-  try {
+  const openStream = (): Promise<Response> => fetchWithProxy(url, {
+    method: 'POST',
+    headers: headersOf(cfgUse),
+    body: JSON.stringify(payload),
     // 外部取消腿（agent 循环取消位）与超时腿合流：取消即断流，不再烧完整发推理。
-    const timeoutSignal = AbortSignal.timeout(cfg.timeout * 1000)
-    res = await fetchWithProxy(url, {
-      method: 'POST',
-      headers: headersOf(cfg),
-      body: JSON.stringify(payload),
-      signal: signal === undefined ? timeoutSignal : AbortSignal.any([timeoutSignal, signal]),
-    }, cfg)
+    signal: signal === undefined ? AbortSignal.timeout(cfgUse.timeout * 1000)
+      : AbortSignal.any([AbortSignal.timeout(cfgUse.timeout * 1000), signal]),
+  }, cfgUse)
+  try {
+    res = await openStream()
   } catch (exc) {
-    throw toLlmFetchError(exc, cfg, url)
+    // 当前档瞬态连不上：换 custom 表里的档重开一发（本地 LLM 关了自动忽略）。
+    const err = toLlmFetchError(exc, cfgUse, url)
+    const fb = fallbackCfgOf(cfgUse)
+    if (!fb || !isTransientLlmError(err)) throw err
+    console.warn(`[llm] ${cfgUse.provider} transient (${err.code}), auto-fallback ${fb.provider}`)
+    cfgUse = fb
+    url = endpointOf(cfgUse, 'chat/completions')
+    payload = payloadOf(cfgUse, messages, model || cfgUse.model || use, temperature, maxTokens, true, false)
+    try {
+      res = await openStream()
+    } catch (exc2) {
+      throw toLlmFetchError(exc2, cfgUse, url)
+    }
   }
   try {
     if (res.status >= 400) {
