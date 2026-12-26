@@ -59,7 +59,7 @@ import type { StudioService } from '../../kernel/studio.ts'
 
 
 
-function argsDigest(args: unknown): string {
+export function argsDigest(args: unknown): string {
   return crypto.createHash('sha256').update(JSON.stringify(args ?? {}), 'utf8').digest('hex').slice(0, 16)
 }
 
@@ -336,6 +336,7 @@ export const BUILTIN_TOOLS: AgentTool[] = [
         limit: { type: 'integer', description: '命中行截断（缺省不截）' },
       },
     },
+    resultMaxChars: 8000,
     run: async (svc, args) => {
       const lite = args.lite === true || ['1', 'true', 'yes'].includes(String(args.lite ?? '').toLowerCase())
       const listing = (await modelFamilies.listingCached(svc.engine, lite)) as Record<string, unknown>
@@ -549,6 +550,7 @@ export const BUILTIN_TOOLS: AgentTool[] = [
       type: 'object',
       properties: { tail: { type: 'integer', description: '条数（1-500，缺省 80）' } },
     },
+    resultMaxChars: 8000,
     run: async (_svc, args) => {
       const raw = Number(args.tail ?? 80)
       const tail = Number.isFinite(raw) ? Math.max(1, Math.min(500, Math.trunc(raw))) : 80

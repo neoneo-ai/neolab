@@ -19,6 +19,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import * as fsutil from '../fsutil.ts'
 import * as paths from '../paths.ts'
+import { estimateTokens } from '../llm.ts'
 
 export const AGENT_DIRNAME = 'agent'
 export const SESSIONS_DIRNAME = 'sessions'
@@ -247,8 +248,12 @@ function segmentTextOf(entries: LogEntry[]): string {
  * 携带基线 = m+1；marker 正文作携带前缀（首条 user 消息，带头行）；
  * 尾段按既有 40 条 / 60000 字符自尾封顶。超限丢条进 `pending`
  * （调用方压成摘要写回 marker，单调不重算）。无 marker 且丢条时 `truncated` 照旧。
+ *
+ * Token-level hybrid (kilo borrow): when `tokenLimit` is provided, use token estimation
+ * instead of pure character count for truncation decisions. Protected tools' results
+ * get lowest compression priority (handled by caller via protectedTools set).
  */
-export function takeContext(sid: string): ContextWindow {
+export function takeContext(sid: string, tokenLimit?: number | null): ContextWindow {
   const entries = readLog(sid)
   let markerIndex = -1
   for (let i = entries.length - 1; i >= 0; i -= 1) {
@@ -261,6 +266,32 @@ export function takeContext(sid: string): ContextWindow {
   const base = entries.slice(markerIndex + 1)
   const kept = base.slice(-CONTEXT_MESSAGES_MAX)
   let truncated = kept.length < base.length
+  // Token-level hybrid: when tokenLimit is provided, use token estimation for truncation.
+  // Otherwise fall back to character-based truncation (existing behavior).
+  if (tokenLimit !== undefined && tokenLimit !== null) {
+    let totalTokens = 0
+    let dropFrom = 0
+    for (let i = kept.length - 1; i >= 0; i -= 1) {
+      totalTokens += estimateTokens(kept[i].text)
+      if (totalTokens > tokenLimit) {
+        dropFrom = i + 1
+        truncated = true
+        break
+      }
+    }
+    const messages: Array<{ role: 'user' | 'assistant'; content: string }> = []
+    if (markerIndex >= 0) messages.push(summaryMarkerMessage(prior))
+    for (const entry of kept.slice(dropFrom)) {
+      messages.push({ role: entry.role, content: entry.text })
+    }
+    let pending: { prior: string; segment: string } | null = null
+    if (truncated) {
+      const dropped = [...base.slice(0, base.length - kept.length), ...kept.slice(0, dropFrom)]
+      if (dropped.length) pending = { prior, segment: segmentTextOf(dropped) }
+    }
+    return { messages, truncated, pending }
+  }
+  // Character-based fallback (existing behavior).
   let total = 0
   let dropFrom = 0
   for (let i = kept.length - 1; i >= 0; i -= 1) {

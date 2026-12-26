@@ -45,6 +45,7 @@ export const MEDIA_TOOLS: AgentTool[] = [
         kind: { type: 'string', description: 'kind 视图过滤（image/video/audio/text），缺省空' },
       },
     },
+    resultMaxChars: 8000,
     run: async (svc, args) => {
       const [rootId, rel] = mediaId(args)
       const [limit, offset] = paging(args)

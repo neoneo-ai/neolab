@@ -29,6 +29,8 @@ export interface AgentTool {
   run(svc: StudioService, args: Record<string, unknown>): Promise<Record<string, unknown>>
   /** 写工具的事后审计补遗（删除前后快照等）；只读工具不给。 */
   auditDetail?(result: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown>
+  /** Per-tool result truncation limit (chars); omitted = use global TOOL_RESULT_MAX. */
+  resultMaxChars?: number
 }
 
 /** 3.3 写闸：agent_writes 不为 true 时写工具一律显式拒（不静默放行；只读工具不受此闸）。 */

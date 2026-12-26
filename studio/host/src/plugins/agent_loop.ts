@@ -13,7 +13,7 @@ import { studioOf } from '../kernel/seam.ts'
 import { sendErr, sendJson, rawText } from '../kernel/http.ts'
 import * as sessions from '../core/agent/sessions.ts'
 import * as agentRuns from '../core/agent/runs.ts'
-import { AgentLoopError, approveRun, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
+import { AgentLoopError, answerRun, approveRun, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
 import { readAudit } from '../core/agent/tools.ts'
 import { LlmError } from '../core/llm.ts'
 import type { StudioService } from '../kernel/studio.ts'
@@ -135,6 +135,7 @@ export const agentLoopPlugin = {
           reasoning_effort: body.reasoning_effort,
           mentions: body.mentions,
           plan_mode: body.plan_mode === true,
+          readonly_mode: body.readonly_mode === true,
         })
         sendJson(reply, result, 201)
       } catch (exc) {
@@ -269,6 +270,19 @@ export const agentLoopPlugin = {
         const feedback = String(body.feedback ?? '')
         const record = approveRun(svc, id, decision, feedback)
         sendJson(reply, { run: record, decision })
+      } catch (exc) {
+        respondError(reply, exc)
+      }
+    })
+
+    // 回答（ask 动作）：用户回答问题，运行续跑。
+    svc.http.post('/studio/agent/runs/:id/answer', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      try {
+        const body = bodyJson(req)
+        const answer = String(body.answer ?? '')
+        const record = answerRun(svc, id, answer)
+        sendJson(reply, { run: record })
       } catch (exc) {
         respondError(reply, exc)
       }

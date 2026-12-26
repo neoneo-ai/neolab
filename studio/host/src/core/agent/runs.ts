@@ -19,7 +19,7 @@ import * as fsutil from '../fsutil.ts'
 import { runsDir } from './sessions.ts'
 
 export const RUN_STATUSES = [
-  'running', 'succeeded', 'failed', 'cancelled', 'budget_exceeded', 'interrupted', 'awaiting_approval',
+  'running', 'succeeded', 'failed', 'cancelled', 'budget_exceeded', 'interrupted', 'awaiting_approval', 'awaiting_user',
 ] as const
 export type RunStatus = (typeof RUN_STATUSES)[number]
 export const TERMINAL_STATUSES = new Set<string>(['succeeded', 'failed', 'cancelled', 'budget_exceeded', 'interrupted'])

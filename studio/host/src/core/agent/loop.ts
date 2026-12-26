@@ -30,7 +30,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as llm from '../llm.ts'
-import { AgentToolError, auditToolCall, listAgentTools, setActiveRun } from './tools.ts'
+import { AgentToolError, argsDigest, auditToolCall, listAgentTools, setActiveRun } from './tools.ts'
 import * as llmWindow from '../llm_window.ts'
 import {
   fetchJobSnapshot, pollJobEvents,
@@ -64,6 +64,8 @@ export const CONTEXT_OVERFLOW_RETRIES = 2
 export const CONTEXT_BUFFER_TOKENS = 20000
 /** 计划模式步骤上限（plan 动作 steps 数组长度）。 */
 export const PLAN_STEPS_MAX = 12
+/** doom loop 检测阈值：连续 N 次相同 (tool, argsDigest) = 疑似死循环，回喂提示不炸运行。 */
+export const DOOM_LOOP_THRESHOLD = 3
 
 /** 生成 / 预热类工具：detach 回 job id（批量回 job_ids[]），循环内部轮询到终态。 */
 const GEN_TOOLS = new Set([
@@ -266,6 +268,7 @@ type ParsedAction =
   | { kind: 'tool'; tool: string; args: Record<string, unknown> }
   | { kind: 'finish'; summary: string }
   | { kind: 'plan'; steps: agentRuns.PlanStep[] }
+  | { kind: 'ask'; question: string; options: string[] }
 
 /** 剥 markdown 围栏、取第一个完整 `{…}`；JSON 解不出再试 XML tool_call 壳
  *  （parseToolCallXml）；都解析不出给 null（调用方走纠错重试）。 */
@@ -415,11 +418,20 @@ function parseActionJson(text: string): ParsedAction | null {
     if (steps.length < 1 || steps.length > PLAN_STEPS_MAX) return null
     return { kind: 'plan', steps }
   }
+  if (action === 'ask') {
+    const question = String(row.question ?? '').trim()
+    if (!question) return null
+    const optionsRaw = row.options
+    const options: string[] = Array.isArray(optionsRaw)
+      ? optionsRaw.map((item) => String(item ?? '').trim()).filter((item) => item !== '')
+      : []
+    return { kind: 'ask', question, options }
+  }
   return null
 }
 
 const PARSE_CORRECTION = '上一条回复没有给出可解析的动作 JSON。只输出一个 JSON 对象，'
-  + '形如 {"action":"tool","tool":"<工具名>","args":{…}} 或 {"action":"finish","summary":"…"}。'
+  + '形如 {"action":"tool","tool":"<工具名>","args":{…}} / {"action":"finish","summary":"…"} / {"action":"ask","question":"…","options":[…]}。'
   + '不要输出任何其他文字、不要用围栏。'
 
 /** 运行级绑定技能（用户在发起时选定）：正文进系统位，defaults 供生成腿取用。 */
@@ -463,6 +475,7 @@ export function buildSystemPrompt(
   mentions: agentMentions.MentionRow[] = [],
   phase: 'planning' | 'execution' = 'planning',
   approvedPlan: agentRuns.PlanStep[] = [],
+  readonlyMode = false,
 ): string {
   const parts = [
     '你是 Neo Studio 内嵌的自主 agent。用户给了一个目标，你自己规划、调工具、看结果、迭代，直到完成或触顶。',
@@ -472,6 +485,7 @@ export function buildSystemPrompt(
       ? '  {"action":"plan","steps":[{"id":"s1","title":"…","detail":"…"}]}  产出结构化步骤清单（1..12 步，title ≤120 / detail ≤400 字符）'
       : '  {"action":"tool","tool":"<注册表工具名>","args":{…}}   执行一枚工具',
     '  {"action":"finish","summary":"…"}                      目标已完成，收尾',
+    '  {"action":"ask","question":"…","options":["A","B"]}     有歧义就问用户（运行暂停等回答）',
     '',
     '规则：',
     '1. 只输出这一个 JSON 对象，不要前后缀文字，不要用 markdown 围栏。',
@@ -501,6 +515,12 @@ export function buildSystemPrompt(
     parts.push(
       '8. 本轮是执行相：照已批准计划执行；计划步骤如下：',
       ...approvedPlan.map((step, i) => `   ${i + 1}. [${step.id}] ${step.title}${step.detail ? ` — ${step.detail}` : ''}`),
+    )
+  }
+  if (readonlyMode) {
+    parts.push(
+      '9. 本轮是只读模式：生成 / 写工具全程禁止（等价永久规划相），只读工具可用；',
+      '   有歧义用 ask 动作问用户，不要猜。',
     )
   }
   if (pinned !== null) {
@@ -584,6 +604,8 @@ export interface StartRunOptions {
   mentions?: unknown
   /** Plan mode: run enters planning phase first, produces a plan, then awaits user approval. */
   plan_mode?: unknown
+  /** Readonly mode: PLAN_PHASE_FORBIDDEN applies for entire run (no writes, no generation). */
+  readonly_mode?: unknown
 }
 
 export interface StartRunResult {
@@ -656,6 +678,7 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   }
   const maxSteps = clampMaxSteps(opts.max_steps)
   const planMode = opts.plan_mode === true
+  const readonlyMode = opts.readonly_mode === true
   const run: agentRuns.RunRecord = {
     run_id: agentRuns.newRunId(),
     session_id: session.id,
@@ -692,9 +715,9 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   setActiveRun(run.run_id)
   active = { runId: run.run_id, cancelled: false, inFlightJob: '', abort: new AbortController() }
   const current = active
-  // 计划模式运行进规划相；普通运行进执行相。
-  const initialPhase = planMode ? 'planning' : 'execution'
-  void executeRun(svc, run, depsOf(), current, pinned, runCfg, mentionRows, initialPhase).finally(() => {
+  // 计划模式运行进规划相；普通运行进执行相。只读模式强制规划相（永久禁写/生成）。
+  const initialPhase = (planMode || readonlyMode) ? 'planning' : 'execution'
+  void executeRun(svc, run, depsOf(), current, pinned, runCfg, mentionRows, initialPhase, [], '', readonlyMode).finally(() => {
     if (active === current) {
       active = null
       setActiveRun('')
@@ -807,6 +830,7 @@ async function executeRun(
   phase: 'planning' | 'execution' = 'planning',
   approvedPlan: agentRuns.PlanStep[] = [],
   rejectFeedback = '',
+  readonlyMode = false,
 ): Promise<void> {
   const isCancelled = (): boolean => current.cancelled
   // model 提及自动认模型还是 lora：角色 / 家族从宿主清单补（清单侧签名认出来的），
@@ -828,9 +852,18 @@ async function executeRun(
   let status: agentRuns.RunStatus = 'running'
   let code = ''
   let message = ''
+  // doom loop tracking: recent (tool, argsDigest) pairs for consecutive duplicate detection.
+  const toolHistory: Array<{ tool: string; digest: string }> = []
   try {
+    // Token-level hybrid: fetch context limit for token-based truncation in takeContext.
+    // null = endpoint didn't declare limit; fall back to char-based (with step note).
+    let contextTokenLimit: number | null = null
+    try {
+      contextTokenLimit = await llm.contextLimitOf(cfg)
+    } catch { /* limit fetch failure doesn't block; use char fallback */ }
+
     // 上下文携带：marker 感知窗口；本轮丢条则压成摘要写回 marker（明账，不静默）。
-    let window = sessions.takeContext(run.session_id)
+    let window = sessions.takeContext(run.session_id, contextTokenLimit)
     if (window.pending !== null) {
       let summaryText = ''
       try {
@@ -879,13 +912,15 @@ async function executeRun(
     if (window.truncated) {
       run.context_truncated = true
       agentRuns.saveRun(run)
+      const modeNote = contextTokenLimit !== null
+        ? `token limit ${contextTokenLimit}`
+        : `${sessions.CONTEXT_MESSAGES_MAX} messages / ${sessions.CONTEXT_CHARS_MAX} chars (endpoint didn't declare token limit, using char fallback)`
       agentRuns.appendStep(run.run_id, {
         ts: nowIso(), step: 0, kind: 'note',
-        text: `上下文携带自会话历史，超上限已从最旧消息截断（${sessions.CONTEXT_MESSAGES_MAX} 条 / `
-          + `${sessions.CONTEXT_CHARS_MAX} 字符）`,
+        text: `上下文携带自会话历史，超上限已从最旧消息截断（${modeNote}）`,
       })
     }
-    const dialog: Message[] = [{ role: 'system', content: buildSystemPrompt(toolSnapshot(), pinned, mentions, phase, approvedPlan) }]
+    const dialog: Message[] = [{ role: 'system', content: buildSystemPrompt(toolSnapshot(), pinned, mentions, phase, approvedPlan, readonlyMode) }]
     for (const item of window.messages) dialog.push({ role: item.role, content: item.content })
     dialog.push({ role: 'user', content: run.goal })
     if (rejectFeedback) {
@@ -1050,6 +1085,26 @@ async function executeRun(
         return
       }
 
+      if (action.kind === 'ask') {
+        // Ask user: log question, set awaiting_user, release gate, exit loop.
+        sessions.appendLog(run.session_id, run.run_id, 'assistant', 'note', action.question)
+        run.status = 'awaiting_user'
+        run.code = ''
+        run.message = ''
+        run.updated = nowIso()
+        agentRuns.saveRun(run)
+        agentRuns.appendStep(run.run_id, {
+          ts: nowIso(), step, kind: 'note',
+          text: `ask: ${action.question}${action.options.length ? ` (options: ${action.options.join(', ')})` : ''}`,
+        })
+        agentRuns.emitFinal(run.run_id, run)
+        if (active === current) {
+          active = null
+          setActiveRun('')
+        }
+        return
+      }
+
       // 动作 = tool：查注册表执行；未知工具显式回喂，不炸运行。
       const name = action.tool
       agentRuns.appendStep(run.run_id, {
@@ -1059,7 +1114,7 @@ async function executeRun(
       })
       let result: Record<string, unknown>
       // 规划相工具闸：生成 / 写工具显式回喂 agent_plan_phase_forbidden（不炸运行，同 agent_tool_unknown 纪律）。
-      if (phase === 'planning' && PLAN_PHASE_FORBIDDEN.has(name)) {
+      if ((phase === 'planning' || readonlyMode) && PLAN_PHASE_FORBIDDEN.has(name)) {
         result = { code: 'agent_plan_phase_forbidden', error: `规划相禁止调用 ${name}：只读工具面（生成 / 写工具等批准后进执行相）` }
       } else {
       const tool = listAgentTools().find((candidate) => candidate.name === name)
@@ -1197,13 +1252,34 @@ async function executeRun(
       }
       }
 
+      // doom loop detection: track (tool, argsDigest) and warn on consecutive duplicates.
+      const digest = argsDigest(action.args)
+      toolHistory.push({ tool: name, digest })
+      if (toolHistory.length >= DOOM_LOOP_THRESHOLD) {
+        const recent = toolHistory.slice(-DOOM_LOOP_THRESHOLD)
+        const allSame = recent.every((entry) => entry.tool === name && entry.digest === digest)
+        if (allSame) {
+          agentRuns.appendStep(run.run_id, {
+            ts: nowIso(), step, kind: 'note',
+            text: `doom loop detected: ${DOOM_LOOP_THRESHOLD} consecutive identical calls to ${name} (argsDigest=${digest})`,
+          })
+          dialog.push({
+            role: 'user',
+            content: `[doom loop hint] You have called ${name} with the same arguments ${DOOM_LOOP_THRESHOLD} times in a row. Try a different approach or finish.`,
+          })
+        }
+      }
+
       // 回喂截顶（单缝）：dialog / log / step 共用同一份截顶文本，尾注明账原长度。
+      // Per-tool resultMaxChars overrides global TOOL_RESULT_MAX (tools declare their own limit).
+      const toolDef = listAgentTools().find((candidate) => candidate.name === name)
+      const maxChars = toolDef?.resultMaxChars ?? TOOL_RESULT_MAX
       const rawFeed = `tool result [${name}]: ${JSON.stringify(result)}`
       let feedText = rawFeed
-      if (rawFeed.length > TOOL_RESULT_MAX) {
+      if (rawFeed.length > maxChars) {
         const rawLen = [...rawFeed].length
-        if (rawLen > TOOL_RESULT_MAX) {
-          feedText = `${fsutil.cpSlice(rawFeed, TOOL_RESULT_MAX)}…[结果截顶，原 ${rawLen} 字符]`
+        if (rawLen > maxChars) {
+          feedText = `${fsutil.cpSlice(rawFeed, maxChars)}…[结果截顶，原 ${rawLen} 字符]`
         }
       }
       dialog.push({ role: 'user', content: feedText })
@@ -1330,6 +1406,55 @@ export function approveRun(
   active = { runId, cancelled: false, inFlightJob: '', abort: new AbortController() }
   const current = active
   void executeRun(svc, record, depsOf(), current, null, runCfg, [], 'planning', [], feedback.trim()).finally(() => {
+    if (active === current) {
+      active = null
+      setActiveRun('')
+    }
+  })
+  return agentRuns.getRun(runId)!
+}
+
+/** Answer route (ask action): user answers a question, run resumes with the answer as feedback.
+ *  Unknown run → 404; not awaiting_user → 409; gate busy → 409. */
+export function answerRun(
+  svc: StudioService,
+  runId: string,
+  answer: string,
+): agentRuns.RunRecord {
+  const record = agentRuns.getRun(runId)
+  if (record === null) {
+    throw new AgentLoopError('agent_run_not_found', `运行不存在：${runId}`, 404)
+  }
+  if (record.status !== 'awaiting_user') {
+    throw new AgentLoopError('agent_run_not_awaiting',
+      `运行不在 awaiting_user 态：${record.status}（只有 awaiting_user 态可回答）`, 409)
+  }
+  if (active !== null) {
+    throw new AgentLoopError('agent_run_busy',
+      `已有一发 agent 运行在飞（${active.runId}）：全局单活跃运行，等它收掉再答`, 409)
+  }
+  const trimmed = answer.trim()
+  if (trimmed) {
+    sessions.appendLog(record.session_id, runId, 'user', 'note', trimmed)
+  }
+  record.status = 'running'
+  record.updated = nowIso()
+  agentRuns.saveRun(record)
+  agentRuns.appendStep(runId, {
+    ts: nowIso(), step: record.steps, kind: 'note',
+    text: `用户回答：${trimmed || '(empty)'}`,
+  })
+  const cfg = llm.loadConfig()
+  const runCfg: llm.LlmConfig = {
+    ...cfg,
+    model: String(record.config.model ?? cfg.model),
+    reasoning_effort: String(record.config.reasoning_effort ?? cfg.reasoning_effort),
+  }
+  setActiveRun(runId)
+  active = { runId, cancelled: false, inFlightJob: '', abort: new AbortController() }
+  const current = active
+  // Resume with the answer as rejectFeedback (same channel as plan rejection feedback).
+  void executeRun(svc, record, depsOf(), current, null, runCfg, [], 'execution', record.plan, trimmed).finally(() => {
     if (active === current) {
       active = null
       setActiveRun('')
