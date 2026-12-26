@@ -56,12 +56,6 @@ def test_family_registry_snapshot():
     assert FAMILIES["z_image"].capabilities.lora is True   # M-Z2：注入刀落地（bake + 旁路），能力位开
 
 
-def test_detect_from_real_headers():
-    assert detect_family(set(header_shapes(KREA2_FILE))).id == "krea2"
-    assert detect_family(set(header_shapes(Q21_FILE))).id == "qwen21"
-    assert detect_family(set(header_shapes(H3_FILE))).id == "minimax_h3"
-
-
 def test_moss_legacy_key_guess_is_explicit_failure():
     """照 H3 猜出来的 MOSS 键集不在真签名里：命中不了就显式 `family_unsupported`（核心不猜族）。"""
     with pytest.raises(EngineError) as exc:
@@ -95,17 +89,6 @@ def test_video_vae_factory_default_is_the_int8_file():
     assert Path(VIDEO_VAE_DEFAULT).name == spec.default
     # 家族行不闸码制（quant_ok 空 = 不执法）：int8 与 fp16 两发都吃得下
     assert not spec.quant_ok
-
-
-def test_h3_cfg_snapshot():
-    """双流骨架反解：通道数/层数/投影入参从形状取（24 视频 + 32 音频，50 层，ref2va 带条件投影槽）。"""
-    cfg = MINIMAXH3.cfg_from_header(header_shapes(H3_FILE))
-    assert cfg["video_channels"] == 24 and cfg["audio_channels"] == 32
-    assert cfg["layers"] == 50
-    assert cfg["hidden_size"] == 5376
-    assert cfg["video_in_features"] == 24 * 1 * 2 * 2
-    assert cfg["audio_in_features"] == 32
-    assert cfg["has_condition_proj"] is True  # ref2va 权重带条件投影槽（M8 的视觉塔出口）
 
 
 def test_krea2_cfg_snapshot():

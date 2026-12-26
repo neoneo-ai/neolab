@@ -30,10 +30,9 @@ def test_batch_request_round_trip():
 
 def test_batch_inherits_video_fields():
     r = BatchVideoRequest.from_dict({"prompts": ["x"], "first_frame": "f.png",
-                                    "last_frame": "l.png", "continue_from": "e" * 64,
-                                    "chain_id": "cxyz"})
+                                    "last_frame": "l.png", "chain_id": "cxyz"})
     assert r.first_frame == "f.png" and r.last_frame == "l.png"
-    assert r.continue_from == "e" * 64 and r.chain_id == "cxyz"
+    assert r.chain_id == "cxyz" and r.continue_from == ""
 
 
 def test_empty_prompts_rejected():

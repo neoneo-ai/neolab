@@ -141,7 +141,8 @@ def test_app_routes_are_the_contract():
     want = [("GET", "/engine/continuation/record"), ("GET", "/engine/health"),
             ("GET", "/engine/jobs"), ("GET", "/engine/jobs/{job_id}"),
             ("GET", "/engine/manifest"), ("GET", "/engine/models"),
-            ("POST", "/engine/dry-run"), ("POST", "/engine/image/generate"),
+            ("POST", "/engine/dry-run"), ("POST", "/engine/image/batch"),
+            ("POST", "/engine/image/generate"),
             ("POST", "/engine/jobs/{job_id}/cancel"),
             ("POST", "/engine/session/load"), ("POST", "/engine/session/unload"),
             ("POST", "/engine/video/batch"), ("POST", "/engine/video/generate")]

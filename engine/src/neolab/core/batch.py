@@ -14,6 +14,7 @@
 驻留与卸载政策位），不写家族名、不写角色词表——角色集与单发 `StageRunner` 同口径，
 全部从家族声明来。
 """
+import logging
 import time
 from pathlib import Path
 
@@ -21,14 +22,17 @@ import torch
 
 from neolab.core import provenance
 from neolab.core import timing as timing_mod
+from neolab.core.image import image_stats, to_uint8
 from neolab.core.outnames import artifact_path, artifact_stamp
 from neolab.core.pipeline import (ENSURE_OPTION, lora_stats_empty, plugin_stats_empty,
                                   step_trace)
-from neolab.core.sampler import sample_streams, time_shift_sigma
-from neolab.core.schema import validate_video
+from neolab.core.sampler import sample, sample_streams, time_shift_sigma
+from neolab.core.schema import validate, validate_video
 from neolab.core.spill_watch import spill_hook
 from neolab.core.video import video_stats, write_mp4
 from neolab.families.base import EngineError
+
+logger = logging.getLogger(__name__)
 
 
 class BatchRunner:
@@ -55,7 +59,8 @@ class BatchRunner:
         self.options.setdefault("lora", batch.lora)
         self.options.setdefault("width", batch.width)
         self.options.setdefault("height", batch.height)
-        self.options.setdefault("frames", batch.frames)
+        if self.spec.media == "video":
+            self.options.setdefault("frames", batch.frames)
         self.options.setdefault("plato_key", getattr(batch, "plato_key", ""))
         self.progress = progress
         self.perf = perf
@@ -213,6 +218,8 @@ class BatchRunner:
                 (plugin_states[plugin.role] or {}).get("stats") or plugin_stats_empty(plugin))
         results = []
         try:
+            if self.spec.media == "image":
+                return self._sample_images(conds, cancel)
             for i, (shot, cond) in enumerate(zip(self.shots, conds)):
                 if cancel is not None and cancel():
                     raise EngineError("job_cancelled", "batch job cancelled")
@@ -274,6 +281,103 @@ class BatchRunner:
             self._attach_timing()
             self.session.snapshot("decode_load")
 
+    def _sample_images(self, conds, cancel=None):
+        """图像采样批：逐条 prepare_latent + sample（与单发 image.py 同口径），
+        LoRA / 插件已在 sample_batch 的批级 apply 作用域内，finally 照常 release。"""
+        results = []
+        for i, (shot, cond) in enumerate(zip(self.shots, conds)):
+            if cancel is not None and cancel():
+                raise EngineError("job_cancelled", "batch job cancelled")
+            v = validate(shot, self.spec)
+            x = self.spec.prepare_latent(self.assets, shot, cond, self.device, self.dtype)
+            sigmas = self.spec.sampling.sigmas(shot.steps,
+                                               self.spec.latent.tokens(shot.height, shot.width),
+                                               v["shift"])
+            res = self.session.run_guarded(
+                lambda: sample(lambda xx, s: self.spec.predict(self.assets, xx, s, cond, shot,
+                                                              self.device, self.dtype),
+                               x, sigmas, shot.sampler, progress=self.progress,
+                               check_determinism=shot.check_determinism, device=self.device,
+                               cancel=cancel, trace=step_trace(self.session), seed=shot.seed,
+                               step_cache_threshold=v["step_cache_threshold"],
+                               step_hook=spill_hook(device=self.device)),
+                f"sample:{i}", family=self.spec.id)
+            res["sigmas"] = sigmas
+            results.append(res)
+            self.session.snapshot(f"sample_{i}")
+        return results
+
+    def _decode_images(self, results, artifacts, cancel=None):
+        """图像解码批：逐条 spec.decode → 有限/非平坦判据 → PNG 写盘；
+        逐条判据独立（一败记 error 不砸整批），与单发 image.py 同口径。"""
+        from PIL import Image
+        for i, (shot, r) in enumerate(zip(self.shots, results)):
+            if cancel is not None and cancel():
+                raise EngineError("job_cancelled", "batch job cancelled")
+            try:
+                dec = self.spec.decode(self.assets, r["x"], shot, self.device, self.dtype)
+                st = image_stats(dec)
+                if st["nan"] or st["inf"]:
+                    raise EngineError("image_nonfinite", f"批出图第 {i} 含 nan/inf")
+                if st["flat"]:
+                    raise EngineError("image_flat", f"批出图第 {i} 平坦")
+                arr = to_uint8(dec)
+                png = artifact_path(self.out_root, shot.out_name,
+                                    f"{shot.out_prefix}_{self.spec.id}_{shot.width}x{shot.height}"
+                                    f"_{shot.seed}_{artifact_stamp()}.png")
+                img = Image.fromarray(arr, mode="RGBA" if arr.shape[2] == 4 else "RGB")
+                try:
+                    img.save(png, pnginfo=provenance.png_info(shot))
+                except Exception as exc:
+                    logger.warning("PNG 出处内嵌失败（产物照常落盘）：%s", exc)
+                    img.save(png)
+                r["png"] = str(png)
+                r["image"] = st
+                artifacts.append(str(png))
+            except EngineError as exc:
+                r["error"] = {"code": exc.code, "message": exc.message}
+            self.session.snapshot(f"decode_{i}")
+        return artifacts
+
+    def _record_continuation(self, shot, r, mp4, index, last_record):
+        """单镜 continuation 记录写侧：mp4 写成功后调家族 save_continuation。
+        批内接力：第 i>0 镜的 continue_from = 上一段记录 id，并注入累积链时钟
+        （segment / frame_origin / audio_origin 由上一段记录的 geometry 算，核心不写家族常量）。
+        只有最后一镜允许链全片（shot._chain_full），中间镜跳过拼接，避免 O(N²)。
+        失败 = warning + metrics 落账，不砸整批；断链 = 缺段好于错链。"""
+        save_hook = getattr(self.spec, "save_continuation", None)
+        if save_hook is None:
+            return last_record, None
+        shot._chain_full = index == len(self.shots) - 1
+        res = r.get("res") or {}
+        if index > 0 and last_record is not None and last_record.get("id"):
+            shot.continue_from = last_record["id"]
+            geo = (last_record.get("metadata") or {}).get("geometry") or {}
+            if not geo:
+                # save_continuation 返回字典不带 metadata：从内容寻址记录 store 回读
+                from neolab.core import continuation
+                loaded = continuation.load_record(last_record["id"])
+                geo = ((loaded or {}).get("metadata") or {}).get("geometry") or {}
+            if geo:
+                fps = float(geo.get("fps") or shot.fps or 0)
+                ticks = float(geo.get("audio_ticks_per_second") or 0)
+                frame_origin = index * int(shot.frames)
+                audio_origin = int(round(frame_origin * ticks / fps)) if fps and ticks else 0
+                cont = res.setdefault("meta", {}).setdefault("continuation", {})
+                cont["chain"] = {"segment": index + 1, "frame_origin": frame_origin,
+                                 "audio_origin": audio_origin}
+        try:
+            record = save_hook(self.assets, shot, res, mp4, self.session.info)
+        except Exception as exc:
+            r["continuation_record_error"] = f"{type(exc).__name__}: {exc}"
+            logger.warning("continuation 记录未存（%s）：%s", Path(mp4).name, exc)
+            return last_record, None
+        r["continuation_record"] = record
+        chain_mp4 = None
+        if index == len(self.shots) - 1:
+            chain_mp4 = ((record or {}).get("chain_full") or {}).get("mp4")
+        return record or last_record, chain_mp4
+
     def decode_batch(self, results, cancel=None):
         """解码前 DiT 只散一次 → VAE 装一次 → 逐条解码写盘。逐条出片判据独立：
         一败记 error 不砸整批（解码逐条无状态，VAE 共享不受影响）。"""
@@ -285,6 +389,9 @@ class BatchRunner:
             self.session.keep_role(role, "vram")
         self.out_root.mkdir(parents=True, exist_ok=True)
         artifacts = []
+        if self.spec.media == "image":
+            return self._decode_images(results, artifacts, cancel)
+        last_record = None
         for i, (shot, r) in enumerate(zip(self.shots, results)):
             if cancel is not None and cancel():
                 raise EngineError("job_cancelled", "batch job cancelled")
@@ -311,6 +418,9 @@ class BatchRunner:
                 r["mp4"] = str(mp4)
                 r["video"] = st
                 artifacts.append(str(mp4))
+                last_record, chain_mp4 = self._record_continuation(shot, r, mp4, i, last_record)
+                if chain_mp4:
+                    artifacts.append(chain_mp4)
             except EngineError as exc:
                 r["error"] = {"code": exc.code, "message": exc.message}
             self.session.snapshot(f"decode_{i}")
@@ -322,25 +432,44 @@ class BatchRunner:
         self.session.start_job()
         self.session.info["stages"] = []
         self.session.info["peak_bytes"] = 0
+        result = None
         try:
             conds = self.condition_batch()
             results = self.sample_batch(conds, cancel)
             artifacts = self.decode_batch(results, cancel)
-            return {"artifacts": artifacts, "results": results,
-                    "metrics": self._collect_metrics(results, artifacts)}
+            result = {"artifacts": artifacts, "results": results,
+                      "metrics": self._collect_metrics(results, artifacts)}
+            return result
         finally:
             t0 = time.perf_counter()
             self.session.settle()
-            self.session.info["settle_seconds"] = round(time.perf_counter() - t0, 3)
+            settle_seconds = round(time.perf_counter() - t0, 3)
+            self.session.info["settle_seconds"] = settle_seconds
+            # metrics 在 settle 前已采集：回填本次 settle 的真实耗时（与单发 image.generate 同口径）
+            if result is not None:
+                result["metrics"]["settle_seconds"] = settle_seconds
+            if self.perf is not None:
+                self.perf.stage("settle", settle_seconds)
 
     def _collect_metrics(self, results, artifacts):
-        shots = []
-        for i, (shot, r) in enumerate(zip(self.shots, results)):
-            shots.append({"index": i, "prompt": shot.prompt, "seed": shot.seed,
-                          "mp4": r.get("mp4"), "video": r.get("video", {}),
-                          "error": r.get("error"), "steps": shot.steps, "frames": shot.frames})
-        succeeded = sum(1 for r in results if r.get("mp4"))
-        return {"batch": True, "count": len(self.shots), "succeeded": succeeded,
+        if self.spec.media == "image":
+            shots = [{"index": i, "prompt": shot.prompt, "seed": shot.seed,
+                      "png": r.get("png"), "image": r.get("image", {}),
+                      "error": r.get("error"), "steps": shot.steps,
+                      "mean_step_seconds": r.get("mean_step_seconds")}
+                     for i, (shot, r) in enumerate(zip(self.shots, results))]
+            succeeded = sum(1 for r in results if r.get("png"))
+        else:
+            shots = []
+            for i, (shot, r) in enumerate(zip(self.shots, results)):
+                shots.append({"index": i, "prompt": shot.prompt, "seed": shot.seed,
+                              "mp4": r.get("mp4"), "video": r.get("video", {}),
+                              "error": r.get("error"), "steps": shot.steps, "frames": shot.frames,
+                              "continuation_record": r.get("continuation_record"),
+                              "continuation_record_error": r.get("continuation_record_error")})
+            succeeded = sum(1 for r in results if r.get("mp4"))
+        return {"batch": True, "family": self.spec.id, "media": self.spec.media,
+                "count": len(self.shots), "succeeded": succeeded,
                 "failed": len(results) - succeeded, "shots": shots,
                 "te_residency": self.te_residency, "te_freed_bytes": self.te_freed,
                 "dit_residency": self.dit_residency, "dit_freed_bytes": self.dit_freed,

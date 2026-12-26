@@ -17,6 +17,7 @@
 | GET  | `/engine/manifest`             | 家族能力矩阵（UI 的能力真值）              |
 | GET  | `/engine/models`               | `{models: [...]}` 模型索引（LoRA / TE / VAE 条目带 `engine_family`，见「LoRA 家族识别」「TE / VAE 家族识别」） |
 | POST | `/engine/image/generate`       | 202 + 作业快照                             |
+| POST | `/engine/image/batch`          | 202 + 作业快照（`kind="batch_image"`）：一作业承载 N 发（`prompts[]` 1..8），共享参数全批一致，逐发只有 `prompts[]` / `seeds[]` / `refs` 组；条件/采样/解码各一次装载、settle 一次（见「图像批」） |
 | POST | `/engine/video/generate`       | 202 + 作业快照（`kind="video"`）           |
 | POST | `/engine/video/batch`          | 202 + 作业快照（`kind="batch_video"`）：一作业承载 N 发（`prompts[]` 1..8），共享参数全批一致（进会话缓存键），`prompts[]` 为唯一逐发变化位；批路径 TE 一次编码全部、DiT 全程驻留、解码前只散一次、settle 一次（见「批量出片」） |
 | GET  | `/engine/jobs`                 | `{jobs: [...]}` 按创建时间排序             |
@@ -1153,6 +1154,27 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 未知字段 = `request_field_unknown`。参考面拆两条能力位：锚点走 `keyframe_anchors`（已验收），
 全参考走 `references`（需要 TE 视觉塔）——请求带参考而家族没验收 = 显式失败，**不静默丢参考**。
 
+### 图像批（`POST /engine/image/batch`）
+
+一作业承载 N 发（`prompts[]` 1..8）：请求体与单发出图**同形**，只把 `prompt` 换成
+`prompts`（字符串数组），可选 `seeds`（逐发种子，长度 = `prompts` 数；缺省全批用 `seed`）。
+`prompt` 与 `prompts` 互斥——给了 `prompts` 时 `prompt` 必须为空（`request_invalid`）；
+空 `prompts` = `request_invalid`；超 8 发 = `batch_prompts_overflow`。
+
+**逐发参考面**：`refs` 收 `list[str]`（全批共享）或 `list[list[str]]`（逐发组，长度 = `prompts` 数）；
+逐发组由 `image_shot_request` 逐发取用。参考不进会话缓存键。
+
+**共享参数全批一致**：family / models / quant / attn / lora / 几何进会话缓存键，差一条整会话逐出重读；
+`prompts[]` / `seeds[]` / `refs` 是逐发变化位。画幅批内一致是调用方纪律。
+
+**批路径编排**（`core/batch.py` 的 `BatchRunner`，按媒体分派）：条件批 → 采样批
+（逐条 `prepare_latent + sample`，潜变量住宿主，LoRA / 插件批级 apply/release 一次）→
+解码批（逐条 `spec.decode` → 有限 / 非平坦判据 → PNG 写盘）→ settle 一次。
+逐条判据独立（一败记 error 不砸整批）；采样硬错（OOM / 取消）掀整批。
+响应 metrics 顶层给 `family / media / count / succeeded / failed` 与 `shots[]`
+（每发 `png / image / error / steps`），`artifacts` 为 PNG扁平列表。
+`dry_run` / `plan` 支持 `kind=batch_image`。
+
 ### 批量出片（`POST /engine/video/batch`）
 
 一作业承载 N 发（`prompts[]` 1..8）：请求体与单发视频**同形**，只把 `prompt` 换成
@@ -1173,6 +1195,20 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 进会话缓存键（`session.cache_key`），差一条整会话逐出重读；`prompts[]`（与可选 `seeds[]` /
 `first_frames[]` / `last_frames[]` / 嵌套参考面）是逐发变化位。画幅 / 帧数批内一致是调用方纪律
 （故事板天然如此；几何进条件缓存键与流式余量判据）。
+
+**继续记录**：批内每镜写 mp4 后调用家族 `save_continuation`，逐镜存内容寻址记录并接力 prev；
+只有最后一镜拼 `chain_full`（artifacts 附加），中间镜跳过拼接避免 O(N²)。`batch_video` 暂不支持
+`continue_from` Continuation 生成（显式 `capability_unsupported`，改单发作业）。
+
+**分组批（异构扩展）**：请求体也可写成 `{"groups": [<完整批量视频请求>, ...]}`（顶层只认
+`groups` 一个键，多出字段 = `request_field_unknown`；嵌套 `groups` 同样拒）。每组独立
+`from_dict → resolve_video_request → validate_video`（入队前全组校验，缺件 / 能力不足 = 400 不排队），
+执行时按组顺序各走一次 BatchRunner：组内仍是一次装载 + 一次 settle，组间按会话缓存键自然分开。
+作业 `family="mixed"`、`steps` = 全部分组「镜数 × 步数」之和；响应 metrics 顶层给
+`count / succeeded / failed / peak_bytes / settle_seconds` 聚合与 `groups[]`（每组 family +
+完整 metrics），`artifacts` 为各组产物扁平列表。任一组采样硬错 / 取消 = 整作业失败；
+解码逐条判据仍在组内独立。`dry_run` / `plan` 对分组 Payload 返回每组解析视图
+（plan 的 `decisions` 同序成列表）。
 
 **批路径编排**（`core/batch.py` 的 `BatchRunner`，与单发共用会话与家族钩子，只编排不同）：
 - **条件批**：条件角色装一次（TE 升回/装载只付一次）→ 逐条调家族 `condition` 钩子 →

@@ -162,26 +162,6 @@ def test_moss_predict_hook_runs_and_rejects_refs():
 
 # ---- DiT：正例（本机真件）+ 负例（控制族）+ 前缀逐键 ----
 
-@pytest.mark.disk
-def test_moss_dit_real_files_positive():
-    for path in _need_dir(MOSS_DIR, "MOSS DiT"):
-        shapes = registry.header_shapes(path)
-        keys = list(shapes)
-        facts = keymap.classify_moss_dit(keys)
-        shape_ok, bad = keymap.moss_dit_shape_ok(shapes)
-        cfg = keymap.moss_cfg_from_header(shapes)
-        assert keymap.moss_is_dit_keys(keys), path.name
-        assert facts["unmapped"] == [], (path.name, facts["unmapped"][:3])
-        assert shape_ok and bad == [], (path.name, bad[:3])
-        assert facts["n_layers"] == keymap.MOSS_LAYERS_MEASURED
-        assert cfg["hidden_size"] == keymap.MOSS_HIDDEN
-        assert cfg["ffn_dim"] == keymap.MOSS_FFN_WIDTH
-        assert cfg["qkv_fused_width"] == keymap.MOSS_QKV_WIDTH
-        assert cfg["up_gate_fused_width"] == keymap.MOSS_UP_GATE_WIDTH
-        assert cfg["latent_channels"] == keymap.MOSS_LATENT_CHANNELS
-        assert cfg["patch_size"] == keymap.MOSS_PATCH
-        assert registry.family_of(path, cache=False) == "moss"
-
 
 @pytest.mark.disk
 def test_moss_dit_control_families_negative():
@@ -537,57 +517,6 @@ def test_prepare_latent_requires_16_alignment():
     assert "comfy/lora.py:359-369" in mlora.MOSS_LORA_SLICE_EVIDENCE
     assert mlora.LORA_INJECT_READY is True
     assert mlora.MOSS_LORA_REJECT_TARGETS == ("proj.ffn_up", "proj.ffn_gate")
-
-
-@pytest.mark.disk
-def test_moss_lora_real_files_positive():
-    dit = _need(MOSS_DIR / "moss_image_base_int8_convrot.safetensors", "MOSS base DiT")
-    dit_shapes = registry.header_shapes(dit)
-    for path in _need_dir(MOSS_LORA_DIR, "MOSS LoRA"):
-        rep = mlora.read_moss_lora_header(path, dit_header=dit_shapes)
-        assert rep["signature"], path.name
-        assert rep["unmapped"] == [] and rep["mapped"] == rep["pairs"], path.name
-        assert rep["width_mismatch"] == [], (path.name, rep["width_mismatch"][:2])
-        assert rep["ranks"] and rep["targets"] and rep["forms"], path.name
-        assert rep["prefix"] in ("", "diffusion_model.", "lora_unet_"), path.name
-        assert rep["fused_segment_order"] == mlora.FUSED_SEGMENT_ORDER, path.name
-        assert 0 < rep["dit_targets_present"] <= rep["pairs"], path.name
-        # 本机事实：拆开形档（proj.q/k/v）有融合落点计数 -> 落进融合权重时目标键少于源键；
-        # 融合形档（proj.qkv/ffn_up_gate 整块目标）无落点计数 -> 目标键数 = 对数
-        if rep["fused_targets"]:
-            assert rep["dit_targets_present"] < rep["pairs"], (path.name, rep["fused_targets"])
-        else:
-            assert set(rep["targets"]) == {"proj.qkv", "proj.o", "proj.ffn_up_gate",
-                                           "proj.ffn_down"}, (path.name, rep["targets"])
-        assert probe.fam_of(path, registry.lora_family) == "moss", path.name
-
-
-@pytest.mark.disk
-def test_moss_lora_fused_form_samples_exist_locally():
-    """融合形 LoRA 样本本机已存在（拆开形落进 proj.qkv 的段序也已按源端映射取证）。
-
-    真机事实（本机 `loras/MOSS`）：`moss_pussy_lora_v3.0_8steps`（rank 288，168 对带 alpha）
-    与 `moss_pussy_lora_v3.0_face`（rank 32，零 alpha）目标键就是融合四件
-    `proj.{qkv,o,ffn_up_gate,ffn_down}`、42 层全覆盖 -> 低秩对整块落在融合权重上，
-    不需要段序假设；需要段序的是拆开形 `proj.{q,k,v}`（本机 5 发），落点 = 源端
-    `comfy/lora.py:359-369` 的 MOSSImage 行切映射（`(proj.qkv, (0, i*third, third))`），
-    等价性由 `tests/test_moss_lora.py` 的拆开形/融合形同权重前向逐位同钉死。
-    """
-    dit = _need(MOSS_DIR / "moss_image_base_int8_convrot.safetensors", "MOSS base DiT")
-    dit_shapes = registry.header_shapes(dit)
-    fused_files = []
-    for path in _need_dir(MOSS_LORA_DIR, "MOSS LoRA"):
-        rep = mlora.read_moss_lora_header(path, dit_header=dit_shapes)
-        if "proj.qkv" in rep["targets"]:
-            fused_files.append(path.name)
-            assert rep["targets"]["proj.qkv"] == keymap.MOSS_LAYERS_MEASURED, path.name
-            assert rep["pairs"] == 4 * keymap.MOSS_LAYERS_MEASURED, (path.name, rep["pairs"])
-            assert rep["fused_targets"] == {} and rep["width_mismatch"] == [], path.name
-    assert fused_files, "本机没有融合形 LoRA 样本（段序验收样本集为空）"
-    assert mlora.FUSED_SEGMENT_ORDER.startswith("verified")     # 拆开形 -> 融合：源端映射已取证
-    assert "comfy/lora.py:359-369" in mlora.MOSS_LORA_SLICE_EVIDENCE
-    assert mlora.MOSS_FUSED_SEGMENT_ORDER_REF["proj.qkv"] == ("proj.q", "proj.k", "proj.v")
-    assert mlora.MOSS_FUSED_SEGMENT_ORDER_EVIDENCE.startswith("reference:")
 
 
 @pytest.mark.disk

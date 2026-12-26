@@ -1980,7 +1980,9 @@ def save_continuation(assets, req, res, mp4_path, session_info):
     # 链全片（Phase 4 便利产物）：按链序单趟重编码拼成 <stem>.chain.mp4。失败只落账
     # （返回值 chain_error，核心兜住记 warning），不砸作业 —— 段产物才是正主。
     chain_full, chain_error = None, None
-    if prev:
+    # 批量故事板：只有最后一镜拼整链全片（中间镜 _chain_full=False，避免 O(N²) 重编码；
+    # 单发请求没有这个内部位，默认 True，行为不变）。
+    if prev and getattr(req, "_chain_full", True):
         try:
             from neolab.core import concat as concat_mod
             order = continuation.chain_mp4s(str(getattr(req, "continue_from", "") or ""), mp4_path)

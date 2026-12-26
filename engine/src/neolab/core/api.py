@@ -22,8 +22,8 @@ from neolab.core.image import generate
 from neolab.core.jobs import Job, JobStore
 from neolab.core.manifest import manifest
 from neolab.core.perflog import PerfLog
-from neolab.core.schema import (BatchVideoRequest, GenerateRequest, PreloadRequest,
-                                VideoRequest, validate, validate_video)
+from neolab.core.schema import (BatchImageRequest, BatchVideoRequest, GenerateRequest,
+                                PreloadRequest, VideoRequest, validate, validate_video)
 from neolab.core.session import (EngineSession, HOST_FLOOR_MIN_MIB, HOST_FLOOR_PCT,
                                  YIELD_LEDGER_CAP, YIELD_OTHER_GROWTH_MIB, yield_trigger)
 from neolab.core.timing_log import append_job_timing
@@ -96,6 +96,64 @@ def _preload_roles(spec, paths):
     return tuple(roles)
 
 
+def is_groups_payload(payload):
+    """分组批 Payload 识别：顶层带 groups 键（各组是完整的批量视频请求）。"""
+    return isinstance(payload, dict) and "groups" in payload
+
+
+def group_payloads(payload):
+    """解析分组批：groups 必须是非空列表，每组是完整的 BatchVideoRequest Payload。
+    顶层多出的键 / 嵌套 groups 都显式拒（不静默忽略）。"""
+    if not isinstance(payload, dict):
+        raise EngineError("request_invalid", "batch groups payload must be an object")
+    extra = sorted(k for k in payload if k != "groups")
+    if extra:
+        raise EngineError("request_field_unknown",
+                          f"unknown request field(s) alongside groups: {extra}")
+    groups = payload.get("groups")
+    if not isinstance(groups, list) or not groups:
+        raise EngineError("request_invalid", "groups must be a non-empty list of batch requests")
+    reqs = []
+    for i, group in enumerate(groups):
+        if not isinstance(group, dict):
+            raise EngineError("request_invalid", f"groups[{i}] must be an object")
+        reqs.append(BatchVideoRequest.from_dict(group))  # 嵌套 groups 会被未知字段拒
+    return reqs
+
+
+def _resolve_group_requests(payload):
+    """分组批入队前校验：每组独立 from_dict → resolve_video_request → validate_video。"""
+    resolved = []
+    for req in group_payloads(payload):
+        spec, paths = registry.resolve_video_request(req)
+        resolved.append((req, spec, paths, validate_video(req, spec)))
+    return resolved
+
+
+class GroupedBatchRequest:
+    """分组批的适配器：JobStore.submit 只吃 to_dict() / steps / family 三个同形位。
+    steps = 全部分组的「镜数 × 步数」之和；family = "mixed」（分组作业没有单一家族）。"""
+
+    def __init__(self, groups):
+        self.groups = list(groups)
+
+    def to_dict(self):
+        return {"groups": [g.to_dict() for g in self.groups]}
+
+    @property
+    def steps(self):
+        return sum(g.steps * len(g.prompts) for g in self.groups)
+
+    @property
+    def family(self):
+        return "mixed"
+
+
+def _batch_options(batch, timing):
+    """批量执行体共用的装载 options：quant / lora / 计时注入（单批与分组批同口径）。"""
+    return {"quant": batch.quant, "lora": batch.lora, timing_mod.TIMING_OPTION: timing}
+
+
 class EngineAPI:
     def __init__(self, device="cuda", dtype=torch.bfloat16, out_root=DEFAULT_OUT_ROOT,
                  session=None, store=None, sim_vram_mib=None):
@@ -147,10 +205,23 @@ class EngineAPI:
         校验与单发视频同一条（validate_video）：共享参数位校验一次（批量模式 prompt 为空，
         validate_video 不吃 prompt）。缺件 / 能力不足 = 入队前显式失败，不排队。
         """
+        if is_groups_payload(payload):
+            resolved = _resolve_group_requests(payload)
+            grouped = GroupedBatchRequest([req for req, _, _, _ in resolved])
+            return self.store.submit(grouped, kind="batch_video").snapshot()
         req = BatchVideoRequest.from_dict(payload)
         spec, paths = registry.resolve_video_request(req)
         validate_video(req, spec)
         return self.store.submit(req, kind="batch_video").snapshot()
+
+    def submit_batch_image(self, payload):
+        """图像批作业入队：一作业承载 N 发（prompts[] 1..8），`kind="batch_image"`。
+        共享参数进会话缓存键；逐发只有 prompts[] / seeds[] / refs 组。
+        缺件 / 能力不足 = 入队前显式失败，不排队。"""
+        req = BatchImageRequest.from_dict(payload)
+        spec, paths = registry.resolve_request(req)
+        validate(req, spec)
+        return self.store.submit(req, kind="batch_image").snapshot()
 
     def _resolve(self, payload, kind):
         """dry_run / plan 共用的解析链（`from_dict` → `resolve_*` → `validate*`）：
@@ -174,11 +245,20 @@ class EngineAPI:
                       "refs": v["refs"], "fps": v["fps"], "shift_audio": v["shift_audio"],
                       "decoded_frames": v["decoded_frames"], "lora": list(req.lora),
                       "tae": req.tae, "upscale": float(req.upscale), "audio": bool(req.audio)}
-            if kind == "batch_video":
+        if kind == "batch_image":
+            req = BatchImageRequest.from_dict(payload)
+            spec, paths = registry.resolve_request(req)
+            return req, spec, paths, validate(req, spec)
+        if kind == "batch_video":
                 detail["prompts"] = list(req.prompts)
                 detail["seeds"] = list(req.seeds)
+        elif kind == "batch_image":
+            detail = {"lora": list(v["lora"]), "refs": list(req.refs), "attn": req.attn,
+                      "residency": getattr(req, "residency", ""),
+                      "dit_residency": getattr(req, "dit_residency", ""),
+                      "prompts": list(req.prompts), "seeds": list(req.seeds)}
         else:
-            detail = {"lora": v["lora"], "refs": list(req.refs), "attn": req.attn,
+            detail = {"lora": list(v["lora"]), "refs": list(req.refs), "attn": req.attn,
                       "residency": req.residency, "dit_residency": req.dit_residency}
         return {"family": spec.id, "kind": kind, "media": spec.media,
                 "models": {r: str(p) for r, p in paths.items()},
@@ -195,6 +275,13 @@ class EngineAPI:
         差别只在不进队列 —— 冒烟脚本与 CLI 的 `--dry-run` 靠它先判「家族/能力/码制/参数过不过」，
         判过再去烧显存。`models` 给解析后的绝对路径（角色键由家族声明给，核心不写角色名）。
         """
+        if kind == "batch_video" and is_groups_payload(payload):
+            resolved = _resolve_group_requests(payload)
+            views = [self._resolved_view(req, spec, paths, v, "batch_video")
+                     for req, spec, paths, v in resolved]
+            grouped = GroupedBatchRequest([req for req, _, _, _ in resolved])
+            return {"family": "mixed", "kind": "batch_video", "media": "video",
+                    "groups": views, "request": grouped.to_dict()}
         req, spec, paths, v = self._resolve(payload, kind)
         return self._resolved_view(req, spec, paths, v, kind)
 
@@ -205,6 +292,19 @@ class EngineAPI:
         读数经模拟旋钮钳制（显式参数 > env `NEO_VRAM_SIM_MIB` > 未设）。决策端读真实卡
         （`probe_vram`），不生成任何东西。
         """
+        if kind == "batch_video" and is_groups_payload(payload):
+            resolved = _resolve_group_requests(payload)
+            views, decisions = [], []
+            for req, spec, paths, v in resolved:
+                views.append(self._resolved_view(req, spec, paths, v, "batch_video"))
+                options = {"quant": req.quant, "width": req.width, "height": req.height,
+                           "frames": req.frames, "residency": getattr(req, "residency", ""),
+                           "dit_residency": getattr(req, "dit_residency", "")}
+                decisions.append(self.session.plan_decisions(spec, paths, options))
+            grouped = GroupedBatchRequest([req for req, _, _, _ in resolved])
+            return {"resolved": {"family": "mixed", "kind": "batch_video", "media": "video",
+                                 "groups": views, "request": grouped.to_dict()},
+                    "decisions": decisions}
         req, spec, paths, v = self._resolve(payload, kind)
         options = {"quant": req.quant, "width": req.width, "height": req.height}
         if kind in ("video", "batch_video"):
@@ -432,14 +532,25 @@ class EngineAPI:
 
     def run_batch_video(self, payload):
         """阻塞执行批量视频作业（冒烟脚本与测试用）。返回 {job, metrics, artifacts}。"""
+        if is_groups_payload(payload):
+            resolved = _resolve_group_requests(payload)
+            grouped = GroupedBatchRequest([req for req, _, _, _ in resolved])
+            return self._run_sync(grouped, None, kind="batch_video", family="mixed")
         req = BatchVideoRequest.from_dict(payload)
         spec, paths = registry.resolve_video_request(req)
         validate_video(req, spec)
         return self._run_sync(req, spec, kind="batch_video")
 
-    def _run_sync(self, req, spec, kind):
+    def run_batch_image(self, payload):
+        """阻塞执行图像批作业（冒烟脚本与测试用）。返回 {job, metrics, artifacts}。"""
+        req = BatchImageRequest.from_dict(payload)
+        spec, paths = registry.resolve_request(req)
+        validate(req, spec)
+        return self._run_sync(req, spec, kind="batch_image")
+
+    def _run_sync(self, req, spec, kind, family=None):
         job = Job(id=f"sync-{time.time_ns():x}", request=req.to_dict(), steps=req.steps,
-                  family=spec.id, kind=kind, status="running", started=time.time())
+                  family=family or spec.id, kind=kind, status="running", started=time.time())
         res = self._run_job(job)
         job.status, job.stage, job.finished = "succeeded", "done", time.time()
         job.metrics, job.artifacts = res["metrics"], res["artifacts"]
@@ -585,8 +696,8 @@ class EngineAPI:
         """按 `job.kind` 分派出图 / 出片 / 批量出片管线 / 预装载（家族中立）。"""
         if job.kind == "video":
             return self._run_video_job(job)
-        if job.kind == "batch_video":
-            return self._run_batch_video_job(job)
+        if job.kind in ("batch_video", "batch_image"):
+            return self._run_batch_job(job)
         if job.kind == "preload":
             return self._preload_job(job)
         perf = self._perf_log(job)
@@ -635,8 +746,8 @@ class EngineAPI:
             perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
             raise
 
-    def _run_batch_video_job(self, job):
-        """批量出片执行体（M2-M4）：一作业承载 N 发，整批走 BatchRunner.run()。
+    def _run_batch_job(self, job):
+        """批量执行体（M2-M4）：图像批 / 出片批 / 分组批，整批走 BatchRunner.run()。
 
         条件批（TE 一次装载、逐条编码、缓存写满、落档一次）→ 采样批（DiT 装一次全程驻留、
         逐条采样、潜变量落宿主、LoRA/插件批级 apply/release 一次）→ 解码批（DiT 只散一次、
@@ -647,26 +758,96 @@ class EngineAPI:
         """
         perf = self._perf_log(job)
         timing = timing_mod.Timing(perf=perf)
+        progress = self._progress_cb(job, timing)
+        cancel = lambda: self.store.is_cancelled(job.id)
+        if isinstance(job.request, dict) and "groups" in job.request:
+            return self._run_grouped_batch_job(job, progress=progress, cancel=cancel,
+                                               timing=timing, perf=perf)
         try:
-            batch = BatchVideoRequest.from_dict(job.request)
-            spec, paths = registry.resolve_video_request(batch)
-            progress = self._progress_cb(job, timing)
-            cancel = lambda: self.store.is_cancelled(job.id)
-            shots = [_shot_request(batch, i) for i in range(len(batch.prompts))]
+            if job.kind == "batch_image":
+                batch = BatchImageRequest.from_dict(job.request)
+                spec, paths = registry.resolve_request(batch)
+                shots = [image_shot_request(batch, i) for i in range(len(batch.prompts))]
+            else:
+                batch = BatchVideoRequest.from_dict(job.request)
+                spec, paths = registry.resolve_video_request(batch)
+                shots = [_shot_request(batch, i) for i in range(len(batch.prompts))]
             runner = BatchRunner(batch, spec, self.session, paths, shots,
                                  out_root=self.out_root,
-                                 options={"quant": batch.quant, "lora": batch.lora,
-                                          timing_mod.TIMING_OPTION: timing},
+                                 options=_batch_options(batch, timing),
                                  progress=progress, perf=perf)
             out = runner.run(cancel=cancel)
             metrics = out["metrics"]
             self._log_timing(job, metrics)
             perf.done(time.time() - float(job.started or job.created),
-                      family=spec.id, frames=shot_frames(batch), steps=batch.steps)
+                      family=spec.id,
+                      frames=(shot_frames(batch) if job.kind == "batch_video" else 0),
+                      steps=batch.steps)
             return {"artifacts": out["artifacts"], "metrics": metrics}
         except Exception as exc:
             perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
             raise
+
+    def _run_grouped_batch_job(self, job, progress, cancel, timing, perf):
+        """分组批执行体：job.request = {"groups": [完整批量视频请求...]}。
+        每组独立解析 / 校验后走 BatchRunner，组间共享同一个串行会话；
+        组内仍是“一次装载 + 一次 settle”的批量口径，组间按缓存键自然分开。
+        任一组的采样硬错 / 取消 = 整作业失败；解码段逐条判据仍在组内独立。
+        返回聚合指标：groups[] 里每组完整 metrics，顶层给计数 /产物 / 会话账。"""
+        try:
+            artifacts, reports = [], []
+            total = succeeded = failed = 0
+            peak = 0
+            settle = 0.0
+            for i, payload in enumerate(job.request["groups"]):
+                batch = BatchVideoRequest.from_dict(payload)
+                spec, paths = registry.resolve_video_request(batch)
+                validate_video(batch, spec)
+                shots = [_shot_request(batch, j) for j in range(len(batch.prompts))]
+                runner = BatchRunner(batch, spec, self.session, paths, shots,
+                                     out_root=self.out_root,
+                                     options=_batch_options(batch, timing),
+                                     progress=progress, perf=perf)
+                out = runner.run(cancel=cancel)
+                m = out["metrics"]
+                artifacts.extend(out["artifacts"])
+                total += int(m.get("count", len(batch.prompts)))
+                succeeded += int(m.get("succeeded", 0))
+                failed += int(m.get("failed", 0))
+                peak = max(peak, int(m.get("peak_bytes", 0) or 0))
+                settle += float(m.get("settle_seconds", 0) or 0)
+                reports.append({"index": i, "family": spec.id, "metrics": m})
+            info = self.session.info
+            metrics = {"batch": True, "family": "mixed", "groups": reports,
+                       "count": total, "succeeded": succeeded, "failed": failed,
+                       "peak_bytes": peak, "settle_seconds": round(settle, 3),
+                       "load_counts": dict(info.get("load_counts", {})),
+                       "promote_counts": dict(info.get("promote_counts", {})),
+                       "residency": dict(info.get("residency", {})),
+                       "residency_log": list(getattr(self.session, "residency_log", []) or []),
+                       "session": self.session.status()}
+            self._log_timing(job, metrics)
+            perf.done(time.time() - float(job.started or job.created),
+                      family="mixed", steps=job.steps)
+            return {"artifacts": artifacts, "metrics": metrics}
+        except Exception as exc:
+            perf.fail(getattr(exc, "code", type(exc).__name__), str(exc))
+            raise
+
+
+def image_shot_request(batch, index):
+    """图像批量请求 -> 单发 GenerateRequest：prompt=prompts[index]、seed=seeds[index]（给了才换），
+    refs 嵌套（list[list[str]]）取第 index 组、共享（list[str]）照旧，其余位逐字拷贝。"""
+    base = batch.to_dict()
+    base.pop("prompts", None)
+    base.pop("seeds", None)
+    base["prompt"] = batch.prompts[index]
+    if batch.seeds:
+        base["seed"] = int(batch.seeds[index])
+    refs = batch.refs or []
+    if refs and isinstance(refs[0], list):
+        base["refs"] = list(refs[index])
+    return GenerateRequest.from_dict(base)
 
 
 def _shot_request(batch, index):

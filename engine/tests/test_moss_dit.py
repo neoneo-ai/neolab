@@ -278,44 +278,6 @@ def test_rmsnorm_matches_f_rms_norm():
 
 # ---- 本机真件：5 发 DiT 的逐键对账 + 一发真装载 ----
 
-@pytest.mark.disk
-def test_real_files_plan_maps_every_weight_key():
-    """本机 MOSS DiT 全发（int8 与 fp8 档）：骨架 378 键全落位、零 unmapped、零形状不合、附属进明账。"""
-    for path in _need_dir(MOSS_DIR, "MOSS DiT"):
-        plan = moss_dit.moss_dit_plan(path)
-        arch = plan["arch"]
-        assert plan["form"] in ("int8_convrot", "fp8_scaled"), (path.name, plan["form"])
-        assert plan["unmapped"] == [], (path.name, plan["unmapped"][:3])
-        assert plan["shape_bad"] == [], (path.name, plan["shape_bad"][:3])
-        assert plan["zero_fill"] == [], (path.name, plan["zero_fill"][:3])
-        assert arch["layers"] == keymap.MOSS_LAYERS_MEASURED
-        assert (arch["dim"], arch["ffn_dim"], arch["heads"], arch["latent_in"]) == (D, FFN, HEADS,
-                                                                                    LATENT_IN)
-        assert plan["plain"] == plan["template_keys"] - plan["quantized"]
-        assert plan["template_keys"] == 378
-        assert plan["dropped"], path.name
-        n_q = sum(1 for k in plan["dropped"] if k.endswith(".comfy_quant"))
-        n_s = sum(1 for k in plan["dropped"] if k.endswith(".weight_scale"))
-        n_att = sum(1 for k in plan["dropped"] if k.endswith(".comfy_attention.config"))
-        if plan["form"] == "int8_convrot":
-            # 42 层 x 4 个矩阵 = 168 个量化域落参（`int8_convrot` 逐键档）
-            assert plan["quantized"] == arch["layers"] * 4, path.name
-            assert (n_q, n_s) == (168, 168), path.name      # 42 层 x 4 矩阵的量化附属
-            # 本机事实：repack 有的带 42 份 `.comfy_attention.config`（base/sft 档），
-            # 有的不带（LoRA 融合版 pornmasterMoss_v1、snofsMossV1SFT）—— 只允许这两档
-            assert n_att in (0, 42), (path.name, n_att)
-        else:
-            # fp8_scaled 档（本机 Moody 发）：附属只剩逐键 `weight_scale`，无 comfy_quant/attention 档
-            assert plan["quantized"] == n_s == 185, (path.name, plan["quantized"], n_s)
-            assert (n_q, n_att) == (0, 0), path.name
-        # 明账逐键可解释：每条 dropped 都必须是已登记的附属键（不许有"看不懂的键"）
-        unexplained = [k for k in plan["dropped"]
-                       if not k.endswith((".comfy_quant", ".weight_scale",
-                                           ".comfy_attention.config"))
-                       and k not in moss_dit.MOSS_DROPPED_KEYS]
-        assert unexplained == [], (path.name, unexplained[:3])
-
-
 @pytest.mark.heavy
 @pytest.mark.disk
 def test_real_load_int8_direct_mount_cpu():

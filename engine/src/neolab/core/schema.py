@@ -326,6 +326,59 @@ class BatchVideoRequest(VideoRequest):
                 known[fname] = [[str(p).strip() for p in inner] for inner in arr]
             else:
                 known[fname] = [str(p).strip() for p in arr]
+        if str(known.get("continue_from", "") or "").strip():
+            raise EngineError("capability_unsupported",
+                              "batch_video 暂不支持 continue_from Continuation 生成；"
+                              "请改用单发 video 作业（故事板记录走 decode 批写侧）")
+        return cls(**known)
+
+
+@dataclass
+class BatchImageRequest(GenerateRequest):
+    """图像批请求：`prompts[]` 替代单发 `prompt`，其余位与 GenerateRequest 逐字同形。
+
+    一作业承载 N 发（1..8）：共享参数（family / models / quant / attn / lora / 几何）全批一致；
+    逐发变化位是 `prompts[]`、可选 `seeds[]`、`refs`（list[str] 全批共享或
+    list[list[str]] 逐发组，长度 = prompts 数）。`prompt` 与 `prompts` 互斥。
+    """
+    prompts: list = field(default_factory=list)
+    seeds: list = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, d):
+        known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
+        unknown = [k for k in d if k not in cls.__dataclass_fields__]
+        if unknown:
+            raise EngineError("request_field_unknown", f"unknown request field(s): {sorted(unknown)}")
+        known.setdefault("prompt", "")
+        if str(known.get("prompt", "")).strip():
+            raise EngineError("request_invalid",
+                              "prompt and prompts are mutually exclusive: batch mode uses prompts[]")
+        prompts = known.get("prompts") or []
+        if not isinstance(prompts, list):
+            raise EngineError("request_invalid", "prompts must be a list of strings")
+        prompts = [str(p).strip() for p in prompts]
+        prompts = [p for p in prompts if p != ""]
+        if not prompts:
+            raise EngineError("request_invalid", "prompts must contain at least one non-empty string")
+        if len(prompts) > BATCH_SHOTS_MAX:
+            raise EngineError("batch_prompts_overflow",
+                              f"batch carries at most {BATCH_SHOTS_MAX} shots (got {len(prompts)})")
+        known["prompts"] = prompts
+        seeds = known.get("seeds") or []
+        if seeds:
+            if not isinstance(seeds, list) or len(seeds) != len(prompts):
+                raise EngineError("request_invalid",
+                                  f"seeds must be a list with the same length as prompts ({len(prompts)})")
+            known["seeds"] = [int(s) for s in seeds]
+        refs = known.get("refs") or []
+        if refs and isinstance(refs[0], list):
+            if len(refs) != len(prompts):
+                raise EngineError("request_invalid",
+                                  f"refs per-shot groups must have the same length as prompts ({len(prompts)})")
+            known["refs"] = [[str(p).strip() for p in inner] for inner in refs]
+        else:
+            known["refs"] = [str(p).strip() for p in refs]
         return cls(**known)
 
 
