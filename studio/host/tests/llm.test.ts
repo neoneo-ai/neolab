@@ -91,6 +91,51 @@ describe('llm（参照实现 llm.py 的判据镜像）', () => {
     expect('evil' in cfg).toBe(false)
   })
 
+  it('cleanConfig：max_tokens 缺省 / 0 / null / 空白 → null（不下发，服务端自定）；正数照钳进区间', () => {
+    expect(llm.cleanConfig({}).max_tokens).toBe(null)
+    expect(llm.cleanConfig({ max_tokens: 0 }).max_tokens).toBe(null)
+    expect(llm.cleanConfig({ max_tokens: null }).max_tokens).toBe(null)
+    expect(llm.cleanConfig({ max_tokens: '  ' }).max_tokens).toBe(null)
+    expect(llm.cleanConfig({ max_tokens: 4096 }).max_tokens).toBe(4096)
+    expect(llm.cleanConfig({ max_tokens: 99999 }).max_tokens).toBe(8192)
+  })
+
+  it('isContextOverflowLlmError：4xx 文案提上下文 / token 上限才认；其余一律不认', () => {
+    const mk = (message: string, httpStatus: number | null = 400) =>
+      new llm.LlmError('llm_http_error', message, 400, httpStatus)
+    expect(llm.isContextOverflowLlmError(mk("接口返回 400：This model's maximum context length is 32768 tokens"))).toBe(true)
+    expect(llm.isContextOverflowLlmError(mk('接口返回 400：context_length_exceeded'))).toBe(true)
+    expect(llm.isContextOverflowLlmError(mk('接口返回 400：上下文过长，请压缩'))).toBe(true)
+    expect(llm.isContextOverflowLlmError(mk('接口返回 401：bad key', 401))).toBe(false)
+    expect(llm.isContextOverflowLlmError(mk('接口返回 400：some unrelated failure'))).toBe(false)
+    expect(llm.isContextOverflowLlmError(new llm.LlmError('llm_timeout', '接口超时', 504, null))).toBe(false)
+  })
+
+  it('estimateTokens：chars/4 口径（Kilo Token.estimate 同口径）', () => {
+    expect(llm.estimateTokens('')).toBe(0)
+    expect(llm.estimateTokens('abcd')).toBe(1)
+    expect(llm.estimateTokens('abcdefgh')).toBe(2)
+  })
+
+  it('contextLimitOf：/v1/models 取 context_length；按模型名匹配；认不出取首条', async () => {
+    const fake = await startFake((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        data: [
+          { id: 'other-model', context_length: 12345 },
+          { id: 'my-model', max_model_len: 32768 },
+        ],
+      }))
+    })
+    try {
+      const base = { ...llm.DEFAULTS, base_url: fake.base, api_key: 'sk-test1234567890' }
+      expect(await llm.contextLimitOf({ ...base, model: 'my-model' } as llm.LlmConfig)).toBe(32768)
+      expect(await llm.contextLimitOf({ ...base, model: 'no-such' } as llm.LlmConfig)).toBe(12345)
+    } finally {
+      await fake.close()
+    }
+  })
+
   it('saveConfig：空密钥 = 保留原值；未知键 / 坏地址 / 坏代理显式拒', () => {
     llm.saveConfig({ api_key: 'sk-original-key-1234' })
     llm.saveConfig({ api_key: '   ' }) // 空串 = 保留

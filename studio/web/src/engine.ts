@@ -1798,7 +1798,8 @@ export interface LlmConfigView {
   base_url: string;
   model: string;
   temperature: number;
-  max_tokens: number;
+  /** 输出上限：null = 不设限、由服务端自定。 */
+  max_tokens: number | null;
   thinking: boolean;
   reasoning_effort: "" | "low" | "medium" | "high";
   timeout: number;

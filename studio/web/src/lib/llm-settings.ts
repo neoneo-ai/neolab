@@ -308,7 +308,7 @@ async function build(box: HTMLElement): Promise<void> {
       api_key: keyIn.value,
       model: modelValue(),
       temperature: Number(tempIn.value),
-      max_tokens: Number(maxIn.value),
+      max_tokens: maxIn.value.trim() === "" ? null : Number(maxIn.value),
       thinking: thinkingChecked(),
       reasoning_effort: effortSel.value,
       timeout: Number(timeoutIn.value),

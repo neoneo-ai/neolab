@@ -47,10 +47,10 @@ export function textInput(value = "", attrs: Record<string, string> = {}): HTMLI
   return el("input", { class: "input", attrs: { value, ...attrs } }) as HTMLInputElement;
 }
 
-export function numberInput(value: number, attrs: Record<string, string> = {}): HTMLInputElement {
+export function numberInput(value: number | null, attrs: Record<string, string> = {}): HTMLInputElement {
   return el("input", {
     class: "input",
-    attrs: { type: "number", value: String(value), ...attrs },
+    attrs: { type: "number", value: value === null || value === undefined ? "" : String(value), ...attrs },
   }) as HTMLInputElement;
 }
 

@@ -58,6 +58,10 @@ export const SUMMARY_CHARS = 2000
 export const SKILL_CATALOG_MAX = 6000
 /** 工具结果回喂截顶（可靠性借鉴 2026-12-17）：dialog / log / step 共用同一份截顶文本。 */
 export const TOOL_RESULT_MAX = 4000
+/** 上下文溢出的压缩重试上限：端点回上下文 / token 上限错误时压缩对话重试，超过显式失败。 */
+export const CONTEXT_OVERFLOW_RETRIES = 2
+/** 上下文主动压缩的预留 token（Kilo `DEFAULT_BUFFER` 同口径）：与上限比较时预留 max(output, 此值)。 */
+export const CONTEXT_BUFFER_TOKENS = 20000
 /** 计划模式步骤上限（plan 动作 steps 数组长度）。 */
 export const PLAN_STEPS_MAX = 12
 
@@ -308,32 +312,80 @@ function coerceXmlParam(raw: string): unknown {
   }
 }
 
-function parseActionJson(text: string): ParsedAction | null {
-  const cleaned = String(text ?? '').replace(/```[a-zA-Z0-9_-]*\r?\n?/g, '\n')
+/** 取第一个顶层 {…}：字符串内的括号不计；括号按栈配对，闭括号与栈顶不符
+ *  （如数组元素后多写一个 }）时跳过继续找，直到栈空为止。整段没配平就取到结尾
+ *  （截断情形交由 repairJson 补全）。找不到起点给 null。 */
+function extractFirstJsonObject(text: string): string | null {
   let start = -1
-  let depth = 0
-  let candidate = ''
-  for (let i = 0; i < cleaned.length; i += 1) {
-    const ch = cleaned[i]
-    if (ch === '{') {
-      if (depth === 0) start = i
-      depth += 1
-    } else if (ch === '}') {
-      depth -= 1
-      if (depth === 0 && start >= 0) {
-        candidate = cleaned.slice(start, i + 1)
-        break
+  const stack: string[] = []
+  let inStr = false
+  let esc = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inStr) {
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === '"') inStr = false
+      continue
+    }
+    if (ch === '"') { inStr = true; continue }
+    if (start < 0) {
+      if (ch === '{') { start = i; stack.push('}') }
+      continue
+    }
+    if (ch === '{' || ch === '[') { stack.push(ch === '{' ? '}' : ']'); continue }
+    if (ch === '}' || ch === ']') {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) {
+        stack.pop()
+        if (stack.length === 0) return text.slice(start, i + 1)
       }
-      if (depth < 0) { start = -1; depth = 0 }
     }
   }
-  if (!candidate) return null
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(candidate)
-  } catch {
-    return null
+  return start >= 0 ? text.slice(start) : null
+}
+
+/** 括号配平修复：丢弃与栈顶不符的闭括号（多写的 }）、补全未闭合的开括号（截断）。
+ *  字符串内原样不动。修完仍是字符串，由调用方再 parse。 */
+function repairJson(text: string): string {
+  const stack: string[] = []
+  let out = ''
+  let inStr = false
+  let esc = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inStr) {
+      out += ch
+      if (esc) esc = false
+      else if (ch === '\\') esc = true
+      else if (ch === '"') inStr = false
+      continue
+    }
+    if (ch === '"') { inStr = true; out += ch; continue }
+    if (ch === '{' || ch === '[') { stack.push(ch === '{' ? '}' : ']'); out += ch; continue }
+    if (ch === '}' || ch === ']') {
+      if (stack.length > 0 && stack[stack.length - 1] === ch) { stack.pop(); out += ch }
+      continue
+    }
+    out += ch
   }
+  while (stack.length > 0) out += stack.pop()
+  return out
+}
+
+function tryJsonParse(text: string): unknown | undefined {
+  try { return JSON.parse(text) } catch { return undefined }
+}
+
+function parseActionJson(text: string): ParsedAction | null {
+  const cleaned = String(text ?? '').replace(/```[a-zA-Z0-9_-]*\r?\n?/g, '\n')
+  const candidate = extractFirstJsonObject(cleaned)
+  if (candidate === null) return null
+  // 先直解；解不出（结构多写 / 截断）再配平修复重试一次。
+  let parsed = tryJsonParse(candidate)
+  if (parsed === undefined) {
+    parsed = tryJsonParse(repairJson(candidate))
+  }
+  if (parsed === undefined) return null
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
   const row = parsed as Record<string, unknown>
   const action = String(row.action ?? '')
@@ -724,6 +776,26 @@ function compactGenResult(jobId: string, final: Record<string, unknown>): Record
   return out
 }
 
+/** 消息正文 → 纯文本（上下文压缩的进料）：字符串原样；数组取文本段、图片段记 [图片]。 */
+function messageContentText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part
+        if (part !== null && typeof part === 'object') {
+          const text = (part as { text?: unknown }).text
+          if (typeof text === 'string') return text
+          if ((part as { type?: unknown }).type === 'image_url') return '[图片]'
+        }
+        return ''
+      })
+      .filter(Boolean)
+      .join(' ')
+  }
+  return String(content ?? '')
+}
+
 async function executeRun(
   svc: StudioService,
   run: agentRuns.RunRecord,
@@ -823,12 +895,60 @@ async function executeRun(
     let visionProbed = false
     let visionKnown: boolean | null = null
 
+    // 上下文溢出压缩：把较旧的对话段摘要成一条摘要位（保系统位与最近尾段），再重试。
+    // 摘要走 deps.summarize（进料是被丢段文本、非整份对话，自身不会溢出）。压不动给 false。
+    const compressDialog = async (messages: Message[]): Promise<boolean> => {
+      if (messages.length <= 3) return false
+      const keepTail = 6
+      const splitAt = Math.max(1, messages.length - keepTail)
+      const head = messages[0]
+      const middle = messages.slice(1, splitAt)
+      const tail = messages.slice(splitAt)
+      if (middle.length === 0) return false
+      const segment = middle.map((m) => `${m.role}: ${messageContentText(m.content)}`).join('\n')
+      let summary = ''
+      try {
+        summary = String(await deps.summarize('', segment, cfg)).trim()
+      } catch {
+        summary = ''
+      }
+      if (!summary) return false
+      messages.length = 0
+      messages.push(head, { role: 'user', content: `${sessions.SUMMARY_PREFIX}${summary}` }, ...tail)
+      return true
+    }
+
+    // 主动溢出判定（Kilo `compactIfNeeded` 口径）：估算整份对话 token，超过「上下文上限
+    // - max(output, 预留)」就主动压缩，避免发出后被端点弹回。上限取不到（null）即跳过 ——
+    // 被动判定（isContextOverflowLlmError）兜底。判定失败不阻主流程。
+    const proactiveCompact = async (messages: Message[], step: number): Promise<void> => {
+      try {
+        const contextLimit = await llm.contextLimitOf(cfg)
+        if (contextLimit === null) return
+        const dialogTokens = messages.reduce(
+          (sum, m) => sum + llm.estimateTokens(messageContentText(m.content)), 0)
+        const reserve = Math.max(cfg.max_tokens ?? 0, CONTEXT_BUFFER_TOKENS)
+        if (dialogTokens <= contextLimit - reserve) return
+        const compressed = await compressDialog(messages)
+        agentRuns.appendStep(run.run_id, {
+          ts: nowIso(), step, kind: 'note',
+          text: `主动压缩：估算 ${dialogTokens} token 超上限 ${contextLimit}（预留 ${reserve}），`
+            + `${compressed ? '旧对话段已摘要' : '压缩无果（对话已最小）'}`,
+        })
+      } catch {
+        /* 主动判定失败不阻主流程；被动判定兜底 */
+      }
+    }
+
     // 循环侧瞬态重试：捕 deps.chat 抛错，isTransientLlmError 命中则退避重试
     // （每次重调拿全新累加正文；live 帧即看即弃，重复仅上屏一次窗口）。
+    // 上下文 / 最大 token 溢出（isContextOverflowLlmError）：压缩对话后有界重试，压不动才上抛。
     // 每次重试前查取消位：取消后不再烧整发 LLM 调用与退避 sleeps。
     // 用就位原样上抛走今日失败路径（码不翻译）。
     const chatWithRetry = async (messages: Message[], step: number): Promise<string> => {
+      await proactiveCompact(messages, step)
       let attempt = 0
+      let overflow = 0
       for (;;) {
         // 每次发起前查取消位：退避期间取消的运行不再烧后续整发 LLM 调用。
         if (isCancelled()) {
@@ -844,6 +964,18 @@ async function executeRun(
         } catch (exc) {
           // 取消断流抛的错不重试：取消位已立，直接走取消路径。
           if (isCancelled()) throw new AgentLoopError('agent_cancelled', '运行已取消（步间生效）')
+          // 上下文 / 最大 token 溢出：压缩对话再重试（有界）。
+          if (llm.isContextOverflowLlmError(exc) && overflow < CONTEXT_OVERFLOW_RETRIES) {
+            overflow += 1
+            const compressed = await compressDialog(messages)
+            agentRuns.appendStep(run.run_id, {
+              ts: nowIso(), step, kind: 'note',
+              text: compressed
+                ? `上下文溢出，已压缩对话重试 ${overflow}/${CONTEXT_OVERFLOW_RETRIES}`
+                : `上下文溢出，压缩无果（对话已最小）：${exc instanceof llm.LlmError ? exc.code : 'internal'}`,
+            })
+            if (compressed) continue
+          }
           if (!llm.isTransientLlmError(exc) || attempt >= llm.LLM_RETRY_MAX) throw exc
           attempt += 1
           agentRuns.appendStep(run.run_id, {
@@ -971,14 +1103,21 @@ async function executeRun(
               finalStatus = String(final.status ?? '')
               const metrics = (final.metrics ?? null) as Record<string, unknown> | null
               if (metrics !== null && metrics.batch === true && Array.isArray(metrics.shots)) {
-                // batch_video 作业：一条作业承载 N 发——展开成逐发 shot（每发一条产物引用），
+                // batch 作业（视频 / 图像）：一条作业承载 N 发——展开成逐发 shot（每发一条产物引用），
                 // 与 N 发口径回喂形状一致。逐发判据独立（引擎解码段一败记 error 不砸整批）。
                 for (const shot of metrics.shots as Array<Record<string, unknown>>) {
                   const shotErr = (shot.error ?? null) as Record<string, unknown> | null
+                  const artifacts: string[] = []
+                  if (typeof shot.mp4 === 'string' && shot.mp4 !== '') artifacts.push(shot.mp4)
+                  if (typeof shot.png === 'string' && shot.png !== '') artifacts.push(shot.png)
+                  const rec = (shot.continuation_record ?? null) as Record<string, unknown> | null
+                  const chain = (rec?.chain_full ?? null) as Record<string, unknown> | null
+                  const chainMp4 = chain?.mp4
+                  if (typeof chainMp4 === 'string' && chainMp4 !== '') artifacts.push(chainMp4)
                   const row: Record<string, unknown> = {
                     job_id: jobId, index: shot.index, prompt: shot.prompt,
                     status: shotErr !== null ? 'failed' : 'succeeded',
-                    artifacts: shot.mp4 ? [shot.mp4] : [],
+                    artifacts,
                   }
                   if (shotErr !== null) {
                     row.code = String(shotErr.code ?? '')

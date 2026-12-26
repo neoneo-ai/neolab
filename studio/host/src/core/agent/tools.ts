@@ -43,7 +43,8 @@ import { MEDIA_TOOLS } from './tooldefs/media.ts'
 import { SHELL_TOOLS } from './tooldefs/shell.ts'
 import { PROVIDER_TOOLS } from './tooldefs/providers.ts'
 export {
-  applySeedRoll, fillMaterialVae, materialVaeRoles, setActiveRun, withFactoryVideoLora, withGenPreset, withLoraField,
+  applySeedRoll, fillMaterialVae, materialVaeRoles, resolveBatchPrompts, setActiveRun,
+  withFactoryVideoLora, withGenPreset, withLoraField,
   withMaterialPaths, withMaterialVaeFields, withModelField, withSizeFields, withVideoModeFields,
 } from './tooldefs/gen.ts'
 import * as paths from '../paths.ts'

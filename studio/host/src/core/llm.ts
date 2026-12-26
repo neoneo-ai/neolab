@@ -35,7 +35,6 @@ export const DEFAULT_MODEL = 'deepseek-chat'
 export const TIMEOUT_DEFAULT = 120
 export const TIMEOUT_MAX = 600
 export const TEMPERATURE_MAX = 2.0
-export const MAX_TOKENS_DEFAULT = 2048
 export const MAX_TOKENS_MAX = 8192
 export const PROMPT_CHARS_MAX = 8000
 export const SYSTEM_CHARS_MAX = 12000
@@ -158,7 +157,8 @@ export interface LlmConfig {
   api_key: string
   model: string
   temperature: number
-  max_tokens: number
+  /** 输出上限：null = 不设限、由服务端自定（不下发 max_tokens 键）。 */
+  max_tokens: number | null
   thinking: boolean
   reasoning_effort: string
   timeout: number
@@ -173,7 +173,7 @@ export const DEFAULTS: LlmConfig = {
   api_key: '',
   model: DEFAULT_MODEL,
   temperature: 0.7,
-  max_tokens: MAX_TOKENS_DEFAULT,
+  max_tokens: null,
   thinking: false,
   reasoning_effort: '',
   timeout: TIMEOUT_DEFAULT,
@@ -225,6 +225,64 @@ export function isTransientLlmError(exc: unknown): boolean {
   if (exc.code !== 'llm_http_error') return false
   const status = exc.httpStatus
   return status !== null && (status === 429 || status >= 500)
+}
+
+/** 上下文 / 最大 token 溢出判定：端点回 4xx 且文案提到上下文或 token 上限。
+ *  agent 循环据此压缩对话再重试（不直接失败）。判据靠文案 —— 各端点措辞不一，
+ *  命中即按溢出处理（误判的代价只是多压一次对话，无害）。 */
+const CONTEXT_OVERFLOW_RE =
+  /(context length|context window|maximum context|too many tokens|too long|context_length_exceeded|上下文)/i
+
+export function isContextOverflowLlmError(exc: unknown): boolean {
+  if (!(exc instanceof LlmError)) return false
+  if (exc.code !== 'llm_http_error') return false
+  return CONTEXT_OVERFLOW_RE.test(String(exc.message ?? ''))
+}
+
+/** token 估算（Kilo `Token.estimate` 同口径）：字符数 / 4。上下文溢出主动判定用。 */
+export function estimateTokens(text: string): number {
+  return Math.max(0, Math.round(text.length / 4))
+}
+
+const contextLimitCache = new Map<string, number | null>()
+
+/** 上下文上限（token）：取 `/v1/models`，按模型名匹配；认不出取首条；都不得 null
+ *  （主动判定跳过、被动判定兜底）。按 端点+模型 缓存，换档即重取。 */
+export async function contextLimitOf(cfg: LlmConfig): Promise<number | null> {
+  const base = String(cfg.base_url ?? '').trim().replace(/\/+$/, '')
+  if (!base) return null
+  const key = `${base}|${String(cfg.model ?? '')}`
+  const cached = contextLimitCache.get(key)
+  if (cached !== undefined) return cached
+  let limit: number | null = null
+  try {
+    const data = await getJson(endpointOf(cfg, 'models'), cfg, MODELS_TIMEOUT)
+    const rows = Array.isArray(data.data) ? (data.data as unknown[]) : []
+    const want = String(cfg.model ?? '').trim()
+    let hit: Record<string, unknown> | null = null
+    for (const row of rows) {
+      if (row === null || typeof row !== 'object' || Array.isArray(row)) continue
+      const item = row as Record<string, unknown>
+      if (want !== '' && String(item.id ?? item.name ?? '') === want) { hit = item; break }
+    }
+    if (hit === null) {
+      for (const row of rows) {
+        if (row !== null && typeof row === 'object' && !Array.isArray(row)) { hit = row as Record<string, unknown>; break }
+      }
+    }
+    if (hit !== null) {
+      const limitObj = hit.limit !== null && typeof hit.limit === 'object' && !Array.isArray(hit.limit)
+        ? hit.limit as Record<string, unknown> : null
+      for (const candidate of [hit.context_length, hit.max_model_len, limitObj?.context]) {
+        const n = typeof candidate === 'number' ? candidate : Number(candidate)
+        if (Number.isFinite(n) && n > 0) { limit = Math.trunc(n); break }
+      }
+    }
+  } catch {
+    limit = null
+  }
+  contextLimitCache.set(key, limit)
+  return limit
 }
 
 export function configPath(): string {
@@ -314,7 +372,9 @@ export function cleanConfig(raw: Record<string, unknown> | null, resolveCustom =
   cfg.proxy = String(cfg.proxy ?? '').trim()
   cfg.title = fsutil.text(cfg.title, 60)
   cfg.temperature = fsutil.clamp(fsutil.num(cfg.temperature, DEFAULTS.temperature), 0, TEMPERATURE_MAX)
-  cfg.max_tokens = Math.trunc(fsutil.clamp(Math.trunc(fsutil.num(cfg.max_tokens, MAX_TOKENS_DEFAULT)), 64, MAX_TOKENS_MAX))
+  // max_tokens 可选：非正数 / 空 = null（不下发，服务端自定）；正数钳进 [64, MAX_TOKENS_MAX]。
+  const maxTokensRaw = fsutil.num(cfg.max_tokens, 0)
+  cfg.max_tokens = maxTokensRaw > 0 ? Math.trunc(fsutil.clamp(Math.trunc(maxTokensRaw), 64, MAX_TOKENS_MAX)) : null
   cfg.timeout = Math.trunc(fsutil.clamp(Math.trunc(fsutil.num(cfg.timeout, TIMEOUT_DEFAULT)), 10, TIMEOUT_MAX))
   cfg.thinking = Boolean(cfg.thinking)
   cfg.reasoning_effort = String(cfg.reasoning_effort ?? '')
@@ -411,7 +471,9 @@ export function saveConfig(patch: unknown): LlmConfig {
     } else if (key === 'temperature') {
       cfg.temperature = fsutil.clamp(fsutil.num(value, cfg.temperature as number), 0, TEMPERATURE_MAX)
     } else if (key === 'max_tokens') {
-      cfg.max_tokens = Math.trunc(fsutil.clamp(Math.trunc(fsutil.num(value, cfg.max_tokens as number)), 64, MAX_TOKENS_MAX))
+      // 空 / 非正数 = null（清除上限，服务端自定）；正数钳进区间。
+      const maxTokensRaw = fsutil.num(value, 0)
+      cfg.max_tokens = maxTokensRaw > 0 ? Math.trunc(fsutil.clamp(Math.trunc(maxTokensRaw), 64, MAX_TOKENS_MAX)) : null
     } else if (key === 'timeout') {
       cfg.timeout = Math.trunc(fsutil.clamp(Math.trunc(fsutil.num(value, cfg.timeout as number)), 10, TIMEOUT_MAX))
     } else if (key === 'thinking') {
@@ -512,9 +574,13 @@ function payloadOf(
   body.temperature = temperature === null || temperature === undefined
     ? cfg.temperature
     : fsutil.clamp(fsutil.num(temperature, cfg.temperature), 0, TEMPERATURE_MAX)
-  body.max_tokens = maxTokens === null || maxTokens === undefined
-    ? cfg.max_tokens
-    : Math.trunc(fsutil.clamp(Math.trunc(fsutil.num(maxTokens, cfg.max_tokens)), 64, MAX_TOKENS_MAX))
+  // max_tokens 仅在解析出正数时才下发；null / 非正数 = 不发该键，由服务端自定输出上限。
+  const maxTokensVal = maxTokens === null || maxTokens === undefined
+    ? (cfg.max_tokens ?? 0)
+    : fsutil.num(maxTokens, cfg.max_tokens ?? 0)
+  if (maxTokensVal > 0) {
+    body.max_tokens = Math.trunc(fsutil.clamp(Math.trunc(maxTokensVal), 64, MAX_TOKENS_MAX))
+  }
   if (jsonMode) body.response_format = { type: 'json_object' }
   if (cfg.reasoning_effort) body.reasoning_effort = cfg.reasoning_effort
   if (stream && cfg.thinking) {

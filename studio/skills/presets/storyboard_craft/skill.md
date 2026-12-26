@@ -54,8 +54,7 @@ category: task
         "title": "故事板",
         "shots": [
           { "plot": "站台上，女孩回头。", "size": "中景", "camera": "缓推", "duration_sec": 5 }
-        ],
-        "shotsRaw": "<拆镜头那一发的原文，取证用>"
+        ]
       }
     }
   ],
@@ -70,6 +69,9 @@ category: task
   `camera` / `duration_sec`（1-3600）/ `cont`（接上一行）/ `refs`（行参考，用户指定：
   `images` ≤9 / `videos` ≤3 / `audios` ≤3 —— 坐标与 frame/video 同口径）；
   行跑出来的 `frame` / `video` / `tailFrame` / `contRecord` 是运行侧写的，拆镜头那一发不用填；
+- `shotsRaw` 可选、agent 腿不必落：拆镜头那一发的原文已在会话账里（`studio_storyboard_shots`
+  回参带 `raw`），照抄进 `studio_canvas_save` 只把载荷翻倍、嵌套加深（深嵌套里多写闭括号
+  是常见错）；画布 UI 腿（故事板节点运行钮）跑时自会写回，渲染不读它；
 - 用户给某行（或全片）参考图时：坐标写进该行 `refs.images`，不塞进 plot —— 提示词是说话、
   参考图是素材，两回事；生成 request 体只吃磁盘路径（`studio_media_take` /
   `studio_media_list` 回传的 `path`），坐标只进画布节点与行账；
@@ -174,20 +176,23 @@ frames = 帧网格；续接行真链优先 —— 上一行的记录 id 进 `con
 }
 ```
 
-**参考图也落**（行上有 `refs.images` 时）：唯一坐标一枚（去重 —— 同一张参考服务多行只落
-一枚节点、连多条线），`metadata.path` = 该参考坐标，标题 `参考 · <basename>`。有参考时故事板
-与分镜图之间插一列「参考」，其后各列整体右移一格（分镜图 x≈1260、成片 x≈1660、合并成片
-x≈2060）；连线：参考图 → 它服务的每行分镜图（参考进的是图腿，见五）。行没参考不落，不摆空位。
+**参考图也落**（行上有 `refs.images` 时）：参考是故事板的**输入**不是输出 —— 跟提示词一样
+摆在故事板上游。唯一坐标一枚（去重 —— 同一张参考服务多行只落一枚节点），`metadata.path` =
+该参考坐标，标题 `参考 · <basename>`。落位与提示词同列（x≈0，摆在提示词节点下方，多枚逐枚
+纵排、y 递增一个节点高）；连线只有一条：**参考 → 故事板**（与 提示词 → 故事板 同形）——
+不连 故事板 → 参考（参考不是故事板的输出），也不连 参考 → 分镜图（参考进故事板即止；
+它服务哪几行，故事板行上的 `refs.images` 就是账）。分镜图 / 成片 / 合并成片各列照四列落位
+（x≈860 / 1260 / 1660），不因参考右移。行没参考不落，不摆空位。
 
 ```json
 {
   "nodes": [
     { "id": "ref1", "type": "image", "title": "参考 · character.png",
-      "position": { "x": 860, "y": 0 }, "width": 340, "height": 360,
+      "position": { "x": 0, "y": 460 }, "width": 340, "height": 360,
       "metadata": { "path": "input/character.png" } }
   ],
   "connections": [
-    { "id": "c-ref1-frame1", "fromNodeId": "ref1", "toNodeId": "frame1" }
+    { "id": "c-ref1-sb1", "fromNodeId": "ref1", "toNodeId": "sb1" }
   ]
 }
 ```

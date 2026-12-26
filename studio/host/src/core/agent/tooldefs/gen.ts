@@ -172,24 +172,12 @@ async function forwardGenPayload(
 /** 批量上限：一发 ~2 分钟起，8 发已 ~16 分钟——再多拆批，不囤队列。 */
 const BATCH_SHOTS_MAX = 8
 
-/** 批量公共腿（视频 / 图像同一条）：prompts 闸 → 共享展开（kind 专属尾）→ 窗口开一次 →
- *  逐发提交（引擎串行队列、会话保温）→ 回 job_ids[]。某发失败：已入队的尽力取消
- *  （不留半批在队列里烧），窗口收账随各自终态走。 */
+/** 批量公共腿（视频 / 图像同一条）：provider 闸 → 共享展开（kind 专属尾）→
+ *  prompts 裁决（显式 prompts[] 优先；缺省/全空回落 显式 prompt → 预设 prompt 成唯一一发）→
+ *  一条批作业（video/batch 或 image/batch）→ 回 job_ids[]。 */
 async function runBatchGen(
   svc: StudioService, args: Record<string, unknown>, kind: 'image' | 'video',
 ): Promise<Record<string, unknown>> {
-  const promptsRaw = args.prompts
-  if (!Array.isArray(promptsRaw)) {
-    throw new AgentToolError('batch_prompts_missing', 'prompts 必填：非空字符串数组（1..8 发）')
-  }
-  const prompts = promptsRaw.map((p) => String(p ?? '').trim()).filter((p) => p !== '')
-  if (prompts.length === 0) {
-    throw new AgentToolError('batch_prompts_missing', 'prompts 全空：至少给一条非空提示词')
-  }
-  if (prompts.length > BATCH_SHOTS_MAX) {
-    throw new AgentToolError('batch_prompts_overflow',
-      `批量至多 ${BATCH_SHOTS_MAX} 发（收到 ${prompts.length} 发）：拆批发，不囤队列`)
-  }
   const provider = String(args.provider ?? '').trim()
   if (provider !== '' && provider !== 'neolab') {
     throw new AgentToolError('batch_provider_unsupported',
@@ -198,12 +186,16 @@ async function runBatchGen(
         : `批量只吃 neolab 引擎串行队列（外部 provider 腿没搬）：provider=${provider}`)
   }
   // 共享参数展开链与对应单发工具逐字一致（preset → turbo → size →〔video：mode〕→ model → lora）；
-  // prompt 逐发覆盖（预设的 prompt 回落不进批量：prompts[] 全是显式）。
+  // 批量载荷只用 prompts[]：预设的 prompt 不进载荷（与 prompts 同发会被引擎互斥拒），
+  // 只在 prompts 缺省/全空时兜底成唯一一发（显式 prompts[] 一律优先）。
   const shared = { ...args }
   delete shared.prompts
   delete shared.prompt
   delete shared.provider
   const presetExpanded = withGenPreset(shared, kind, listPresets())
+  const presetPrompt = String(presetExpanded.prompt ?? '').trim()
+  delete presetExpanded.prompt
+  const prompts = resolveBatchPrompts(args, String(args.prompt ?? '').trim(), presetPrompt)
   const expanded = await withFactoryVideoLora(svc, await applyTurboArg(svc, presetExpanded, kind), kind)
   if (kind === 'video') {
     const def = turboById(String(presetExpanded.turbo ?? '').trim())
@@ -251,29 +243,58 @@ async function runBatchGen(
     recordJobSnapshot(body)
     return { batch: true, count: prompts.length, job_ids: [id], status: 'queued' }
   }
-  // 批量图像：N 发 image 作业（引擎暂无图像批作业；串行队列 + 会话保温已够快）。
-  const ids: string[] = []
+  // 批量图像：一条 batch_image 作业（引擎 BatchRunner——条件/采样/解码各一次装载、settle 一次）。
+  // 逐发种子与视频批同口径：seed 未钉则逐发滚一颗；钉了全批共享。
+  const withFields = withLoraField(withModelField(base))
+  const pinnedSeed = Number(withFields.seed)
+  const forwarded: Record<string, unknown> = { ...withFields, prompts }
+  if (!(Number.isFinite(pinnedSeed) && pinnedSeed > 0)) {
+    forwarded.seeds = prompts.map(() => 1 + Math.floor(Math.random() * 2_147_483_646))
+  }
+  let outcome: ForwardOutcome
   try {
-    for (const prompt of prompts) {
-      const body = await forwardGenPayload(svc, 'image/generate', { ...base, prompt }, opened)
-      const id = String(body.id ?? '')
-      if (id === '') {
-        throw new AgentToolError('batch_submit_no_id', '提交没回作业 id：这一发无法追踪（收账按无 id 口径已走）')
-      }
-      ids.push(id)
-    }
+    outcome = await forwardEngine(svc, 'POST', 'image/batch', { bodyText: JSON.stringify(forwarded) })
   } catch (exc) {
-    // 某发失败：已入队的尽力取消，不留半批在队列里烧（窗口收账随各自终态走）。
-    if (ids.length > 0) {
-      await Promise.all(ids.map(async (id) => {
-        try {
-          await forwardEngine(svc, 'POST', `jobs/${encodeURIComponent(id)}/cancel`)
-        } catch { /* 取消尽力而为：终态由观察路收账 */ }
-      }))
-    }
+    if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
     throw exc
   }
-  return { batch: true, count: ids.length, job_ids: ids, status: 'queued' }
+  const err = engineErrorOf(outcome)
+  if (err !== null) {
+    if (opened) void llmWindow.sharedManager.release().catch(() => undefined)
+    throw err
+  }
+  llmWindow.settleSubmitOutcome(llmWindow.sharedManager, opened, outcome.body)
+  const body = (outcome.body ?? {}) as Record<string, unknown>
+  const id = String(body.id ?? '')
+  if (id === '') {
+    throw new AgentToolError('batch_submit_no_id', '批量提交没回作业 id：这一批无法追踪')
+  }
+  recordJobSnapshot(body)
+  return { batch: true, count: prompts.length, job_ids: [id], status: 'queued' }
+}
+
+/** 批量提示词裁决：显式 prompts[] 一律优先；缺省/全空时回落 显式 prompt → 预设 prompt
+ *  （成唯一一发，与单发工具的预设回落同语义）；都没有 → 显式拒（同既往码与文案）。 */
+export function resolveBatchPrompts(
+  args: Record<string, unknown>, explicitPrompt: string, presetPrompt: string,
+): string[] {
+  const raw = args.prompts
+  if (Array.isArray(raw)) {
+    const prompts = raw.map((p) => String(p ?? '').trim()).filter((p) => p !== '')
+    if (prompts.length > 0) {
+      if (prompts.length > BATCH_SHOTS_MAX) {
+        throw new AgentToolError('batch_prompts_overflow',
+          `批量至多 ${BATCH_SHOTS_MAX} 发（收到 ${prompts.length} 发）：拆批发，不囤队列`)
+      }
+      return prompts
+    }
+    if (explicitPrompt !== '') return [explicitPrompt]
+    if (presetPrompt !== '') return [presetPrompt]
+    throw new AgentToolError('batch_prompts_missing', 'prompts 全空：至少给一条非空提示词')
+  }
+  if (explicitPrompt !== '') return [explicitPrompt]
+  if (presetPrompt !== '') return [presetPrompt]
+  throw new AgentToolError('batch_prompts_missing', 'prompts 必填：非空字符串数组（1..8 发）')
 }
 
 /**
@@ -923,7 +944,7 @@ export const GEN_TOOLS: AgentTool[] = [
         prompts: {
           type: 'array',
           items: { type: 'string' },
-          description: '提示词清单（1..8 发；空串条目剔除，全空显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
+          description: '提示词清单（1..8 发；空串条目剔除；缺省/全空回落 显式 prompt 或预设 prompt 成唯一一发；全空且无回落显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
         },
         mode: { type: 'string', description: '视频模式（校验口径与 studio_gen_video 逐字一致；发出前摘除）' },
         first_frame: { type: 'string', description: '首帧锚点（图路径；全批共享；需家族 keyframe_anchors）' },
@@ -976,7 +997,7 @@ export const GEN_TOOLS: AgentTool[] = [
         plato_key: { type: 'string', description: 'Plato Keys donor key（需 capabilities.plato_keys）' },
         models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等）' },
         turbo: { type: 'string', description: '加速档 id（清单见 studio_turbo；与生成预设库 preset 位不是一回事）' },
-        preset: { type: 'string', description: '生成预设库条目（清单见 studio_gen_presets_list）：命中后共享位展开进每一发；prompts[] 一律显式优先' },
+        preset: { type: 'string', description: '生成预设库条目（清单见 studio_gen_presets_list）：命中后共享位展开进每一发；prompts[] 一律显式优先；prompts 缺省/全空时预设的 prompt 兜底成唯一一发' },
       },
       required: ['prompts'],
     },
@@ -984,10 +1005,10 @@ export const GEN_TOOLS: AgentTool[] = [
   },
   {
     name: 'studio_gen_image_batch',
-    description: '同家族多发图像批量（2026-12-23 用户口径，与视频批量同一条公共腿）：prompts[] 共享同一套参数，'
-      + '全部入引擎串行队列——窗口只开一次、发与发之间没有卸载来回、会话全程保温，串行执行。'
-      + 'detach 语义：回 job_ids[]，循环逐发到终态再回喂。参数面 = studio_gen_image 除 prompt 外的共享位'
-      + '（每发的提示词就是 prompts[] 条目）；图像只有 neolab 引擎腿。'
+    description: '同家族多发图像批量：prompts[] 共享同一套参数，提交为一条 batch_image 作业——'
+      + '窗口只开一次、引擎条件/采样/解码各一次装载、settle 一次，发间不重读权重。'
+      + 'detach 语义：回 job_ids[]（单作业），循环轮到终态后按 metrics.shots[] 逐发回喂。'
+      + '参数面 = studio_gen_image 除 prompt 外的共享位（每发的提示词就是 prompts[] 条目）；图像只有 neolab 引擎腿。'
       + '提交前先用 studio_media_list / 本次运行产物账查已有产物——已经成功的发次不要重烧。',
     inputSchema: {
       type: 'object',
@@ -995,7 +1016,7 @@ export const GEN_TOOLS: AgentTool[] = [
         prompts: {
           type: 'array',
           items: { type: 'string' },
-          description: '提示词清单（1..8 发；空串条目剔除，全空显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
+          description: '提示词清单（1..8 发；空串条目剔除；缺省/全空回落 显式 prompt 或预设 prompt 成唯一一发；全空且无回落显式拒 batch_prompts_missing；超上限显式拒 batch_prompts_overflow）',
         },
         negative: { type: 'string', description: '负向提示词' },
         family: { type: 'string', description: '家族 id（缺省 auto = 引擎按权重 header 反解）' },
@@ -1019,7 +1040,7 @@ export const GEN_TOOLS: AgentTool[] = [
         ref_resolution: { type: 'integer', description: '参考分辨率（空 = 1024）' },
         models: { type: 'object', description: '角色 → 文件名（dit / adapter / vdn_stage 等）' },
         turbo: { type: 'string', description: '加速档 id（清单见 studio_turbo；与生成预设库 preset 位不是一回事）' },
-        preset: { type: 'string', description: '生成预设库条目（清单见 studio_gen_presets_list）：命中后共享位展开进每一发；prompts[] 一律显式优先' },
+        preset: { type: 'string', description: '生成预设库条目（清单见 studio_gen_presets_list）：命中后共享位展开进每一发；prompts[] 一律显式优先；prompts 缺省/全空时预设的 prompt 兜底成唯一一发' },
       },
       required: ['prompts'],
     },

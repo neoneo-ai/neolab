@@ -355,6 +355,52 @@ describe('程序内 agent 循环', () => {
     expect(feed?.text).toContain('jb-batch_c.mp4')
   })
 
+  it('批量图像批作业腿：一条 batch_image 作业展开成逐发 png shot 回喂（只轮询一次）', async () => {
+    const polled: string[] = []
+    const png = (name: string) => path.join(paths.outRoot(), `jb-img-batch_${name}.png`)
+    fs.mkdirSync(paths.outRoot(), { recursive: true })
+    fs.writeFileSync(png('a'), 'png-a')
+    fs.writeFileSync(png('b'), 'png-b')
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_gen_image_batch', { prompts: ['a', 'b'] }),
+        finishAction('批量完成'),
+      ]),
+      runTool: async () => ({ batch: true, count: 2, job_ids: ['jb-img-batch'], status: 'queued' }),
+      pollGen: async (_svc, jobId) => {
+        polled.push(jobId)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return {
+          id: jobId,
+          kind: 'batch_image',
+          status: 'succeeded',
+          artifacts: [png('a'), png('b')],
+          metrics: {
+            batch: true, count: 2, succeeded: 2, failed: 0,
+            shots: [
+              { index: 0, prompt: 'a', png: png('a'), image: {} },
+              { index: 1, prompt: 'b', png: png('b'), image: {} },
+            ],
+          },
+        }
+      },
+      probeVision: async () => false,
+      imageDataUrl: async () => 'data:image/png;base64,x',
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '两图批量' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    // 一条批作业只轮询一次（不是逐发 N 次）
+    expect(polled).toEqual(['jb-img-batch'])
+    expect(record.jobs).toEqual(['jb-img-batch'])
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('"batch":true')
+    expect(feed?.text).toContain('jb-img-batch_a.png')
+    expect(feed?.text).toContain('jb-img-batch_b.png')
+    expect(record.artifacts).toEqual(['jb-img-batch_a.png', 'jb-img-batch_b.png'])
+  })
+
   it('预热腿：session_load 同吃生成腿轮询（detach 回 job id → 轮到终态回喂；无产物不探视觉）', async () => {
     let polledWith = ''
     __setLoopDeps({

@@ -151,7 +151,7 @@ export function llmConfigPatch(
   base: LlmConfigView,
   form: {
     provider: string; base_url: string; api_key: string; model: string;
-    temperature: number; max_tokens: number; thinking: boolean; reasoning_effort: string;
+    temperature: number; max_tokens: number | null; thinking: boolean; reasoning_effort: string;
     timeout: number; proxy: string;
   },
   opts: { modelLocked?: boolean } = {},

@@ -12,7 +12,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import * as paths from '../src/core/paths.ts'
-import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset, applySeedRoll, materialVaeRoles, fillMaterialVae, withMaterialPaths, withFactoryVideoLora } from '../src/core/agent/tools.ts'
+import { listAgentTools, stripToken, withSizeFields, withModelField, withLoraField, withVideoModeFields, withGenPreset, resolveBatchPrompts, applySeedRoll, materialVaeRoles, fillMaterialVae, withMaterialPaths, withFactoryVideoLora } from '../src/core/agent/tools.ts'
 import type { StudioService } from '../src/kernel/studio.ts'
 import { expandTurbo, turboById, turboOptionOf, type TurboRow } from '../src/core/turbo.ts'
 import type { GenPresetRow } from '../src/core/gen_presets.ts'
@@ -645,6 +645,10 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(image.code).toBe('provider_image_unsupported')
 
     // 视频位给外部家：走 providers 路由（测试环境探不动 = 显式失败码，不静默）。
+    // llm_window 钉 off：真 strata 在场时开窗要等它可卸（收窗的后台预热期间 strata 在
+    // loading，/unload?wait=30 逐轮 409 busy 重试到 180s 截止，撑爆测试超时）。
+    // 这条考的是选家路由语义，不考窗。
+    host!.studio.config.update({ llm_window: 'off' })
     const video = toolFailure(await client.callTool({
       name: 'studio_gen_video', arguments: { prompt: 'x', provider: 'comfyui' },
     }))
@@ -1041,6 +1045,17 @@ describe('preset 便利位（生成预设库条目 → seed 展开；纯缝直�
     expect(withGenPreset({ preset: 'preset_abc' }, 'image', rows).prompt).toBe('预设提示词')
     expect(withGenPreset({ prompt: '自己的', preset: 'preset_abc' }, 'image', rows).prompt).toBe('自己的')
     expect(withGenPreset({ prompt: '', preset: 'preset_abc' }, 'image', [rowOf({ prompt: '' })]).prompt).toBe('')
+  })
+
+  it('resolveBatchPrompts：显式 prompts[] 优先；缺省/全空回落 显式 prompt → 预设 prompt 成唯一一发；全空同码拒', () => {
+    expect(resolveBatchPrompts({ prompts: ['a', ' b ', ''] }, '', '')).toEqual(['a', 'b'])
+    expect(resolveBatchPrompts({ prompts: ['a'] }, 'explicit', 'preset')).toEqual(['a'])
+    expect(resolveBatchPrompts({ prompts: ['  '] }, 'explicit', 'preset')).toEqual(['explicit'])
+    expect(resolveBatchPrompts({}, '', 'preset')).toEqual(['preset'])
+    expect(failureCode(() => resolveBatchPrompts({}, '', ''))).toBe('batch_prompts_missing')
+    expect(failureCode(() => resolveBatchPrompts({ prompts: ['  '] }, '', ''))).toBe('batch_prompts_missing')
+    const many = Array.from({ length: 9 }, (_, i) => `p${i}`)
+    expect(failureCode(() => resolveBatchPrompts({ prompts: many }, '', ''))).toBe('batch_prompts_overflow')
   })
 
   it('页不符 / 零命中 / 重名：显式拒（preset_page_mismatch / preset_not_found / preset_name_ambiguous）', () => {

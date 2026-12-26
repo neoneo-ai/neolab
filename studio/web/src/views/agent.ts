@@ -14,7 +14,7 @@
  * 纯逻辑（状态标签 / 步骤行 / 历史行 / 技能胶囊）在 lib/agent-view.ts —— 判据钉在那儿。
  */
 import {
-  agent, artifactUrl, engine, EngineError, openAgentRunEvents, studio,
+  agent, artifactUrl, assetUrl, engine, EngineError, openAgentRunEvents, studio,
   type AgentLogEntry, type AgentRun, type AgentSession, type AgentStep,
   type LlmModelRow, type MediaAsset, type SkillRow,
 } from "../engine";
@@ -35,7 +35,7 @@ import {
   mentionPreview, mentionTokenAt, scopeRows,
 } from "../lib/agent-mention";
 import {
-  artifactLeaf, formatDecision, historyLabelOf, parseToolFeed,
+  artifactLeaf, formatDecision, historyLabelOf, isMediaCoord, parseToolFeed,
   sessionLabel, skillChipLabel, statusClass, statusLabel, stepLabelOf, toolFeedArtifacts,
   planCardData, detectFunctionCallSyntax, type PlanStep,
 } from "../lib/agent-view";
@@ -1383,32 +1383,38 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     thinkText = "";
   }
 
+  /** 产物直链：素材坐标（gallery/output/input/cloud/挂的目录）走素材路由 —— 任意根都认；
+   *  裸名 / 绝对路径走产物路由（收口在 output 根，artifactUrl 同口径）。 */
+  function artifactSrcUrl(name: string): string {
+    return isMediaCoord(name) ? assetUrl(name, "file") : artifactUrl(name);
+  }
+
   /** 产物缩略图条：图 / 视频点开灯箱放大（同一份清单可翻），其余直链新窗口。 */
   function renderArtifactsInto(box: HTMLElement, names: string[]): void {
     const items = names.map((name) => {
       const kind = mediaKindOf(artifactLeaf(name));
       return {
         kind: kind === "video" ? ("video" as const) : kind === "audio" ? ("audio" as const) : ("image" as const),
-        url: artifactUrl(name),
+        url: artifactSrcUrl(name),
         title: artifactLeaf(name),
       };
     });
     names.forEach((name, index) => {
       const kind = mediaKindOf(artifactLeaf(name));
       if (kind === "image") {
-        const img = el("img", { class: "ns-agent-artifact", attrs: { src: artifactUrl(name), title: artifactLeaf(name) } });
+        const img = el("img", { class: "ns-agent-artifact", attrs: { src: artifactSrcUrl(name), title: artifactLeaf(name) } });
         img.addEventListener("click", () => Lightbox.open({ items, index }));
         box.appendChild(img);
       } else if (kind === "video" || kind === "audio") {
         const media = el("video", {
           class: "ns-agent-artifact",
-          attrs: { src: artifactUrl(name), preload: "metadata", muted: "true", playsinline: "true" },
+          attrs: { src: artifactSrcUrl(name), preload: "metadata", muted: "true", playsinline: "true" },
         });
         media.addEventListener("click", () => Lightbox.open({ items, index }));
         box.appendChild(media);
       } else {
         box.appendChild(el("a", {
-          class: "ns-agent-artifact-link", attrs: { href: artifactUrl(name), target: "_blank" },
+          class: "ns-agent-artifact-link", attrs: { href: artifactSrcUrl(name), target: "_blank" },
           text: artifactLeaf(name),
         }));
       }

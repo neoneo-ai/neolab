@@ -3,6 +3,27 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-26 · 全参考复跑收口：LLM 上下文管理 + dry_run 视频解析修复 + 会话记录媒体显示 + 故事板参考连线口径
+
+- **背景**：全参考模式（ref2va）复跑最近一条 agent 会话，露出三层问题 —— ① LLM `max_tokens` 缺省 2048，推理模型思考吃掉 ~1551 token，`canvas_save` 的大 JSON 截断半路（Unterminated string）；② 引擎 `dry_run` 视频腿 `KeyError: 'lora'`（预检 500、实际生成 succeeded）；③ 会话记录里 `studio_media_take` 只有坐标与一墙原文 JSON，看不出取的是哪条媒体。另：故事板画布的参考连线画成了故事板的输出（sb → ref → frame）。
+- **做了什么**：
+  1. **LLM 上下文管理**（host）：`max_tokens` 改可空（null = 不发该键、服务端自决；配置面 / 设置页 / 类型同口径）；`estimateTokens`（字符/4）+ `contextLimitOf`（`/v1/models` 带缓存）+ `isContextOverflowLlmError`；loop 侧 Kilo 式两路 —— 主动压缩（旧段送摘要、保系统位 + 近 6 条）+ 被动溢出重试；`parseActionJson` 重写为字符串感知括号配对 + 配平修复（先直解，解不出再修）。
+  2. **引擎 dry_run 修复**：`_resolved_view` 的视频分支被尾部分支 `v["lora"]` 覆写（视频视图无 lora = KeyError），中间还楔着一段读作用域外 `payload` 的 batch_image 残块；`_resolve` 缺 batch_image 分支。还原 if/elif 链 + 补分支，新增两枚回归判据。
+  3. **会话记录媒体显示**：`toolFeedArtifacts` 认素材行结果（take / upload 交回 assetRow）→ `id` 坐标进缩略图条；`isMediaCoord` + 根感知直链（素材坐标任意根走素材路由，裸名 / 绝对路径走产物路由）。
+  4. **故事板技能口径**：参考是故事板的**输入**不是输出 —— 与提示词同列摆上游，连线只一条 ref → sb（与 prompt → sb 同形），不连 ref → frame，后续列不右移；`shotsRaw` 改可选（原文已在会话账里，照抄只把载荷翻倍）。存量画布 `canvas-1a2b103eb72` 连线同口径修正（ref1 移提示词列、c-ref1-sb1）。
+  5. **测试抖动修复**：providers / agent_tools 的外发判据挂在真 strata 上 —— 收窗的 fire-and-forget 预热（strata loading）让 `/unload?wait=30` 逐轮 409 busy 重试到 180s 截止、撑爆测试超时，模块级闸又没放（下一枚判据 409 顶替 503）。不考窗接线的两枚判据钉 `llm_window: off`。
+- **判据结果**：引擎 fast lane 1204 passed（含两枚新 dry_run 回归）；host 全量 633/633 passed（首枚全绿，原 providers ×2 + agent_tools ×1 抖动清除）；web `test:js` 全 ok（含素材行缩略 / isMediaCoord 两枚新判据）+ typecheck 过；host typecheck 过。全参考复跑 run `7ad62736` succeeded：画布 `canvas-1a2b103eb72`（三行故事板 + qwen21 参考分镜图 ×3 + minimax_h3 ref2va 成片 ×3，480×832 / 124 帧 / 步数不传）。引擎重启后 `dry-run?kind=video` 实机 200（detail 全视频账）。
+- **产物文件**：`studio/host/src/core/llm.ts`、`studio/host/src/core/agent/loop.ts`、`studio/web/src/{engine.ts,ui.ts,lib/llm-settings.ts,lib/llm-view.ts}`、`studio/web/src/lib/agent-view.ts`、`studio/web/src/views/agent.ts`、`studio/web/tests/js/agent.test.mjs`、`studio/host/tests/{llm,agent_loop_http,agent_tools,providers}.test.ts`、`engine/src/neolab/core/api.py`、`engine/tests/test_engine_api_schema.py`、`studio/skills/presets/storyboard_craft/skill.md`、`studio/PROGRESS.md`。
+- **下一步**：溢出压缩目前只有假端点判据，真实长会话的压缩效果待真机观察；batch_image 页内入口（上条遗留）未动。
+
+## 2026-12-26 · 图像批前端接线：`studio_gen_image_batch` 改单条 `batch_image` 作业
+
+- **背景**：引擎已支持 `batch_image`（`POST /engine/image/batch`），但宿主图像批仍是 N 发 `image/generate` 拆作业；loop 展开只认 `shot.mp4`，图像批的 `shot.png` 会掉产物引用。
+- **做了什么**：`runBatchGen` 图像腿改为一条 `batch_image` 作业（`prompts[]` + 逐发 `seeds[]`，seed 未钉逐发滚真种子，钉了全批共享），与视频批同口径窗口收账；`loop.ts` 批展开同时认 `mp4 / png / continuation_record.chain_full.mp4`。
+- **判据结果**：host `npm run typecheck` 通过；`agent_loop.test.ts` 新增「batch_image 只轮一次、png 逐发回喂、record.artifacts 为媒体 id」判据，33 passed。全量宿主测试 2 个 providers 失败（409 vs 503）在 HEAD 同存，属并发隔离存量问题，非本改。
+- **产物文件**：`studio/host/src/core/agent/tooldefs/gen.ts`、`studio/host/src/core/agent/loop.ts`、`studio/host/tests/agent_loop.test.ts`。
+- **下一步**：Web 生图页仍是单提示词表单，没有批量入口；如要直接页内批量，另立 UI 改动。
+
 ## 2026-12-25 · 批量出片 `batch_video`：一作业 N 发（TE 一次 / DiT 全程驻留 / settle 一次）+ 逐段首尾帧与参考面
 
 - **背景**：故事板连发——同一 DiT + 同一 TE、逐段换提示词（首尾帧 / 参考面也逐段不同）。逐发

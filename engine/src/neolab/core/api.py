@@ -234,6 +234,10 @@ class EngineAPI:
             req = VideoRequest.from_dict(payload)
             spec, paths = registry.resolve_video_request(req)
             return req, spec, paths, validate_video(req, spec)
+        if kind == "batch_image":
+            req = BatchImageRequest.from_dict(payload)
+            spec, paths = registry.resolve_request(req)
+            return req, spec, paths, validate(req, spec)
         req = GenerateRequest.from_dict(payload)
         spec, paths = registry.resolve_request(req)
         return req, spec, paths, validate(req, spec)
@@ -245,11 +249,7 @@ class EngineAPI:
                       "refs": v["refs"], "fps": v["fps"], "shift_audio": v["shift_audio"],
                       "decoded_frames": v["decoded_frames"], "lora": list(req.lora),
                       "tae": req.tae, "upscale": float(req.upscale), "audio": bool(req.audio)}
-        if kind == "batch_image":
-            req = BatchImageRequest.from_dict(payload)
-            spec, paths = registry.resolve_request(req)
-            return req, spec, paths, validate(req, spec)
-        if kind == "batch_video":
+            if kind == "batch_video":
                 detail["prompts"] = list(req.prompts)
                 detail["seeds"] = list(req.seeds)
         elif kind == "batch_image":

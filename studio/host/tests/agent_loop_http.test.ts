@@ -40,6 +40,13 @@ async function startFakeLlm(replies: FakeReply[]): Promise<FakeLlm> {
   const queue = [...replies]
   const requests: Array<Record<string, unknown>> = []
   const server: Server = createServer((req, res) => {
+    // contextLimitOf 会取 /v1/models 拿上下文上限：回空表（主动判定因上限缺省跳过），
+    // 不占聊天应答队列、不计入 requests —— 不打乱聊天断言与逐发计数。
+    if (req.method === 'GET' && /\/models\/?$/.test(String(req.url ?? ''))) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ data: [] }))
+      return
+    }
     let body = ''
     req.on('data', (chunk) => { body += String(chunk) })
     req.on('end', () => {

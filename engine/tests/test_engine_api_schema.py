@@ -6,12 +6,14 @@
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from neolab.core import api as api_mod
 from neolab.core.api import EngineAPI
 from neolab.families import KREA2, MINIMAXH3, QWEN21
 from neolab.families.base import (
@@ -338,3 +340,48 @@ def test_quant_file_format_is_enforced_per_role():
     # bf16 = 反量化路，任何码制都能跑，不设文件要求
     check_role_quant(role, "F:\\models\\diffusion_models\\krea2_turbo_fp8_scaled.safetensors",
                      "bf16")
+
+
+def _fake_video_view():
+    return {"anchors": [], "keyframe_noise": 0.999, "refs": ["input/ref.jpg"], "fps": 24,
+            "shift_audio": 0.0, "decoded_frames": 124, "grid": [8, 13], "tokens": 1,
+            "shift": 12.0}
+
+
+def test_dry_run_video_detail_is_the_video_account(monkeypatch):
+    """dry_run kind=video：detail 是视频账（anchors / refs / fps，lora 取 req）。
+
+    回归：`_resolved_view` 的视频分支被尾部分支 `v["lora"]` 覆写（视频视图无 lora = KeyError）——
+    2026-12-26 真机账：ref2va 预检 HTTP 500（`KeyError: 'lora'`），实际生成 succeeded 而预检断。
+    """
+    monkeypatch.setattr(api_mod.registry, "resolve_video_request",
+                        lambda req: (SimpleNamespace(id="fake", media="video"), {"te": "x"}))
+    monkeypatch.setattr(api_mod, "validate_video", lambda req, spec: _fake_video_view())
+    api = EngineAPI(device="cpu")
+    out = api.dry_run({"prompt": "hi", "family": "minimax_h3", "width": 480, "height": 832,
+                       "frames": 124, "fps": 24, "ref_images": ["input/ref.jpg"]}, kind="video")
+    assert out["kind"] == "video" and out["media"] == "video"
+    assert out["detail"]["anchors"] == []
+    assert out["detail"]["refs"] == ["input/ref.jpg"]
+    assert out["detail"]["lora"] == []
+    assert out["detail"]["fps"] == 24
+
+
+def test_dry_run_batch_image_detail_carries_prompts(monkeypatch):
+    """dry_run kind=batch_image：解析 BatchImageRequest，detail 带 prompts / seeds。
+
+    回归：`_resolve` 缺 batch_image 分支（落穿 GenerateRequest），
+    且 `_resolved_view` 旧 batch_image 分支读作用域外 `payload` = NameError。
+    """
+    monkeypatch.setattr(api_mod.registry, "resolve_request",
+                        lambda req: (SimpleNamespace(id="fake", media="image"), {"te": "x"}))
+    monkeypatch.setattr(api_mod, "validate", lambda req, spec: {
+        "req": req, "spec": spec, "shift": 1.0, "grid": [1], "tokens": 1, "lora": [],
+        "quant": req.quant, "attn": req.attn, "step_cache_threshold": 0.0})
+    api = EngineAPI(device="cpu")
+    out = api.dry_run({"prompts": ["a", "b"], "seeds": [1, 2], "width": 512, "height": 512},
+                      kind="batch_image")
+    assert out["kind"] == "batch_image" and out["media"] == "image"
+    assert out["detail"]["prompts"] == ["a", "b"]
+    assert out["detail"]["seeds"] == [1, 2]
+    assert out["detail"]["lora"] == []

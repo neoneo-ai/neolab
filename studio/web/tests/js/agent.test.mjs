@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  TERMINAL_STATUSES, artifactLeaf, formatDecision, historyLine, isTerminal, parseToolFeed,
+  TERMINAL_STATUSES, artifactLeaf, formatDecision, historyLine, isMediaCoord, isTerminal, parseToolFeed,
   sessionLabel, skillChipLabel, statusClass, statusLabel, stepLine, toolFeedArtifacts,
   planCardData,
 } from "../../.tmp-m7/lib/agent-view.js";
@@ -88,6 +88,24 @@ ok("工具结果折叠行：摘要 = 码 / 状态 / 产物数；解不出给原�
   assert.equal(parseToolFeed("no prefix here"), null);
   assert.deepEqual(toolFeedArtifacts('tool result [g]: {"artifacts":["a.png"]}'), ["a.png"]);
   assert.deepEqual(toolFeedArtifacts("tool result [g]: {"), []);
+});
+
+ok("素材行结果：take / upload 交回 assetRow 一行，id 即坐标 —— 缩略图条直接显示取的是哪条媒体", () => {
+  assert.deepEqual(
+    toolFeedArtifacts('tool result [studio_media_take]: {"id":"input/a_1.jpg","basename":"a_1.jpg","kind":"image"}'),
+    ["input/a_1.jpg"]);
+  // 不误收：id 不是坐标（无根前缀）、或 kind 不在媒体四类词表里。
+  assert.deepEqual(toolFeedArtifacts('tool result [x]: {"id":"abc","kind":"image"}'), []);
+  assert.deepEqual(toolFeedArtifacts('tool result [x]: {"id":"input/a","kind":"folder"}'), []);
+});
+
+ok("isMediaCoord：固定根与挂的目录（d-<10 hex>）算坐标；裸名 / 绝对路径不算", () => {
+  assert.equal(isMediaCoord("input/a.jpg"), true);
+  assert.equal(isMediaCoord("output/a.png"), true);
+  assert.equal(isMediaCoord("gallery/a.png"), true);
+  assert.equal(isMediaCoord("d-0123abc456/a.jpg"), true);
+  assert.equal(isMediaCoord("D:\\x\\y\\a.png"), false);
+  assert.equal(isMediaCoord("a.png"), false);
 });
 
 ok("状态胶囊色档：running / ok / bad / warn 各归其位，认不出不染色", () => {

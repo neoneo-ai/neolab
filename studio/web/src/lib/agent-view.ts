@@ -188,13 +188,28 @@ export function toolFeedArtifacts(text: string): string[] {
   try {
     const parsed: unknown = JSON.parse(matched[2]);
     if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const artifacts = (parsed as Record<string, unknown>).artifacts;
+      const row = parsed as Record<string, unknown>;
+      const artifacts = row.artifacts;
       if (Array.isArray(artifacts)) return artifacts.map(String);
+      // 素材行结果（media_take / media_upload 交回 assetRow 一行）：没有 artifacts[]，
+      // id 就是那条素材的坐标 —— 回它一枚，缩略图条直接显示取的是哪条媒体。
+      const id = typeof row.id === "string" ? row.id : "";
+      const kind = typeof row.kind === "string" ? row.kind : "";
+      if (id !== "" && id.includes("/") && MEDIA_ROW_KINDS.has(kind)) return [id];
     }
   } catch {
     /* 解不出就是没产物 */
   }
   return [];
+}
+
+/** assetRow 的 kind 词表（媒体四类）：认得出才当素材行，不误收别的 {id,kind} 形状。 */
+const MEDIA_ROW_KINDS = new Set(["image", "video", "audio", "text"]);
+
+/** 素材坐标：固定根（gallery/output/input/cloud）或用户挂的目录（d-<10 hex>）开头 ——
+ *  素材路由认这些 id；裸名 / 绝对路径不算（走产物路由，收口在 output 根）。 */
+export function isMediaCoord(name: string): boolean {
+  return /^(gallery|output|input|cloud)\//.test(name) || /^d-[0-9a-f]{10}\//.test(name);
 }
 
 /** 会话标题的显示形：空标题落「未命名会话」，超长截断。 */

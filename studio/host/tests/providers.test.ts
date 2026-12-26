@@ -712,8 +712,11 @@ describe('providers（外部 provider 缝：注册表 / 适配器 / 闸 / 任务
   })
 
   it('路由：tela cli 提交在途时第二家显式拒 provider_busy（同卡不并发政策位）', async () => {
-    // 探测目标钉到死端口：本机用户 ComfyUI 起没起不该改这条判据的结果
-    paths.saveConfig({ comfyui_base_url: 'http://127.0.0.1:9' })
+    // 探测目标钉到死端口：本机用户 ComfyUI 起没起不该改这条判据的结果；
+    // llm_window 钉 off：真 strata 在场时开窗要等它可卸（收窗的后台预热期间 strata 在
+    // loading，/unload?wait=30 逐轮 409 busy 重试到 180s 截止，撑爆测试超时）。
+    // 这条考的是闸与提交失败语义，窗接线由下一条（mock 开收窗）专考。
+    paths.saveConfig({ comfyui_base_url: 'http://127.0.0.1:9', llm_window: 'off' })
     const host = await createStudioHost({})
     try {
       const inject = host.studio.http.app.inject.bind(host.studio.http.app)
