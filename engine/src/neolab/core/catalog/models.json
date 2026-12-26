@@ -396,6 +396,34 @@
       ]
     },
     {
+      "id": "minimax_h3/dit_ref2va_int8",
+      "family": "minimax_h3",
+      "role": "dit",
+      "kind": "main",
+      "group": "extra",
+      "required": false,
+      "category": "diffusion_models/MiniMaxH3",
+      "files": [
+        "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+      ],
+      "alt_files": [],
+      "size_gb": 19.53,
+      "vram_gb": 24,
+      "note": "Comfy-Org ref2va pruned int8_convrot 19.53GB; optional alternate DiT (full-reference variant).",
+      "sources": [
+        {
+          "source": [
+            "modelscope",
+            "huggingface"
+          ],
+          "repo": "Comfy-Org/MiniMax-H3",
+          "path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+          "sha256": "9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779",
+          "size_bytes": 20970379616
+        }
+      ]
+    },
+    {
       "id": "minimax_h3/dit_singularity_ref2va_v13_w4a8",
       "family": "minimax_h3",
       "role": "dit",
