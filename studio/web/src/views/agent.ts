@@ -1262,8 +1262,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
    *  （码 + 关的是哪道闸 + 去设置入口），不整页铺 —— 用户口径：响应到工具时才提醒。 */
   function gateReminderFor(text: string): HTMLElement | null {
     const closed: string[] = [];
-    if (text.includes("agent_writes_disabled")) closed.push("agent_writes 写闸");
-    if (text.includes("agent_shell_disabled")) closed.push("agent_shell 终端");
+    if (text.includes("agent_writes_disabled")) closed.push(t("agent_writes 写闸"));
+    if (text.includes("agent_shell_disabled")) closed.push(t("agent_shell 终端"));
     if (!closed.length) return null;
     const box = errorBox("permissions_closed",
       t(`Agent 权限未开：${closed.join("、")} 关着 —— 这一发工具被显式拒。去设置打开即热生效。`));

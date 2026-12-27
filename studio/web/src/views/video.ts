@@ -3,7 +3,7 @@
 import {
   artifactMediaId, artifactName, artifactUrl, assetUrl, EngineError, engine, openJobEvents,
   studio, uploadReference,
-  type Manifest, type StudioTaskRow,
+  type Manifest, type MediaAsset, type StudioTaskRow,
 } from "../engine";
 import {
   applyGenPreset, applyStoredValues, chipGroup, chipPanel, errText, genPage, genParamChips, mediaSlot, resultCard, turboOf, variantOf,
@@ -408,23 +408,30 @@ export async function renderVideo(host: HTMLElement, ctx?: PageContext): Promise
 
   /* 导演台交接（E12）：截图进**全参考**（ref2va），不是首帧 —— 导演台那一帧是 previz 的
      构图 / 主体锚点，当首帧会把 3D  clay 渲染的开场直接锁进成片。模式档跟着素材走（同 applyMaterials）。
-     总线口径不变：取一次就没、五分钟过期、落输入根才有 path。放在模式就绪之后（modeCur 已初始化）。 */
+     总线口径不变：取一次就没、五分钟过期、落输入根才有 path。放在模式就绪之后（modeCur 已初始化）。
+     frames 载荷（动画参考帧导出闭环）：整批 mediaTake 进参考图槽；单 id 是旧路（E12 截图）。 */
   const directorHandoff = takeDirectorHandoff();
   if (directorHandoff) {
     try {
-      const asset = await studio.mediaTake(directorHandoff.id);
-      refImages.set([{
+      const toItem = (id: string, asset: MediaAsset): SlotItem => ({
         path: asset.path || "",
-        name: asset.name || directorHandoff.id,
+        name: asset.name || id,
         url: asset.url || asset.src || "",
         kind: "image",
-        id: directorHandoff.id,
+        id,
         w: asset.w, h: asset.h,
-      }]);
+      });
+      const frameIds = directorHandoff.frames ?? [];
+      const items = frameIds.length
+        ? await Promise.all(frameIds.map(async (id) => toItem(id, await studio.mediaTake(id))))
+        : [toItem(directorHandoff.id ?? "", await studio.mediaTake(directorHandoff.id ?? ""))];
+      refImages.set(items);
       modeCur = "ref2va";
       applyMode();   // 家族有全参考档就保留，没有 applyMode 自会回落
       page.setStatus(modeCur === "ref2va"
-        ? tf("导演台镜头已进全参考：{0}", directorHandoff.label)
+        ? (frameIds.length
+          ? tf("导演台动画 {0} 帧参考已进全参考：{1}", frameIds.length, directorHandoff.label)
+          : tf("导演台镜头已进全参考：{0}", directorHandoff.label))
         : t("这一族没有全参考模式档：参考图在格里但不会进这一发请求"));
       if (directorHandoff.note) page.prompt.value = directorHandoff.note;
     } catch (exc) {

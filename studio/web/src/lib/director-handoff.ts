@@ -8,12 +8,17 @@
 import { handoffClear, handoffPeek, handoffSet, handoffTake } from "./handoff-bus";
 
 export interface DirectorHandoff {
-  /** 素材库坐标：`gallery/Director/<文件>` —— 生视频页经 studio.mediaTake 落进输入根才有 path。 */
-  id: string;
+  /** 素材库坐标：`gallery/Director/<文件>` —— 生视频页经 studio.mediaTake 落进输入根才有 path。
+   *  frames 载荷在场时走批量路，不用它（单图旧路才认这一条）。 */
+  id?: string;
   /** 镜头名：状态行念给人听（「导演台镜头已进首帧：<label>」）。 */
   label: string;
   /** 镜头备注：有就预填进提示框当运镜 / 氛围提示（可空）。 */
   note?: string;
+  /** 参考帧坐标（动画导出闭环）：`gallery/Director/<name>/frame_*.png`，≤9 枚（引擎 ref_images 上限）——
+   *  有就整批 mediaTake 进参考图槽（ref2va）；没有走单 id 旧路。两仓可分别落地：
+   *  旧 video.ts 不认这一条，新 video.ts 两种形状都吃。 */
+  frames?: string[];
 }
 
 export function setDirectorHandoff(payload: DirectorHandoff): DirectorHandoff {
