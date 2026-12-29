@@ -616,7 +616,8 @@ neolab download <family> [--role ROLE] [--all] [--source modelscope|huggingface]
   `disk_full`（留 512MB 余量，别把盘顶满殃及别的写）。
 - **换源是显式决定**：直连失败 = `download_source_unreachable`（退出码 5）+ 代理/镜像
   提示，不自动换源。`NEO_NO_ACQUIRE=1` = 取件总开关关（`acquire_disabled`）。
-- **环境变量**：`NEO_MODEL_ROOT`（模型根，与 registry 同源）、`NEO_HF_ENDPOINT`（HF
+- **环境变量**：`NEO_MODEL_ROOT`（模型根，与 registry 同源；CLI `--model-root` 显式参数优先于它，
+  缺省 = 派生 `<仓库根>/models`，自动建）、`NEO_HF_ENDPOINT`（HF
   端点/镜像）、`HF_TOKEN` / `MODELSCOPE_TOKEN`（对应源的 token 兜底；`--token` 不回显进输出）。
 
 缺口扫描（CLI 侧）= `neolab models --gaps`（仅本地模式 —— 行内绝对路径要按本地
@@ -1086,9 +1087,11 @@ UI 同一口径。三条同时成立才挂，缺一不挂（不静默替用户�
 原样尊重，引擎不叠；② 家族声明了 `default_lora`；③ 请求不在已加速的步数档上 ——
 `req.scheduler` 落在家族 `steps_by_scheduler` 表里 = 该调度自带步数契约（少步蒸馏档，H3 的
 pi_flow adapter {2,4} / beta VDN {8}），蒸馏档自带步数与配对，再叠出厂 LoRA 是口径外。
-MiniMaxH3 出厂 8 步 = 少步档，出厂配对 = `loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors`
+MiniMaxH3 出厂 8 步 = 少步档，出厂配对 = `loras/MMH3/pika_h3_flex_fl2va_comfy_bf16.safetensors`
 （fl2va，配本族默认 dit fl2va pruned；spike 实证 8 步 + pika ≈ 20 步质量，见
-`reports/h3/two-pass-ab.md`）。常规权重不带 LoRA 跑 8 步会欠步（画面与提示词对不上）——
+`reports/h3/two-pass-ab.md`）。落名 = 上游发布名（取件链落点 = 源路径 basename，引擎照同一名找）；
+旧机器的 v1 本地名 `pika_h3_flex_fl2va_v1_bf16.safetensors` 走清单 alt_files（同一发 release）。
+常规权重不带 LoRA 跑 8 步会欠步（画面与提示词对不上）——
 **无硬性执法**，欠步是质量问题（用户自选），UI 照 `default_lora` 预填 pika。krea2/z_image 是
 turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 

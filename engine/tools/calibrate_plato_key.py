@@ -66,6 +66,9 @@ def _resolve_target(explicit):
     if explicit:
         return explicit
     from neolab.parts.h3.te import TE_PATH
+    if not TE_PATH:
+        raise SystemExit("[cli_flag_invalid] --target not given and env NEO_TE unset: "
+                         "pass the H3 32B TE safetensors explicitly or set NEO_TE")
     return TE_PATH
 
 

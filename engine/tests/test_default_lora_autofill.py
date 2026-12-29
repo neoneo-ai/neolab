@@ -30,7 +30,7 @@ from neolab.families.base import (  # noqa: E402
     SamplingSpec,
 )
 
-PIKA_REL = "loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors"
+PIKA_REL = "loras/MMH3/pika_h3_flex_fl2va_comfy_bf16.safetensors"
 
 
 def _vreq(**kw):

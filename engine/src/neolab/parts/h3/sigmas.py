@@ -9,9 +9,8 @@
 """
 import torch
 
-CKPT = r"F:\models\diffusion_models\MiniMaxH3\minimax_h3_ref2va_int8_convrot.safetensors"
-VIDEO_VAE = r"F:\models\vae\minimax_h3_video_vae_fp16.safetensors"
-AUDIO_VAE = r"F:\models\vae\minimax_h3_audio_vae_fp32.safetensors"
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：CKPT / VIDEO_VAE / AUDIO_VAE
+# 三枚盘符常量无消费方（生产链家族经 registry 解析后显式传路径），删除。
 
 TEXT_LEN = 128
 VIDEO_TAG, AUDIO_TAG = 0, 2

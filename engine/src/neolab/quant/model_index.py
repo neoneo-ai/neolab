@@ -1,10 +1,25 @@
-r"""扫描 F:\models 生成模型路径索引（只存路径，不复制大文件）。"""
+r"""扫描模型根生成模型路径索引（只存路径，不复制大文件）。
+
+缺省根与 `core/registry.py:resolve_model_root` 同一派生口径（marker 上溯仓库根 ->
+`<仓库根>/models`）；quant 层不 import core（R3），推导逻辑在此自行落地一份。
+调用方（registry / CLI）传 root 覆盖，缺省只是独立跑 `python -m neolab.quant.model_index` 时用。
+"""
 import json
 import re
 import sys
 from pathlib import Path
 
-MODELS_ROOT = Path(r"F:\models")  # 机器本地资产根，索引唯一来源
+
+def _default_root() -> Path:
+    """marker 上溯仓库根（含 `.git` 的祖先）-> `<仓库根>/models`；找不到 = 回落 CWD。"""
+    p = Path(__file__).resolve()
+    for cand in (p, *p.parents):
+        if (cand / ".git").exists():
+            return cand / "models"
+    return Path.cwd() / "models"
+
+
+MODELS_ROOT = _default_root()  # 模型根缺省（可移植派生），索引唯一来源
 FORMAT_IN_NAME = re.compile(
     r"(int8_convrot|int4_convrot|int8_tensorwise|convrot_w4a4|fp8_scaled|nvfp4_awq|nvfp4|w4a8|w6a8|w4a16|int8|fp8|fp16|bf16|fp32)")
 

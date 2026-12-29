@@ -13,7 +13,8 @@ import torch.nn.functional as F
 from neolab.quant.mount import set_param
 from neolab.quant.dequant import iter_weights
 
-TAE = r"F:\models\vae_approx\taeh3.safetensors"
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：taeh3 的盘符缺省已删，
+# 装载要调用方给路径（生产链家族经 registry 解析后显式传）。
 
 
 def _conv(n_in, n_out, bias=True):
@@ -56,8 +57,10 @@ def build_decoder(indexed):
     return nn.Sequential(*modules)
 
 
-def load_tae(path=TAE, device="cpu", dtype=torch.float16):
-    """读权重、按索引重建解码器、逐参数注入（键名与文件 1:1）。"""
+def load_tae(path=None, device="cpu", dtype=torch.float16):
+    """读权重、按索引重建解码器、逐参数注入（键名与文件 1:1）。缺路径显式拒。"""
+    if not path:
+        raise FileNotFoundError("TAE path not given: pass it explicitly (family resolves it via registry)")
     indexed = {}
     for key, tensor in iter_weights(path, out_dtype=dtype):
         head, _, rest = key.partition(".")

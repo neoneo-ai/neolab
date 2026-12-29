@@ -26,8 +26,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+import os  # noqa: E402
+
 import torch  # noqa: E402
 
+REPO_ROOT = ROOT.parent
+# Model root: env override, else derived <repo root>/models (portable default, no drive letter).
+MODEL_ROOT = Path(os.environ.get("NEO_MODEL_ROOT", "").strip() or (REPO_ROOT / "models"))
 OUT_ROOT = ROOT / "reports" / "samples"
 SMOKE_ROOT = ROOT / "reports"
 SEED = 7
@@ -38,8 +43,9 @@ PROMPT = ("a young woman in ornate ancient oriental dress with jeweled golden he
           "flowing veil, soft warm light, gentle motion as she turns toward the camera, "
           "delicate fabric and jewelry details")
 REF2VA_DIT = "minimax_h3_ref2va_int8_convrot.safetensors"
-PIKA_LORA_REF = r"F:\models\loras\MMH3\pika_h3_flex_ref2va_v1_bf16.safetensors"
-REF_A = r"D:\Work\projects\neolab\studio\data\input\东方异域古风人像写真.jpg"
+# Derived from the model root / repo root (no machine-local drive letters):
+PIKA_LORA_REF = str(MODEL_ROOT / "loras" / "MMH3" / "pika_h3_flex_ref2va_v1_bf16.safetensors")
+REF_A = str(REPO_ROOT / "studio" / "data" / "input" / "东方异域古风人像写真.jpg")
 REF_B = str(ROOT / "data" / "ref_style_b.png")
 
 

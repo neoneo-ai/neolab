@@ -24,12 +24,15 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
+from neolab.core import registry
 from neolab.parts.h3.te import load_tokenizer, te_meta
 from neolab.parts.h3.visual import (attach_te_streaming, build_presentation,
                                     encode_presentation, load_te_full)
 from neolab.quant.mount import resident_bytes
 
-TE_PATH = r"F:/models/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+# Derived from the model root (portable default, no machine-local drive letter):
+TE_PATH = str(registry.MODEL_ROOT / "text_encoders"
+              / "qwen3vl_32b_minimax_h3_int8_convrot.safetensors")
 TEXT_TAG, VIDEO_TAG = 1, 0
 
 

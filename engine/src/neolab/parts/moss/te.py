@@ -183,8 +183,8 @@ MOSS_TE_ROPE_CONFLICT = {
     "official_rope_theta": 10000000.0,
     "official_source": TE_OFFICIAL_TE_CONFIG,
     "local_comfy_rope_theta": 1000000.0,
-    "local_comfy_source": ("F:/comfy/Comfyui-WF-2026.8.8/ComfyUI/comfy/text_encoders/"
-                           "qwen35.py（Qwen3.5 默认 rope_theta）"),
+    "local_comfy_source": ("ComfyUI comfy/text_encoders/qwen35.py（Qwen3.5 默认 rope_theta，"
+                           "机器本地安装位不写死盘符）"),
     "chosen": "official_rope_theta",
     "note": ("官方 1e7 与本机 ComfyUI 记录的 1e6 不是同一个数：装载官方件取 1e7，"
              "`load_qwen35_te(rope_theta=1e6)` 是显式的对照档（A/B 可跑，切换不静默）"),

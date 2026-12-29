@@ -11,11 +11,12 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                           # noqa: E402
 from neolab.parts.q21.keymap import is_sidecar, map_dit_keys  # noqa: E402
 from neolab.quant.header import (FORM_QUANT, detect_quant_form,  # noqa: E402
                                  read_header, strip_model_prefix, strip_prefix_key)
 
-Q21_DIR = Path(r"F:\models\diffusion_models\QwenImage2.1")
+Q21_DIR = registry.MODEL_ROOT / "diffusion_models" / "QwenImage2.1"       # 模型根派生
 PREFIXED = Q21_DIR / "Qwen21-rayQwen21_v1_int8_convrot.safetensors"
 ATTENTION_SIDECAR = Q21_DIR / "qwen_image_2.1_turbo_int8_convrot.safetensors"
 PLAIN = Q21_DIR / "qwen_image_2.1_bf16.safetensors"

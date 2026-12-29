@@ -159,11 +159,18 @@ export async function renderSettings(host: HTMLElement, ctx?: PageContext): Prom
       : t("路径与根目录 · 默认自动");
   };
   // 生效来源写进各格提示：用户钉的 / 环境变量钉的 / 探测出来的 / 纯默认兜底，四种情形在界面要分得开
+  // 模型库入口（可移植模型根计划 T7c）：模型根指到哪，权重与取件就在模型库页管 ——
+  // 设置页给一条直连，新机器从「模型根是默认兜底」一路走到「缺口一键补齐」不用找页签。
+  const modelHubEntry = el("div", { class: "ns-settings-modelhub-entry" }, [
+    el("span", { class: "muted", text: t("权重与取件在模型库页：缺口一键补齐。") }),
+    button(t("去模型库"), () => { location.hash = "#/models"; }),
+  ]);
   const advanced = el("details", { class: "ns-settings-adv" }, [
     advSummary,
     el("div", { class: "ns-settings-adv-body" }, [
       field(t("模型根"), modelRoot,
         [t("引擎扫描的模型库根目录"), rootSourceLine(cur, "model_root")].filter(Boolean).join(" · ")),
+      modelHubEntry,
       field(
         t("数据目录"),
         dataDir,

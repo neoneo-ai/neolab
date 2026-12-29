@@ -29,7 +29,7 @@ from neolab.families.base import (
 )
 from neolab.parts.h3.adapter import adapter_signature, adapter_variant
 
-LORA_ROOT = Path(r"F:\models\loras")
+LORA_ROOT = registry.MODEL_ROOT / "loras"          # 模型根派生（不钉死机器盘符位）
 PI_H3_2STEP = LORA_ROOT / "pi_h3" / "pi_h3_1_5_2step_adapter.safetensors"
 PI_H3_4STEP = LORA_ROOT / "pi_h3" / "pi_h3_1_5_4step_adapter.safetensors"
 PI_H3_2STEP_DWD = LORA_ROOT / "pi_h3" / "pi_h3_1_5_2step_dwd_adapter.safetensors"

@@ -1,6 +1,6 @@
 # neolab 引擎（engine 子树）
 
-自研图像/视频生成引擎的验证实验室：不启动 ComfyUI，用公开 diffusers + comfy_kitchen 直接加载 `F:\models` 里现存的量化模型出图/出片。结论校准"自研 vs Unsloth 集成 vs sd.cpp 子进程"的选型。
+自研图像/视频生成引擎的验证实验室：不启动 ComfyUI，用公开 diffusers + comfy_kitchen 直接加载模型根里现存的量化模型出图/出片。结论校准"自研 vs Unsloth 集成 vs sd.cpp 子进程"的选型。
 
 文档导航在 [`docs/index.md`](docs/index.md)（分层 + 模块 → 代码 → 文档 → 证据）；
 验收证据按模块归档，索引在 [`reports/index.md`](reports/index.md)；
@@ -41,7 +41,8 @@ python -m neolab.core manifest --pretty
 python -m neolab.core image --prompt "…" --size 1024x1024 --steps 8 --brief
 python -m neolab.core image --prompt "…" --family=<族id> --dry-run    # 只解析+校验，不占显存
 # 指定件与档（哪个槽放哪个文件）：--dit/--te/--vae 路径、--quant=nvfp4、--lora 路径[:强度]
-python -m neolab.core image --family=krea2 --quant=nvfp4 --dit=F:\models\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors --lora=F:\models\loras\krea2\Official\krea2_coolblue.safetensors:0.8 --steps 4
+# 模型根缺省 = <仓库根>/models（派生、自动建）；换根用 --model-root 或 NEO_MODEL_ROOT。
+python -m neolab.core image --family=krea2 --quant=nvfp4 --dit=<模型根>\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors --lora=<模型根>\loras\krea2\Official\krea2_coolblue.safetensors:0.8 --steps 4
 # pi-H3 蒸馏 adapter（pruned 基座 + pi_flow 少步格，只收 2/4 步；配对违规显式拒）：
 python -m neolab.core video --model dit=minimax_h3_fl2va_pruned_int8_convrot.safetensors --model adapter=pi_h3_1_5_4step_adapter.safetensors --scheduler pi_flow --steps 4 --prompt "…"
 # 常驻服务上跑（会话复用 → 第二发起只走采样/解码段）：serve --port 8765，之后带 --base-url
@@ -55,7 +56,8 @@ python -m neolab.core image --base-url http://127.0.0.1:8765 --prompt "…" --pr
 
 ## 事实
 
-- 模型资产全部在 `F:\models`，本项目只存路径索引，不复制大文件。
+- 模型资产全部在模型根（`--model-root` > `NEO_MODEL_ROOT` > 派生缺省 `<仓库根>/models`，自动建；
+  不特判盘符），本项目只存路径索引，不复制大文件。
 - 参照实现：`CodeVideoModel` 项目（本机另一个项目、不在本仓库）的 `cvm/video.py`（公开 diffusers modular 装配 H3 的可运行范本，官方 HF 权重路线）。
 - 运行解释器见 RUNTIME.md。
 

@@ -24,23 +24,26 @@ from neolab.families.base import (
 from neolab.families.krea2 import KREA2
 from neolab.families.minimaxh3 import (
     MINIMAXH3,
-    VIDEO_VAE_DEFAULT,
+    video_vae_default,
     VIDEO_VAE_FILE,
 )
 from neolab.families.qwen21 import QWEN21
+from neolab.core import registry
 from neolab.core.registry import header_shapes, resolve_model
 
-KREA2_FILE = Path(r"F:\models\diffusion_models\Krea2\krea2_turbo_int8_convrot.safetensors")
-Q21_FILE = Path(r"F:\models\diffusion_models\QwenImage2.1\qwen_image_2.1_int8_convrot.safetensors")
-H3_FILE = Path(r"F:\models\diffusion_models\MiniMaxH3\minimax_h3_ref2va_int8_convrot.safetensors")
-MOSS_DIT_FILE = Path(r"F:\models\diffusion_models\MOSS\moss_image_base_int8_convrot.safetensors")
-MOSS_LORA_FILE = Path(r"F:\models\loras\MOSS\Moss-RealismEnhancer-V1.safetensors")
-TE4_FILE = Path(r"F:\models\text_encoders\qwen3vl_4b_fp8_scaled.safetensors")
-TE8_FILE = Path(r"F:\models\text_encoders\qwen3vl_8b_int8_convrot.safetensors")
-VAE1_FILE = Path(r"F:\models\vae\qwen_image_vae.safetensors")
-VAE21_FILE = Path(r"F:\models\vae\qwen_image_2.1_vae_bf16.safetensors")
-H3_VIDEO_VAE_FILE = Path(r"F:\models\vae\minimax_h3_video_vae_int8_convrot.safetensors")
-H3_AUDIO_VAE_FILE = Path(r"F:\models\vae\minimax_h3_audio_vae_fp32.safetensors")
+# 真件按模型根解析（R6 口径外溢到测试：不钉死机器盘符位；缺件由 `_need` 优雅 skip）。
+_ROOT = registry.MODEL_ROOT
+KREA2_FILE = _ROOT / "diffusion_models" / "Krea2" / "krea2_turbo_int8_convrot.safetensors"
+Q21_FILE = _ROOT / "diffusion_models" / "QwenImage2.1" / "qwen_image_2.1_int8_convrot.safetensors"
+H3_FILE = _ROOT / "diffusion_models" / "MiniMaxH3" / "minimax_h3_ref2va_int8_convrot.safetensors"
+MOSS_DIT_FILE = _ROOT / "diffusion_models" / "MOSS" / "moss_image_base_int8_convrot.safetensors"
+MOSS_LORA_FILE = _ROOT / "loras" / "MOSS" / "Moss-RealismEnhancer-V1.safetensors"
+TE4_FILE = _ROOT / "text_encoders" / "qwen3vl_4b_fp8_scaled.safetensors"
+TE8_FILE = _ROOT / "text_encoders" / "qwen3vl_8b_int8_convrot.safetensors"
+VAE1_FILE = _ROOT / "vae" / "qwen_image_vae.safetensors"
+VAE21_FILE = _ROOT / "vae" / "qwen_image_2.1_vae_bf16.safetensors"
+H3_VIDEO_VAE_FILE = _ROOT / "vae" / "minimax_h3_video_vae_int8_convrot.safetensors"
+H3_AUDIO_VAE_FILE = _ROOT / "vae" / "minimax_h3_audio_vae_fp32.safetensors"
 
 MOSS_KEYS = {"layers.0.q_norm.weight", "layers.0.comfy_attention.config",
              "text_embedder.in_layer.weight", "video_embedder.proj.weight",
@@ -72,6 +75,7 @@ def test_moss_signature_hits_registered_preview():
 
 def test_family_of_te_and_vae_is_not_a_dit_family():
     """TE/VAE 的 header 不能冒充 DiT 家族（检测器必须只认 DiT 根键）。"""
+    _need(TE4_FILE, TE8_FILE, VAE1_FILE, VAE21_FILE, H3_VIDEO_VAE_FILE, H3_AUDIO_VAE_FILE)
     for f in (TE4_FILE, TE8_FILE, VAE1_FILE, VAE21_FILE, H3_VIDEO_VAE_FILE, H3_AUDIO_VAE_FILE):
         with pytest.raises(EngineError) as exc:
             detect_family(set(header_shapes(f)))
@@ -86,12 +90,13 @@ def test_video_vae_factory_default_is_the_int8_file():
     spec = next(r for r in MINIMAXH3.roles if r.role == "video_vae")
     assert spec.default == "minimax_h3_video_vae_int8_convrot.safetensors"
     assert spec.default == VIDEO_VAE_FILE
-    assert Path(VIDEO_VAE_DEFAULT).name == spec.default
+    assert Path(video_vae_default()).name == spec.default
     # 家族行不闸码制（quant_ok 空 = 不执法）：int8 与 fp16 两发都吃得下
     assert not spec.quant_ok
 
 
 def test_krea2_cfg_snapshot():
+    _need(KREA2_FILE)
     assert KREA2.cfg_from_header(header_shapes(KREA2_FILE)) == {
         "layers": 28, "features": 6144, "patch": 2, "channels": 16, "heads": 48,
         "kvheads": 12, "tdim": 256, "txtdim": 2560, "txtheads": 20, "txtlayers": 12,
@@ -99,6 +104,7 @@ def test_krea2_cfg_snapshot():
 
 
 def test_q21_cfg_snapshot():
+    _need(Q21_FILE)
     assert QWEN21.cfg_from_header(header_shapes(Q21_FILE)) == {
         "layers": 32, "hidden": 4096, "heads": 32, "head_dim": 128,
         "in_channels": 64, "out_channels": 64, "mlp_ratio": 3,
@@ -212,25 +218,30 @@ def test_core_modules_have_no_family_names():
 def test_default_roles_resolve_on_disk():
     # MOSS（M10 家族默认）一起进遍历：家族无默认时这一发等于没门（`if not r.default: continue`
     # 会把空 default 静默放过），三族 + preview 族的出厂档都要落得到盘。
+    # 缺件优雅 skip（模型根可移植：出厂档按 registry.MODEL_ROOT 解析，不钉死机器位）。
     for spec in (KREA2, QWEN21, MINIMAXH3, moss_mod.MOSS):
         for r in spec.roles:
             if not r.default:
                 continue
-            assert resolve_model(r.role, r.default).is_file(), (spec.id, r.role, r.default)
+            try:
+                path = resolve_model(r.role, r.default)
+            except EngineError:
+                pytest.skip(f"出厂件不在本机：{spec.id}/{r.role}/{r.default}")
+            assert path.is_file(), (spec.id, r.role, r.default)
 # ---------------- ComfyUI repack 形态：前缀归一 + header 量化形态（真机文件） ----------------
 # 真机事实（26 发 Krea2 全扫）：17 发是 ComfyUI repack（整副键挂 `model.diffusion_model.`），
 # 4 发是 nvfp4；文件名标记与 header 码制不吻合的有 3 发（写 fp8 实为 plain 等）。
 # `solordzZITZIBKrea2_kr2HybridV40Int8conv` 是**层表系 int8 + 前缀**：层表按裸基键记账，
 # 旧口径按带前缀的键查层表落空 → 默认 fp8_scaled = 把 int8 码当 fp8 反量化（静默错值）。
 # 层表查询剥前缀后，这发的形态就是它文件名写着的 int8_convrot（I8 码 224 张 + 逐行 F32 scale）。
-KREA2_PACKED = Path(r"F:\models\diffusion_models\Krea2\redcraft2KREA2RedMix_2Krea2Edition.safetensors")
-KREA2_NVFP4 = Path(r"F:\models\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors")
-KREA2_MOODY_NVFP4 = Path(r"F:\models\diffusion_models\Krea2\NVFP4\Krea2-moodyKrea2Mix_v20_nvfp4.safetensors")
-KREA2_NAME_FP8_HEADER_PLAIN = Path(r"F:\models\diffusion_models\Krea2\Moody"
-                                   r"\Krea2-moodyKrea2Mix_有料东方版_fp8.safetensors")
-KREA2_PREFIXED_LAYER_TABLE_INT8 = Path(r"F:\models\diffusion_models\Krea2"
-                                       r"\solordzZITZIBKrea2_kr2HybridV40Int8conv.safetensors")
-Q2512_FILE = Path(r"F:\models\diffusion_models\QwenImage2512\qwen_image_2512_fp8_e4m3fn.safetensors")
+KREA2_PACKED = _ROOT / "diffusion_models" / "Krea2" / "redcraft2KREA2RedMix_2Krea2Edition.safetensors"
+KREA2_NVFP4 = _ROOT / "diffusion_models" / "Krea2" / "NVFP4" / "krea2_turbo_nvfp4.safetensors"
+KREA2_MOODY_NVFP4 = _ROOT / "diffusion_models" / "Krea2" / "NVFP4" / "Krea2-moodyKrea2Mix_v20_nvfp4.safetensors"
+KREA2_NAME_FP8_HEADER_PLAIN = _ROOT / "diffusion_models" / "Krea2" / "Moody" / \
+    "Krea2-moodyKrea2Mix_有料东方版_fp8.safetensors"
+KREA2_PREFIXED_LAYER_TABLE_INT8 = _ROOT / "diffusion_models" / "Krea2" / \
+    "solordzZITZIBKrea2_kr2HybridV40Int8conv.safetensors"
+Q2512_FILE = _ROOT / "diffusion_models" / "QwenImage2512" / "qwen_image_2512_fp8_e4m3fn.safetensors"
 
 
 def _need(*paths):
@@ -373,10 +384,10 @@ def test_load_assets_stores_models_under_role_names(monkeypatch):
 
 
 LORA_SAMPLES = {
-    "qwen21": Path(r"F:\models\loras\QwenImage2.1\qwen-image-2.1-outpaint-v2.safetensors"),
-    "minimax_h3": Path(r"F:\models\loras\MMH3\VBVR_H3_attn_only.safetensors"),
-    "krea2": Path(r"F:\models\loras\krea2\Official\krea2_turbo_lora_rank_64_bf16.safetensors"),
-    "krea2_packed": Path(r"F:\models\loras\krea2\Official\krea2_coolblue.safetensors"),
+    "qwen21": _ROOT / "loras" / "QwenImage2.1" / "qwen-image-2.1-outpaint-v2.safetensors",
+    "minimax_h3": _ROOT / "loras" / "MMH3" / "VBVR_H3_attn_only.safetensors",
+    "krea2": _ROOT / "loras" / "krea2" / "Official" / "krea2_turbo_lora_rank_64_bf16.safetensors",
+    "krea2_packed": _ROOT / "loras" / "krea2" / "Official" / "krea2_coolblue.safetensors",
     "moss": MOSS_LORA_FILE,
 }
 
@@ -486,6 +497,7 @@ def test_factory_quant_follows_the_factory_file_form():
         if form in ("plain", "gguf_fp"):
             want = next((s for s in PLAIN_STAGE_ORDER if s in stages), "")
         assert default_quant_for(spec) == (want if want in stages else stages[0]), (spec.id, form)
-    assert seen >= 4, f"真机出厂件样本太少（{seen}）—— 这条判据退化成空转"
+    if seen < 4:
+        pytest.skip(f"真机出厂件样本太少（{seen}）—— 模型根无出厂件，判据空转（缺件优雅 skip）")
 
 

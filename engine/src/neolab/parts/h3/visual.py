@@ -105,7 +105,10 @@ def vision_cfg_from_header(shapes):
 
 
 def vision_cfg_from_path(path=TE_PATH):
-    """读 header 反解 vision_config（装载阶段存进 assets，condition 阶段 patchify 用）。"""
+    """读 header 反解 vision_config（装载阶段存进 assets，condition 阶段 patchify 用）。
+    缺路径显式拒（零件不自带盘符缺省，R6）。"""
+    if not path:
+        raise FileNotFoundError("TE path not given: pass it explicitly or set env NEO_TE")
     header = read_header(path)
     return vision_cfg_from_header({k: v["shape"] for k, v in header.items()
                                    if k != "__metadata__" and "shape" in v})
@@ -129,10 +132,12 @@ def donor_vision_cfg(path):
 
 
 def te_full_config(path=TE_PATH):
-    """全条件器 config：50 层 text（截断）+ 反解出的 vision + mrope section。"""
+    """全条件器 config：50 层 text（截断）+ 反解出的 vision + mrope section。缺路径显式拒。"""
     from transformers.models.qwen3_vl.configuration_qwen3_vl import (
         Qwen3VLConfig, Qwen3VLTextConfig, Qwen3VLVisionConfig)
 
+    if not path:
+        raise FileNotFoundError("TE path not given: pass it explicitly or set env NEO_TE")
     header = read_header(path)
     shapes = {k: v["shape"] for k, v in header.items() if k != "__metadata__" and "shape" in v}
     text_cfg = dict(TEXT_CONFIG,

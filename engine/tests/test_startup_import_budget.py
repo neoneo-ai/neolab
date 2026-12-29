@@ -104,13 +104,29 @@ def test_api_import_leaves_official_modular_out(tmp_path):
         f"（官方件晚取那一条实测 {got['late_import_ms']}ms）")
 
 
+def _repo_root() -> Path:
+    """测试侧的仓库根：从 src 上溯找含 `.git` 的祖先（与引擎派生同口径，不写死层数）。"""
+    p = SRC.resolve()
+    for cand in (p, *p.parents):
+        if (cand / ".git").exists():
+            return cand
+    raise AssertionError(f"找不到仓库根（.git marker）：{SRC}")
+
+
 def test_default_roots_unchanged_without_env(tmp_path):
     """不设环境变量 = 现状逐位一致：缓存落 CWD 那份相对路径、产物根照 reports/engine。"""
     got = _probe(tmp_path)
     assert Path(got["family_cache"]) == Path(DEFAULT_FAMILY_CACHE), got["family_cache"]
     assert (tmp_path / DEFAULT_FAMILY_CACHE).parent == tmp_path / "reports", "相对落点跟进程 CWD"
     assert Path(got["out_root"]) == Path(DEFAULT_OUT_ROOT), got["out_root"]
-    assert Path(got["model_root"]) == Path(r"F:\models"), got["model_root"]
+
+
+def test_model_root_default_is_derived_repo_models(tmp_path):
+    """模型根缺省 = 派生 `<仓库根>/models`（marker 上溯，不特判盘符），且目录自动建。"""
+    got = _probe(tmp_path)
+    expected = _repo_root() / "models"
+    assert Path(got["model_root"]) == expected, got["model_root"]
+    assert expected.is_dir(), f"派生缺省应自动建目录：{expected}"
 
 
 def test_roots_follow_env(tmp_path):

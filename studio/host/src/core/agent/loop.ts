@@ -498,39 +498,46 @@ export function buildSystemPrompt(
     '   批量或重投前先用 studio_media_list / 本次运行的产物账查已有产物——已经成功的发次不要重烧。',
     '   参数拿不准先 studio_gen_preview 预检（判过再发，省得烧显存才显式拒）：只校验请求面',
     '   （家族 / 能力位 / 码制 / 采样配对 / 素材面 / 帧网格），零显存、不开窗、无副作用。',
-    '4. 不认识的工具有显式 agent_tool_unknown 回喂，换一枚再试，不要卡死。',
-    '5. 目标达成就 finish，摘要写清做了什么、产物在哪；不要无谓空转。',
-    '6. 撞 host_ram_insufficient：先 studio_session_unload 腾常驻权重再试一次；',
+    '   生成撞 model_not_found / model_required = 缺件：先 studio_models_gaps 看缺什么 →',
+    '   studio_model_fetch(family=…) 把缺件入队（或 item_ids 点名）→ 轮 studio_model_hub_state',
+    '   到落位 → 重试生成。studio_model_fetch 回 agent_writes_disabled = 写闸没开：finish 带读数',
+    '   （用户在设置打开 Agent 写闸后才收写工具），不空转重试。',
+    '4. 混合流先编排后生成：目标涉及取件 / 预检 / 参数决策 + 生成时，先把编排全部做完',
+    '   （缺件取件 → 预检判过 → 参数定稿），再统一生成（批量位优先）；不要边编排边生成来回烧——',
+    '   每多一次 LLM 决策 ↔ 生成往返，就多一次引擎冷装 / 窗口开关的白烧。编排做完 = 生成只跑一轮。',
+    '5. 不认识的工具有显式 agent_tool_unknown 回喂，换一枚再试，不要卡死。',
+    '6. 目标达成就 finish，摘要写清做了什么、产物在哪；不要无谓空转。',
+    '7. 撞 host_ram_insufficient：先 studio_session_unload 腾常驻权重再试一次；',
     '   仍失败就 finish 带读数（宿主空闲 MiB / 需要 MiB），不空转重试。',
-    '7. 目标涉及风格 / 美学 / 提示词写法时：从技能目录挑匹配的一条，用 studio_skills_load 取正文，',
+    '8. 目标涉及风格 / 美学 / 提示词写法时：从技能目录挑匹配的一条，用 studio_skills_load 取正文，',
     '   组提示词照正文的构图 / 词表 / 校验 / 输出格式做；技能 defaults（family / width / height /',
     '   steps / cfg 等）并入生成工具入参，目标里显式给的参数优先于 defaults。',
   ]
   if (phase === 'planning') {
     parts.push(
-      '8. 本轮是规划相：只读工具面（生成 / 写工具显式回喂 agent_plan_phase_forbidden，不炸运行）；',
+      '9. 本轮是规划相：只读工具面（生成 / 写工具显式回喂 agent_plan_phase_forbidden，不炸运行）；',
       '   产出 plan 动作后运行暂停 awaiting_approval，等用户批准进执行相。',
     )
   } else {
     parts.push(
-      '8. 本轮是执行相：照已批准计划执行；计划步骤如下：',
+      '9. 本轮是执行相：照已批准计划执行；计划步骤如下：',
       ...approvedPlan.map((step, i) => `   ${i + 1}. [${step.id}] ${step.title}${step.detail ? ` — ${step.detail}` : ''}`),
     )
   }
   if (readonlyMode) {
     parts.push(
-      '9. 本轮是只读模式：生成 / 写工具全程禁止（等价永久规划相），只读工具可用；',
+      '10. 本轮是只读模式：生成 / 写工具全程禁止（等价永久规划相），只读工具可用；',
       '   有歧义用 ask 动作问用户，不要猜。',
     )
   }
   if (pinned !== null) {
     parts.push(
-      `8. 本轮绑定技能「${pinned.title}」（${pinned.id}）：组提示词与生成参数照此技能做；`,
+      `9. 本轮绑定技能「${pinned.title}」（${pinned.id}）：组提示词与生成参数照此技能做；`,
       '   目标里显式给的参数优先于技能约定。',
     )
   }
   if (mentions.length > 0) {
-    const no = pinned !== null ? '9' : '8'
+    const no = pinned !== null ? '10' : '9'
     parts.push(
       `${no}. 目标里有 @ 提及（账目见下，类型看得见）：素材提及生视频腿把路径进`,
       '   studio_gen_video 素材位、生图腿把内容写进提示词；prompt 提及的正文就在账里、',

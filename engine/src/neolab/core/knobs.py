@@ -41,8 +41,10 @@ class Knob:
 
 CATALOG = (
     # ---- root paths (read once at import; changing them needs a restart) ----
-    Knob("NEO_MODEL_ROOT", default=r"F:\models", meaning="model root (scan and resolve root)",
-         where="core/registry.py:MODEL_ROOT"),
+    Knob("NEO_MODEL_ROOT", param="--model-root",
+         default="<repo root>/models (derived from the repo-root marker, auto-created)",
+         meaning="model root (scan and resolve root; priority: --model-root > env > derived default)",
+         where="core/registry.py:resolve_model_root"),
     Knob("NEO_ENGINE_CACHE", default="reports/engine_model_families.json",
          meaning="family signature cache location", where="core/registry.py:FAMILY_CACHE"),
     Knob("NEO_OUT_ROOT", param="--out", default="reports/engine",
@@ -102,8 +104,15 @@ CATALOG = (
     Knob("NEOLAB_*_HOT_PATH", default="1", meaning="family hot-path switch (0 = off)",
          where="families/parts"),
     Knob("NEOLAB_*_ATTN", default="unset", meaning="forced family attention tier", where="families"),
-    Knob("NEO_TE", default="unset", meaning="text encoder override", where="parts"),
-    Knob("NEO_TE_TOKENIZER", default="unset", meaning="tokenizer override", where="parts"),
+    Knob("NEO_TE", param="--te", default="unset",
+         meaning="text encoder override (part-level fallback for standalone tooling; "
+                 "the request-level surface is --te / models.te, resolved via the registry)",
+         where="parts"),
+    Knob("NEO_TE_TOKENIZER", default="unset",
+         meaning="tokenizer directory override (condition-tower tokenizer dir shared by the "
+                 "families that need one; machine provisioning setting, no CLI surface: "
+                 "not a request field)",
+         where="parts"),
 
     # ---- service elasticity (`neolab serve`; parameters only, no env) ----
     Knob(param="--yield", default="on",

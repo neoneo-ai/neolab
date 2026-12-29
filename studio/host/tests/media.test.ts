@@ -261,23 +261,19 @@ describe('media（参照实现 media.py 的判据镜像）', () => {
         '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x64:rate=24',
         '-frames:v', '24', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4,
       ], { timeout: 60_000, windowsHide: true })
+      const first = await preview.makeTailFrame('output', mp4, 'clip.mp4')
+      expect(path.basename(first)).toMatch(/\.png$/)
+      expect(fs.statSync(first).size).toBeGreaterThan(0)
+      // 缓存命中：第二发同路径，不重抽
+      const second = await preview.makeTailFrame('output', mp4, 'clip.mp4')
+      expect(second).toBe(first)
+      // 落在 gallery 的 .tailframes/（机器输入不浏览）
+      expect(path.dirname(first)).toBe(preview.tailFrameDir())
     } else {
+      // 没 ffmpeg 的机器：软依赖口径 —— 显式 preview_unavailable，不抛裸错（文件在不在都是这一句）。
       fs.writeFileSync(mp4, 'not-an-mp4')
-    }
-    const first = await preview.makeTailFrame('output', mp4, 'clip.mp4')
-    expect(path.basename(first)).toMatch(/\.png$/)
-    expect(fs.statSync(first).size).toBeGreaterThan(0)
-    // 缓存命中：第二发同路径，不重抽
-    const second = await preview.makeTailFrame('output', mp4, 'clip.mp4')
-    expect(second).toBe(first)
-    // 落在 gallery 的 .tailframes/（机器输入不浏览）
-    expect(path.dirname(first)).toBe(preview.tailFrameDir())
-    // 没 ffmpeg 的机器：显式 preview_unavailable（软依赖口径，不抛裸错）
-    if (!preview.ffmpegAvailable()) {
-      const junk = path.join(paths.outRoot(), 'junk.mp4')
-      fs.writeFileSync(junk, 'not-an-mp4')
       try {
-        await preview.makeTailFrame('output', junk, 'junk.mp4')
+        await preview.makeTailFrame('output', mp4, 'clip.mp4')
         expect.unreachable()
       } catch (exc) {
         expect(exc).toBeInstanceOf(preview.PreviewError)

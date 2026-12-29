@@ -17,7 +17,7 @@
 #   tools/build_pose_package.ps1 -Build                   # 连 npm ci + npm run build 一起跑
 #   tools/build_pose_package.ps1 -Check                   # 只比对：副本是否落后于姿势仓库产物
 param(
-    [string] $Source = 'D:\Work\projects\3d-pose-art',
+    [string] $Source = '',
     [string] $Out = '',
     [switch] $Build,
     [switch] $Check
@@ -25,6 +25,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+# Pose repo default: sibling of the neolab repo (neolab/studio -> neolab -> projects),
+# same derivation as $ExtRoot below - no machine-local drive letter. -Source overrides.
+if ([string]::IsNullOrWhiteSpace($Source)) {
+    $Source = Join-Path (Split-Path -Parent (Split-Path -Parent $RepoRoot)) '3d-pose-art'
+}
 # 扩展仓库落点：NEO_POSE_EXT 钉绝对路径，缺省 = neolab 仓库的同级 neolab-pose-ext
 # （studio 的上上级才是 projects：neolab/studio → neolab → projects）
 $ExtRoot = if ($env:NEO_POSE_EXT) { $env:NEO_POSE_EXT } else { Join-Path (Split-Path -Parent (Split-Path -Parent $RepoRoot)) 'neolab-pose-ext' }

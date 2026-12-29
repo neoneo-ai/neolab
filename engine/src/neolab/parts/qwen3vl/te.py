@@ -24,10 +24,8 @@ from neolab.quant.mount import attach_qt, build_empty, put_param, qt_from, resid
 from neolab.quant.header import read_header
 from neolab.quant.dequant import iter_entries
 
-TE_FILES = {
-    "8b": r"F:\models\text_encoders\qwen3vl_8b_int8_convrot.safetensors",
-    "4b": r"F:\models\text_encoders\qwen3vl_4b_fp8_scaled.safetensors",
-}
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：TE_FILES 盘符表无消费方
+# （装载一律要调用方给路径；生产链家族经 registry 解析），删除。
 SYS_PROMPT = "Comprehend and analyze the provided prompt."
 PROMPT_TEMPLATE_T2I = f"<|im_start|>system\n{SYS_PROMPT}<|im_end|>\n<|im_start|>user\n{{}}<|im_end|>\n<|im_start|>assistant\n"
 # 参考图条件模板（pipeline 的 prompt_template_ti2i 逐字照抄）。多张图时调用方把 <image1> 段复制成 <image1> <image2> ...

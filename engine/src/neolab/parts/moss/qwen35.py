@@ -3,7 +3,7 @@ r"""Qwen3.5 条件塔的装载器与条件编码（M10b）。
 骨架 = `transformers` 原生 `Qwen3_5TextModel`（本机 5.24.0 有），量化域直挂复用 `quant/mount.py`
 与 `quant/dequant.py:iter_entries` —— 与 DiT 的 int8 路同一套基建，不新写反量化器。
 
-本机 TE 件（`F:/models/text_encoders/`）：
+TE 件（模型根 `text_encoders/` 下，真件核对按 registry 解析）：
   · `qwen3.5_9b_int8_convrot.safetensors` 1409 键：317 组 int8_convrot（含 `embed_tokens`，逐行 scale），
     丢弃组 `visual` 549 + `mtp` 29 + `lm_head` 3，侧车是 bf16 的 `weight_scale`；
   · `qwen3.5_9b_w4a8_gptq .safetensors`（**文件名里真有空格**）：**不是 GPTQ 容器**，是 ComfyUI repack
@@ -35,9 +35,11 @@ from neolab.quant.mount import (attach_qt, build_empty, move_qt_weights, put_par
                                 qt_w4a4_from, qt_w4a8_from, resident_bytes)
 from neolab.quant.sidecar import is_sidecar
 
-TE_FILE_INT8 = "F:/models/text_encoders/qwen3.5_9b_int8_convrot.safetensors"
-TE_FILE_W4A8 = "F:/models/text_encoders/qwen3.5_9b_w4a8_gptq .safetensors"
-TE_TOKENIZER_DIR = Path("F:/comfy/Comfyui-WF-2026.8.8/ComfyUI/comfy/text_encoders/qwen35_tokenizer")
+# TE 件名 = 模型根下相对名（R6：零件不自带盘符路径；绝对路径由调用方经 registry 解析）。
+# 真件核对测试按 `registry.MODEL_ROOT / TE_FILE_*` 拼绝对路径。
+TE_FILE_INT8 = "text_encoders/qwen3.5_9b_int8_convrot.safetensors"
+TE_FILE_W4A8 = "text_encoders/qwen3.5_9b_w4a8_gptq .safetensors"
+# tokenizer 目录（qwen35_tokenizer，词表 248320）= 调用方传路径；机器本地供应位不是代码知识。
 TE_DROP_PREFIXES = ("model.visual.", "mtp.", "lm_head.")
 
 # 量化码**不能**直挂的参数位（逐条记理由，不是"保守起见"）：
@@ -220,14 +222,18 @@ def _tokenizer_cached(directory):
     return Qwen2Tokenizer.from_pretrained(str(directory))
 
 
-def moss_tokenizer(directory=TE_TOKENIZER_DIR):
+def moss_tokenizer(directory=None):
     """MOSS 的条件 tokenizer = 官方 `Qwen2Tokenizer`（词表 248320，chat 特殊 token 齐全）。
 
-    本机直接用 ComfyUI 带的那一份（`qwen35_tokenizer/`：vocab.json + merges.txt +
-    tokenizer_config.json，`pad_token = <|endoftext|>` = 248044）。pad 位在这里钉死并与官方常数
-    对账：pad 读错就是把 pad 的嵌入算进条件。`add_special_tokens=False`（模板自带 im_start，
-    qwen2 系不注入 BOS）。
+    目录 = `qwen35_tokenizer/`（vocab.json + merges.txt + tokenizer_config.json，
+    `pad_token = <|endoftext|>` = 248044），调用方显式传路径（机器本地供应位不是代码知识，
+    R6）；缺路径 / 缺词表文件显式拒。pad 位在这里钉死并与官方常数对账：pad 读错就是把
+    pad 的嵌入算进条件。`add_special_tokens=False`（模板自带 im_start，qwen2 系不注入 BOS）。
     """
+    if not directory:
+        raise EngineError("te_tokenizer_missing",
+                          "MOSS tokenizer directory not given: pass the qwen35_tokenizer "
+                          "directory explicitly (vocab 248320, pad <|endoftext|>)")
     d = Path(directory)
     if not (d / "tokenizer_config.json").is_file() or not (d / "vocab.json").is_file():
         raise EngineError("te_tokenizer_missing",

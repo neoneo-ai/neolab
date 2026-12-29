@@ -53,6 +53,14 @@ export function ffmpegAvailable(): boolean {
   return ffmpegExe() !== ''
 }
 
+/** ffmpeg 软依赖闸：探测不到显式失败（preview_unavailable）。放在 stat 之前 ——
+ *  没有编码器是主导原因：没 ffmpeg 时「文件不存在」不该抢先抛裸 ENOENT（失败原因口径在前）。 */
+function requireFfmpeg(): void {
+  if (!ffmpegExe()) {
+    throw new PreviewError('preview_unavailable', '本机没有 ffmpeg：预览与首帧封面做不了')
+  }
+}
+
 /** 预览缓存根：藏在 gallery 根的 `.previews/`，浏览树与清单都不认它。 */
 export function previewDir(): string {
   const directory = path.join(paths.galleryDir(), PREVIEW_DIRNAME)
@@ -141,6 +149,7 @@ async function run(extra: string[], out: string, label: string): Promise<string>
  * `+faststart` 把 moov 挪到文件头 —— 卡片边下边播，不等整片落完。
  */
 export async function makePreview(rootId: string, target: string, rel: string): Promise<string> {
+  requireFfmpeg()
   const st = fs.statSync(target)
   const cache = path.join(previewDir(), cacheKey(rootId, rel, st, '.mp4'))
   if (isFile(cache)) return cache
@@ -155,6 +164,7 @@ export async function makePreview(rootId: string, target: string, rel: string): 
 
 /** 一条视频 → 首帧 JPEG（命中缓存直接给）：卡片 poster 与灯箱静图位吃这一张。 */
 export async function makeCover(rootId: string, target: string, rel: string): Promise<string> {
+  requireFfmpeg()
   const st = fs.statSync(target)
   const cache = path.join(coverDir(), cacheKey(rootId, rel, st, '.jpg'))
   if (isFile(cache)) return cache
@@ -170,6 +180,7 @@ export async function makeCover(rootId: string, target: string, rel: string): Pr
  *  `-sseof` 反向 seek 到片尾（不从头解）；`-update 1` 单帧写出（不编号不续名）；
  *  PNG 无损 —— 这张图是引擎的锚点输入，不是摆着看的缩略图。 */
 export async function makeTailFrame(rootId: string, target: string, rel: string): Promise<string> {
+  requireFfmpeg()
   const st = fs.statSync(target)
   const cache = path.join(tailFrameDir(), cacheKey(rootId, rel, st, '.png'))
   if (isFile(cache)) return cache
@@ -194,6 +205,7 @@ const INFLIGHT_MAX = 512
  * 不会出坏产物（缓存键在盘上认账）。
  */
 export async function generate(kind: string, rootId: string, target: string, rel: string): Promise<string> {
+  requireFfmpeg()
   const st = fs.statSync(target)
   const key = cacheKey(rootId, rel, st, kind === 'preview' ? '.mp4' : '.jpg')
   const running = inflight.get(key)

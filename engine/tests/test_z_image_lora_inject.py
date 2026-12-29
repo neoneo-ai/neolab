@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 import neolab.families  # noqa: F401  import 即注册
+from neolab.core import registry
 from neolab.families import z_image as zf
 from neolab.errors import EngineError
 from neolab.parts.z_image import dit as zdit
@@ -36,7 +37,7 @@ from neolab.quant.header import read_header
 # 显存/内存余量不足时由 `tests/conftest.py` 的 RAM window 闸摘出默认队列。
 pytestmark = [pytest.mark.heavy]
 
-MODELS = Path(r"F:/models")
+MODELS = registry.MODEL_ROOT          # 模型根派生（不钉死机器盘符位）
 LORA_DIR = MODELS / "loras" / "zimage"
 DIT_BF16 = MODELS / "diffusion_models" / "zimage" / "z_image_turbo_bf16.safetensors"
 

@@ -29,12 +29,8 @@ from neolab.quant.header import (logical_weight_shape, read_header, strip_model_
                                  strip_prefix_key)
 from neolab.quant.dequant import iter_entries
 
-# 量化变体文件表（b4 档位对比用同一张表；`int8` 是 convrot 基线，`fp8_scaled` 留量化域装载）
-KREA2_DIT_FILES = {
-    "int8": r"F:\models\diffusion_models\Krea2\krea2_turbo_int8_convrot.safetensors",
-    "fp8": r"F:\models\diffusion_models\Krea2\krea2_turbo_fp8.safetensors",
-    "fp8_scaled": r"F:\models\diffusion_models\Krea2\krea2_turbo_fp8_scaled.safetensors",
-}
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：KREA2_DIT_FILES 盘符表无消费方
+# （装载一律要调用方给路径；生产链家族经 registry 解析），删除。
 
 
 def krea2_cfg(shapes):

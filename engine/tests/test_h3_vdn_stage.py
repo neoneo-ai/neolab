@@ -13,13 +13,14 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
+from neolab.core import registry
 from neolab.errors import EngineError
 from neolab.parts.h3.vdn import load_vdn_stage
 
 from h3_vdn_helpers import (branch_key, expected_branch_shapes, build_fake_stage,
                             build_full_skeleton_meta, build_small_skeleton)
 
-STAGE_DIR = Path(r"F:\models\vdn\stage-dmd-step-250")
+STAGE_DIR = registry.MODEL_ROOT / "vdn" / "stage-dmd-step-250"      # 模型根派生
 
 
 @pytest.mark.disk

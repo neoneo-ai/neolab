@@ -23,7 +23,7 @@
 
 | 变量 | 生效处（都是 import 期读一次） | 不设时的默认 | 桌面端（studio/ 子树）填的 |
 | --- | --- | --- | --- |
-| `NEO_MODEL_ROOT` | `registry.MODEL_ROOT`（扫盘与解析根） | `F:\models` | 设置「模型根」→ `paths.model_root()` |
+| `NEO_MODEL_ROOT` | `registry.MODEL_ROOT`（扫盘与解析根）；CLI 显式参数 `--model-root` 优先于它 | `<仓库根>/models`（marker 上溯派生，自动建；不特判盘符） | 设置「模型根」→ `paths.model_root()` |
 | `NEO_ENGINE_CACHE` | `registry.FAMILY_CACHE`（家族签名缓存整份落点） | `reports/engine_model_families.json`（跟进程 CWD） | `<数据根>/cache/engine_model_families.json` |
 | `NEO_OUT_ROOT` | `api.DEFAULT_OUT_ROOT` = `EngineAPI(out_root=)` 的默认值；`server.py --out` 显式传时压过它 | `reports/engine` | 进程内直连显式传 `<数据根>/output` |
 
@@ -60,7 +60,8 @@
   **重装一次包**才出：`python -m pip install -e .[gpu,test]`。装不装都不影响 `python -m neolab.core`
   （两者同一份 `cli.main`）。
 - 根照旧吃环境变量（`NEO_MODEL_ROOT` / `NEO_OUT_ROOT`，import 期读一次）；CLI 侧的显式位是
-  本地模式 `--out` 与 `serve` 的 `--out`。给了 `--base-url` 时产物落在**服务端那台**的根里 ——
+  本地模式 `--out` 与 `serve` 的 `--out`，模型根的显式位是 `--model-root`（优先级 = 显式参数 >
+  env > 派生缺省 `<仓库根>/models`）。给了 `--base-url` 时产物落在**服务端那台**的根里 ——
   命令行只转述路径，不臆造本地路径。
 - `--quant` 缺省的出厂档要**读盘**（家族定位 + 出厂件 header），与入队执法同源；客户端模式下这发
   读的是本地模型根，本机没有该权重就显式给 `--quant`（CLI 明说这条，不猜档）。

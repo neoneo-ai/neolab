@@ -58,7 +58,8 @@ def test_snapshot_reports_defaults_and_current_values():
     by_name = {row["env"]: row for row in snap["knobs"] if row["env"]}
     assert by_name["NEO_MODEL_ROOT"]["env_value"] == r"G:\models"
     assert by_name["NEO_MODEL_ROOT"]["set"] is True
-    assert by_name["NEO_MODEL_ROOT"]["default"] == r"F:\models"
+    assert by_name["NEO_MODEL_ROOT"]["default"].startswith("<repo root>/models")
+    assert by_name["NEO_MODEL_ROOT"]["param"] == "--model-root"
     assert by_name["NEO_PERF_LOG"]["set"] is True
     unset = [row for row in snap["knobs"] if row["env"] and row["env"].startswith("NEO_TIMING")]
     assert unset and unset[0]["set"] is False and unset[0]["env_value"] is None
@@ -90,11 +91,11 @@ def test_serve_yield_knobs_are_params_not_env():
 # 新旋钮默认开参数面，不再默认开环境变量；例外只有凭据类（`*_TOKEN`：不该明文进参数面）。
 # 存量 env 不主动改 —— 碰到哪块逻辑就把那块转成参数，同时把这一枚从基线里删掉（棘轮只降不升）。
 ENV_ONLY_BASELINE = frozenset({
-    "NEO_MODEL_ROOT", "NEO_ENGINE_CACHE", "NEO_CONTINUATION_ROOT", "NEO_ENGINE_LAB",
+    "NEO_ENGINE_CACHE", "NEO_CONTINUATION_ROOT", "NEO_ENGINE_LAB",
     "NEO_STUDIO_DATA", "NEO_COMFY_ROOT", "NEO_*_STREAM", "NEO_*_RESIDENT_BUDGET_MIB",
     "NEO_STREAM_PREFETCH", "NEO_STREAM_PREFETCH_LOOKAHEAD", "NEO_DEBUG_VRAM",
     "NEO_SPILL_WATCH", "NEO_TIMING_LOG", "NEO_PERF_LOG", "NEO_VRAM_TELEMETRY",
-    "NEO_TELEMETRY_LOG", "PYTORCH_CUDA_ALLOC_CONF", "NEO_NO_ACQUIRE", "NEO_TE",
+    "NEO_TELEMETRY_LOG", "PYTORCH_CUDA_ALLOC_CONF", "NEO_NO_ACQUIRE",
     "NEO_TE_TOKENIZER", "NEOLAB_*_HOT_PATH", "NEOLAB_*_ATTN", "NEO_GPU_MIN_FREE_MB",
     "NEO_RAM_MIN_FREE_MB", "NEO_GPU_WINDOW", "NEO_RUN_HEAVY", "NEO_TEST_THREADS",
 })

@@ -17,7 +17,8 @@ description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.core / �
 - **三种入口形态**（同一份 `cli.main`）：`neolab …` / `python -m neolab.core …` /
   `python src\neolab\core\cli.py …`。服务另有 `neolab-server`；终端向导 `neolab-wizard`
   （健康→缺口→取件→探针→放行）。
-- **环境变量**（import 期读一次，改根要重启进程）：`NEO_MODEL_ROOT`（模型根，默认 `F:\models`）、
+- **环境变量**（import 期读一次，改根要重启进程）：`NEO_MODEL_ROOT`（模型根；CLI 显式参数
+  `--model-root` 优先于它；缺省 = 派生 `<仓库根>/models`，自动建，不特判盘符）、
   `NEO_OUT_ROOT`（产物根，默认 `reports/engine`）、`NEO_ENGINE_CACHE`（家族签名缓存）。
 - **家族**：`minimax_h3`（视频+音轨双流 / 首尾帧锚点 / 全参考）、`krea2`、`qwen21`、`z_image`（完成）；
   `moss`（preview，参图条件面未通，别在它上面耗）；`flux2` 只有零件、无家族声明。
@@ -47,10 +48,10 @@ description: 驱动 neolab 自研引擎（neolab CLI / python -m neolab.core / �
 # 最小发：家族 auto、出厂量化档
 neolab image --prompt "a red apple on a table" --size 1024x1024 --steps 8
 
-# 指定件与档（哪个槽放哪个文件）
+# 指定件与档（哪个槽放哪个文件；模型根缺省 = <仓库根>/models，换根 --model-root / NEO_MODEL_ROOT）
 neolab image --family=krea2 --quant=nvfp4 `
-  --dit=F:\models\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors `
-  --lora=F:\models\loras\krea2\Official\krea2_coolblue.safetensors:0.8 --steps 4
+  --dit=<模型根>\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors `
+  --lora=<模型根>\loras\krea2\Official\krea2_coolblue.safetensors:0.8 --steps 4
 
 # 只解析+校验，不占显存（参数面拿不准时先跑这个）
 neolab image --family=<族id> --prompt "…" --dry-run

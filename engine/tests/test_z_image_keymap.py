@@ -26,7 +26,7 @@ from neolab.parts.z_image import dit as zdit
 from neolab.parts.z_image import keymap as zk
 from neolab.quant.header import read_header
 
-MODELS = Path(r"F:/models")
+MODELS = registry.MODEL_ROOT          # 模型根派生（不钉死机器盘符位）
 ZIMAGE_DIR = MODELS / "diffusion_models" / "zimage"
 POS_FILES = (ZIMAGE_DIR / "z_image_turbo_int8_convrot.safetensors",
              ZIMAGE_DIR / "z_image_turbo_bf16.safetensors",

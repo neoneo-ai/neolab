@@ -40,7 +40,7 @@ export function providerSettingsForm(
     placeholder: "http://127.0.0.1:8188",
   });
   const comfyWf = textInput(String(cur.comfyui_workflow_path ?? ""), {
-    placeholder: "D:\\...\\workflow.api.json",
+    placeholder: t("workflow.api.json path"),
   });
   const comfyExe = textInput(String(cur.comfyui_exe ?? ""), {
     placeholder: t("留空 = 未设（agent start 显式拒）"),

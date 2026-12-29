@@ -23,3 +23,7 @@ engine/reports/perf/
 engine/reports/continuations/
 # spike 一次性驱动/探针不入库（本机保留；docs/reports 里的引用是口径出处，非运行依赖）
 engine/scripts/spike/
+# 派生缺省模型根（<仓库根>/models，engine CLI 首跑自动建；模型资产不入库，仓里只存路径索引）
+/models/
+# 冒烟备份根（smoke 期间搬开的模型原件副本，与 /models/ 同性质，不入库）
+/models.smoke-bak/

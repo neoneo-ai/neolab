@@ -212,7 +212,7 @@ def test_manifest_is_the_capability_matrix():
     # 常规权重无 LoRA 8 步欠步是质量问题、不硬拒。
     assert m["families"]["minimax_h3"]["sampling"]["default_steps"] == 8
     assert m["families"]["minimax_h3"]["sampling"]["default_lora"] == \
-        "loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors"
+        "loras/MMH3/pika_h3_flex_fl2va_comfy_bf16.safetensors"
     assert all(spec["sampling"]["default_steps"] >= 1 for spec in m["families"].values())
     # 视频契约（M7）：媒体位、作业类型、参考面上限、视频请求字段都在 manifest 里
     assert m["media"] == {"krea2": "image", "minimax_h3": "video", "moss": "image",
@@ -328,18 +328,20 @@ def test_attn_is_only_accepted_when_the_family_declares_it():
 
 def test_quant_file_format_is_enforced_per_role():
     """RoleSpec.quant_ok 真执法：int8 档配 fp8 文件 = quant_file_mismatch，不静默换路。"""
+    from neolab.core import registry
     from neolab.core.registry import check_role_quant
 
     role = KREA2.role("dit")
-    check_role_quant(role, "F:\\models\\diffusion_models\\krea2_turbo_int8_convrot.safetensors",
-                     "int8")     # 档与文件格式吻合 -> 通过
+    dit_dir = str(registry.MODEL_ROOT / "diffusion_models")
+    check_role_quant(role, f"{dit_dir}\\krea2_turbo_int8_convrot.safetensors",
+                      "int8")     # 档与文件格式吻合 -> 通过
     with pytest.raises(EngineError) as exc:
-        check_role_quant(role, "F:\\models\\diffusion_models\\krea2_turbo_fp8_scaled.safetensors",
+        check_role_quant(role, f"{dit_dir}\\krea2_turbo_fp8_scaled.safetensors",
                          "int8")
     assert exc.value.code == "quant_file_mismatch"
     # bf16 = 反量化路，任何码制都能跑，不设文件要求
-    check_role_quant(role, "F:\\models\\diffusion_models\\krea2_turbo_fp8_scaled.safetensors",
-                     "bf16")
+    check_role_quant(role, f"{dit_dir}\\krea2_turbo_fp8_scaled.safetensors",
+                      "bf16")
 
 
 def _fake_video_view():

@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import neolab.families  # noqa: E402  import 即注册
 from neolab.families.base import EngineError
 from neolab.families.qwen21 import QWEN21
+from neolab.core import registry  # noqa: E402
 from neolab.core.image_prep import outpaint_canvas, pad_for_outpaint, scale_to_total_pixels
 from neolab.core.schema import GenerateRequest, validate
 from neolab.parts.q21.lora import (  # noqa: E402
@@ -31,12 +32,12 @@ from comfy_kitchen.tensor.base import QuantizedTensor
 # 时的卡死源 —— 显存/内存余量不足时由 `tests/conftest.py` 的 RAM window 闸摘出默认队列。
 pytestmark = [pytest.mark.heavy]
 
-LORA_DIR = Path(r"F:\models\loras\QwenImage2.1")
+LORA_DIR = registry.MODEL_ROOT / "loras" / "QwenImage2.1"          # 模型根派生
 REAL_LORAS = ("qwen-image-2.1-outpaint-v2.safetensors",
               "Qwen21-换头bfs_head_v1.1_qwen_2.1.safetensors",
               "Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors")
 # 双流（1.x 系）LoRA：键形同为 `transformer_blocks`，只靠前缀判家族会假阳性
-DUAL_LORA_DIR = Path(r"F:\models\loras\QwenImage2511")
+DUAL_LORA_DIR = registry.MODEL_ROOT / "loras" / "QwenImage2511"
 DUAL_LORA = "2511-AnyPose-base-000006250.safetensors"
 HIDDEN, FFN, LAYERS = 16, 32, 2
 

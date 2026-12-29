@@ -31,7 +31,7 @@ from neolab.errors import EngineError
 from neolab.parts.z_image import keymap as zk
 from neolab.parts.z_image import lora as zl
 
-MODELS = Path(r"F:/models")
+MODELS = registry.MODEL_ROOT          # 模型根派生（不钉死机器盘符位）；缺件由 _need 优雅 skip
 ZIMAGE_DIR = MODELS / "diffusion_models" / "zimage"
 POS_FILES = (ZIMAGE_DIR / "z_image_turbo_int8_convrot.safetensors",
              ZIMAGE_DIR / "z_image_turbo_bf16.safetensors",
@@ -68,7 +68,7 @@ def test_family_is_registered_and_visible_everywhere():
     assert row["budget_peak_mib"] == Z.budget_peak_mib
     roles = {r["role"]: r for r in row["roles"]}
     assert set(roles) == {"dit", "lora", "te", "vae"}
-    # manifest 的 default 是相对 `F:\models` 的路径（含角色子目录），前端要点名到文件
+    # manifest 的 default 是相对模型根的路径（含角色子目录），前端要点名到文件
     assert roles["dit"]["default"] == zf.DIT_DEFAULT
 
 
@@ -207,10 +207,10 @@ def test_roles_are_three_required_plus_optional_lora():
 @pytest.mark.disk
 def test_condition_component_signatures_classify_real_files():
     """条件件签名对真件执法：TE/AE 判本族，异族件判非（装错在装载期就炸，不静默）。"""
-    te = Path(r"F:/models/text_encoders/qwen_3_4b.safetensors")
-    ae = Path(r"F:/models/vae/ae.safetensors")
-    other_te = Path(r"F:/models/text_encoders/qwen3vl_4b_fp8_scaled.safetensors")
-    other_ae = Path(r"F:/models/vae/flux2-vae_small.safetensors")
+    te = MODELS / "text_encoders" / "qwen_3_4b.safetensors"
+    ae = MODELS / "vae" / "ae.safetensors"
+    other_te = MODELS / "text_encoders" / "qwen3vl_4b_fp8_scaled.safetensors"
+    other_ae = MODELS / "vae" / "flux2-vae_small.safetensors"
     assert registry.te_family(_need(te, "Z-Image TE"), cache=False) == "z_image"
     assert registry.vae_family(_need(ae, "Flux.1 AE"), cache=False) == "z_image"
     assert registry.vae_kind_of(_need(ae, "Flux.1 AE"), cache=False) == "image"
@@ -271,7 +271,10 @@ def test_turbo_text_to_image_request_is_accepted():
 def test_default_models_are_named_and_self_family():
     """家族默认（请求不给模型时的落点）：三角色全点名、在盘、解析期签名认得回本族。"""
     req = _req(family="z_image", quant="bf16")
-    resolved = registry.resolve_models(req, Z)
+    try:
+        resolved = registry.resolve_models(req, Z)
+    except EngineError as exc:
+        pytest.skip(f"Z-Image 出厂件不在本机（{exc.code}）：缺件优雅 skip")
     assert set(resolved) == {"dit", "te", "vae"}, sorted(resolved)
     for role, path in resolved.items():
         assert Path(path).is_file(), (role, path)
@@ -369,13 +372,14 @@ def test_factory_quant_is_bf16_not_the_first_vocabulary_entry():
     前端拿词表第一项当出厂值，等于首发一份与文件码制不吻合的档，引擎显式
     `quant_file_mismatch`（Studio 页上那张红卡）。出厂值的事实来源 = 出厂件的 header 形态。
     """
+    # 出厂件不在盘上时 default_quant 退词表第一项（不猜）：缺件优雅 skip，不钉死机器位。
+    path = _need(ZIMAGE_DIR / Path(zf.DIT_DEFAULT).name, "Z-Image 出厂件")
     row = manifest()["families"]["z_image"]
     assert row["quant_formats"] == list(zf.QUANT_STAGES)
     assert row["quant_formats"][0] == "int8"      # 词表第一项 = 装载最省那档，不表意出厂值
     assert row["default_quant"] == "bf16"
     assert row["default_quant"] in row["quant_formats"]
     # 出厂档必须与出厂件码制相容（与解析期执法同一口径：引擎不会自己拒自己声明的出厂档）
-    path = _need(ZIMAGE_DIR / Path(zf.DIT_DEFAULT).name, "Z-Image 出厂件")
     registry.check_role_quant(Z.role("dit"), path, row["default_quant"])
 
 

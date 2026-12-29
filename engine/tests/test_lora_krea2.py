@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import neolab.families  # noqa: E402  import 即注册
 from neolab.families.base import EngineError
 from neolab.families.krea2 import KREA2
+from neolab.core import registry
 from neolab.core.registry import lora_family
 from neolab.core.schema import GenerateRequest, validate
 from neolab.parts.krea2.lora import (  # noqa: E402
@@ -33,21 +34,22 @@ from comfy_kitchen.tensor.base import QuantizedTensor
 # 时的卡死源 —— 显存/内存余量不足时由 `tests/conftest.py` 的 RAM window 闸摘出默认队列。
 pytestmark = [pytest.mark.heavy]
 
-LORA_DIR = Path(r"F:\models\loras")
+LORA_DIR = registry.MODEL_ROOT / "loras"                        # 模型根派生
 # 本机五发真档：三套写者各一发 + 无 alpha 一发 + 裸 `.A/.B` 写者一发（数字 = 本机 header 实测）
 REAL_LORAS = {
-    "native": (r"F:\models\loras\krea2\Character\krea2_bella.safetensors",
+    "native": (str(registry.MODEL_ROOT / "loras" / "krea2" / "Character" / "krea2_bella.safetensors"),
                {"pairs": 256, "rank": "32", "alpha": 256, "blocks": 28}),
-    "native_no_alpha": (r"F:\models\loras\krea2\Character\krea2_JPwoman01_v01.safetensors",
+    "native_no_alpha": (str(registry.MODEL_ROOT / "loras" / "krea2" / "Character" / "krea2_JPwoman01_v01.safetensors"),
                         {"pairs": 256, "rank": "16", "alpha": 0, "blocks": 28}),
-    "repack": (r"F:\models\loras\krea2\Character\allin-guimisheying-krea2-turbo_c1-st6000"
-               r".safetensors", {"pairs": 264, "rank": "32", "alpha": 0, "blocks": 28}),
-    "flat": (r"F:\models\loras\krea2\Concept\hina_krea2Turbo_lora_tqd_v3.0.safetensors",
+    "repack": (str(registry.MODEL_ROOT / "loras" / "krea2" / "Character" /
+                   "allin-guimisheying-krea2-turbo_c1-st6000.safetensors"),
+               {"pairs": 264, "rank": "32", "alpha": 0, "blocks": 28}),
+    "flat": (str(registry.MODEL_ROOT / "loras" / "krea2" / "Concept" / "hina_krea2Turbo_lora_tqd_v3.0.safetensors"),
              {"pairs": 264, "rank": "32", "alpha": 264, "blocks": 28}),
-    "bare_ab": (r"F:\models\loras\krea2\Control\krea2DepthControlnet_v10.safetensors",
+    "bare_ab": (str(registry.MODEL_ROOT / "loras" / "krea2" / "Control" / "krea2DepthControlnet_v10.safetensors"),
                 {"pairs": 224, "rank": "64", "alpha": 0, "blocks": 28}),
 }
-LOKR_DIR = Path(r"F:\models\loras\krea2\girlslike")
+LOKR_DIR = registry.MODEL_ROOT / "loras" / "krea2" / "girlslike"
 HIDDEN, FFN, TDIM, TXTDIM, LAYERS, TXTLAYERS = 16, 32, 8, 12, 2, 2
 
 

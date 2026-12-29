@@ -299,7 +299,13 @@ EMBEDS_CACHE = Path("reports") / "embeds"
 # conv/norm 等非量化项照常 fp16。int8 档常驻 ~2.4GB（vs fp16 4.85GB），装载免反量化。
 # 要 fp16 原文件在「视频 VAE」行显式选（那发走 plain 注入，无量化码）。
 VIDEO_VAE_FILE = "minimax_h3_video_vae_int8_convrot.safetensors"
-VIDEO_VAE_DEFAULT = rf"F:\models\vae\{VIDEO_VAE_FILE}"
+
+
+def video_vae_default():
+    """缺省视频 VAE 的绝对路径：家族层经 `registry.MODEL_ROOT` 解析相对名（R6：零件/家族
+    不自带盘符路径；调用期解析，`set_model_root` 显式覆盖后跟着走）。"""
+    from neolab.core import registry
+    return str(registry.MODEL_ROOT / "vae" / VIDEO_VAE_FILE)
 # 剪枝版把时间嵌入 MLP 换成查表（`adaln_t_table` [table_size, rank-8]）：`dit.load_transformer`
 # 按 header 事实判定后走 pruned 骨架（parts/h3/pruned.py），查表按 fp32 单独落 buffer；
 # keymap 仍把它映射 None + 白名单放行（消费与跳过是两本账）。
@@ -765,7 +771,7 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             up = load_upscaler(str(paths["upscaler"]), device=device, dtype=torch.float16)
             assets["upscaler"] = up
             assets["upscaler_stats"] = latent_stats(device=device, dtype=torch.float16,
-                                                    path=str(paths.get("video_vae", VIDEO_VAE_DEFAULT)))
+                                                    path=str(paths.get("video_vae") or video_vae_default()))
             stats["upscaler"] = {"resident_bytes": resident_bytes(up),
                                  "file_bytes": Path(paths["upscaler"]).stat().st_size, "quantized": 0}
     assets["stats"] = stats
@@ -2017,6 +2023,12 @@ def apply_loras(assets, req, device, dtype):
     for spec in specs:
         path = str(spec.get("path") if isinstance(spec, dict) else spec)
         scale = float(spec.get("strength", 1.0)) if isinstance(spec, dict) else 1.0
+        if not Path(path).is_file():
+            # 缺件显式 model_not_found（取件链拿得到可执行的码），不让裸 FileNotFoundError
+            # 在采样段炸出来 —— 出厂配对件缺位与用户点名缺位同一条出口。
+            raise EngineError("model_not_found",
+                              f"lora 角色下找不到 '{path}'",
+                              details={"role": "lora", "name": Path(path).name})
         patched, overridden, unm = apply_lora(model, path, scale=scale, device=device, state=state)
         bypass += patched
         overrides += overridden
@@ -2117,8 +2129,11 @@ MINIMAXH3 = register(FamilySpec(
                              # 自选），UI 照 default_lora 预填 pika；引擎对不带 lora 的请求也照这一格
                              # 自动挂（schema._apply_default_lora；加速档 pi_flow/beta 不挂）。
                              # krea2/z_image 是 turbo 档，无 LoRA 仍 8 步，default_lora 空串。
-                            default_steps=8,
-                            default_lora="loras/MMH3/pika_h3_flex_fl2va_v1_bf16.safetensors"),
+                             default_steps=8,
+                             # 出厂配对 LoRA 落名 = 上游发布名（*_comfy_bf16）：取件链的落点
+                             # = 源路径 basename（model_hub targetFor），引擎照同一名找才接得上。
+                             # 旧机器的 v1 本地名走清单 alt_files（同一发 release，缺口扫描认它）。
+                             default_lora="loras/MMH3/pika_h3_flex_fl2va_comfy_bf16.safetensors"),
     video_sampling={"shift_video": 12.0, "shift_audio": 3.0, "fps": 24,
                     # 帧网格 = 出厂视频 VAE 的 encode/decode 几何（`clip_length=17`, `tokens_chunk_size=5`,
                     # `token_drop=3`）：17n+5 像素帧 <-> 5n+2 latent 帧。n=0（latent 2）在 `_decode`

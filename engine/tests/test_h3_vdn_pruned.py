@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 import torch
 
+from neolab.core import registry
 from neolab.errors import EngineError
 from neolab.parts.h3.vdn import (VDNProcessor, attach_vdn, load_vdn_stage,
                                  merge_post_hook, merge_pre_hook, release_vdn,
@@ -26,10 +27,10 @@ from neolab.parts.h3.vdn import (VDNProcessor, attach_vdn, load_vdn_stage,
 from h3_vdn_helpers import (build_fake_stage, build_small_pruned_skeleton,
                             build_small_skeleton, fake_curve)
 
-STAGE = Path(r"F:\models\vdn\stage-dmd-step-250")
+STAGE = registry.MODEL_ROOT / "vdn" / "stage-dmd-step-250"          # 模型根派生
 CURVE_DIR = STAGE / "adapters" / "turbo_pruned_curve_fl2va"
-PRUNED_BASE = Path(r"F:\models\diffusion_models\MiniMaxH3"
-                   r"\minimax_h3_fl2va_pruned_int8_convrot.safetensors")
+PRUNED_BASE = registry.MODEL_ROOT / "diffusion_models" / "MiniMaxH3" / \
+    "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 
 
 # ---------------------------------------------------------------- 真件逆向对账 --

@@ -27,7 +27,9 @@ $env:NEO_STUDIO_WEB_DIST = Join-Path $root 'web\dist'
 # NEO_ENGINE_LAB is the engine subtree root (its src/ holds the neolab package) - not the src dir.
 # Default: monorepo sibling engine/ (studio root's parent + engine).
 if (-not $env:NEO_ENGINE_LAB) { $env:NEO_ENGINE_LAB = (Join-Path (Split-Path -Parent $root) 'engine') }
-if (-not $env:NEO_MODEL_ROOT) { $env:NEO_MODEL_ROOT = 'F:\models' }
+# Model root default: derived from the repo root (repo_root/models), same derivation as the
+# host's defaultModelRoot() - no hardcoded drive letter (portable across machines).
+if (-not $env:NEO_MODEL_ROOT) { $env:NEO_MODEL_ROOT = (Join-Path (Split-Path -Parent $root) 'models') }
 
 # The chain entry is the Node host (host/dist/host.js): window-first, so the handoff and the
 # ready line do NOT wait for the engine subprocess; /engine/* answers 503 engine_starting until

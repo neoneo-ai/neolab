@@ -14,6 +14,7 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from neolab.core import registry  # noqa: E402
 from neolab.errors import EngineError  # noqa: E402
 from neolab.parts.flux2 import ae  # noqa: E402
 from neolab.parts.moss import dit as moss_dit  # noqa: E402
@@ -22,7 +23,7 @@ from neolab.parts.moss import dit as moss_dit  # noqa: E402
 # 卡死源 —— 显存/内存余量不足时由 `tests/conftest.py` 的 RAM window 闸摘出默认队列。
 pytestmark = [pytest.mark.heavy]
 
-AE_PATH = Path(r"F:\models\vae\flux2-vae_small.safetensors")
+AE_PATH = registry.MODEL_ROOT / "vae" / "flux2-vae_small.safetensors"   # 模型根派生
 
 
 def _need(path, label):

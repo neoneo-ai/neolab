@@ -118,7 +118,8 @@ def test_bake_missing_block_unmapped(tmp_path):
 
 def test_real_vbvr_key_coverage():
     """运镜 LoRA（attn-only, r=8）：104 个 qkv/out 条目，没有整权重覆盖。"""
-    vbvr = Path(r"F:\models\loras\MMH3\VBVR_H3_attn_only.safetensors")
+    from neolab.core import registry
+    vbvr = registry.MODEL_ROOT / "loras" / "MMH3" / "VBVR_H3_attn_only.safetensors"
     if not vbvr.exists():
         return
     entries, overrides = collect_entries(vbvr)

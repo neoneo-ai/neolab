@@ -38,7 +38,7 @@ from neolab.core.registry import (
 from neolab.core.schema import GenerateRequest, VideoRequest
 from neolab.errors import EngineError
 
-MODELS = Path(r"F:\models")
+MODELS = registry.MODEL_ROOT          # 模型根派生（不钉死机器盘符位）
 TE_DIR = MODELS / "text_encoders"
 VAE_DIR = MODELS / "vae"
 
@@ -301,10 +301,11 @@ def test_resolve_models_accepts_family_defaults_and_variants():
 
 def test_tae_role_is_not_family_gated():
     """tae/upscaler 不在条件件表里：`taeh3.safetensors` 不是任何 VAE 解剖，照常解析（不闸）。"""
+    # 真件按模型根解析；缺件优雅 skip（resolve_model 直接抛，先查在盘再解）。
+    _need(MODELS / "vae_approx" / MINIMAXH3.role("tae").default)
     tae = resolve_model("tae", MINIMAXH3.role("tae").default)
-    _need(tae)
     paths = resolve_models(VideoRequest(prompt="x", family="minimax_h3",
-                                        models={"tae": tae.name}), MINIMAXH3)
+                                         models={"tae": tae.name}), MINIMAXH3)
     assert paths["tae"] == tae
 
 

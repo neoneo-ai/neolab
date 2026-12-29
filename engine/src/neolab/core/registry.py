@@ -27,8 +27,61 @@ from neolab.quant.sidecar import is_sidecar   # 通用量化附属键判定（�
 from neolab.quant.header import (FORM_QUANT, detect_quant_form, detect_quant_forms, int4_packed_keys,
                                  logical_weight_shape, read_header, strip_model_prefix)
 
-# 模型根可配置（Neo-Studio 桌面端需要指向别的模型库）：不设环境变量时与现状逐位一致。
-MODEL_ROOT = Path(os.environ.get("NEO_MODEL_ROOT", r"F:\models"))
+# 模型根的可移植缺省（2026-12-29 立）：缺省 = 字面 `<仓库根>/models`（派生、自动建），
+# 全程不特判任何盘符 —— 用户模型在别处（含旧机器位）属用户自行配置的事，代码不认知。
+# 覆盖链（高优先在前）：显式 `--model-root`（`set_model_root`）> env `NEO_MODEL_ROOT`
+# >（桌面端）设置键 `model_root`（宿主 `applyEngineEnv` 搬进 env）> 派生缺省。
+def _find_repo_root(start=None):
+    """marker 上溯仓库根：从 `start`（缺省 = 本文件）上找含 `.git` 的祖先。
+
+    不写死层数（`parents[N]` 那种）：开发形态、worktree、安装形态各走各的锚点。
+    找不到 = 打包 / wheel 形态（不在仓库里跑），给 None，由调用侧落文档化缺省。
+    """
+    p = Path(start).resolve() if start is not None else Path(__file__).resolve()
+    for cand in (p, *p.parents):
+        if (cand / ".git").exists():
+            return cand
+    return None
+
+
+def resolve_model_root(env=None, base=None) -> Path:
+    """模型根解析（唯一真源）：env 非空用它（不 mkdir）；否则派生 `<base>/models` 并自动建。
+
+    - env 非空 = 用户显式指向（env `NEO_MODEL_ROOT` 或更上层搬进来的值）：原样用，
+      **不 mkdir** —— 用户指到别的库，不替他建目录；
+    - 派生缺省 = `base/"models"`；`base` 缺省 = marker 上溯仓库根（`_find_repo_root`）；
+    - marker 找不到（打包 / wheel 形态）= 回落进程 CWD（文档化缺省，不猜盘符）；
+    - **仅派生缺省** `mkdir(parents=True, exist_ok=True)`：新机器开箱即用，目录跟着仓库走。
+    """
+    value = env if env is not None else os.environ.get("NEO_MODEL_ROOT", "")
+    if str(value).strip():
+        return Path(str(value).strip())
+    root = Path(base) if base is not None else _find_repo_root()
+    if root is None:
+        root = Path.cwd()
+    default = Path(root) / "models"
+    default.mkdir(parents=True, exist_ok=True)
+    return default
+
+
+def model_root_source():
+    """当前生效根的出处（`env` / `param` / `default`）：健康面与设置页要看得见默认兜底。"""
+    return MODEL_ROOT_SOURCE
+
+
+MODEL_ROOT_SOURCE = "env" if str(os.environ.get("NEO_MODEL_ROOT", "")).strip() else "default"
+MODEL_ROOT = resolve_model_root()
+
+
+def set_model_root(path):
+    """显式覆盖入口（CLI `--model-root` 参数的落点）：根与出处一起换。
+
+    消费侧（`resolve_model` / `list_models` / `acquire.plan_family`）都在**调用期**读
+    `MODEL_ROOT`，改完即生效 —— import 期读一次只约束缺省链（env / 派生）。
+    """
+    global MODEL_ROOT, MODEL_ROOT_SOURCE
+    MODEL_ROOT = Path(str(path).strip())
+    MODEL_ROOT_SOURCE = "param"
 
 ROLE_DIRS = {
     "dit": ["diffusion_models"],
@@ -482,6 +535,9 @@ def _catalog_hints(family, role=""):
 def resolve_models(req, spec):
     """role -> 绝对路径。家族 RoleSpec 的 default 兜底，缺失必填角色 = model_required。
 
+    可选角色（required=False）缺省件不在盘 = 跳过不挡：家族侧按角色缺席处理，
+    解码段对显式请求（req.tae / req.upscale 一类）另有显式拒兜底；请求点名该角色仍挡。
+
     两个角色级执法（都在解析期，不等装载期）：
       `check_role_quant`  —— DiT 的请求档与权重码制（header 事实）吻合；
       `check_role_family` —— 条件件（te/vae/video_vae/audio_vae）的解剖是本族的（家族形状签名）。
@@ -490,6 +546,7 @@ def resolve_models(req, spec):
     """
     out = {}
     for r in spec.roles:
+        explicit = r.role in req.models
         name = req.models.get(r.role, r.default)
         if not name:
             if r.required:
@@ -501,6 +558,10 @@ def resolve_models(req, spec):
         try:
             out[r.role] = resolve_model(r.role, name)
         except EngineError as exc:
+            if exc.code == "model_not_found" and not r.required and not explicit:
+                # 可选角色、家族缺省件不在盘：跳过不挡。家族侧按角色缺席处理（tae / upscaler
+                # 只在请求显式要它们时才装载使用，解码段另有显式拒兜底）；点名要它仍挡。
+                continue
             if exc.code == "model_not_found":
                 hints = _catalog_hints(spec.id, r.role)
                 if hints:
@@ -671,13 +732,15 @@ def _files_stamp(files) -> tuple:
     return (h.hexdigest(), n)
 
 
-def list_models(root=MODEL_ROOT, detect=True):
+def list_models(root=None, detect=True):
     """扫盘 + 缓存家族签名。返回 [{name, path, role, engine_family, vae_kind, quant, quant_form, size_gb}]。
 
     进程内 memo 见上方 `_MODELS_MEMO` 处说明；返回值是缓存行的**浅拷贝**，
     调用侧（Neo-Studio 的规则合并）就地改字段不会污染缓存。
+    `root` 缺省在**调用期**读 `MODEL_ROOT`（不是 import 期定格：`set_model_root`
+    显式覆盖后这里跟着走）。
     """
-    root = Path(root)
+    root = Path(root) if root is not None else MODEL_ROOT
     files = scan(root)
     stamp = _files_stamp(files)
     key = (str(root), bool(detect), stamp, _cache_stamp(), _families_stamp())

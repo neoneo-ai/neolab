@@ -24,12 +24,14 @@ sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 import m10_probe_families as probe  # noqa: E402  本机件清单的单一来源
 
 import neolab.families  # noqa: E402,F401  import 即注册
+from neolab.core import registry  # noqa: E402
 from neolab.families import moss as moss_family  # noqa: E402
 from neolab.parts.moss import qwen35 as q35  # noqa: E402
 from neolab.parts.moss import te as moss_te  # noqa: E402
 
-TE_INT8 = Path(q35.TE_FILE_INT8)
-TE_W4A8 = Path(q35.TE_FILE_W4A8)
+# TE 件名是模型根下相对名（R6：零件不带盘符）；真件按 registry.MODEL_ROOT 解析。
+TE_INT8 = registry.MODEL_ROOT / q35.TE_FILE_INT8
+TE_W4A8 = registry.MODEL_ROOT / q35.TE_FILE_W4A8
 DIT_INT8 = probe.ROOT / "diffusion_models" / "MOSS" / "moss_image_sft_int8_convrot.safetensors"
 PROMPT = "a red apple on a wooden table"
 PROMPT_B = "a blue bicycle leaning against a brick wall"

@@ -22,12 +22,13 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                          # noqa: E402
 from neolab.quant import dequant as dq                                     # noqa: E402
 from neolab.quant.header import (FORM_QUANT, detect_quant_form, int4_packed_keys,  # noqa: E402
                                  layer_spec, logical_weight_shape, read_header)
 from neolab.quant.sidecar import QUANT_SIDECAR, is_sidecar                # noqa: E402
 
-H3_DIR = Path(r"F:\models\diffusion_models\MiniMaxH3")
+H3_DIR = registry.MODEL_ROOT / "diffusion_models" / "MiniMaxH3"           # 模型根派生
 INT4_CONVROT = H3_DIR / "int4" / "MiniMax_H3_FL2VA_pruned_int4_convrot.safetensors"
 W4A8_MIXED = H3_DIR / "int4" / "minimax_h3_fl2va_pruned_w4a8_mixed.safetensors"
 LAYERTABLE_INT8 = H3_DIR / "NSW" / "10Eros_Max_h3_fl2va_pruned_int8_convrot.safetensors"

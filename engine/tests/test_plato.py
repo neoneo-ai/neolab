@@ -150,11 +150,12 @@ def test_calibrate_and_save_end_to_end(tmp_path):
 
 def test_donor_config_from_real_header():
     """从真 8B donor header 反解配置（件不在盘上则 skip；纯 CPU 读 header）。"""
+    from neolab.core import registry
     from neolab.parts.h3.te import donor_config_from_header
     from neolab.quant.header import read_header
 
-    model_root = os.environ.get("NEO_MODEL_ROOT", r"F:\models")
-    donor = os.path.join(model_root, "text_encoders", "qwen3vl_8b_int8_convrot.safetensors")
+    donor = os.path.join(str(registry.MODEL_ROOT), "text_encoders",
+                         "qwen3vl_8b_int8_convrot.safetensors")
     if not os.path.exists(donor):
         pytest.skip("8B donor 件不在盘上（NEO_MODEL_ROOT）")
     header = read_header(donor)
@@ -307,10 +308,11 @@ def test_corpus_reference_images_field(tmp_path):
 # ---- 口径 10：donor 视觉配置反解（真 8B header）----
 
 def _donor_path():
-    model_root = os.environ.get("NEO_MODEL_ROOT", r"F:\models")
-    donor = os.path.join(model_root, "text_encoders", "qwen3vl_8b_int8_convrot.safetensors")
+    from neolab.core import registry
+    donor = os.path.join(str(registry.MODEL_ROOT), "text_encoders",
+                         "qwen3vl_8b_int8_convrot.safetensors")
     if not os.path.exists(donor):
-        pytest.skip("8B donor 件不在盘上（NEO_MODEL_ROOT）")
+        pytest.skip("8B donor 件不在盘上（模型根）")
     return donor
 
 

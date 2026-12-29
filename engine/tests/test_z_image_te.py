@@ -17,10 +17,11 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from neolab.core import registry
 from neolab.errors import EngineError
 from neolab.parts.z_image import te as zt
 
-TE_DIR = Path(r"F:\models\text_encoders")
+TE_DIR = registry.MODEL_ROOT / "text_encoders"          # 模型根派生（不钉死机器盘符位）
 TE_BF16 = TE_DIR / "qwen_3_4b.safetensors"
 TE_INT8 = TE_DIR / "qwen_3_4b_int8_convrot.safetensors"
 TE_FP8_MIXED = TE_DIR / "qwen_3_4b_fp8_mixed.safetensors"

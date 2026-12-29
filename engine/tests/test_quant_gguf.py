@@ -13,6 +13,7 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                           # noqa: E402
 from neolab.quant.gguf import (  # noqa: E402
     dequant_gguf, gguf_entry_policy, gguf_quant_form, iter_gguf_entries, read_gguf_index,
 )
@@ -23,7 +24,8 @@ pytestmark = [pytest.mark.heavy]
 
 GGML_TYPE_Q8_0 = 8      # 真机写者声明的 Q8_0 号（标准枚举里是 Q2_K —— 号不可信）
 GGML_TYPE_BF16 = 30     # 真机写者声明的 16 bit 号（标准枚举里是 Q4_0_4_8）
-REAL_GGUF = Path(r"F:\models\diffusion_models\QwenImage2.1\qwen-image-2.1-Q8_0.gguf")
+REAL_GGUF = registry.MODEL_ROOT / "diffusion_models" / "QwenImage2.1" / \
+    "qwen-image-2.1-Q8_0.gguf"                                            # 模型根派生
 
 
 def q8_0_bytes(w):

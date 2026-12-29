@@ -14,13 +14,14 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                     # noqa: E402
 from neolab.errors import EngineError                                # noqa: E402
 from neolab.parts.h3.adapter import (LORA_MODULES,                    # noqa: E402
                                      adapter_signature, expected_adapter_keys,
                                      load_adapter, release_adapter)
 from neolab.parts.h3.pruned import make_pruned                       # noqa: E402
 
-ADAPTER_DIR = Path(r"F:\models\loras\pi_h3")
+ADAPTER_DIR = registry.MODEL_ROOT / "loras" / "pi_h3"                # 模型根派生
 
 # 小骨架：与 test_h3_pruned 同配置（hidden 64 / heads 2 × 128 / ffn 128 / 2 块）
 SMALL_CONFIG = dict(num_attention_heads=2, attention_head_dim=128, hidden_size=64,

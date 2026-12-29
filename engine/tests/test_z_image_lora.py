@@ -33,7 +33,7 @@ from neolab.errors import EngineError
 from neolab.parts.z_image import keymap as zk
 from neolab.parts.z_image import lora as zl
 
-MODELS = Path(r"F:/models")
+MODELS = registry.MODEL_ROOT          # 模型根派生（不钉死机器盘符位）
 POS_DIR = MODELS / "loras" / "zimage"
 NEG_DIRS = ("MOSS", "krea2", "MMH3", "QwenImage2.1", "F2K", "SD", "SDXL", "Pony")
 DIT_BF16 = MODELS / "diffusion_models" / "zimage" / "z_image_turbo_bf16.safetensors"

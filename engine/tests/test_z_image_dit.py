@@ -29,7 +29,7 @@ from neolab.errors import EngineError
 from neolab.parts.z_image import dit as zdit
 from neolab.parts.z_image import keymap as zk
 
-MODELS = Path(r"F:/models")
+MODELS = registry.MODEL_ROOT          # 模型根派生（不钉死机器盘符位）
 INT8 = MODELS / "diffusion_models" / "zimage" / "z_image_turbo_int8_convrot.safetensors"
 BF16 = MODELS / "diffusion_models" / "zimage" / "z_image_turbo_bf16.safetensors"
 

@@ -21,10 +21,8 @@ from neolab.quant.mount import (attach_qt, build_empty, move_qt_weights,
 from neolab.quant.header import read_header
 from neolab.quant.dequant import iter_entries
 
-DIT_FILES = {
-    "int8": r"F:\models\diffusion_models\QwenImage2.1\qwen_image_2.1_int8_convrot.safetensors",
-    "bf16": r"F:\models\diffusion_models\QwenImage2.1\qwen_image_2.1_bf16.safetensors",
-}
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：DIT_FILES 盘符表无消费方
+# （装载一律要调用方给路径；生产链家族经 registry 解析），删除。
 IMG_TOKENS_PER_SLOT = 4  # 1 个 VLM 图像槽 = 2x2 目标潜变量 token（diffusers _IMG_TOKENS_PER_SLOT）
 
 

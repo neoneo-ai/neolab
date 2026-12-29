@@ -2,7 +2,8 @@
 
 neolab：自研图像/视频生成引擎（`engine/` 子树，包 `neolab`）+ 桌面与 Web 端（`studio/` 子树：
 Node/TS 插件式宿主 `host/` + Tauri 2 壳 + Vite/TS 前端；Python 服务栈已于阶段 2 退役），
-一个仓库两个包。模型资产全在模型根（`NEO_MODEL_ROOT`，默认 `F:\models`），仓库只存路径索引、不复制大文件。
+一个仓库两个包。模型资产全在模型根（`--model-root` > `NEO_MODEL_ROOT` > 派生缺省 `<仓库根>/models`，
+自动建；不特判盘符），仓库只存路径索引、不复制大文件。
 
 ## 读顺序（权威源）
 

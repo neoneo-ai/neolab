@@ -19,11 +19,12 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                     # noqa: E402
 from neolab.parts.h3.pruned import (PrunedAdaLayerNormModulation,      # noqa: E402
                                     PrunedAdaLayerNormOut, PrunedIdentity, PrunedTimeEmbedder,
                                     is_pruned_header, make_pruned, read_pruned_table)
 
-H3_DIR = Path(r"F:\models\diffusion_models\MiniMaxH3")
+H3_DIR = registry.MODEL_ROOT / "diffusion_models" / "MiniMaxH3"     # 模型根派生
 PRUNED_INT8 = H3_DIR / "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 STANDARD_INT8 = H3_DIR / "minimax_h3_fl2va_int8_convrot.safetensors"
 PREFIXED_PRUNED = H3_DIR / "turbo" / "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors"

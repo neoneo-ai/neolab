@@ -144,7 +144,8 @@ powershell -File packaging\build.ps1
 
 - 引擎：同仓库 `engine/` 子树（aiohttp 服务 + 出图 + 双流视频 + 全参考已验收）。
 - 引擎契约：`engine/docs/engine_api.md`（路由、请求体、30+ 错误码、帧网格 `17n+5`）。
-- 模型资产：`F:\models`（引擎 registry 的 `MODEL_ROOT`，本项目配置化，默认沿用）。
+- 模型资产：模型根（引擎 registry 的 `MODEL_ROOT`；缺省 = `<安装目录>/../models` 派生，
+  `NEO_MODEL_ROOT` / 设置键「模型根」可覆盖；不特判盘符）。
 - 桌面框架范本：`%USERPROFILE%\.unsloth\studio\`（`src-tauri` / `backend` / `frontend` /
   `run/desktop_backend.json` / `desktop_capability_cache.json` / `tauri.log`）。
 - 运行解释器与工具链实测见 [RUNTIME.md](RUNTIME.md)。

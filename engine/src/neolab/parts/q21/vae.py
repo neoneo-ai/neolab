@@ -20,10 +20,8 @@ from neolab.quant.mount import build_empty, set_param
 from neolab.quant.header import read_header
 from neolab.quant.dequant import iter_weights
 
-VAE_FILES = {
-    "q1": r"F:\models\vae\qwen_image_vae.safetensors",
-    "q21": r"F:\models\vae\qwen_image_2.1_vae_bf16.safetensors",
-}
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：VAE_FILES 盘符表无消费方
+# （装载一律要调用方给路径；生产链家族经 registry 解析），删除。
 VAE_MODULES = {
     "q1": ("diffusers.models.autoencoders.autoencoder_kl_qwenimage", "AutoencoderKLQwenImage"),
     "q21": ("diffusers.models.autoencoders.autoencoder_kl_qwenimage21", "AutoencoderKLQwenImage21"),

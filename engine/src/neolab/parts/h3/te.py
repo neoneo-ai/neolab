@@ -17,16 +17,21 @@ from neolab.quant.mount import build_empty, set_param
 from neolab.quant.header import read_header
 from neolab.quant.dequant import iter_weights
 
-TE_PATH = os.environ.get(
-    "NEO_TE", r"F:\models\text_encoders\qwen3vl_32b_minimax_h3_int8_convrot.safetensors")
+# TE 权重路径：零件层不自带盘符缺省（R6）。生产链家族经 registry 解析后显式传路径；
+# env `NEO_TE` 是独立跑工具（标定脚本一类）的覆盖口径。缺件显式拒，不猜盘符。
+TE_PATH = os.environ.get("NEO_TE") or None
 
-# H3 的 tokenizer 就是 Qwen2 BPE（ComfyUI minimax.py 同源），任取一份本地副本即可
-TOKENIZER_CANDIDATES = (
-    os.environ.get("NEO_TE_TOKENIZER"),
-    r"D:\Work\comfy-clean\ComfyUI\comfy\text_encoders\qwen25_tokenizer",
-    r"D:\Work\comfy-workspace\ComfyUI\comfy\text_encoders\qwen25_tokenizer",
-    r"D:\Work\projects\NeoStudio-Minimal-1.6.0\ComfyUI\comfy\text_encoders\qwen25_tokenizer",
-)
+# H3 的 tokenizer 就是 Qwen2 BPE（ComfyUI minimax.py 同源），任取一份本地副本即可：
+# 目录走 env/config（`NEO_TE_TOKENIZER`），不再写死机器本地盘符路径。
+TOKENIZER_CANDIDATES = tuple(
+    cand for cand in (os.environ.get("NEO_TE_TOKENIZER"),) if cand)
+
+
+def _require_path(path, hint):
+    """缺件显式拒（不静默降级）：path 为空 = 调用方没给、env 也没覆盖。"""
+    if not path:
+        raise FileNotFoundError(hint)
+    return path
 
 # Qwen3-VL-32B text 配置（与文件形状逐项对齐：q 8192=64*128、kv 1024=8*128、ffn 25600）
 TEXT_CONFIG = dict(
@@ -38,6 +43,7 @@ TEXT_CONFIG = dict(
 
 
 def te_meta(path=TE_PATH):
+    path = _require_path(path, "TE path not given: pass it explicitly or set env NEO_TE")
     return json.loads(read_header(path)["__metadata__"]["minimax_h3_te"])
 
 
@@ -72,7 +78,7 @@ def load_text_encoder(path=TE_PATH, device="cpu", dtype=torch.bfloat16):
     """装配 50 层 conditioner（CPU 常驻 bf16），返回 (model, dtype)。"""
     from transformers import Qwen3VLTextConfig, Qwen3VLTextModel
 
-
+    path = _require_path(path, "TE path not given: pass it explicitly or set env NEO_TE")
     cfg = dict(TEXT_CONFIG, num_hidden_layers=int(te_meta(path)["num_hidden_layers"]))
     model = build_empty(lambda: Qwen3VLTextModel(Qwen3VLTextConfig(**cfg)),
                         device=device, dtype=dtype)

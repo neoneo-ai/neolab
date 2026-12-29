@@ -1,15 +1,13 @@
 /**
- * 测试辅助：临时落点钉 D:（仓库口径：pytest basetemp 钉 D:\tmp\…，Node 侧同纪律），
- * 无 D: 盘的机器回落系统临时目录；环境变量快照/还原（paths 的解析缓存吃 env，
- * 用例之间必须互相隔离 —— 参照实现测试同纪律：monkeypatch 后 reset_path_cache）。
+ * 测试辅助：临时落点以系统临时目录为主（os.tmpdir，跨机可移植，不认盘符）；
+ * 环境变量快照/还原（paths 的解析缓存吃 env，用例之间必须互相隔离 ——
+ * 参照实现测试同纪律：monkeypatch 后 reset_path_cache）。
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const TEST_ROOT = process.platform === 'win32' && fs.existsSync('D:\\')
-  ? 'D:\\tmp\\neo-host-tests'
-  : path.join(os.tmpdir(), 'neo-host-tests')
+const TEST_ROOT = path.join(os.tmpdir(), 'neo-host-tests')
 
 export function makeTmpDir(prefix = 'case-'): string {
   fs.mkdirSync(TEST_ROOT, { recursive: true })

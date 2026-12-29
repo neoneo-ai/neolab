@@ -126,8 +126,27 @@ def _resolve_group_requests(payload):
     resolved = []
     for req in group_payloads(payload):
         spec, paths = registry.resolve_video_request(req)
-        resolved.append((req, spec, paths, validate_video(req, spec)))
+        v = validate_video(req, spec)
+        _check_lora_files(req, spec.id)
+        resolved.append((req, spec, paths, v))
     return resolved
+
+
+def _check_lora_files(req, family=""):
+    """LoRA 件在盘执法（解析期，与装载期同一出口）：任一条目缺件 = `model_not_found`。
+
+    出厂配对 LoRA（validate 自动挂的那一条）与用户点名 LoRA 同一条出口 —— 预览期
+    （dry_run）就看得见缺件，取件链拿得到可执行的码与出处，不必烧到装载段才显式拒。
+    """
+    for entry in (getattr(req, "lora", None) or []):
+        path = str(entry.get("path", "") if isinstance(entry, dict) else entry)
+        if path and not Path(path).is_file():
+            raise EngineError(
+                "model_not_found",
+                f"lora 角色下找不到 '{path}'",
+                details={"role": "lora", "name": Path(path).name,
+                         "catalog": registry._catalog_hints(family, "lora") if family else {}},
+            )
 
 
 class GroupedBatchRequest:
@@ -176,6 +195,9 @@ class EngineAPI:
                 "vram_free_mib": self.session.free_vram_mib(),
                 "session": self.session.status(), "families": sorted(FAMILIES),
                 "out_root": str(self.out_root),
+                # 模型根与出处（env / param / default）：默认兜底要看得见，不靠猜环境变量。
+                "model_root": str(registry.MODEL_ROOT),
+                "model_root_source": registry.model_root_source(),
                 "yield_watch": dict(self._yield_knobs) if self._yield_knobs else None}
 
     def manifest(self):
@@ -189,6 +211,7 @@ class EngineAPI:
         req = GenerateRequest.from_dict(payload)
         spec, paths = registry.resolve_request(req)
         validate(req, spec)
+        _check_lora_files(req, spec.id)
         return self.store.submit(req).snapshot()
 
     def submit_video(self, payload):
@@ -196,6 +219,7 @@ class EngineAPI:
         req = VideoRequest.from_dict(payload)
         spec, paths = registry.resolve_video_request(req)
         validate_video(req, spec)
+        _check_lora_files(req, spec.id)
         return self.store.submit(req, kind="video").snapshot()
 
     def submit_batch_video(self, payload):
@@ -212,6 +236,7 @@ class EngineAPI:
         req = BatchVideoRequest.from_dict(payload)
         spec, paths = registry.resolve_video_request(req)
         validate_video(req, spec)
+        _check_lora_files(req, spec.id)
         return self.store.submit(req, kind="batch_video").snapshot()
 
     def submit_batch_image(self, payload):
@@ -221,6 +246,7 @@ class EngineAPI:
         req = BatchImageRequest.from_dict(payload)
         spec, paths = registry.resolve_request(req)
         validate(req, spec)
+        _check_lora_files(req, spec.id)
         return self.store.submit(req, kind="batch_image").snapshot()
 
     def _resolve(self, payload, kind):
@@ -229,18 +255,21 @@ class EngineAPI:
         if kind == "batch_video":
             req = BatchVideoRequest.from_dict(payload)
             spec, paths = registry.resolve_video_request(req)
-            return req, spec, paths, validate_video(req, spec)
-        if kind == "video":
+            v = validate_video(req, spec)
+        elif kind == "video":
             req = VideoRequest.from_dict(payload)
             spec, paths = registry.resolve_video_request(req)
-            return req, spec, paths, validate_video(req, spec)
-        if kind == "batch_image":
+            v = validate_video(req, spec)
+        elif kind == "batch_image":
             req = BatchImageRequest.from_dict(payload)
             spec, paths = registry.resolve_request(req)
-            return req, spec, paths, validate(req, spec)
-        req = GenerateRequest.from_dict(payload)
-        spec, paths = registry.resolve_request(req)
-        return req, spec, paths, validate(req, spec)
+            v = validate(req, spec)
+        else:
+            req = GenerateRequest.from_dict(payload)
+            spec, paths = registry.resolve_request(req)
+            v = validate(req, spec)
+        _check_lora_files(req, spec.id)
+        return req, spec, paths, v
 
     def _resolved_view(self, req, spec, paths, v, kind):
         """解析账视图（dry_run 与 plan 的 `resolved` 逐字同一份）。"""

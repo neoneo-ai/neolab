@@ -23,6 +23,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                    # noqa: E402
 from neolab.errors import EngineError                               # noqa: E402
 from neolab.parts.h3 import adapter as adapter_mod                 # noqa: E402
 from neolab.parts.h3 import dwd as dwd_mod                         # noqa: E402
@@ -34,7 +35,8 @@ from neolab.parts.h3.dit import attach_qt_streaming                 # noqa: E402
 from neolab.parts.h3.pruned import make_pruned                      # noqa: E402
 from neolab.quant.mount import attach_qt, qt_from                   # noqa: E402
 
-DWD_ADAPTER_PATH = Path(r"F:\models\loras\pi_h3\pi_h3_1_5_4step_dwd_adapter.safetensors")
+DWD_ADAPTER_PATH = registry.MODEL_ROOT / "loras" / "pi_h3" / \
+    "pi_h3_1_5_4step_dwd_adapter.safetensors"                       # 模型根派生
 
 # 小骨架：与 test_h3_adapter 同配置，num_layers 2 → 4（3 LoRA 块 + 1 覆盖块）
 SMALL_CONFIG = dict(num_attention_heads=2, attention_head_dim=128, hidden_size=64,

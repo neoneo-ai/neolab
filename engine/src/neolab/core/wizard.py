@@ -6,7 +6,8 @@
   · 模型缺口   = `catalog.gaps()`（与 `neolab models --gaps` 同源，只读文件名与目录）；
   · 批量取件   = `acquire.plan_family()` / `run_plan()`（与 `neolab download` 同源，
                  断点续传 + 校验 + 原子落位）；
-  · 模型根     = `registry.MODEL_ROOT`（`NEO_MODEL_ROOT`，缺省 `F:\\models`）；
+  · 模型根     = `registry.MODEL_ROOT`（`--model-root` > `NEO_MODEL_ROOT` >
+                 派生缺省 `<仓库根>/models`，自动建）；
   · 预装载探针 = `EngineAPI.run_preload()`（与 CLI 本地冷装载同一条解析链与执行体，
                  缺件报 `model_required`、显存不足报 `vram_oom`）。
 

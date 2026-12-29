@@ -23,11 +23,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const APP_NAME = 'Neo-Studio-Desktop'
-/** 模型根默认：仓库公开口径（AGENTS.md「NEO_MODEL_ROOT，默认 F:\models」），与参照实现同值。 */
-export const DEFAULT_MODEL_ROOT = 'F:\\models'
 export const DEFAULT_PORT = 8765
 export const DATA_DIRNAME = 'data'
 export const ENGINE_DIRNAME = 'engine'
+export const MODEL_DIRNAME = 'models'
 export const CACHE_DIRNAME = 'cache'
 export const FAMILY_CACHE_NAME = 'engine_model_families.json'
 export const INPUT_DIRNAME = 'input'
@@ -362,12 +361,20 @@ export function engineSrcRoot(): string {
   return isDir(path.join(packaged, 'neolab')) ? packaged : src
 }
 
+/** 模型根缺省（可移植，2026-12-29 立）：`<安装目录>/../models` —— 与 `defaultEngineLab()`
+ * 同一条推导（monorepo 开发形态 = 仓库根旁的 `models/`）。**不设 F:\models 回落/探测**：
+ * 用户模型在别处属设置键 `model_root` / `NEO_MODEL_ROOT` 的事，代码不认知。
+ * 覆盖链（高优先在前）：env > 设置键 > 派生缺省。 */
+export function defaultModelRoot(): string {
+  return path.resolve(installRoot(), '..', MODEL_DIRNAME)
+}
+
 export function modelRoot(): string {
-  return rootOf('model_root', 'NEO_MODEL_ROOT', DEFAULT_MODEL_ROOT).path
+  return rootOf('model_root', 'NEO_MODEL_ROOT', defaultModelRoot()).path
 }
 
 export function modelRootSource(): RootSource {
-  return rootOf('model_root', 'NEO_MODEL_ROOT', DEFAULT_MODEL_ROOT).source
+  return rootOf('model_root', 'NEO_MODEL_ROOT', defaultModelRoot()).source
 }
 
 /** 可重生成的缓存根：引擎家族签名缓存落这里。 */
@@ -389,6 +396,11 @@ export function applyEngineEnv(): { model_root: string; engine_cache: string } {
   process.env.NEO_MODEL_ROOT = root
   process.env.NEO_ENGINE_CACHE = familyCachePath()
   fs.mkdirSync(cacheDir(), { recursive: true })
+  // 派生缺省根：预置目录（新机器开箱即用，与引擎侧 resolve_model_root 同口径）。
+  // env / 设置键指定的根不 mkdir —— 用户指到别的库，不替他建目录。
+  if (source === 'default') {
+    fs.mkdirSync(root, { recursive: true })
+  }
   appliedSources.set('model_root', source)
   return { model_root: process.env.NEO_MODEL_ROOT as string, engine_cache: process.env.NEO_ENGINE_CACHE as string }
 }

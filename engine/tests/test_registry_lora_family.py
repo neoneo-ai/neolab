@@ -33,7 +33,7 @@ from neolab.parts.moss.lora import lora_signature as moss_sig
 from neolab.parts.q21.lora import lora_signature as q21_sig
 from neolab.parts.z_image.lora import lora_signature as zimage_sig
 
-LORA_ROOT = Path(r"F:\models\loras")
+LORA_ROOT = registry.MODEL_ROOT / "loras"          # 模型根派生（不钉死机器盘符位）
 Q21_LORA = LORA_ROOT / "QwenImage2.1" / "qwen-image-2.1-outpaint-v2.safetensors"
 Q21_LORA_SPLIT = LORA_ROOT / "QwenImage2.1" / "Qwen21-换身bfs_body_swap_v1.0_qwen_2.1.safetensors"
 H3_LORA = LORA_ROOT / "MMH3" / "VBVR_H3_attn_only.safetensors"

@@ -37,10 +37,8 @@ const ARGV = process.argv.slice(2)
 const SMOKE = ARGV.includes('--smoke')
 const KEEP = ARGV.includes('--keep')
 
-// 临时落点钉 D:（仓库口径），无 D: 盘回落系统临时目录
-const RUN_BASE = process.platform === 'win32' && fs.existsSync('D:\\')
-  ? 'D:\\tmp\\neo-parity'
-  : path.join(os.tmpdir(), 'neo-parity')
+// 临时落点以系统临时目录为主（os.tmpdir，跨机可移植，不认盘符）
+const RUN_BASE = path.join(os.tmpdir(), 'neo-parity')
 
 // ---------------- 进程管理 ----------------
 

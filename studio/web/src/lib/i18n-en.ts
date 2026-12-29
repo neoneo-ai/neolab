@@ -267,6 +267,8 @@ export const EN: Record<string, string> = {
   "缺口补齐、探针装载成功：这台机器可以出第一发了": "Gaps filled and probe loaded: this machine can ship its first run",
   "探针还没过：回第 4 步再探一发（或去模型库补权重）": "Probe not passed: re-probe in step 4 (or add weights in the model hub)",
   "去模型库": "Open model hub",
+  "权重与取件在模型库页：缺口一键补齐。":
+    "Weights and fetching are managed in the model hub: one-click gap filling.",
   "校验中": "Verifying",
   "把缺的 {0} 条一起排进队列（一次一条接力下；有断点的从断点续）":
     "Queue all {0} missing items (one at a time, resumed where possible)",

@@ -16,6 +16,7 @@ import torch
 import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from neolab.core import registry                                          # noqa: E402
 from neolab.parts.q21.keymap import collapse  # noqa: E402
 from neolab.parts.krea2.dit import (  # noqa: E402
     Krea2DiT, DoubleSharedModulation, RMSNorm, SwiGLU, TextFusionTransformer,
@@ -271,8 +272,10 @@ def test_fp8_quantized_tensor_keeps_scale_and_orig_dtype():
 
 
 # ---------------- ComfyUI repack 形态与 nvfp4 直挂（装载层侧） ----------------
-KREA2_PACKED = Path(r"F:\models\diffusion_models\Krea2\redcraft2KREA2RedMix_2Krea2Edition.safetensors")
-KREA2_NVFP4 = Path(r"F:\models\diffusion_models\Krea2\NVFP4\krea2_turbo_nvfp4.safetensors")
+KREA2_PACKED = registry.MODEL_ROOT / "diffusion_models" / "Krea2" / \
+    "redcraft2KREA2RedMix_2Krea2Edition.safetensors"                  # 模型根派生
+KREA2_NVFP4 = registry.MODEL_ROOT / "diffusion_models" / "Krea2" / \
+    "NVFP4" / "krea2_turbo_nvfp4.safetensors"                         # 模型根派生
 
 
 def test_krea2_header_shapes_prefix_normalized():

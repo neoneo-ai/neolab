@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 from pathlib import Path
 
@@ -47,8 +48,8 @@ from neolab.quant.mount import (
 from neolab.quant.sidecar import is_sidecar
 
 # 资产路径不在零件层落地（体系闸 R6：唯一真源 = `core/registry.py`）：装载一律要调用方给路径。
-# tokenizer 目录 = ComfyUI 随包带的那一份（与 MOSS 条件塔同一处口径，非模型资产）。
-TE_TOKENIZER_DIR = Path("F:/comfy/Comfyui-WF-2026.8.8/ComfyUI/comfy/text_encoders/qwen25_tokenizer")
+# tokenizer 目录（qwen25_tokenizer，与 H3 条件塔同一份，非模型资产）= 调用方传路径或 env
+# `NEO_TE_TOKENIZER`；机器本地供应位（ComfyUI 安装目录一类）不是代码知识，不写死盘符。
 
 TE_TEMPLATE = "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"      # z_image.py:15
 TE_PAD_TOKEN = 151643                                                        # z_image.py:9
@@ -349,14 +350,20 @@ def _tokenizer_cached(directory):
     return Qwen2Tokenizer.from_pretrained(str(directory))
 
 
-def zimage_tokenizer(directory=TE_TOKENIZER_DIR):
-    """Z-Image 的 tokenizer = ComfyUI 自带的 `qwen25_tokenizer`（`Qwen2Tokenizer`，词表 151936）。
+def zimage_tokenizer(directory=None):
+    """Z-Image 的 tokenizer = `qwen25_tokenizer`（`Qwen2Tokenizer`，词表 151936）。
 
-    口径来自 `z_image.py:Qwen3Tokenizer`：同一目录 + `embedding_size=2560` + `pad_token=151643` +
-    `has_start_token=has_end_token=False`。pad 位在这里钉死并与参照常数对账 —— pad 读错就是把
-    pad 的嵌入算进条件。
+    目录 = 显式参数或 env `NEO_TE_TOKENIZER`（与 H3 条件塔同一份口径）；缺路径 / 缺词表文件
+    显式拒。口径来自 `z_image.py:Qwen3Tokenizer`：同一目录 + `embedding_size=2560` +
+    `pad_token=151643` + `has_start_token=has_end_token=False`。pad 位在这里钉死并与参照常数
+    对账 —— pad 读错就是把 pad 的嵌入算进条件。
     """
-    d = Path(directory)
+    resolved = directory or os.environ.get("NEO_TE_TOKENIZER") or ""
+    if not resolved:
+        raise EngineError("te_tokenizer_missing",
+                          "Z-Image tokenizer directory not given: pass it explicitly or set "
+                          "env NEO_TE_TOKENIZER (qwen25_tokenizer dir with tokenizer_config.json)")
+    d = Path(resolved)
     if not (d / "tokenizer_config.json").is_file():
         raise EngineError("te_tokenizer_missing",
                           f"tokenizer 目录缺 tokenizer_config.json：{d}")
@@ -445,7 +452,7 @@ def te_release(model):
 
 __all__ = ["TE_CAPTURE", "TE_EMPTY_PROMPT_FALLBACK",
            "TE_HEADS", "TE_HIDDEN", "TE_LAYERS", "TE_MAX_LENGTH", "TE_PAD_TOKEN",
-           "TE_ROPE_THETA", "TE_TEMPLATE", "TE_TOKENIZER_DIR", "TE_VOCAB",
+           "TE_ROPE_THETA", "TE_TEMPLATE", "TE_VOCAB",
            "build_qwen3_template", "encode_zimage_cond", "header_shapes", "load_qwen3_te",
            "quant_formats", "te_cfg", "te_is_dropped", "te_key_map", "te_param_keys",
            "te_release", "te_signature", "zimage_cond_from_ids", "zimage_encode_ids",

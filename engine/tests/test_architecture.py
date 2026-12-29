@@ -85,20 +85,13 @@ ROOT_FLAT_EXEMPT = {"errors.py"}
 # （MODEL_ROOT + 角色 default + 请求 models 覆盖）。零件自带盘符路径 = 换机即坏，
 # 且绕过 registry 的角色解析，Studio 侧看不见它用了哪个文件。
 # 基线 = P0 立规时点实测（P4 逐文件迁进 registry 角色，每清一处往下调，清零后为空）。
-ABS_PATH = re.compile(r'''["'][A-Za-z]:\\''')
-ABS_PATH_BASELINE = {
-    "src/neolab/parts/h3/te.py": 4,
-    "src/neolab/parts/h3/sigmas.py": 3,
-    "src/neolab/parts/krea2/dit.py": 3,
-    "src/neolab/parts/h3/upscaler.py": 2,
-    "src/neolab/parts/q21/dit.py": 2,
-    "src/neolab/parts/q21/vae.py": 2,
-    "src/neolab/parts/qwen3vl/te.py": 2,
-    "src/neolab/parts/h3/tae.py": 1,
-    "src/neolab/families/minimaxh3.py": 1,
-}
+# 2026-12-29：正则扩 `[\\/]`（正斜杠也扫，moss/z_image 一族当时漏网）；可移植模型根
+# 落地后全清 —— 基线为空，新增即红。
+ABS_PATH = re.compile(r'''["'][A-Za-z]:[\\/]''')
+ABS_PATH_BASELINE = {}
 # 豁免：core/registry.py 是唯一真源本体（默认值就是它该干的）；
-# quant/model_index.py 的盘符是默认参数，调用方（registry）传 root 覆盖。
+# quant/model_index.py 的缺省根是参数缺省，调用方（registry）传 root 覆盖。
+# （扫描面只覆盖 parts/ 与 families/，这两者本就不在面内 —— 豁免是显式登记，不是漏扫。）
 ABS_PATH_EXEMPT = {"src/neolab/core/registry.py", "src/neolab/quant/model_index.py"}
 
 # R7：零件跨资产 import —— parts/<资产A> 不得 import parts/<资产B>。

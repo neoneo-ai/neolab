@@ -12,13 +12,14 @@ import numpy as np
 import pytest
 import torch
 
+from neolab.core import registry
 from neolab.core.sampler import beta_ppf, beta_sigmas
 from neolab.errors import EngineError
 
 from h3_vdn_helpers import build_fake_stage, build_full_skeleton_meta, build_small_skeleton, \
     fake_cond
 
-STAGE = Path(r"F:\models\vdn\stage-dmd-step-250")
+STAGE = registry.MODEL_ROOT / "vdn" / "stage-dmd-step-250"          # 模型根派生
 
 # ---- ComfyUI 实测金标（scipy.stats.beta.ppf · rint(·×999)，shift=12 表）----
 PPF8_GOLDEN = [1.0, 0.942843636377586, 0.824319621347305, 0.6706185042786161,

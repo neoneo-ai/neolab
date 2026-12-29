@@ -414,6 +414,17 @@ def _add_sim_flag(sp):
                          "(decision only, not physics); local process only")
 
 
+def _add_model_root_flag(sp):
+    """`--model-root`：显式模型根（优先级 = 显式参数 > env `NEO_MODEL_ROOT` > 派生缺省）。
+
+    派生缺省 = `<仓库根>/models`（marker 上溯，自动建；见 `registry.resolve_model_root`）。
+    显式参数在分派前经 `registry.set_model_root` 落地，消费侧调用期读、即刻生效。
+    """
+    sp.add_argument("--model-root", dest="model_root", default=None, metavar="PATH",
+                    help="model root override (priority: --model-root > env NEO_MODEL_ROOT > "
+                         "derived default <repo root>/models, auto-created)")
+
+
 def _add_generation_flags(sp, video=False):
     """请求面 flag。`video=None` = 图/片并集面（`plan` 用：两种契约字段都在，
     跨 kind 混用由 schema 显式拒 —— 如给 video 请求带 `--residency`）。"""
@@ -541,6 +552,7 @@ def build_parser():
     img = sub.add_parser("image", help="one-shot image (submit the job and poll to a terminal state)")
     _add_generation_flags(img)
     _add_run_flags(img)
+    _add_model_root_flag(img)
     _add_sim_flag(img)
     _add_client_flags(img)
     _add_output_flags(img)
@@ -548,6 +560,7 @@ def build_parser():
     vid = sub.add_parser("video", help="one-shot video (same serial queue, multi-stream video pipeline)")
     _add_generation_flags(vid, video=True)
     _add_run_flags(vid)
+    _add_model_root_flag(vid)
     _add_sim_flag(vid)
     _add_client_flags(vid)
     _add_output_flags(vid)
@@ -559,6 +572,7 @@ def build_parser():
     plan_cmd.add_argument("kind", nargs="?", choices=("image", "video"), default="image",
                           help="request contract kind (default image)")
     _add_generation_flags(plan_cmd, video=None)
+    _add_model_root_flag(plan_cmd)
     _add_sim_flag(plan_cmd)
     plan_cmd.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto",
                           help="local device; auto = CUDA when available")
@@ -573,6 +587,7 @@ def build_parser():
     models.add_argument("--gaps", action="store_true",
                         help="scan gaps against the manifest (local mode): per family, how many items are "
                              "missing, how many GB, and whether a required one is missing")
+    _add_model_root_flag(models)
     _add_client_flags(models)
     _add_output_flags(models)
 
@@ -594,6 +609,7 @@ def build_parser():
     dl.add_argument("--dry-run", dest="dry_run", action="store_true",
                     help="print the fetch plan only (target / source / direct link / size); no network, no writes")
     dl.add_argument("--quiet", action="store_true", help="do not write progress to stderr")
+    _add_model_root_flag(dl)
     _add_output_flags(dl)
 
     prov = sub.add_parser("provenance",
@@ -651,6 +667,7 @@ def build_parser():
     preload.add_argument("--quant", help="codec tier; default = the family factory tier (read from the factory file)")
     preload.add_argument("--attn", help="attention implementation; default = the family's first legal tier")
     _add_run_flags(preload, dry_run=False)
+    _add_model_root_flag(preload)
     _add_client_flags(preload)
     _add_output_flags(preload)
 
@@ -659,6 +676,7 @@ def build_parser():
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     serve.add_argument("--out", help="output root; default = env NEO_OUT_ROOT, then reports/engine")
+    _add_model_root_flag(serve)
     serve.add_argument("--yield", dest="yield_mode", choices=("on", "off"), default="on",
                        help="card yielding while idle or when another program needs the card: "
                             "on = yield (default); off = keep the weights resident and never give the card back")
@@ -975,7 +993,8 @@ def run_download(args, ctx, err):
         plan = acquire.plan_family(args.family,
                                    role=str(getattr(args, "role", "") or ""),
                                    all_roles=bool(getattr(args, "all_roles", False)),
-                                   settings=settings)
+                                   settings=settings,
+                                   root=getattr(args, "model_root", None) or None)
         if getattr(args, "dry_run", False):
             return {"ok": True, "command": "download", "dry_run": True,
                     "source": settings.source, "hf_endpoint": settings.hf_endpoint,
@@ -1088,6 +1107,12 @@ def main(argv=None, api_factory=None, stdout=None, stderr=None, stdin=None):
     parser = build_parser()
     args = parser.parse_args(argv)        # 参数不合法 = argparse 自身退出码 2
     command = args.command
+    # 显式模型根（--model-root）在分派前落地：优先级 = 显式参数 > env > 派生缺省。
+    # 消费侧（registry / acquire）调用期读 MODEL_ROOT，改完即生效（serve 同进程照走）。
+    model_root_flag = getattr(args, "model_root", None)
+    if model_root_flag:
+        from neolab.core import registry
+        registry.set_model_root(model_root_flag)
     ctx = {"command": command,
            "transport": "http" if getattr(args, "base_url", None) else "local"}
     try:

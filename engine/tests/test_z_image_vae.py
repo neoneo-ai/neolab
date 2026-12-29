@@ -20,10 +20,11 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from neolab.core import registry
 from neolab.errors import EngineError
 from neolab.parts.z_image import vae as zv
 
-VAE_DIR = Path(r"F:\models\vae")
+VAE_DIR = registry.MODEL_ROOT / "vae"                   # 模型根派生（不钉死机器盘符位）
 AE_FILE = VAE_DIR / "ae.safetensors"
 AE_FILE_ALT = VAE_DIR / "Z-image-UltraFlux-v1_vae.safetensors"
 

@@ -17,12 +17,15 @@ from neolab.quant.mount import set_param
 from neolab.quant.header import read_header
 from neolab.quant.dequant import iter_weights
 
-UPSCALER = r"F:\models\latent_upscale_models\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
-VIDEO_VAE = r"F:\models\vae\minimax_h3_video_vae_fp16.safetensors"
+# 资产路径不在零件层落地（R6：唯一真源 = core/registry.py）：upscaler / 视频 VAE 的盘符
+# 缺省已删，装载与统计要调用方给路径（生产链家族经 registry 解析后显式传）。
 
 
-def latent_stats(device="cuda", dtype=torch.float16, path=VIDEO_VAE):
-    """[1,24,1,1,1] 的 (mean, std)：与 VAE 归一化同一份统计，upscaler 的二次归一化用它。"""
+def latent_stats(device="cuda", dtype=torch.float16, path=None):
+    """[1,24,1,1,1] 的 (mean, std)：与 VAE 归一化同一份统计，upscaler 的二次归一化用它。
+    缺路径显式拒。"""
+    if not path:
+        raise FileNotFoundError("video VAE path not given for latent_stats: pass it explicitly")
     stats = json.loads(read_header(path)["__metadata__"]["minimax_h3_video_vae"])
     mean = torch.tensor(stats["latents_mean"], device=device, dtype=dtype).view(1, -1, 1, 1, 1)
     std = torch.tensor(stats["latents_std"], device=device, dtype=dtype).view(1, -1, 1, 1, 1)
@@ -101,8 +104,11 @@ class MiniMaxH3Upscaler(nn.Module):
         return mean + out * std
 
 
-def load_upscaler(path=UPSCALER, device="cpu", dtype=torch.float16):
-    """构造 + 权重注入；文件键与模块参数必须双向全覆盖（缺一个就报出来，不留半装配模型）。"""
+def load_upscaler(path=None, device="cpu", dtype=torch.float16):
+    """构造 + 权重注入；文件键与模块参数必须双向全覆盖（缺一个就报出来，不留半装配模型）。
+    缺路径显式拒。"""
+    if not path:
+        raise FileNotFoundError("upscaler path not given: pass it explicitly (family resolves it via registry)")
     model = MiniMaxH3Upscaler().to(device=device, dtype=dtype).eval()
     seen = set()
     for key, tensor in iter_weights(path, out_dtype=dtype):

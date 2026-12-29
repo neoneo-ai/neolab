@@ -663,6 +663,20 @@ describe('agent 工具（MCP 3.1 只读批）', () => {
     expect(closed.isError).toBe(true)
     expect(closed.code).toBe('agent_writes_disabled')
 
+    // 模型根钉进 tmp + 造齐 tela 角色解析要的目录与件：不依赖机器模型库（可移植判据）。
+    // start 的角色解析先于 spawn —— 缺目录会抢在 spawn 之前显式拒，盖掉这一发要验的 spawn 失败。
+    process.env.NEO_MODEL_ROOT = tmp
+    paths.resetPathCache()
+    fs.mkdirSync(path.join(tmp, 'diffusion_models', 'MiniMaxH3'), { recursive: true })
+    fs.mkdirSync(path.join(tmp, 'text_encoders'), { recursive: true })
+    fs.mkdirSync(path.join(tmp, 'vae'), { recursive: true })
+    fs.writeFileSync(path.join(tmp, 'diffusion_models', 'MiniMaxH3',
+      'minimax_h3_fl2va_pruned_int8_convrot.safetensors'), '')
+    fs.writeFileSync(path.join(tmp, 'text_encoders',
+      'qwen3vl_32b_minimax_h3_int8_convrot.safetensors'), '')
+    fs.writeFileSync(path.join(tmp, 'vae', 'minimax_h3_video_vae_int8_convrot.safetensors'), '')
+    fs.writeFileSync(path.join(tmp, 'vae', 'minimax_h3_audio_vae.safetensors'), '')
+
     host!.studio.config.update({ agent_writes: true, tela_exe: path.join(tmp, 'no-such-tela.exe') })
     const status = await client.callTool({ name: 'studio_tela_serve', arguments: { action: 'status' } })
     const statusRow = status.structuredContent as Record<string, unknown>

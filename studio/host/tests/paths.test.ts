@@ -84,6 +84,66 @@ describe('paths（参照实现 paths.py 的判据镜像）', () => {
     expect(paths.modelRootSource()).toBe(before)
   })
 
+  // ---------------- 可移植模型根（2026-12-29 立）：缺省派生、无 F:\models 回落 ----------------
+
+  it('modelRoot 缺省 = <安装目录>/../models（派生），source=default，不回落 F:\\models', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
+    delete process.env.NEO_MODEL_ROOT
+    paths.resetPathCache()
+    const derived = path.resolve(paths.installRoot(), '..', 'models')
+    expect(paths.modelRoot()).toBe(derived)
+    expect(paths.modelRootSource()).toBe('default')
+    // 旧缺省 F:\models 不再是特定位：缺省跟着安装目录走，与盘符无关
+    expect(paths.modelRoot().startsWith('F:')).toBe(false)
+    expect(paths.defaultModelRoot()).toBe(derived)
+  })
+
+  it('modelRoot：env NEO_MODEL_ROOT 压过派生缺省，source=env', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
+    process.env.NEO_MODEL_ROOT = path.join(tmp, 'env-models')
+    paths.resetPathCache()
+    expect(paths.modelRoot()).toBe(path.resolve(path.join(tmp, 'env-models')))
+    expect(paths.modelRootSource()).toBe('env')
+  })
+
+  it('modelRoot：设置键 model_root 压过派生缺省；env 又压过设置键', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
+    delete process.env.NEO_MODEL_ROOT
+    paths.resetPathCache()
+    paths.saveConfig({ model_root: path.join(tmp, 'cfg-models') })
+    paths.resetPathCache()
+    expect(paths.modelRoot()).toBe(path.resolve(path.join(tmp, 'cfg-models')))
+    expect(paths.modelRootSource()).toBe('config')
+    // 覆盖链：env > 设置键 > 派生缺省
+    process.env.NEO_MODEL_ROOT = path.join(tmp, 'env-models')
+    paths.resetPathCache()
+    expect(paths.modelRoot()).toBe(path.resolve(path.join(tmp, 'env-models')))
+    expect(paths.modelRootSource()).toBe('env')
+  })
+
+  it('applyEngineEnv：派生缺省根预置目录；env/设置键指定的根不代建', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    process.env.NEO_STUDIO_INSTALL_DIR = path.join(tmp, 'install')
+    delete process.env.NEO_MODEL_ROOT
+    paths.resetPathCache()
+    const derived = path.resolve(paths.installRoot(), '..', 'models')
+    expect(paths.modelRootSource()).toBe('default')
+    expect(fs.existsSync(derived)).toBe(false)
+    paths.applyEngineEnv()
+    expect(process.env.NEO_MODEL_ROOT).toBe(derived)
+    expect(fs.existsSync(derived)).toBe(true)   // 缺省根预置（新机器开箱即用）
+    // env 指定的根：不 mkdir（用户指到别的库，不替他建目录）
+    const envRoot = path.join(tmp, 'elsewhere')
+    process.env.NEO_MODEL_ROOT = envRoot
+    paths.resetPathCache()
+    expect(paths.modelRootSource()).toBe('env')
+    paths.applyEngineEnv()
+    expect(fs.existsSync(envRoot)).toBe(false)
+  })
+
   it('loadConfig/saveConfig：合并落盘、只写给出的键', () => {
     process.env.NEO_STUDIO_DATA = tmp
     paths.resetPathCache()
