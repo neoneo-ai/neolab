@@ -110,17 +110,19 @@
         "qwen_image_2.1_bf16.safetensors",
         "qwen_image_2.1_turbo_int8_convrot.safetensors"
       ],
-      "size_gb": 13.3,
+      "size_gb": 6.76,
       "vram_gb": 16,
-      "note": "内核出厂档 = qwen_image_2.1_int8_convrot（引擎侧重打包名，公开双源没有这一发）。官方仓库可顶的档：split_files/diffusion_models/ 下 qwen_image_fp8_e4m3fn 19.03GB / qwen_image_nvfp4 18.41GB / qwen_image_2512_fp8_e4m3fn 19.03GB / qwen_image_bf16 38.05GB（下载后按内核认的名字落位）",
+      "note": "内核出厂档 = qwen_image_2.1_int8_convrot（6.76GB int8_convrot）。公开双源已有这一发直链：Comfy-Org/Qwen-Image-2.1 的 diffusion_models/ 下（2026-12-30 核实，MS+HF 双源均在）。同仓另有 bf16 13.25GB / turbo 档可作备选",
       "sources": [
         {
           "source": [
             "modelscope",
             "huggingface"
           ],
-          "repo": "Comfy-Org/Qwen-Image_ComfyUI",
-          "path": ""
+          "repo": "Comfy-Org/Qwen-Image-2.1",
+          "path": "diffusion_models/qwen_image_2.1_int8_convrot.safetensors",
+          "sha256": "cb74113cb03faecd79611b01fd7fd642f0aa60d6f0b95086abee214d75eaa57d",
+          "size_bytes": 7256783064
         }
       ]
     },
@@ -171,17 +173,17 @@
       ],
       "size_gb": 0.63,
       "vram_gb": 1,
-      "note": "2.1 自己的 VAE（引擎侧件，公开双源没有这一发）；缺时可退 1.x 那发 split_files/vae/qwen_image_vae.safetensors 0.24GB",
+      "note": "2.1 自己的 VAE = qwen_image_2.1_vae_bf16（0.63GB）。公开双源已有这一发直链：Comfy-Org/Qwen-Image-2.1 的 vae/ 下（2026-12-30 核实）。1.x 那发 qwen_image_vae 0.24GB 仍列 alt 可退",
       "sources": [
         {
           "source": [
             "modelscope",
             "huggingface"
           ],
-          "repo": "Comfy-Org/Qwen-Image_ComfyUI",
-          "path": "split_files/vae/qwen_image_vae.safetensors",
-          "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
-          "size_bytes": 253806246
+          "repo": "Comfy-Org/Qwen-Image-2.1",
+          "path": "vae/qwen_image_2.1_vae_bf16.safetensors",
+          "sha256": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+          "size_bytes": 675509688
         }
       ]
     },
@@ -289,17 +291,19 @@
       "alt_files": [
         "moss_image_base_int8_convrot.safetensors"
       ],
-      "size_gb": 5.1,
+      "size_gb": 5.04,
       "vram_gb": 8,
-      "note": "出厂档 int8_convrot。MOSS-Image 预览件在公开双源都取不到（ModelScope 404 / HuggingFace 401：moss-hub/MOSS-Image-Preview 不在 Comfy-Org 专区，走 MOSS 官方发布站）→ 清单只认到仓库，给整仓浏览口",
+      "note": "出厂档 = moss_image_sft_int8_convrot（5.04GB int8_convrot）。公开双源已有这一发直链：Comfy-Org/MOSS-Image 的 diffusion_models/ 下（2026-12-30 核实，MS+HF 双源均在；旧 moss-hub/MOSS-Image-Preview 已 404）。同仓另有 base 档 moss_image_base_int8_convrot 作 alt",
       "sources": [
         {
           "source": [
             "modelscope",
             "huggingface"
           ],
-          "repo": "moss-hub/MOSS-Image-Preview",
-          "path": ""
+          "repo": "Comfy-Org/MOSS-Image",
+          "path": "diffusion_models/moss_image_sft_int8_convrot.safetensors",
+          "sha256": "b4d1475bc7eeffd7b809e82ea13a1fba1fb85c4e18365af3813722faa5c0fe4f",
+          "size_bytes": 5413698958
         }
       ]
     },
@@ -347,19 +351,51 @@
       "alt_files": [
         "flux2-vae.safetensors"
       ],
-      "size_gb": 0.24,
+      "size_gb": 0.23,
       "vram_gb": 1,
-      "note": "Flux.2 的 VAE：仓库那发叫 split_files/vae/flux2-vae.safetensors（内核认 flux2-vae_small / flux2-vae 两个名字，按其一落位）",
+      "note": "Flux.2 的 VAE = flux2-vae_small（0.23GB）。公开双源已有这一发直链：Comfy-Org/MOSS-Image 的 vae/ 下（2026-12-30 核实）。同仓另有 flux2-vae 0.31GB 作 alt；内核认 flux2-vae_small / flux2-vae 两个名字",
       "sources": [
         {
           "source": [
             "modelscope",
             "huggingface"
           ],
-          "repo": "Comfy-Org/flux2-dev",
-          "path": "split_files/vae/flux2-vae.safetensors",
-          "sha256": "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5",
-          "size_bytes": 336213556
+          "repo": "Comfy-Org/MOSS-Image",
+          "path": "vae/flux2-vae_small.safetensors",
+          "sha256": "d8d52ba036475f5fb07c8b435e176d3d97ebfa82f0d1a1c317f9cc1e25bd013b",
+          "size_bytes": 249521340
+        }
+      ]
+    },
+    {
+      "id": "moss/tokenizer",
+      "family": "moss",
+      "role": "tokenizer",
+      "kind": "aux",
+      "group": "core",
+      "required": true,
+      "category": "tokenizers/qwen35_tokenizer",
+      "files": [
+        "tokenizer.json"
+      ],
+      "alt_files": [],
+      "size_gb": 0.02,
+      "vram_gb": 0,
+      "note": "MOSS 条件塔 tokenizer（Qwen2Tokenizer，pad <|endoftext|>=248044，自足词表）。**文件角色**：经 registry ROLE_DIRS[\"tokenizer\"] 从模型根 tokenizers/ 解析，与 dit/te/vae 同一条可移植链——不靠 env / 写死盘符路径。官方发布 tokenizer.json（~19MB）。chat template 钉死在引擎代码（parts/moss/te.py），运行时不需 chat_template.jinja。双源（MS openmoss / HF OpenMOSS-Team，同发同 sha256）。",
+      "sources": [
+        {
+          "source": "modelscope",
+          "repo": "openmoss/MOSS-Image-SFT",
+          "path": "tokenizer/tokenizer.json",
+          "sha256": "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523",
+          "size_bytes": 19989325
+        },
+        {
+          "source": "huggingface",
+          "repo": "OpenMOSS-Team/MOSS-Image-SFT",
+          "path": "tokenizer/tokenizer.json",
+          "sha256": "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523",
+          "size_bytes": 19989325
         }
       ]
     },

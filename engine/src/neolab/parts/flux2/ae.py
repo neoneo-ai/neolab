@@ -86,13 +86,21 @@ def build_flux2_autoencoder():
     return Flux2Autoencoder()
 
 
-class Flux2AE:
-    """Flux2 AE 的潜空间包装：打包/BN 归一化在 `encode`/`decode` 里，公式与上游逐行同。"""
+class Flux2AE(torch.nn.Module):
+    """Flux2 AE 的潜空间包装：打包/BN 归一化在 `encode`/`decode` 里，公式与上游逐行同。
+
+    继承 `torch.nn.Module`：会话驻留政策（`keep_role` / `module_on_device` / `module_to_cpu` /
+    `module_to_device` / `release_role`）把角色资产一律当模块用（遍历 `.parameters()` /
+    `.buffers()`、整体搬移、宿主影子记账）。包装把内层 VAE 挂成子模块、潜空间 BN
+    （running_mean / running_var）挂成 buffer，驻留记账与设备搬移即整体成立；
+    `encode` / `decode` 公式不变。
+    """
 
     def __init__(self, vae, bn_mean, bn_var, path=None):
+        super().__init__()
         self.vae = vae
-        self.bn_mean = bn_mean
-        self.bn_var = bn_var
+        self.register_buffer("bn_mean", bn_mean)
+        self.register_buffer("bn_var", bn_var)
         self.path = path
         self.patch = FLUX2_AE_PATCH
         self.latent_channels = FLUX2_AE_LATENT

@@ -98,6 +98,9 @@ ROLE_DIRS = {
     # stage-dmd 运行时补丁（目录角色：解析对象是官方发布目录结构
     # model_spec.json + linear_branch/ + adapters/，角色名住家族声明 plugins 表 / roles 表）
     "vdn_stage": ["vdn"],
+    # 条件塔 tokenizer（文件角色：解析对象是自足词表文件，如 `tokenizer.json`；与 dit/te/vae
+    # 同一条可移植链——经 registry 从模型根解析，不靠 env / 写死盘符路径）
+    "tokenizer": ["tokenizers"],
 }
 # 目录角色：解析目标是**目录**不是权重文件——resolve_model 对这些角色收 is_dir
 # （stage 目录 = 官方发布整目录原样落模型根；目录名即候选，不做 rglob 递归）。

@@ -227,7 +227,11 @@ def test_default_roles_resolve_on_disk():
                 path = resolve_model(r.role, r.default)
             except EngineError:
                 pytest.skip(f"出厂件不在本机：{spec.id}/{r.role}/{r.default}")
-            assert path.is_file(), (spec.id, r.role, r.default)
+            # 目录角色（DIR_ROLES：vdn_stage）解析对象是目录，收 is_dir；其余角色收 is_file。
+            if r.role in registry.DIR_ROLES:
+                assert path.is_dir(), (spec.id, r.role, r.default)
+            else:
+                assert path.is_file(), (spec.id, r.role, r.default)
 # ---------------- ComfyUI repack 形态：前缀归一 + header 量化形态（真机文件） ----------------
 # 真机事实（26 发 Krea2 全扫）：17 发是 ComfyUI repack（整副键挂 `model.diffusion_model.`），
 # 4 发是 nvfp4；文件名标记与 header 码制不吻合的有 3 发（写 fp8 实为 plain 等）。

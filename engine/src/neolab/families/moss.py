@@ -121,6 +121,9 @@ NOT_READY_BLOCKERS = ("visual_tower_no_consumer", "moss_forward_sampling_chain_p
 DIT_DEFAULT = "moss_image_sft_int8_convrot.safetensors"
 TE_DEFAULT = "qwen3.5_9b_int8_convrot.safetensors"
 VAE_DEFAULT = "flux2-vae_small.safetensors"
+# 条件塔 tokenizer = 自足词表文件（Qwen2Tokenizer，vocab 248044，pad <|endoftext|>）。文件角色：
+# 经 registry ROLE_DIRS["tokenizer"] 从模型根 tokenizers/ 解析，与 dit/te/vae 同一条可移植链。
+TOKENIZER_DEFAULT = "qwen35_tokenizer/tokenizer.json"
 
 
 def _not_ready(what):
@@ -159,7 +162,7 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             moss_qwen35.attach_moss_te_streaming(te_model, device=device)
         assets["te"] = te_model
         assets["te_path"] = str(paths["te"])
-        assets["tokenizer"] = moss_qwen35.moss_tokenizer()
+        assets["tokenizer"] = moss_qwen35.moss_tokenizer(paths.get("tokenizer"))
         stats["te"] = te_stats
     if "vae" in roles:
         if "vae" not in paths:
@@ -374,6 +377,7 @@ ROLES = (RoleSpec("dit", default=DIT_DEFAULT,
          RoleSpec("te", default=TE_DEFAULT,
                   quant_ok=("fp8_scaled", "fp8", "int8_convrot", "bf16", "plain")),
          RoleSpec("vae", default=VAE_DEFAULT, quant_ok=("fp8_scaled", "fp8", "bf16", "plain")),
+         RoleSpec("tokenizer", default=TOKENIZER_DEFAULT),
          RoleSpec("lora", required=False))
 LATENT = LatentSpec(latent_channels=LATENT_CHANNELS, spatial_down=SPATIAL_DOWN,
                     patch=MOSS_PATCH, align=LATENT_ALIGN, tokens_per_slot=1)

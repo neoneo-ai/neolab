@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -39,7 +40,7 @@ from neolab.quant.sidecar import is_sidecar
 # 真件核对测试按 `registry.MODEL_ROOT / TE_FILE_*` 拼绝对路径。
 TE_FILE_INT8 = "text_encoders/qwen3.5_9b_int8_convrot.safetensors"
 TE_FILE_W4A8 = "text_encoders/qwen3.5_9b_w4a8_gptq .safetensors"
-# tokenizer 目录（qwen35_tokenizer，词表 248320）= 调用方传路径；机器本地供应位不是代码知识。
+# tokenizer 文件（qwen35_tokenizer/tokenizer.json，词表 248044）= 调用方传路径；机器本地供应位不是代码知识。
 TE_DROP_PREFIXES = ("model.visual.", "mtp.", "lm_head.")
 
 # 量化码**不能**直挂的参数位（逐条记理由，不是"保守起见"）：
@@ -216,29 +217,26 @@ def load_qwen35_te(path, device="cpu", dtype=torch.bfloat16, strict=True, rope_t
 
 
 @functools.lru_cache(maxsize=4)
-def _tokenizer_cached(directory):
+def _tokenizer_cached(path):
     from transformers import Qwen2Tokenizer
 
-    return Qwen2Tokenizer.from_pretrained(str(directory))
+    return Qwen2Tokenizer.from_pretrained(str(path))
 
 
-def moss_tokenizer(directory=None):
-    """MOSS 的条件 tokenizer = 官方 `Qwen2Tokenizer`（词表 248320，chat 特殊 token 齐全）。
+def moss_tokenizer(path=None):
+    """MOSS 的条件 tokenizer = 官方 `Qwen2Tokenizer`（词表 248044，chat 特殊 token 齐全）。
 
-    目录 = `qwen35_tokenizer/`（vocab.json + merges.txt + tokenizer_config.json，
-    `pad_token = <|endoftext|>` = 248044），调用方显式传路径（机器本地供应位不是代码知识，
-    R6）；缺路径 / 缺词表文件显式拒。pad 位在这里钉死并与官方常数对账：pad 读错就是把
-    pad 的嵌入算进条件。`add_special_tokens=False`（模板自带 im_start，qwen2 系不注入 BOS）。
+    路径 = 显式参数或 env `NEO_TE_TOKENIZER`（与 H3 / Z-Image 条件塔同一份口径），直指词表
+    文件（`tokenizer.json`）。`pad_token = <|endoftext|>` = 248044；缺路径显式拒 —— pad 读错
+    就是把 pad 的嵌入算进条件。`add_special_tokens=False`（模板自带 im_start，qwen2 系不注入
+    BOS）。
     """
-    if not directory:
+    resolved = path or os.environ.get("NEO_TE_TOKENIZER") or ""
+    if not resolved:
         raise EngineError("te_tokenizer_missing",
-                          "MOSS tokenizer directory not given: pass the qwen35_tokenizer "
-                          "directory explicitly (vocab 248320, pad <|endoftext|>)")
-    d = Path(directory)
-    if not (d / "tokenizer_config.json").is_file() or not (d / "vocab.json").is_file():
-        raise EngineError("te_tokenizer_missing",
-                          f"tokenizer 目录缺词表文件（要 vocab.json + tokenizer_config.json）：{d}")
-    tok = _tokenizer_cached(str(d))
+                          "MOSS tokenizer not given: pass it explicitly or set env "
+                          "NEO_TE_TOKENIZER (qwen35 tokenizer, vocab 248044, pad <|endoftext|>)")
+    tok = _tokenizer_cached(resolved)
     tok.pad_token = moss_te.MOSS_TE_TOKENIZER["pad_token"]
     if tok.pad_token_id != moss_te.MOSS_TE_TOKENIZER["pad_id"]:
         raise EngineError("te_tokenizer_mismatch",
