@@ -28,6 +28,7 @@ import { llmPlugin } from './plugins/llm.ts'
 import { modelHubPlugin } from './plugins/model_hub.ts'
 import { pairingPlugin } from './plugins/pairing.ts'
 import { engineProxyPlugin } from './plugins/engine_proxy.ts'
+import { engineEnvPlugin } from './plugins/engine_env.ts'
 import { providersPlugin } from './plugins/providers.ts'
 import { mcpPlugin } from './plugins/mcp.ts'
 import { agentLoopPlugin } from './plugins/agent_loop.ts'
@@ -76,6 +77,7 @@ export async function createStudioHost(options: StudioKernelConfig = {}): Promis
     root.plugin(modelHubPlugin),
     root.plugin(pairingPlugin),
     root.plugin(engineProxyPlugin),
+    root.plugin(engineEnvPlugin),
     root.plugin(providersPlugin),
     root.plugin(mcpPlugin),
     root.plugin(agentLoopPlugin),

@@ -146,7 +146,8 @@ export async function releaseEngineResidency(handle: EngineHandle | null): Promi
   }
 }
 
-/** 解释器定位：环境变量 `NEO_STUDIO_PYTHON` > 设置键 > 仓库 .venv > PATH（旧桌面壳 resolve_python 同一条链）。 */
+/** 解释器定位：环境变量 `NEO_STUDIO_PYTHON` > 设置键 > `<数据根>/engine-env` 自动探测
+ * （A1 首跑分发装出来的引擎环境）> 仓库 .venv > PATH（旧桌面壳 resolve_python 同一条链，只加一档）。 */
 export function resolvePython(configured: string): string {
   // 环境变量钉最高优先，与旧壳同语义：设了就用（路径 bogus 时引擎子进程显式报
   // engine_import_failed、明细里带这一枚解释器 —— 不静默回落别的环境）。
@@ -154,6 +155,10 @@ export function resolvePython(configured: string): string {
   if (fromEnv) return fromEnv
   const text = String(configured ?? '').trim()
   if (text && fs.existsSync(text) && fs.statSync(text).isFile()) return text
+  // 自动探测档：首跑 setup 装出来的引擎环境（engine_env.ts 的产物）—— 装完即命中，
+  // 不需要写设置键；半成品（解释器不在）不认，落回后面的链。
+  const autoEnv = paths.engineEnvPython()
+  if (fs.existsSync(autoEnv) && fs.statSync(autoEnv).isFile()) return autoEnv
   const venv = path.resolve(paths.installRoot(), '..', '.venv', 'Scripts', 'python.exe')
   if (fs.existsSync(venv)) return venv
   return process.platform === 'win32' ? 'python.exe' : 'python3'
@@ -215,7 +220,8 @@ export function failureFromExit(exitCode: number | null, stderrTail: string, opt
       message: lastLine || `引擎子进程异常退出（code=${exitCode}）`,
       detail: `解释器 = ${opts.python}；PYTHONPATH = ${opts.srcRoot}`,
       remedy: '换带引擎依赖的解释器：设置「引擎解释器」填该环境的 python.exe 绝对路径；'
-        + `给现解释器补依赖：pip install -e "${opts.labRoot}"[gpu]（torch 按 CUDA 版本装，见 RUNTIME.md）`,
+        + `给现解释器补依赖：pip install -e "${opts.labRoot}"[gpu]（torch 按 CUDA 版本装，见 RUNTIME.md）；`
+        + '便携版首跑可在「引擎环境」一键安装（设置页 / 顶栏提示入口）',
       trace: tail.slice(-2000),
     }
   }

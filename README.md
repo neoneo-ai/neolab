@@ -41,3 +41,9 @@ npm run tauri:dev                                  # 桌面壳全链路
 2. [`RUNTIME.md`](RUNTIME.md) —— 解释器映射（仓库自有 `.venv`）、安装口径、端口表、GPU window 纪律
 3. [`engine/docs/architecture.md`](engine/docs/architecture.md) —— 分层与依赖方向唯一权威（R1–R8）
 4. [`docs/merge-plan.md`](docs/merge-plan.md) —— 本仓库由 neo-engine-lab + Neo-Studio 合并而来的执行计划与验收录档
+
+## 安装与镜像
+
+- 安装指南（最终用户）：[`docs/INSTALL.md`](docs/INSTALL.md)（中文）/ [`docs/INSTALL.en.md`](docs/INSTALL.en.md)（英文）
+- 更新日志：[`CHANGELOG.md`](CHANGELOG.md) / [`CHANGELOG.en.md`](CHANGELOG.en.md)
+- 英文镜像：[`README.en.md`](README.en.md) —— 约定：**改中文用户面文档同轮更新英文镜像**

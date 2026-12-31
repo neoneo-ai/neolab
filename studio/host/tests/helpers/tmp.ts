@@ -26,8 +26,8 @@ export function rmTmp(dir: string): void {
 const ENV_KEYS = [
   'NEO_STUDIO_DATA', 'NEO_STUDIO_INSTALL_DIR', 'NEO_ENGINE_LAB', 'NEO_MODEL_ROOT',
   'NEO_ENGINE_CACHE', 'NEO_STUDIO_WEB_DIST', 'NEO_STUDIO_PACKAGED_SKILLS',
-  'NEO_STUDIO_HOST', 'NEO_STUDIO_PORT', 'APPDATA',
-  'NEO_TIMING_LOG',
+  'NEO_STUDIO_HOST', 'NEO_STUDIO_PORT', 'APPDATA', 'NEO_TIMING_LOG',
+  'NEO_TE_TOKENIZER', 'NEO_STUDIO_PYTHON',
 ] as const
 
 export type EnvSnapshot = Partial<Record<(typeof ENV_KEYS)[number], string | undefined>>

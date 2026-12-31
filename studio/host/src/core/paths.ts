@@ -26,6 +26,8 @@ export const APP_NAME = 'Neo-Studio-Desktop'
 export const DEFAULT_PORT = 8765
 export const DATA_DIRNAME = 'data'
 export const ENGINE_DIRNAME = 'engine'
+export const ENGINE_ENV_DIRNAME = 'engine-env'
+export const RUNTIME_DIRNAME = 'runtime'
 export const MODEL_DIRNAME = 'models'
 export const CACHE_DIRNAME = 'cache'
 export const FAMILY_CACHE_NAME = 'engine_model_families.json'
@@ -361,6 +363,42 @@ export function engineSrcRoot(): string {
   return isDir(path.join(packaged, 'neolab')) ? packaged : src
 }
 
+/** 引擎环境（A1 首跑分发）：`<数据根>/engine-env` —— 首跑用随包 Python 在这里建 venv、
+ * 按钉版清单装引擎依赖；缺 / 半成品由 setup 流程显式处理，不静默降级。 */
+export function engineEnvRoot(): string {
+  return path.join(dataDir(), ENGINE_ENV_DIRNAME)
+}
+
+/** 引擎环境解释器（resolvePython 自动探测档的落点）：win32 = Scripts/python.exe，其余 bin/python。 */
+export function engineEnvPython(): string {
+  const root = engineEnvRoot()
+  return process.platform === 'win32'
+    ? path.join(root, 'Scripts', 'python.exe')
+    : path.join(root, 'bin', 'python')
+}
+
+/** 随包 Python 运行时（打包形态 `<安装目录>/runtime/python`）：setup 建 venv 的基底。 */
+export function packagedPythonExe(): string {
+  const base = path.join(installRoot(), RUNTIME_DIRNAME, 'python')
+  return process.platform === 'win32'
+    ? path.join(base, 'python.exe')
+    : path.join(base, 'bin', 'python3')
+}
+
+/** setup 落定标记（引擎环境内 `.neo-setup.json`）：状态机的落盘点，失败明细也在里面。 */
+export function engineSetupMarkerPath(): string {
+  return path.join(engineEnvRoot(), '.neo-setup.json')
+}
+
+/** GPU 依赖钉版清单（setup 安装依据）：随包 `<引擎根>/gpu-deps.txt` 优先，
+ * monorepo 开发形态回落 `<仓库根>/constraints/gpu-deps.txt`。都没有 = 显式失败。 */
+export function engineConstraintsCandidates(): string[] {
+  return [
+    path.join(engineLabRoot(), 'gpu-deps.txt'),
+    path.resolve(installRoot(), '..', 'constraints', 'gpu-deps.txt'),
+  ]
+}
+
 /** 模型根缺省（可移植，2026-12-29 立）：`<安装目录>/../models` —— 与 `defaultEngineLab()`
  * 同一条推导（monorepo 开发形态 = 仓库根旁的 `models/`）。**不设 F:\models 回落/探测**：
  * 用户模型在别处属设置键 `model_root` / `NEO_MODEL_ROOT` 的事，代码不认知。
@@ -400,6 +438,23 @@ export function applyEngineEnv(): { model_root: string; engine_cache: string } {
   // env / 设置键指定的根不 mkdir —— 用户指到别的库，不替他建目录。
   if (source === 'default') {
     fs.mkdirSync(root, { recursive: true })
+  }
+  // 条件塔 tokenizer 供应（既有旋钮 NEO_TE_TOKENIZER，引擎 knobs.py env-only 基线在册）：
+  // 用户没钉时从 <模型根>/tokenizers/ 找 qwen2 系词表目录（vocab.json + merges.txt 文件判定，
+  // 不写家族知识——R1 纪律留在引擎侧）搬进 env。找不到就不设，引擎侧显式拒
+  // （te_tokenizer_missing / FileNotFoundError），不静默回落。与上一行同性质：这一发只是搬运。
+  if (!(process.env.NEO_TE_TOKENIZER ?? '').trim()) {
+    const tokRoot = path.join(root, 'tokenizers')
+    try {
+      for (const name of fs.readdirSync(tokRoot).sort()) {
+        const dir = path.join(tokRoot, name)
+        if (!isDir(dir)) continue
+        if (isFile(path.join(dir, 'vocab.json')) && isFile(path.join(dir, 'merges.txt'))) {
+          process.env.NEO_TE_TOKENIZER = dir
+          break
+        }
+      }
+    } catch { /* 没有 tokenizers/ 目录：不设，引擎侧显式拒 */ }
   }
   appliedSources.set('model_root', source)
   return { model_root: process.env.NEO_MODEL_ROOT as string, engine_cache: process.env.NEO_ENGINE_CACHE as string }

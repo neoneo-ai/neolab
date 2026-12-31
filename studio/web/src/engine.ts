@@ -636,6 +636,22 @@ export interface StudioInfo {
   engine_stage?: string;
 }
 
+/** `/studio/engine-env` 的一发（A1 首跑分发状态机）：missing / installing / installed / failed。
+ *  `error` 在失败态带码与明细（显式可重试，不静默降级）；`lines` 是装中进度尾。 */
+export interface EngineEnvStatus {
+  state: "missing" | "installing" | "installed" | "failed";
+  env_root: string;
+  python: string;
+  base_python: string;
+  engine_root: string;
+  installed_at: number | null;
+  python_version: string;
+  packaged_python: string;
+  packaged_python_present: boolean;
+  error: Record<string, unknown> | null;
+  lines: string[];
+}
+
 /** 设置页那一份（后端 `settings.current()`）：根类设置带生效来源与「改了要重启」清单。
  *  `*_source`：env / config / packaged / probe / default —— 界面不许把默认兜底显示成用户钉的。 */
 export interface StudioSettings {
@@ -713,6 +729,10 @@ export const studio = {
   /** 任务中心的持久历史（M16）：引擎队列是进程内存的，这一发读的是 Neo-Studio 落的那份 SQLite。
    *  `page` 落点页过滤（image / video；空 = 全部）：生成页按自己那类取窗口，不被别类的行挤掉。 */
   tasks: (limit = 48, page = "") => call<{ rows: StudioTaskRow[]; limit: number }>(`/studio/tasks${q({ limit, page })}`),
+
+  /* ---- 引擎环境（A1 首跑分发） ---- */
+  engineEnv: () => call<EngineEnvStatus>("/studio/engine-env"),
+  engineEnvSetup: () => studioPost<EngineEnvStatus>("/studio/engine-env/setup"),
 
   /* ---- 首页版式 ---- */
   homeLayout: () => call<HomeLayout>("/studio/home/layout"),

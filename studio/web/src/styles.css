@@ -2954,6 +2954,30 @@ textarea.ns-guide-prompt {
 }
 .ns-libmodal-resize:hover { background: var(--ns-fill-4); }
 
+/* ---------- 引擎环境弹窗（lib/engine-env.ts，A1 首跑 setup 入口） ---------- */
+.ns-engineenv-overlay {
+  position: fixed; inset: 0; z-index: 9700; display: flex;
+  align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.ns-engineenv-box {
+  width: min(560px, 92vw); border: 1px solid var(--ns-border); border-radius: 12px;
+  background: var(--ns-panel); box-shadow: var(--ns-modal-shadow); overflow: hidden;
+}
+.ns-engineenv-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px; flex: none;
+  border-bottom: 1px solid var(--ns-border-3); background: var(--ns-panel-2);
+}
+.ns-engineenv-title { font-weight: 600; color: var(--ns-fg-strong); flex: 1; }
+.ns-engineenv-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.ns-engineenv-msg { font-size: 13px; color: var(--ns-fg); line-height: 1.5; white-space: pre-wrap; }
+.ns-engineenv-progress {
+  max-height: 160px; overflow: auto; margin: 0; border: 1px solid var(--ns-border-3); border-radius: 6px;
+  background: var(--ns-inset-surface); padding: 6px 8px;
+  font-family: Consolas, monospace; font-size: 11px; color: var(--ns-dim); white-space: pre-wrap;
+}
+.ns-engineenv-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
 /* ---------- 提示词浮层（preset-picker.ts） ---------- */
 .ns-preset-list-overlay {
   position: fixed; flex-direction: column; width: min(420px, 92vw);

@@ -104,8 +104,10 @@ def main() -> int:
           f"families={list(body.get('families', {}))}")
 
     status, body, headers = call("/")
+    # HTTP 头名大小写不敏感（RFC 9110）：Fastify 线上发小写，判据不能钉死 "Cache-Control" 的写法。
+    cache_control = {k.lower(): v for k, v in headers.items()}.get("cache-control", "")
     check("GET / 静态首页 200 + no-store",
-          status == 200 and headers.get("Cache-Control") == "no-store",
+          status == 200 and cache_control == "no-store",
           f"bytes={len(body)}")
 
     status, body, _ = call("/startup.html")

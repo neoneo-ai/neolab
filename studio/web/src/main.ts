@@ -30,6 +30,7 @@ import { applyThemeChoice, cachedThemeChoice, effectiveTheme, mirrorThemeChoice,
 import { renderCanvas } from "./views/canvas/page";
 import { renderAgent } from "./views/agent";
 import { renderPresetGuide } from "./lib/preset-guide";
+import { checkEngineEnvGate } from "./lib/engine-env";
 import { t, tf } from "./lib/i18n";
 
 /** 页实现按 id 点名：注册表里 ready 的页必须有这里的一项，缺一项就是「页签在、页不在」。
@@ -400,5 +401,7 @@ void show(pageFromHash(), ctxFromHash());
 void loadExtPages();
 void probeEngine();
 void syncTheme();
+// 首跑引擎环境门（A1）：missing / failed 摆 setup 入口；读不到不拦启动（引擎失败码照旧上屏）。
+void checkEngineEnvGate();
 window.setInterval(() => void probeEngine(), 5000);
 window.addEventListener("error", (e) => toast(tf("前端异常：{0}", e.message)));

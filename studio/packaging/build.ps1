@@ -1,54 +1,65 @@
-﻿# Neo Studio 打包：前端构建 + 宿主构建 -> Tauri 打包 -> 组装便携目录（exe + host/ + runtime/ + web/dist/）
+﻿# Neo Studio packaging: frontend build + host build -> Tauri packaging -> assemble portable dir
+# (exe + host/ + runtime/ + web/dist/ + engine/ + plugins/ + skills/)
 #
-# 用法：
+# Usage:
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 #   powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Bundle nsis -SkipFrontend
+#   powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -PythonSrc <dir>   # bundle a given CPython install dir
 #
-# 目录口径（与 host/src/core/paths.ts 一致）：安装目录 = exe 所在目录，
-# 数据目录 = <安装目录>/data（输入 / 输出 / 日志 / 配置 / 握手全在里面，首次运行自动建）。
-# 便携形态就是把 NeoStudio.exe + host/ + runtime/ + web/dist/ 放同一个文件夹，整个文件夹挪哪个盘都行。
+# Directory layout (matches host/src/core/paths.ts): install dir = exe dir,
+# data dir = <install>/data (inputs / outputs / logs / configs / handoff, auto-created on first run).
+# Portable form = NeoStudio.exe + host/ + runtime/ + web/dist/ + engine/ in one folder; move it anywhere.
 #
-# 运行时说明：Node 运行时随包（runtime/node.exe，壳的 resolve_node 探测链认这一份）；
-# 引擎仍是 Python 子进程 —— 目标机器要有带引擎依赖的 Python（设置页「引擎解释器」可钉绝对路径）。
+# Runtimes: Node ships in the package (runtime/node.exe, the shell's resolve_node probe chain
+# recognizes it). Python also ships (runtime/python/, a full CPython install >= 3.10 with venv+pip):
+# first-run setup creates <data>/engine-env from it and installs engine dependencies (A1).
+# -PythonSrc overrides the download source: a full CPython install DIRECTORY (containing
+# python.exe + Lib), not a bare venv - the bundled runtime must be self-contained.
 #
-# 未签名说明：本机自建的 NSIS 与便携 exe 都没有代码签名，Windows SmartScreen
-# 会拦「未知发布者」—— 这是预期行为，不是打包失败。分发前要么买代码签名证书，
-# 要么让用户在 SmartScreen 页点「更多信息 → 仍要运行」。
+# Engine sources ship too (engine/src + engine/pyproject.toml + engine/gpu-deps.txt): the host's
+# engineSrcRoot() packaged fallback (<install>/engine/src) recognizes them; setup installs deps
+# from engine/pyproject.toml pinned by engine/gpu-deps.txt.
+#
+# Unsigned build: the self-built NSIS and portable exe carry no code signing, so Windows
+# SmartScreen blocks "unknown publisher" - expected, not a packaging failure. Either buy a
+# signing certificate before distribution, or have users click "More info -> Run anyway".
 
 param(
     [string]$Bundle = "nsis",
     [switch]$SkipFrontend,
-    [switch]$NoBundle
+    [switch]$NoBundle,
+    [string]$PythonSrc = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$repoRoot = Split-Path -Parent $root
 Set-Location $root
 
-Write-Host "== 仓库根：$root" -ForegroundColor Cyan
+Write-Host "== repo root: $root" -ForegroundColor Cyan
 
 if (-not $SkipFrontend) {
-    Write-Host "== 1/4 前端 + 宿主构建（web -> web/dist；host -> host/dist）" -ForegroundColor Cyan
-    # 无条件 npm ci（不做「node_modules 在就跳过」的存在性门控）：lock 漂移当场报错、
-    # 绝不改写被跟踪的 package-lock.json，也避免 host/dist 对着旧 node_modules 构建、
-    # 随包却是 npm ci 新树 —— 同一个包里两份版本。
+    Write-Host "== 1/4 frontend + host build (web -> web/dist; host -> host/dist)" -ForegroundColor Cyan
+    # Unconditional npm ci (no "skip if node_modules exists" gate): lock drift errors out on the
+    # spot, never rewrites the tracked package-lock.json, and avoids building host/dist against a
+    # stale node_modules while the package ships a fresh npm ci tree - two versions in one package.
     Push-Location (Join-Path $root "web")
     npm ci
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "前端依赖安装失败" }
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "frontend dependency install failed" }
     Pop-Location
     npm --prefix web run build
-    if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
+    if ($LASTEXITCODE -ne 0) { throw "frontend build failed" }
     Push-Location (Join-Path $root "host")
     npm ci
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主依赖安装失败" }
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "host dependency install failed" }
     Pop-Location
     Push-Location (Join-Path $root "host")
     npm run build
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主构建失败" }
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "host build failed" }
     Pop-Location
 }
 
-Write-Host "== 2/4 Tauri 打包（bundles=$Bundle，NoBundle=$NoBundle）" -ForegroundColor Cyan
+Write-Host "== 2/4 Tauri packaging (bundles=$Bundle, NoBundle=$NoBundle)" -ForegroundColor Cyan
 # -NoBundle：只编译主程序（--no-bundle），不跑 NSIS —— NSIS 工具链要从 GitHub 拉包，
 # 离线/受限网络下会卡死在这里。便携目录不依赖 NSIS，先出便携目录再补安装包。
 if ($NoBundle) {
@@ -56,22 +67,22 @@ if ($NoBundle) {
 } else {
     npx tauri build -c desktop/src-tauri/tauri.conf.json --bundles $Bundle
 }
-if ($LASTEXITCODE -ne 0) { throw "Tauri 打包失败" }
+if ($LASTEXITCODE -ne 0) { throw "Tauri packaging failed" }
 
-Write-Host "== 3/4 组装便携目录 dist/portable" -ForegroundColor Cyan
+Write-Host "== 3/4 assemble portable dir dist/portable" -ForegroundColor Cyan
 $out = Join-Path $root "dist"
 $portable = Join-Path $out "portable"
 if (Test-Path $portable) { Remove-Item -LiteralPath $portable -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $portable | Out-Null
 
 $exe = Join-Path $root "desktop/src-tauri/target/release/NeoStudio.exe"
-if (-not (Test-Path $exe)) { throw "未找到主程序：$exe" }
+if (-not (Test-Path $exe)) { throw "main exe not found: $exe" }
 Copy-Item -LiteralPath $exe -Destination (Join-Path $portable "NeoStudio.exe") -Force
 
 # host/：Node 宿主产物（桌面壳按 exe 旁 host/dist/host.js 找服务）。
 # 生产依赖走独立 staging + npm ci --omit=dev：只带运行时依赖，不把 devDependencies（tsx/vitest/typescript）装进包。
 $hostEntry = Join-Path $root "host/dist/host.js"
-if (-not (Test-Path -LiteralPath $hostEntry)) { throw "未找到宿主产物：$hostEntry（先跑构建，别用 -SkipFrontend）" }
+if (-not (Test-Path -LiteralPath $hostEntry)) { throw "host artifact not found: $hostEntry (build first, do not use -SkipFrontend)" }
 $hostDst = Join-Path $portable "host"
 $stage = Join-Path $out "host-stage"
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
@@ -80,7 +91,7 @@ Copy-Item -LiteralPath (Join-Path $root "host/package.json") -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root "host/package-lock.json") -Destination $stage -Force
 Push-Location $stage
 npm ci --omit=dev
-if ($LASTEXITCODE -ne 0) { Pop-Location; throw "宿主生产依赖安装失败" }
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "host production dependency install failed" }
 Pop-Location
 New-Item -ItemType Directory -Force -Path $hostDst | Out-Null
 Copy-Item -LiteralPath (Join-Path $stage "node_modules") -Destination (Join-Path $hostDst "node_modules") -Recurse -Force
@@ -88,21 +99,119 @@ Copy-Item -LiteralPath (Join-Path $stage "package.json") -Destination (Join-Path
 Copy-Item -LiteralPath (Join-Path $root "host/package-lock.json") -Destination (Join-Path $hostDst "package-lock.json") -Force
 Copy-Item -LiteralPath (Join-Path $root "host/dist") -Destination (Join-Path $hostDst "dist") -Recurse -Force
 Remove-Item -LiteralPath $stage -Recurse -Force
-Write-Host "  宿主：host/（dist + 生产 node_modules）已随包" -ForegroundColor Green
+Write-Host "  host: host/ (dist + production node_modules) bundled" -ForegroundColor Green
 
 # runtime/：Node 运行时（壳的 resolve_node 探测链认 exe 旁 runtime/node.exe）。
 # 能力闸而不是版本号闸：宿主硬依赖 node:sqlite（task_center），22.5 起存在、22.13/23.4 起免旗标 ——
 # 直接拿打包机这枚 node 试载，载不动就不许随包（版本号对照表会漂，能力不会）。
 $nodeSrc = (Get-Command node -ErrorAction SilentlyContinue).Source
-if (-not $nodeSrc) { throw "打包机 PATH 上没有 node —— 装 Node 22.13+ 再打包" }
+if (-not $nodeSrc) { throw "no node on the build machine PATH - install Node 22.13+ and repackage" }
 $nodeVer = (& $nodeSrc --version).Trim()
-& $nodeSrc -e "require('node:sqlite')" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    throw "打包机 node（$nodeVer）用不了 node:sqlite —— 宿主要 Node 22.13+/23.4+，换运行时再打包"
+# Capability probe under EAP=Stop: node:sqlite emits an ExperimentalWarning on Node 22 stderr,
+# which PS 5.1 turns into a NativeCommandError before any redirect lands. Merge stderr into the
+# output stream instead and judge by exit code only.
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$nodeProbe = & $nodeSrc -e "require('node:sqlite')" 2>&1 | Out-String
+$nodeProbeCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($nodeProbeCode -ne 0) {
+    throw "build machine node ($nodeVer) cannot load node:sqlite - host needs Node 22.13+/23.4+, switch runtime and repackage (`n$nodeProbe)"
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $portable "runtime") | Out-Null
 Copy-Item -LiteralPath $nodeSrc -Destination (Join-Path $portable "runtime/node.exe") -Force
-Write-Host ("  运行时：runtime/node.exe（" + $nodeVer + "，node:sqlite 能力闸过）已随包") -ForegroundColor Green
+Write-Host ("  runtime/node.exe (" + $nodeVer + ", node:sqlite capability gate passed) bundled") -ForegroundColor Green
+
+# engine/: engine sources ship in the package (A1). The host's engineSrcRoot() packaged
+# fallback (<install>/engine/src) recognizes them; pyproject.toml + the pinned deps list
+# ride along so first-run setup can install engine[gpu] from the package itself.
+# __pycache__ is build residue, not asset - drop it from the shipped copy.
+$engineDst = Join-Path $portable "engine"
+New-Item -ItemType Directory -Force -Path $engineDst | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot "engine/src") -Destination (Join-Path $engineDst "src") -Recurse -Force
+Get-ChildItem -Path (Join-Path $engineDst "src") -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "engine/pyproject.toml") -Destination (Join-Path $engineDst "pyproject.toml") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "constraints/gpu-deps.txt") -Destination (Join-Path $engineDst "gpu-deps.txt") -Force
+Write-Host "  engine: engine/src + pyproject.toml + gpu-deps.txt bundled (first-run setup installs deps from them)" -ForegroundColor Green
+
+# runtime/python: portable CPython for first-run engine-env setup (A1).
+# Capability gate, not a version gate (same philosophy as the node:sqlite gate above):
+# actually run python.exe --version (>= 3.10) + create a throwaway venv + run venv pip.
+# Fails the gate = not bundled (embeddable-style runtimes without the venv module are rejected).
+# Source: -PythonSrc (a full CPython install DIRECTORY, not a bare venv) or download the
+# official installer for the pinned version and quiet-install it to staging.
+$pyVersion = "3.12.10"
+$pyStage = Join-Path $out "python-stage"
+if (Test-Path -LiteralPath $pyStage) { Remove-Item -LiteralPath $pyStage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $pyStage | Out-Null
+if ($PythonSrc) {
+    $srcDir = $PythonSrc
+    if ((Test-Path -LiteralPath $PythonSrc -PathType Leaf)) { $srcDir = Split-Path -Parent $PythonSrc }
+    $srcPy = Join-Path $srcDir "python.exe"
+    if (-not (Test-Path -LiteralPath $srcPy)) {
+        throw "-PythonSrc: no python.exe under $srcDir - pass a full CPython install dir (python.exe + Lib), not a bare venv"
+    }
+    Copy-Item -LiteralPath $srcDir -Destination (Join-Path $pyStage "python") -Recurse -Force
+} else {
+    Write-Host "  downloading CPython $pyVersion (official installer, quiet install to staging)"
+    $installer = Join-Path $pyStage "python-installer.exe"
+    $prevProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"
+    Invoke-WebRequest -Uri "https://www.python.org/ftp/python/$pyVersion/python-$pyVersion-amd64.exe" -OutFile $installer -UseBasicParsing
+    $ProgressPreference = $prevProgress
+    Start-Process -FilePath $installer -ArgumentList "/quiet", "TargetDir=$(Join-Path $pyStage 'python')", "InstallAllUsers=0", "Include_launcher=0", "Include_test=0", "Include_doc=0", "Include_tcltk=0", "Include_pip=1", "PrependPath=0", "Shortcuts=0" -Wait
+    if (-not (Test-Path -LiteralPath (Join-Path $pyStage "python/python.exe"))) {
+        # The installer no-ops (exit 0, nothing copied) when this version is already installed
+        # per-user - it finds the product Present in the registry and skips. Fall back to the
+        # registered install location as the bundle source (still a full CPython install dir);
+        # clean machines never reach this branch.
+        $regVersion = $pyVersion.Substring(0, $pyVersion.LastIndexOf('.'))
+        $regKey = "HKCU:\Software\Python\PythonCore\$regVersion\InstallPath"
+        $regDir = ""
+        if (Test-Path -LiteralPath $regKey) { $regDir = [string](Get-ItemProperty -LiteralPath $regKey).'(default)' }
+        if ($regDir -and (Test-Path -LiteralPath (Join-Path $regDir "python.exe"))) {
+            Write-Host "  installer no-op (version already installed per-user): bundling from registry location $regDir"
+            Copy-Item -LiteralPath $regDir -Destination (Join-Path $pyStage "python") -Recurse -Force
+        } else {
+            Remove-Item -LiteralPath $pyStage -Recurse -Force
+            throw "CPython $pyVersion quiet install to staging failed (no python.exe, no registry fallback)"
+        }
+    }
+}
+$pyExe = Join-Path $pyStage "python/python.exe"
+$pyVerOut = ([string](& $pyExe --version) 2>&1).Trim()
+$pyMatch = [regex]::Match($pyVerOut, "Python (\d+)\.(\d+)")
+if (-not $pyMatch.Success) {
+    Remove-Item -LiteralPath $pyStage -Recurse -Force
+    throw "bundled python does not start: $pyVerOut"
+}
+if ([int]$pyMatch.Groups[1].Value -lt 3 -or ([int]$pyMatch.Groups[1].Value -eq 3 -and [int]$pyMatch.Groups[2].Value -lt 10)) {
+    Remove-Item -LiteralPath $pyStage -Recurse -Force
+    throw "bundled python is older than 3.10: $pyVerOut"
+}
+$pyProbeVenv = Join-Path $out "pyvenv-probe"
+if (Test-Path -LiteralPath $pyProbeVenv) { Remove-Item -LiteralPath $pyProbeVenv -Recurse -Force }
+# Same stderr-under-Stop hazard as the node probe: merge streams, judge by exit code.
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $pyExe -m venv $pyProbeVenv 2>&1 | Out-Null
+$venvCode = $LASTEXITCODE
+& (Join-Path $pyProbeVenv "Scripts/python.exe") -m pip --version 2>&1 | Out-Null
+$pipCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($venvCode -ne 0) {
+    Remove-Item -LiteralPath $pyStage -Recurse -Force
+    throw "bundled python cannot create a venv (exit $venvCode) - pass -PythonSrc <full CPython install dir>"
+}
+if ($pipCode -ne 0) {
+    Remove-Item -LiteralPath $pyProbeVenv -Recurse -Force
+    Remove-Item -LiteralPath $pyStage -Recurse -Force
+    throw "bundled venv python has no working pip (exit $pipCode)"
+}
+Remove-Item -LiteralPath $pyProbeVenv -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $pyStage "python") -Destination (Join-Path $portable "runtime/python") -Recurse -Force
+Remove-Item -LiteralPath $pyStage -Recurse -Force
+Write-Host ("  runtime/python ($pyVerOut, venv+pip capability gate passed) bundled") -ForegroundColor Green
 
 # web/dist：前端产物（Node 宿主按 <安装目录>/web/dist 提供页面）
 New-Item -ItemType Directory -Force -Path (Join-Path $portable "web") | Out-Null
@@ -119,17 +228,17 @@ if (Test-Path -LiteralPath (Join-Path $poseExt "dist/index.html")) {
     # assets 没换）装出去就是白屏，这一关不许放过去。刷新用 tools\build_pose_package.ps1。
     $pkgManifest = Join-Path $poseExt "dist/MANIFEST.json"
     if (-not (Test-Path -LiteralPath $pkgManifest)) {
-        throw "扩展 dist 缺 MANIFEST.json —— 跑 tools\build_pose_package.ps1 重新生成"
+        throw "extension dist is missing MANIFEST.json - regenerate with tools\build_pose_package.ps1"
     }
     $pkgBad = @()
     foreach ($pkgFile in (Get-Content -LiteralPath $pkgManifest -Raw | ConvertFrom-Json).files) {
         $pkgPath = Join-Path $poseExt ("dist/" + ($pkgFile.path -replace '/', '\'))
-        if (-not (Test-Path -LiteralPath $pkgPath)) { $pkgBad += "$($pkgFile.path) 缺"; continue }
+        if (-not (Test-Path -LiteralPath $pkgPath)) { $pkgBad += "$($pkgFile.path) missing"; continue }
         $pkgHash = (Get-FileHash -LiteralPath $pkgPath -Algorithm SHA256).Hash.ToLower()
-        if ($pkgHash -ne $pkgFile.sha256) { $pkgBad += "$($pkgFile.path) 内容不一致" }
+        if ($pkgHash -ne $pkgFile.sha256) { $pkgBad += "$($pkgFile.path) content mismatch" }
     }
     if ($pkgBad.Count) {
-        throw ("扩展 dist 与 MANIFEST 不符：`n  " + ($pkgBad -join "`n  ") + "`n刷新：tools\build_pose_package.ps1 -Source <3d-pose-art 仓库根>")
+        throw ("extension dist does not match MANIFEST:`n  " + ($pkgBad -join "`n  ") + "`nrefresh: tools\build_pose_package.ps1 -Source <3d-pose-art repo root>")
     }
     $extDst = Join-Path $portable "plugins\pose"
     New-Item -ItemType Directory -Force -Path $extDst | Out-Null
@@ -137,38 +246,69 @@ if (Test-Path -LiteralPath (Join-Path $poseExt "dist/index.html")) {
         $src = Join-Path $poseExt $item
         if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $extDst -Recurse -Force }
     }
-    Write-Host "  姿势扩展：plugins/pose 已随包" -ForegroundColor Green
+    Write-Host "  pose extension: plugins/pose bundled" -ForegroundColor Green
 } else {
-    Write-Host "  姿势扩展缺件（neolab-pose-ext/dist/index.html 不在）：装出去的「3D 姿势」页不出（装扩展进数据根或补包）" -ForegroundColor Yellow
+    Write-Host "  pose extension missing (neolab-pose-ext/dist/index.html absent): the shipped build has no 3D-pose page (install the extension into the data root or repackage)" -ForegroundColor Yellow
 }
 
 # skills/：预设技能池（只读资产，paths.packaged_skills_dir 认 exe 同级这一份）。
 # 之前打包漏了这一级 —— 便携版跑起来预设技能池是空的，技能页只剩用户自建那一池。
 if (Test-Path -LiteralPath (Join-Path $root "skills/presets")) {
     Copy-Item -LiteralPath (Join-Path $root "skills") -Destination (Join-Path $portable "skills") -Recurse -Force
-    Write-Host "  预设技能：skills/ 已随包" -ForegroundColor Green
+    Write-Host "  preset skills: skills/ bundled" -ForegroundColor Green
 }
 
 $note = @"
-Neo Studio 便携版
-================
+Neo Studio Portable
+===================
+
+[中文]
 
 启动：双击 NeoStudio.exe。
 
- 数据目录：首次运行在 exe 旁边建 data/，里面是
-   data/input    输入素材（上传落点，素材方块「目录」入口从这里挑）
-   data/output   生成产物
-   data/logs     服务日志 service.log
-   data/configs  设置（studio_config.json）
- 整个 portable 文件夹挪到哪个盘，数据就跟哪个盘 —— 迁移就是挪这一个文件夹。
+  数据目录：首次运行在 exe 旁边建 data/，里面是
+    data/input    输入素材（上传落点，素材方块「目录」入口从这里挑）
+    data/output   生成产物
+    data/logs     服务日志 service.log
+    data/configs  设置（studio_config.json）
+  整个 portable 文件夹挪到哪个盘，数据就跟哪个盘 —— 迁移就是挪这一个文件夹。
 
- 运行时：Node 运行时已随包（runtime/node.exe），不用装 Node。
- 引擎仍是 Python 子进程：本机要有 Python 3.10+（含引擎依赖）。找不到解释器时，
- 设置页里「引擎解释器」填 python.exe 的绝对路径，重启生效；
- 「Node 运行时」一格可钉 node.exe 绝对路径覆盖随包那份。
+  运行时：Node 与 Python 运行时均已随包（runtime/node.exe、runtime/python/），不用另装。
 
-未签名说明：自建产物无代码签名，SmartScreen 拦「未知发布者」属预期，
-点「更多信息 → 仍要运行」即可。
+  引擎环境（首次启动）：应用会提示安装引擎环境 —— 用随包 Python 在
+  data/engine-env 建隔离环境，按钉版清单安装引擎依赖（约 3GB 下载，进度可见）。
+  失败是显式的、可重试（再点一次即可，半成品会清掉重装），不会静默降级。
+  也可以不用随包环境：设置页「引擎解释器」填一枚带引擎依赖的 python.exe 绝对路径，
+  「Node 运行时」一格可钉 node.exe 绝对路径覆盖随包那份。
+
+  未签名说明：自建产物无代码签名，SmartScreen 拦「未知发布者」属预期，
+  点「更多信息 → 仍要运行」即可。
+
+[English]
+
+Launch: double-click NeoStudio.exe.
+
+  Data directory: created next to the exe on first run (data/), containing
+    data/input    input media (upload target; the asset tile "folder" entry picks from here)
+    data/output   generated artifacts
+    data/logs     service.log
+    data/configs  settings (studio_config.json)
+  Wherever the portable folder lives, its data follows - migration = move this one folder.
+
+  Runtimes: Node and Python are both bundled (runtime/node.exe, runtime/python/);
+  nothing else to install.
+
+  Engine environment (first launch): the app offers to install the engine environment -
+  the bundled Python creates an isolated environment at data/engine-env and installs the
+  engine dependencies from the pinned manifest (~3GB download, progress shown).
+  Failures are explicit and retryable (click again; a half-built environment is cleaned and
+  reinstalled) - never a silent degradation.
+  Alternatively, skip the bundled environment: pin a python.exe with engine dependencies
+  in Settings ("engine interpreter"); the "Node runtime" field can pin a node.exe to
+  override the bundled one.
+
+  Unsigned build: no code signing; SmartScreen blocks "unknown publisher" as expected -
+  click "More info" then "Run anyway".
 "@
 Set-Content -LiteralPath (Join-Path $portable "启动说明.txt") -Value $note -Encoding UTF8
 
@@ -176,7 +316,7 @@ $zip = Join-Path $out "NeoStudio-portable.zip"
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -LiteralPath $portable -DestinationPath $zip -Force
 
-Write-Host "== 4/4 收集安装包到 dist/" -ForegroundColor Cyan
+Write-Host "== 4/4 collect installers into dist/" -ForegroundColor Cyan
 $bundle = Join-Path $root "desktop/src-tauri/target/release/bundle"
 if (Test-Path $bundle) {
     Get-ChildItem -Path $bundle -Recurse -Include *.exe, *.nsis | ForEach-Object {
@@ -186,4 +326,4 @@ if (Test-Path $bundle) {
 }
 Write-Host ("  portable/ + " + [math]::Round((Get-Item $zip).Length / 1MB, 1) + " MB  " + $zip)
 
-Write-Host "== 完成。便携目录 = dist/portable（exe + host/ + runtime/ + web/dist/，数据落 data/）。" -ForegroundColor Yellow
+Write-Host "== done. portable dir = dist/portable (exe + host/ + runtime/ + web/dist/ + engine/; data lands in data/)." -ForegroundColor Yellow

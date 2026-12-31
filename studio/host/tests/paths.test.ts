@@ -144,6 +144,36 @@ describe('paths（参照实现 paths.py 的判据镜像）', () => {
     expect(fs.existsSync(envRoot)).toBe(false)
   })
 
+  it('applyEngineEnv：条件塔 tokenizer 供应位搬运——没钉时从模型根 tokenizers/ 找词表目录，钉了不覆盖', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    const models = path.join(tmp, 'models')
+    // qwen2 系词表目录（vocab.json + merges.txt 文件判定）
+    const tokDir = path.join(models, 'tokenizers', 'qwen25_tokenizer')
+    fs.mkdirSync(tokDir, { recursive: true })
+    fs.writeFileSync(path.join(tokDir, 'vocab.json'), '{}', 'utf8')
+    fs.writeFileSync(path.join(tokDir, 'merges.txt'), '', 'utf8')
+    // 非词表目录（只有 tokenizer.json 的 qwen35 形态）：不被这条判定认走
+    fs.mkdirSync(path.join(models, 'tokenizers', 'qwen35_tokenizer'), { recursive: true })
+    fs.writeFileSync(path.join(models, 'tokenizers', 'qwen35_tokenizer', 'tokenizer.json'), '{}', 'utf8')
+    process.env.NEO_MODEL_ROOT = models
+    delete process.env.NEO_TE_TOKENIZER
+    paths.resetPathCache()
+    paths.applyEngineEnv()
+    expect(process.env.NEO_TE_TOKENIZER).toBe(tokDir)
+    // 用户钉过：搬运不覆盖（钉哪打哪）
+    process.env.NEO_TE_TOKENIZER = path.join(tmp, 'pinned-tok')
+    paths.resetPathCache()
+    paths.applyEngineEnv()
+    expect(process.env.NEO_TE_TOKENIZER).toBe(path.join(tmp, 'pinned-tok'))
+    // 没有 tokenizers/ 目录：不设（引擎侧显式拒，不静默回落）
+    delete process.env.NEO_TE_TOKENIZER
+    process.env.NEO_MODEL_ROOT = path.join(tmp, 'models-empty')
+    fs.mkdirSync(path.join(tmp, 'models-empty'), { recursive: true })
+    paths.resetPathCache()
+    paths.applyEngineEnv()
+    expect((process.env.NEO_TE_TOKENIZER ?? '').trim()).toBe('')
+  })
+
   it('loadConfig/saveConfig：合并落盘、只写给出的键', () => {
     process.env.NEO_STUDIO_DATA = tmp
     paths.resetPathCache()

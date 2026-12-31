@@ -374,9 +374,13 @@ def main() -> int:
                          "lora": [{"path": "D:/nope/x.safetensors", "strength": 1}]})
     code5 = str(rej.get("code") or "")
     if caps.get("lora"):
-        # 家族已验收注入能力：这一发真要出图，交给闸判
-        job_check("判据 5 · 带 lora 请求（家族已验收注入能力：出图或报内核的码）", rej,
-                  rej.get("status") in ("succeeded", "failed"),
+        # 家族已验收注入能力：这一发要么真要出图（succeeded / failed），要么解析期被引擎显式拒 ——
+        # LoRA 缺件 = model_not_found（api.py `_check_lora_files` 解析期执法，入队前不占 GPU）。
+        # 两样都是码原样回来，不吞；判据认「出图或报内核的码」这两条出口。
+        ok = (rej.get("status") in ("succeeded", "failed")
+              or (rej.get("status") == "rejected"
+                  and code5 in ("model_not_found", "capability_unsupported")))
+        job_check("判据 5 · 带 lora 请求（家族已验收注入能力：出图或报内核的码）", rej, ok,
                   f"status={rej.get('status')} code={code5}")
     else:
         check("判据 5 · 带 lora 请求吃 capability_unsupported 原码",

@@ -455,7 +455,9 @@ Apache-2.0 v1.5.2）——窗口注意力 + 线性支 hybrid 块，**merge-only*
   （家族插件模块 `minimaxh3_vdn.py:vdn_stats_empty()`）。
 - 未接：50 步 default-only（stage-b）路线、ref2va/锚点质量验收、int8 branch 变体
   （插件 A/B 输出一致）= R4。勘察与证据链 = `reports/vdn-plugin/r0-survey.md`；
-  GPU 验收（冒烟 / parity / 全几何）待跑。
+  R3 GPU 验收（冒烟 / parity / 全几何）**已跑**：overall=true，4 腿
+  baseline/parity/full/standard+turbo，峰值 7.2–14.5 GiB（归档见 `reports/index.md`；
+  证据 `gpu_accept_vdn.json` 未入库，验收脚本在打包机 temp，重跑补档为发布后待办）。
 
 ## LoRA 家族识别（`registry.lora_family`）
 

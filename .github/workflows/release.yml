@@ -1,0 +1,65 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# v0.1.0 发布通道：tag push → 跑 packaging\build.ps1（NSIS + 便携目录，A1 随包 engine/ + runtime/python）
+# → runner 内置 gh 建 GitHub Release。release notes = CHANGELOG 条目双语同文（中文段 + 英文段，
+# B 口径：发布前对 CHANGELOG.md / CHANGELOG.en.md 逐档对账）+ SmartScreen 绕行说明（B1，本版不签名）。
+# build.yml 不动：push/PR 判据维持（引擎 lane 不进 CI，决定见 docs/merge-plan.md P6）。
+defaults:
+  run:
+    working-directory: studio
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          # action 的路径相对仓库根解析（defaults 只作用于 run 步骤）
+          workspaces: studio/desktop/src-tauri
+      - name: Install dependencies
+        run: npm install
+      - name: Package (NSIS + portable dir; engine/ + runtime/python bundled)
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File packaging\build.ps1
+      - name: Create GitHub Release (bilingual notes from CHANGELOG)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          # CHANGELOG 的 0.1.0 条目逐字取用（中文主档 + 英文镜像各一段，双语同文）。
+          function Get-Section([string]$file) {
+            $lines = Get-Content -LiteralPath $file -Encoding UTF8
+            $start = -1; $end = $lines.Count
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($start -lt 0 -and $lines[$i] -match '^## \[0\.1\.0\]') { $start = $i; continue }
+              if ($start -ge 0 -and $lines[$i] -match '^\[v') { $end = $i; break }
+            }
+            if ($start -lt 0) { throw "no 0.1.0 section in $file" }
+            return ($lines[$start..($end - 1)] -join "`n")
+          }
+          $zh = Get-Section "..\CHANGELOG.md"
+          $en = Get-Section "..\CHANGELOG.en.md"
+          $smart = @"
+
+          ## 安装说明（未签名） / Installation notes (unsigned)
+
+          中文版：安装包与便携 exe 无代码签名，SmartScreen 拦「未知发布者」属预期 —— 点「更多信息 → 仍要运行」即可。详见仓库根 docs/INSTALL.md。
+          English: the installer and portable exe are not code-signed; SmartScreen blocks "unknown publisher" as expected - click "More info" then "Run anyway". See docs/INSTALL.en.md in the repository root.
+          "@
+          $notes = $zh + "`n`n" + $en + "`n`n" + $smart
+          $notesPath = Join-Path (Get-Location) "..\release-notes.md"
+          [System.IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
+          $artifacts = @(Get-ChildItem -Path dist -File | Where-Object { $_.Extension -in ".exe", ".zip" } | ForEach-Object { $_.FullName })
+          if ($artifacts.Count -eq 0) { throw "no release artifacts under dist/" }
+          gh release create $tag @artifacts --title "neolab $tag" --notes-file $notesPath
+          Write-Host ("release created: " + $tag + " with " + $artifacts.Count + " artifacts")
