@@ -219,6 +219,34 @@
       ]
     },
     {
+      "id": "z_image/dit_int8",
+      "family": "z_image",
+      "role": "dit",
+      "kind": "main",
+      "group": "extra",
+      "required": false,
+      "category": "diffusion_models/zimage",
+      "files": [
+        "z_image_turbo_int8_convrot.safetensors"
+      ],
+      "alt_files": [],
+      "size_gb": 5.77,
+      "vram_gb": 12,
+      "note": "Comfy-Org z_image_turbo 的 int8_convrot 低显存档（5.77GB）；出厂档 bf16 见 z_image/dit。MS+HF 双源同内容合源（2026-12-31 核实：两边同尺寸 6201001296 B）；sha256 实测回填（ModelScope 下载校验通过）。同仓另有 nvfp4 档 4509509600 B，本机 sm_89 不支 fp4 核，未立条目。",
+      "sources": [
+        {
+          "source": [
+            "modelscope",
+            "huggingface"
+          ],
+          "repo": "Comfy-Org/z_image_turbo",
+          "path": "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors",
+          "sha256": "be517ebd47c912a5626a588e1aeea43e6be4a43c0cdcd2b48a2a780d9f358635",
+          "size_bytes": 6201001296
+        }
+      ]
+    },
+    {
       "id": "z_image/te",
       "family": "z_image",
       "role": "te",
