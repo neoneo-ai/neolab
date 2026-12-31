@@ -20,7 +20,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
-import m10_probe_families as probe  # noqa: E402  模型库根（F:\models）的单一来源
+try:
+    import m10_probe_families as probe  # noqa: E402  模型库根的单一来源
+except ModuleNotFoundError:
+    # spike 目录不入库（.gitignore `engine/scripts/spike/`）—— 探针件不在本机 = 判不了。
+    pytest.skip("scripts/spike 探针件不在本机", allow_module_level=True)
 
 from neolab.errors import EngineError  # noqa: E402
 from neolab.parts.krea2 import dit as krea2_dit  # noqa: E402

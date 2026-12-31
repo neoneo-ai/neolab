@@ -27,6 +27,9 @@ REPORT = Path(__file__).resolve().parent.parent / "reports" / "keys_m5.json"
 
 
 def header_shapes():
+    # 证据件缺件 = 判不了，跳过（spike 目录已不入库，再生器 scripts/spike/m5_keys.py 随之离线）。
+    if not REPORT.is_file():
+        pytest.skip(f"keymap fixture 不在本机：{REPORT}")
     path = Path(json.loads(REPORT.read_text(encoding="utf-8"))["files"]["krea2_dit"]["path"])
     if not path.exists():
         pytest.skip(f"权重文件不在本机：{path}")

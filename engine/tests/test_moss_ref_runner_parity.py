@@ -18,7 +18,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
-import moss_ref_runner as ref  # noqa: E402
+try:
+    import moss_ref_runner as ref  # noqa: E402
+except ModuleNotFoundError:
+    # spike 目录不入库（.gitignore `engine/scripts/spike/`）—— 参照运行器不在本机 = 判不了。
+    pytest.skip("scripts/spike 参照运行器不在本机", allow_module_level=True)
 
 from neolab.parts.moss import dit  # noqa: E402
 

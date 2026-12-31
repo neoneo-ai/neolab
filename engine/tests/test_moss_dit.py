@@ -19,7 +19,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
-import m10_probe_families as probe  # noqa: E402  控制族靶子清单的单一来源
+try:
+    import m10_probe_families as probe  # noqa: E402  控制族靶子清单的单一来源
+except ModuleNotFoundError:
+    # spike 目录不入库（.gitignore `engine/scripts/spike/`）—— 探针件不在本机 = 判不了。
+    pytest.skip("scripts/spike 探针件不在本机", allow_module_level=True)
 
 import neolab.families  # noqa: E402 F401  import 即注册
 from neolab.families import moss as moss_family  # noqa: E402

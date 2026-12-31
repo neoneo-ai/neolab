@@ -23,7 +23,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts" / "spike"))
 
-import m10_probe_families as probe
+try:
+    import m10_probe_families as probe
+except ModuleNotFoundError:
+    # spike 目录不入库（.gitignore `engine/scripts/spike/`）—— 探针件不在本机 = 判不了。
+    pytest.skip("scripts/spike 探针件不在本机", allow_module_level=True)
 
 import neolab.families  # noqa: F401  import 即注册
 from neolab.core import pipeline, registry

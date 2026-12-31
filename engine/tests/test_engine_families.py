@@ -113,14 +113,20 @@ def test_q21_cfg_snapshot():
 
 
 def test_krea2_sigmas_match_validated_baseline():
-    rep = json.loads((ROOT / "reports" / "M5_b12_int8.json").read_text(encoding="utf-8"))
+    rep_path = ROOT / "reports" / "M5_b12_int8.json"
+    if not rep_path.is_file():
+        pytest.skip(f"历史 e2e 基线不在本机：{rep_path}（不可再生，见 reports/index.md 证据件表）")
+    rep = json.loads(rep_path.read_text(encoding="utf-8"))
     dit = rep["sections"]["dit"]
     got = [round(s, 6) for s in KREA2.sampling.sigmas(rep["steps"], dit["tokens"], rep["shift"])]
     assert got == dit["sigmas"]
 
 
 def test_q21_sigmas_match_validated_baseline():
-    rep = json.loads((ROOT / "reports" / "M5_a3_e2e_int8.json").read_text(encoding="utf-8"))
+    rep_path = ROOT / "reports" / "M5_a3_e2e_int8.json"
+    if not rep_path.is_file():
+        pytest.skip(f"历史 e2e 基线不在本机：{rep_path}（不可再生，见 reports/index.md 证据件表）")
+    rep = json.loads(rep_path.read_text(encoding="utf-8"))
     dit = rep["sections"]["dit"]
     got = [round(s, 6) for s in QWEN21.sampling.sigmas(rep["steps"], dit["tokens"], 0.0)]
     assert got == dit["sched_sigmas"]

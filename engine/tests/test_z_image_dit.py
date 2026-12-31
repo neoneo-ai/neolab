@@ -309,6 +309,8 @@ def test_condition_and_decode_are_wired_not_not_ready():
 @pytest.mark.disk
 def test_default_dit_is_bf16_and_int8_request_is_forced_to_name_file():
     """家族默认 = bf16 件：请求 `quant="int8"` 不给文件 = 显式 `quant_file_mismatch`（不静默换档）。"""
+    # 缺 int8 件时 resolve_model 先撞 model_not_found，判不到档位执法 —— 跳过，不假装件在。
+    _need(INT8, "Z-Image int8 DiT")
     spec = zf.ZIMAGE
     ok = registry.resolve_models(GenerateRequest(prompt="p", family="z_image", quant="bf16",
                                                  height=64, width=64), spec)
