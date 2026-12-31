@@ -3,6 +3,14 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-31 · v0.1.0 发布工程收口（四）：桌面壳破图——直链双 `?` 把 mode 粘死
+
+- **背景**：用户报「引擎起来了，但进入绘图看到一张破图」。取证：产物文件本身健康（像素统计亮底+结构）；媒体路由直取 200；**带 token 的直链才破** —— `assetUrl` 等三处把 `q(...)` 与 `qs()` 拼接，两个 `?` 使第二个落进查询串，`mode=file?neo_token=…` 粘死末位参数 → 媒体路由 mode 校验不过 → 400 → `<img>` 破图。桌面壳有 token 故中招；浏览器直连无 token 故此前未暴露。
+- **做了什么**：直链拼串抽纯逻辑层 `web/src/lib/asset-urls.ts`（token 折进 params，恒一个 `?`；与 prompt-urls 同理由：判据可在 Node 跑）；engine.ts 改 import + re-export，token 注入同步 `setAssetUrlToken`；判据 `tests/js/asset-urls.test.mjs`（单 `?` / mode 不粘 / 空参数不带 / 无 token 不带 / 配方同口径）。
+- **判据结果**：web typecheck 零错；test:js 全绿（asset-urls: ok，i18n 2202 项全覆盖）；vite build 绿。复现账：畸形查询串（`mode=file?neo_token=…`）对真机宿主取回 400 `media_mode_required`，修后口径 200。
+- **产物文件**：`studio/web/src/lib/asset-urls.ts`、`studio/web/src/engine.ts`、`studio/web/tests/js/asset-urls.test.mjs`、`studio/web/package.json`、`CHANGELOG.md`、`CHANGELOG.en.md`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push / tag `v0.1.0` 前移 → release.yml 重跑 → 装机位升级（web/dist 换新）。
+
 ## 2026-12-31 · v0.1.0 发布工程收口（三）：桌面快捷方式 engine_spawn_failed 根因与自愈修复
 
 - **背景**：用户报「桌面快捷方式打开显示 engine spawn failed」。

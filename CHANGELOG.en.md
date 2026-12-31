@@ -73,6 +73,9 @@ GitHub Release).
 - Engine-environment self-healing: when the interpreter is on disk but cannot run (base files were
   cleaned away) or the base was upgraded under it (version mismatch), the environment is judged
   failed and a setup retry is offered; setup can rebuild on any available Python (no manual cleanup).
+- Desktop-shell broken-image fix: the handshake token on media/recipe links is folded into the query
+  parameters (always a single `?`) - previously two `?` glued the last parameter to the token, the
+  media route rejected it with 400, and every image broke in the shell form (token present).
 - Bundled Python pin 3.12.10 → 3.13.15 (aligned with the system launcher line; the capability gate
   remains the contract).
 - The shell's model-root and engine-root defaults are now empty strings: the shell no longer pins a

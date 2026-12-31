@@ -1,5 +1,6 @@
 import { t, tf } from "./lib/i18n";
 import { setPromptUrlToken } from "./lib/prompt-urls";
+import { setAssetUrlToken, assetUrl } from "./lib/asset-urls";
 import { familyShortName } from "./lib/gen-params";
 import {
   RECONNECT_MAX_ATTEMPTS, makeProgressGate, reconnectDelayMs,
@@ -275,14 +276,16 @@ declare global {
 // 配对链接把令牌带在查询参数上（手机浏览器没有壳注入）；桌面壳注入优先。
 const urlToken = new URLSearchParams(location.search).get("neo_token");
 let token: string | null = window.__NEO_TOKEN__ ?? urlToken ?? null;
-// 封面直链那一层不吃 location，token 由这里注入（setToken 改动时同步）
+// 封面直链与素材直链那两层不吃 location，token 由这里注入（setToken 改动时同步）
 setPromptUrlToken(token);
+setAssetUrlToken(token);
 
 
 /** 桌面壳注入 token（handoff 私有鉴权）；浏览器直连时为空。 */
 export function setToken(value: string | null): void {
   token = value;
   setPromptUrlToken(value);
+  setAssetUrlToken(value);
 }
 
 export function getToken(): string | null {
@@ -1499,26 +1502,15 @@ export interface DirectorSpec {
  *
  *  清单与 take 返回里已带拼好的 `url` / `src`，优先用那两条。这里只服务「手里只有 id」
  *  的场合（灯箱换尺寸、结果卡复用素材）。token 在这里带上 —— `<img src>` 发不出请求头。 */
-export type AssetMode = "thumb" | "file" | "text";
-
-export function assetUrl(id: string, mode: AssetMode, w = 0): string {
-  return `/studio/media/asset${q({ id, mode, w: w || undefined })}${qs()}`;
-}
+/** 取一条素材的直链：纯逻辑在 lib/asset-urls（token 折进参数恒一个 `?`，判据可在 Node 跑）；
+ *  清单与 take 返回里已带拼好的 `url` / `src`，优先用那两条。 */
+export { assetUrl, recipeAssetUrl, recipeCoverUrl } from "./lib/asset-urls";
+export type { AssetMode } from "./lib/asset-urls";
 
 /** 提示词封面直链：cover_v 进查询串当缓存键（后端 max-age=0 must-revalidate）。
  *  实现住在 lib/prompt-urls.ts —— 那一层不吃 location，判据才能在 Node 里跑。 */
 export { promptCoverUrl } from "./lib/prompt-urls";
 
-
-/** 配方素材直链（assets/ 里的那一份）。 */
-export function recipeAssetUrl(name: string, file: string): string {
-  return `/studio/recipes/asset${q({ name, file })}${qs()}`;
-}
-
-/** 配方封面直链：thumbnail 认的是素材名（assets/ 优先，dir=samples 读示例结果）。 */
-export function recipeCoverUrl(name: string, file: string, dir = ""): string {
-  return `/studio/recipes/thumbnail${q({ name, file, dir, size: 320 })}${qs()}`;
-}
 
 /** 产物名归一：引擎交回的产物名是**绝对路径**（`api.py` 直接给 `Path` 串），
  *  素材坐标要的是「产物根内的相对名」。产物固定平铺落产物根（`paths.out_root()`），
