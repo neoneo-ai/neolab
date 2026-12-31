@@ -347,6 +347,9 @@ function buildProviders(cur: Record<string, unknown>, mount: MountPanel): void {
   }
   box.body.appendChild(tabBar);
   for (const id of PROVIDER_TABS) box.body.appendChild(bodies.get(id) as HTMLElement);
+  // 初始落第一档：不先收一次的话两家 body 都摆着（hidden 只在 select 里设）——
+  // 「拆 tab」变「两家叠着摆」，正是用户报的那一反。
+  select(PROVIDER_TABS[0]);
   box.body.appendChild(el("p", { class: "muted", text: t("许可红线：第三方 = 独立进程/HTTP 服务，neolab 零 import、零源码复制、零随包分发；tela BUSL-1.1（个人/非商业允许，2030 转 Apache），ComfyUI GPL-3.0（HTTP 客户端连接不构成衍生）。详见 docs/third-party-providers.md。") }));
   mount(box.root, SETTINGS_PANELS.providers);
 }

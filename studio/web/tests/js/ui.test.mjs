@@ -316,6 +316,21 @@ ok("设置页页签 + 深链落点：档表是唯一来源，写链接不自循�
   assert.ok(srcOf("../../src/lib/llm-settings.ts").includes('type: "password"'), "M11 那几发密钥输入框照旧是 password 型");
 });
 
+ok("外部提供方按家拆 tab：每档只摆那家的格，初始落第一档（不两家叠着摆）", () => {
+  assert.ok(settingsSrc.includes("ns-guide-tabs") && settingsSrc.includes("ns-guide-tab"),
+    "页签条要预设引导页步内 tab 同一形态");
+  assert.ok(settingsSrc.includes("data-provider"), "页签要按 data-provider 认档");
+  assert.ok(settingsSrc.includes("providerSettingsForm(cur, id)"),
+    "每档吃共用件拆格档（那家的格 + 那家的保存 + 那家的状态行）");
+  // 初始落点（2026-12-31 用户报的反面判据）：建完两家 body 必须先收一次 select ——
+  // 不收的话 hidden 只在点 tab 时才设，初始两家设置叠着摆，「拆 tab」变「一摊平铺」。
+  assert.ok(/select\(PROVIDER_TABS\[0\]\)/.test(settingsSrc),
+    "建完要先收第一档（否则初始两家都摆着）");
+  const providerSrc = srcOf("../../src/lib/provider-settings.ts");
+  assert.ok(providerSrc.includes("res.providers.filter((p) => p.id === only)"),
+    "拆格档的状态行只说自己那家（别家状态不在这档噪声）");
+});
+
 ok("Agent 档（3.4 设置卡）：独占一块面板，写闸 / 终端子闸 / 审计入口都有落点", () => {
   assert.deepEqual(settingsTabPanels("agent"), [SETTINGS_PANELS.agent]);
   assert.equal(SETTINGS_PANELS.agent, "settings-agent");
