@@ -22,7 +22,13 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "resources": {},
+    "resources": {
+      "nsis-staging/host": "host",
+      "nsis-staging/runtime": "runtime",
+      "nsis-staging/engine": "engine",
+      "nsis-staging/web": "web",
+      "nsis-staging/skills": "skills"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

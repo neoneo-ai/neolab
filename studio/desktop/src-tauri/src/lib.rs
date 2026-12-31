@@ -93,11 +93,18 @@ fn resolve_host_dir() -> PathBuf {
 /// 数据目录与 Node 宿主侧 `paths.ts` 同源（`win_frameless::resolve_data_root`：环境变量 → 锚点指针 →
 /// 安装目录默认 → 回落 `%APPDATA%`）。壳只读这一份定「用哪个运行时、指哪个根」，
 /// 生效值由宿主侧在拉起引擎之前落进环境变量 —— 两边同源，壳不猜第二套。
+/// 配置文本 → JSON：BOM 容错（外部工具如 PowerShell 5.1 Set-Content -Encoding UTF8 写的配置
+/// 带 BOM，serde_json 会炸 —— 与宿主侧 paths.readJson 同口径手工剥，不静默丢整份配置）。
+fn parse_config_text(text: &str) -> Value {
+    serde_json::from_str::<Value>(&text.trim_start_matches('\u{FEFF}'))
+        .unwrap_or_else(|_| Value::Object(serde_json::Map::new()))
+}
+
 fn studio_config() -> Value {
     let path = win_frameless::data_root().join("configs").join("studio_config.json");
     std::fs::read_to_string(path)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|text| parse_config_text(&text))
         .unwrap_or_else(|| Value::Object(serde_json::Map::new()))
 }
 
@@ -395,7 +402,9 @@ fn start_engine(app: AppHandle) {
             .parent()
             .unwrap_or(Path::new("."))
             .to_path_buf();
-        // Node 运行时与两个根都从设置那一份读（顺序与宿主侧一致：环境变量 → 设置键 → 探测 → 默认）
+        // Node 运行时与两个根都从设置那一份读（顺序与宿主侧一致：环境变量 → 设置键 → 探测 → 缺省）。
+        // 两个根的缺省都留空串：空 = 壳不钉，宿主侧派生缺省接住（模型根 = 安装目录同级 models，
+        // 自动建；引擎根 = 探测链）。不再钉死盘符——新机器开箱即用，与全仓可移植口径一致。
         let cfg = studio_config();
         status("正在定位 Node 运行时…");
         let node = resolve_node(&install_dir, &cfg);
@@ -407,9 +416,9 @@ fn start_engine(app: AppHandle) {
                 install_dir.join("engine"),                                    // 随包形态
                 install_dir.parent().unwrap_or(Path::new(".")).join("engine"), // 开发形态：monorepo 根同级（neolab/engine）
             ],
-            r"D:\Work\projects\neolab\engine",
+            "",
         );
-        let model_root = resolve_root("NEO_MODEL_ROOT", &cfg, "model_root", &[], r"F:\models");
+        let model_root = resolve_root("NEO_MODEL_ROOT", &cfg, "model_root", &[], "");
         let spec = sidecar::LaunchSpec {
             node,
             host_dir,
@@ -725,7 +734,7 @@ mod startup_progress_tests {
 /// Node 运行时与两个根的优先级必须是 环境变量 > 设置键 > 探测 > 默认，且默认那一条不许写死本机路径。
 #[cfg(test)]
 mod root_resolution_tests {
-    use super::{config_str, resolve_node, resolve_root};
+    use super::{config_str, parse_config_text, resolve_node, resolve_root};
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -734,6 +743,20 @@ mod root_resolution_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn config_text_bom_is_stripped() {
+        // 外部工具（PowerShell 5.1 Set-Content -Encoding UTF8 一类）写的配置带 BOM：
+        // 与宿主侧 paths.readJson 同口径剥掉，不静默丢整份配置。
+        let v = parse_config_text("\u{FEFF}{\"model_root\": \"D:\\\\models\", \"python\": \"\"}");
+        assert_eq!(config_str(&v, "model_root").as_deref(), Some("D:\\models"),
+                   "BOM 应被剥掉，配置不静默丢");
+        assert!(config_str(&v, "python").is_none());
+        // 坏 JSON 照旧回落空对象（不炸）。
+        let bad = parse_config_text("{not json");
+        assert!(bad.is_object());
+        assert!(bad.as_object().unwrap().is_empty());
     }
 
     #[test]

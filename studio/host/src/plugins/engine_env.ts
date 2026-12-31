@@ -4,11 +4,13 @@
  *   POST /studio/engine-env/setup  —— 发一发安装（装中再发 = 回当前态，不叠发）；不 await 装完，
  *                                     进度由 GET 轮询吃（lines 尾 + 状态翻转）。
  * 显式失败口径：缺环境 / 装失败都带码上屏，不静默降级；重试 = 再发一发 setup。
+ * 装好即恢复：installed 且引擎 failed → 自动重启一发（recoverEngineAfterSetup），
+ * 用户点完安装不必重启应用；引擎已就绪 / 装配中不打扰。
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { studioOf } from '../kernel/seam.ts'
 import { sendJson } from '../kernel/http.ts'
-import { engineEnvStatus, runEngineSetup } from '../core/engine_env.ts'
+import { engineEnvStatus, runEngineSetup, recoverEngineAfterSetup } from '../core/engine_env.ts'
 
 export const engineEnvPlugin = {
   name: 'studio-engine-env',
@@ -32,7 +34,11 @@ export const engineEnvPlugin = {
       }
       // 不 await：装一发是分钟级（~3GB 下载），先回 installing 态，进度走 GET 轮询。
       sendJson(reply, { ...status, state: 'installing' })
-      void runEngineSetup()
+      void runEngineSetup().then((final) => {
+        if (final.state === 'installed') {
+          recoverEngineAfterSetup(svc.engineLink)
+        }
+      })
     })
   },
 }

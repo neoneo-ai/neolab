@@ -1,3 +1,5 @@
+> **English** (this document) · **中文**: [README.md](README.md)
+
 > **Mirror convention**: this file is the English mirror of [`README.md`](README.md) (Chinese, the
 > source of truth). When the Chinese user-facing document changes, update this mirror in the same
 > commit. 改中文用户面文档同轮改本镜像。

@@ -1,3 +1,5 @@
+> **English** (this document) · **中文**: [INSTALL.md](INSTALL.md)
+
 > **Mirror convention**: this file is the English mirror of [`INSTALL.md`](INSTALL.md) (Chinese, the
 > source of truth). When the Chinese user-facing document changes, update this mirror in the same
 > commit. 改中文用户面文档同轮改本镜像。
@@ -46,10 +48,11 @@ The package carries a portable Python runtime (`runtime/python/`) and the engine
 1. The host detects that `<data root>/engine-env` is missing or half-built → an explicit engine
    environment install prompt appears (no silent degradation).
 2. On confirm: the bundled Python creates a virtual environment at `<data root>/engine-env` and
-   installs the engine dependencies from the pinned manifest (the GPU dependency tier under
-   `engine/constraints`) — ~3GB download, progress visible.
-3. When done, the "engine interpreter" settings key is written automatically; every later launch hits
-   that environment directly.
+   installs the engine dependencies from the pinned manifest (`engine/gpu-deps.txt`) — ~3GB
+   download, progress visible.
+3. Once installed, the engine interpreter is picked up automatically (the host probes
+   `<data root>/engine-env`; no settings key is written) and the engine retries once onto the new
+   environment — **no app restart needed**.
 
 **Failure and retry**: a network interruption / timeout / install error is always an explicit error
 code on screen (following the `engine_import_failed` discipline) — the app never pretends to be
@@ -66,8 +69,9 @@ ready. Retry = click setup again; a half-built environment is cleaned and reinst
 
 ## Engine interpreter override (optional)
 
-Default chain = the "engine interpreter" settings key → auto-probe
-`<data root>/engine-env/Scripts/python.exe` → PATH. Override (highest priority first):
+Default chain (highest priority first): `NEO_STUDIO_PYTHON` environment variable > the "engine
+interpreter" settings key > auto-probe `<data root>/engine-env/Scripts/python.exe` (the first-run
+setup product) > the repo `.venv` > PATH. Override:
 
 1. `NEO_STUDIO_PYTHON` environment variable (temporarily point at another environment);
 2. the Settings → "engine interpreter" key (persistent override).

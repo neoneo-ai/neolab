@@ -131,7 +131,7 @@ async function poll(box: HTMLElement): Promise<void> {
   }
   if (status.state === "installed") {
     closeDialog();
-    toast(t("引擎环境装好。引擎将使用新环境（下次启动自动命中）。"));
+    toast(t("引擎环境装好，引擎正在接上新环境（无需重启应用）。"));
     return;
   }
   // failed：明细上屏（码 + 人话 + remedy 原样），按钮恢复。

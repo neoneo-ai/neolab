@@ -1,3 +1,5 @@
+> **English** (this document) · **中文**: [CHANGELOG.md](CHANGELOG.md)
+
 > **Mirror convention**: this file is the English mirror of [`CHANGELOG.md`](CHANGELOG.md) (Chinese,
 > the source of truth). When the Chinese user-facing document changes, update this mirror in the same
 > commit. 改中文用户面文档同轮改本镜像。
@@ -65,6 +67,15 @@ GitHub Release).
   fails explicitly with an error code, never degrades silently.
 - Release channel: `.github/workflows/release.yml` (`v*` tag → packaging → GitHub Release with
   bilingual notes).
+- The NSIS installer is self-contained (Tauri resources: host/, runtime/, engine/, web/, skills/,
+  plugins/ beside the exe) — installation no longer depends on a repository path; the portable form
+  and the installer share one staging pass.
+- The shell's model-root and engine-root defaults are now empty strings: the shell no longer pins a
+  drive letter; the host-side derived default takes over (model root = a sibling `models/` next to
+  the install directory, auto-created) — new machines work out of the box, consistent with the
+  repo-wide portability policy.
+- After the first-run setup completes, the engine retries once automatically (failed → restart):
+  the user does not need to restart the app after clicking install.
 - **Unsigned in this release** (B1): the SmartScreen "More info → Run anyway" steps are written into
   the install docs and the Release notes.
 

@@ -17,6 +17,8 @@ web/.i18n-strings.json
 /*.log
 /dist/
 desktop/src-tauri/target/
+# NSIS 资源 staging（build.ps1 每跑必重生：host/ runtime/ engine/ web/ skills/ plugins/）
+desktop/src-tauri/nsis-staging/
 
 # 数据目录（安装目录形态：dev 形态安装目录 = studio/（宿主包 host/ 上一级）→ 数据落 studio/data/）。
 # 输入 / 输出 / 日志 / 配置 / 握手全在这一个目录里，不进仓库。

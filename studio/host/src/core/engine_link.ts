@@ -193,6 +193,10 @@ export interface EngineLinkOptions {
   enginePort: number
   outRoot: string
   python: string
+  /** 设置键「引擎解释器」的原值（未解析）。给了它，restart 会重解析一遍：
+   *  setup 装好后引擎自动重试那一发、以及用户改了设置再点监控页重启，都要用新值 ——
+   *  复用 boot 时解析的旧解释器会错过刚装好的 engine-env（ModuleNotFoundError 重演）。 */
+  pythonConfigured?: string
   srcRoot: string
   labRoot: string
   readyTimeoutMs?: number
@@ -200,6 +204,8 @@ export interface EngineLinkOptions {
 
 export interface EngineLink {
   handle: EngineHandle
+  /** 当前生效的解释器（诊断面 / 判据面：restart 重解析后读它认新值）。 */
+  getPython: () => string
   /** 就绪（或失败）那一刻落定；调用方据此接数据缝。重启后指向新一程。 */
   settled: Promise<void>
   /** 每次落定（ready / failed）都回调一次：boot 与重启共用同一条接数据缝的路。 */
@@ -271,6 +277,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
   // 同步失败（仓库缺失 / 端口挑不出）的 inert 链接：形状齐备，重启空操作。
   const inertLink = (): EngineLink => ({
     handle,
+    getPython: (): string => opts.python,
     get settled(): Promise<void> { return current },
     onSettled(cb: () => void): void { cb() },
     restart: async (): Promise<void> => {},
@@ -429,6 +436,7 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
 
   return {
     handle,
+    getPython: (): string => opts.python,
     get settled(): Promise<void> { return current },
     onSettled(cb: () => void): void {
       // 已落定（仓库缺失这类同步失败）：立刻回调，boot 接数据缝不漏
@@ -442,6 +450,11 @@ export function startEngineLink(opts: EngineLinkOptions): EngineLink {
       stderrTail = ''
       handle.reset()
       generation += 1
+      // 重解析解释器（见 pythonConfigured 注）：setup 装好后的自动重试、用户改设置后的
+      // 监控页重启都走这里 —— 不重解析就会拿着 boot 时的旧解释器再炸一次。
+      if (opts.pythonConfigured !== undefined) {
+        opts.python = resolvePython(opts.pythonConfigured)
+      }
       logLine('info', 'engine', '引擎重启请求（监控页入口）')
       const port = await pickEnginePort(opts.enginePort)
       if (!port) {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  engineEnvStatus, runEngineSetup, setSetupRunner, type SetupRunner,
+  engineEnvStatus, runEngineSetup, setSetupRunner, recoverEngineAfterSetup, type SetupRunner,
 } from '../src/core/engine_env.ts'
 import { resolvePython } from '../src/core/engine_link.ts'
 import * as paths from '../src/core/paths.ts'
@@ -176,6 +176,22 @@ describe('engine_env（A1 首跑分发：状态机四态 + 失败显式可重试
     const status = await runEngineSetup({ basePython: path.join(tmp, 'nope-python.exe') })
     expect(status.state).toBe('failed')
     expect(status.error?.code).toBe('engine_env_python_missing')
+  })
+
+  it('recoverEngineAfterSetup：failed 引擎自动重试一发；ready / starting 不打扰；无链接不管', () => {
+    let restarted = 0
+    const mkLink = (state: string) => ({
+      handle: { state },
+      settled: Promise.resolve(),
+      onSettled: (_cb: () => void) => { /* noop */ },
+      restart: async () => { restarted += 1 },
+      stop: () => { /* noop */ },
+    })
+    expect(recoverEngineAfterSetup(null)).toBe(false)
+    expect(recoverEngineAfterSetup(mkLink('ready') as never)).toBe(false)
+    expect(recoverEngineAfterSetup(mkLink('starting') as never)).toBe(false)
+    expect(recoverEngineAfterSetup(mkLink('failed') as never)).toBe(true)
+    expect(restarted).toBe(1)
   })
 
   it('resolvePython：engine-env 自动探测档插在设置键之后、仓库 .venv 之前', () => {

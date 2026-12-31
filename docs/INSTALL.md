@@ -1,5 +1,7 @@
 # 安装指南（最终用户）
 
+> **中文**（本文）· **English**: [INSTALL.en.md](INSTALL.en.md)
+
 > 镜像约定：本档的英文镜像是 [`INSTALL.en.md`](INSTALL.en.md)。改本档同轮改镜像。
 > Mirror convention: change this file and [`INSTALL.en.md`](INSTALL.en.md) in the same commit.
 
@@ -39,8 +41,9 @@ neolab 桌面端（Studio）随包分发引擎源码与可移植 Python 运行�
 
 1. 宿主检测到 `<数据根>/engine-env` 缺失或半成品 → 弹出引擎环境安装提示（显式，不静默降级）。
 2. 点确认后：用随包 Python 在 `<数据根>/engine-env` 建虚拟环境，按钉版清单
-   （`engine/constraints` 的 GPU 依赖档）安装引擎依赖 —— 约 3GB 下载，进度可见。
-3. 装完自动写入「引擎解释器」设置键，之后每次启动直接命中该环境。
+   （`engine/gpu-deps.txt`）安装引擎依赖 —— 约 3GB 下载，进度可见。
+3. 装完引擎解释器自动命中（宿主自动探测 `<数据根>/engine-env`，不写设置键），
+   且引擎自动重试一发接上新环境 —— **不必重启应用**。
 
 **失败与重试**：网络中断 / 超时 / 安装报错都是显式失败码上屏（沿 `engine_import_failed` 纪律），
 不会假装就绪；重试 = 再点一次 setup，半成品环境会被清掉重装。
@@ -54,8 +57,9 @@ neolab 桌面端（Studio）随包分发引擎源码与可移植 Python 运行�
 
 ## 引擎解释器覆盖（可选）
 
-缺省链 = 设置键「引擎解释器」→ 自动探测 `<数据根>/engine-env/Scripts/python.exe` → PATH。
-覆盖方式（优先级从高到低）：
+缺省链（高优先在前）：环境变量 `NEO_STUDIO_PYTHON` > 设置键「引擎解释器」>
+自动探测 `<数据根>/engine-env/Scripts/python.exe`（首跑 setup 的产物）> 仓库 `.venv` > PATH。
+覆盖方式：
 
 1. 环境变量 `NEO_STUDIO_PYTHON`（临时指到别的环境）；
 2. 设置页「引擎解释器」键（持久覆盖）。

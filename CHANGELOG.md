@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [CHANGELOG.en.md](CHANGELOG.en.md)
+
 # 更新日志
 
 本文件记录 neolab 的面向用户变更。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
@@ -44,6 +46,11 @@
 - 引擎随包分发（A1）：便携包带 engine 源码与可移植 Python 运行时，首跑显式装引擎依赖，
   缺环境显式落码、不静默降级。
 - 发布通道：`.github/workflows/release.yml`（`v*` tag → 打包 → GitHub Release，双语 notes）。
+- NSIS 安装器自含（Tauri resources：host/、runtime/、engine/、web/、skills/、plugins/ 落 exe 旁）——
+  装机不再依赖仓库路径，与便携形态同一份 staging 资产。
+- 壳的模型根与引擎根缺省留空串：壳不钉盘符，宿主侧派生缺省接住（模型根 = 安装目录同级
+  `models/`，自动建）——新机器开箱即用，与全仓可移植口径一致。
+- 首跑 setup 装好后引擎自动重试一发（failed → restart）：用户点完安装不必重启应用。
 - 本版**不签名**（B1）：SmartScreen「更多信息 → 仍要运行」写进安装文档与 Release 说明。
 
 [v0.1.0]: https://github.com/neoneo-ai/neolab/releases/tag/v0.1.0

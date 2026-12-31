@@ -140,6 +140,7 @@ async function main(): Promise<void> {
     enginePort,
     outRoot: paths.outRoot(),
     python: resolvePython(String(cfg.python ?? '')),
+    pythonConfigured: String(cfg.python ?? ''),
     srcRoot: paths.engineSrcRoot(),
     labRoot: paths.engineLabRoot(),
   })

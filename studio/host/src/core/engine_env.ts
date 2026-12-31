@@ -21,6 +21,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import * as paths from './paths.ts'
 import { logLine } from './diag_log.ts'
+import { STATE_FAILED, type EngineLink } from './engine_link.ts'
 
 export type EngineEnvState = 'missing' | 'installing' | 'installed' | 'failed'
 
@@ -278,4 +279,16 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
     installLines = []
   }
   return engineEnvStatus()
+}
+
+/** setup 落定 installed 后的引擎恢复（用户点完安装不必重启应用）：
+ *  resolvePython 的自动探测档在新进程上命中 engine-env，重启一发即接上新环境。
+ *  引擎已 ready / starting = 不打扰；failed = 重启；无链接（没拉起过）= 不管。
+ *  返回是否触发了重启（判据面）。 */
+export function recoverEngineAfterSetup(link: EngineLink | null): boolean {
+  if (link === null) return false
+  if (link.handle.state !== STATE_FAILED) return false
+  logLine('info', 'engine', 'engine-env installed: restarting engine onto the new environment')
+  void link.restart()
+  return true
 }

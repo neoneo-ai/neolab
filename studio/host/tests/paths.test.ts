@@ -174,6 +174,18 @@ describe('paths（参照实现 paths.py 的判据镜像）', () => {
     expect((process.env.NEO_TE_TOKENIZER ?? '').trim()).toBe('')
   })
 
+  it('loadConfig：BOM 容错——带 BOM 的 studio_config.json（PowerShell 5.1 一类外部工具写的）不静默丢', () => {
+    process.env.NEO_STUDIO_DATA = tmp
+    paths.resetPathCache()
+    const cfgPath = paths.configPath()
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true })
+    // \uFEFF 前缀 = PS 5.1 Set-Content -Encoding UTF8 的落盘形状
+    fs.writeFileSync(cfgPath, '\uFEFF' + JSON.stringify({ model_root: path.join(tmp, 'models-bom') }), 'utf8')
+    paths.resetPathCache()
+    expect(paths.modelRoot()).toBe(path.join(tmp, 'models-bom'))
+    expect(paths.modelRootSource()).toBe('config')
+  })
+
   it('loadConfig/saveConfig：合并落盘、只写给出的键', () => {
     process.env.NEO_STUDIO_DATA = tmp
     paths.resetPathCache()

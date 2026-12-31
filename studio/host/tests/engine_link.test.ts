@@ -76,6 +76,28 @@ describe('engine_link（参照实现 engine_link.py 的 Node 形态：引擎 HTT
     expect(resolved.length).toBeGreaterThan(0)
   })
 
+  it('startEngineLink：restart 重解析解释器——中途换环境（setup 装好 / 改设置）重试用新值', async () => {
+    // 判据读 getPython：boot 钉 pinned，中途 env 换档（等价于用户改设置 / setup 装好后
+    // 链命中新档），重启后生效值必须是新档 —— 不重解析就会拿着 boot 时的旧解释器再炸一次。
+    const pinned = path.join(tmp, 'pinned.exe')
+    fs.writeFileSync(pinned, 'x', 'utf8')
+    const fakeB = path.join(tmp, 'fakeB.exe')
+    fs.writeFileSync(fakeB, 'x', 'utf8')
+    const src = path.join(tmp, 'engine-src')
+    fs.mkdirSync(path.join(src, 'neolab'), { recursive: true })
+    const link = startEngineLink({
+      device: 'cpu', enginePort: 19997, outRoot: tmp,
+      python: resolvePython(pinned),
+      pythonConfigured: pinned,
+      srcRoot: src, labRoot: tmp,
+    })
+    expect(link.getPython()).toBe(pinned)
+    process.env.NEO_STUDIO_PYTHON = fakeB
+    await link.restart()
+    expect(link.getPython()).toBe(fakeB)
+    link.stop()
+  })
+
   it('startEngineLink：仓库缺失 → 立即 engine_repo_missing（码与文案同参照实现）', async () => {
     const link = startEngineLink({
       device: 'cuda',

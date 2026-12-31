@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [README.en.md](README.en.md)
+
 # neolab
 
 自研图像/视频生成引擎与其桌面端，**一个仓库、两个包**：

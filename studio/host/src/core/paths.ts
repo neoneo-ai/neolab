@@ -75,7 +75,10 @@ function eqPath(a: string, b: string): boolean {
 function readJson(p: string): Record<string, unknown> {
   if (!isFile(p)) return {}
   try {
-    const data: unknown = JSON.parse(fs.readFileSync(p, 'utf8'))
+    // BOM 容错：外部工具（PowerShell 5.1 Set-Content -Encoding UTF8 一类）写的配置文件
+    // 带 BOM，JSON.parse 会炸 —— 与 fsutil.readJson 同口径手工剥，不静默丢整份配置。
+    const raw = fs.readFileSync(p, 'utf8')
+    const data: unknown = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw)
     return data !== null && typeof data === 'object' && !Array.isArray(data)
       ? (data as Record<string, unknown>)
       : {}

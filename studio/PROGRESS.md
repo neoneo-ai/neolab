@@ -3,6 +3,22 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-31 · v0.1.0 发布工程收口（二）：英文文档入口 + 打包实件用户模拟验证（四条缺口修复）
+
+- **背景**：用户反馈两件事 —— 英文文档入口看不到；需要用打包的文件模拟用户做测试验证。
+- **做了什么**：
+  1. **英文入口**：六份文档（README / CHANGELOG / INSTALL 中英对）头部加语言行（`**中文**（本文）· **English**: …`），入口摆在最显眼处。
+  2. **用户模拟判据**：`scripts/smoke_user_first_run.ps1` —— 拿打包实件（便携 zip / NSIS 安装器 / 裸 exe）走真用户路：解包/静装 → 起 exe → 主页面就绪 → 首跑引擎环境 setup（UIA 点钮，不绕 API）→ 引擎恢复 → 出图一发 → × 退出干净。宿主端口从壳握手文件读。
+  3. **模拟暴露的四条缺口（全修）**：
+     - ① **setup 装好后引擎不自动重试**：`recoverEngineAfterSetup`（failed → restart）补在 setup 路由落定处；根因是 `restart()` 复用 boot 时解析的旧解释器 —— `EngineLinkOptions.pythonConfigured` + restart 重解析（监控页重启按钮同受益）。
+     - ② **BOM 配置被静默丢**：外部工具（PS 5.1 `Set-Content -Encoding UTF8`）写的 `studio_config.json` 带 BOM，`paths.readJson` 与壳 `studio_config()` 都炸 → 两侧剥 BOM（与 `fsutil.readJson` 同口径），不静默丢整份配置。
+     - ③ **壳的根缺省钉死盘符**：模型根 `F:\models`、引擎根 `D:\Work\projects\neolab\engine` —— 改空串缺省，宿主侧派生接住（模型根 = 安装目录同级 `models/` 自动建），与全仓可移植口径一致（paths.ts 2026-12-29 立的口径，壳是漏网）。
+     - ④ **NSIS 不自含**：exe 独件，host/ 靠编译期开发路径兜底（用户机上断）—— Tauri `resources` + build.ps1 staging 先行（`nsis-staging/` 一份资产喂两种形态：NSIS resources + 便携组装），NSIS 2.3MB → 50.2MB 自含。
+  4. **文档同轮**：INSTALL.md/.en 修口径（装好自动命中 + 引擎自动重试不必重启；解释器链全序）；CHANGELOG.md/.en 补壳缺省 / 自动重试 / NSIS 自含三行；web 装好文案改「正在接上新环境（无需重启应用）」+ i18n。
+- **判据结果**：**用户模拟便携 PASS**（zip 解到全新目录 → setup installed → 引擎自动恢复 ready（无 GAP）→ krea2 出图 succeeded 落盘 → × 退出残留 0）；**用户模拟 NSIS PASS**（静装自含 → 同全链过）；host 660/660（restart 重解析判据 + BOM 判据 + recoverEngineAfterSetup 判据）+ typecheck 零错；cargo 15/15（BOM 判据）；web typecheck / test:js（i18n 全覆盖）/ vite build 绿。NSIS 静装竞态（installer 退出后文件仍在落）→ 判据改落定等待（exe + uninstaller + host.js 齐才往下走）。
+- **产物文件**：`README.md`、`README.en.md`、`CHANGELOG.md`、`CHANGELOG.en.md`、`docs/INSTALL.md`、`docs/INSTALL.en.md`、`studio/scripts/smoke_user_first_run.ps1`、`studio/host/src/core/{engine_env,engine_link,paths,fsutil}.ts`、`studio/host/src/plugins/engine_env.ts`、`studio/host/src/host.ts`、`studio/host/tests/{engine_env,engine_link,paths}.test.ts`、`studio/desktop/src-tauri/src/lib.rs`、`studio/desktop/src-tauri/tauri.conf.json`、`studio/packaging/build.ps1`、`studio/.gitignore`、`studio/web/src/lib/{engine-env,i18n-en}.ts`、`studio/README.md`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push / tag `v0.1.0` 前移 → release.yml 重跑出 Release → 用下载回来的 Release 实件再跑一遍用户模拟（最终证据）。
+
 ## 2026-12-31 · v0.1.0 发布工程收口（一）：文档/许可/CHANGELOG/英文镜像 + A1 随包引擎分发
 
 - **背景**：v0.1.0 发布计划（`.kilo/plans/1798689632974-v0.1.0-release-plan.md`）第 1–2 节 —— 文档与许可补档、双语镜像（B 口径）、随包引擎环境分发（A1）。
