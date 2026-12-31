@@ -149,15 +149,14 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
     if "te" in roles:
         if "te" not in paths:
             raise EngineError("model_required", "MOSS 装载要 te 权重路径（Qwen3.5-9B 条件塔）")
-        # 条件塔的码制策略与 DiT 同一条口径：请求档 = 计算档。
-        # `quant="int8"`（默认）= 量化码直挂（int8 GEMM / fp8_scaled / w4a8），9B 塔 ≈ 9 GB；
-        # `quant="bf16"` = 连 int8 码一起展开成 bf16 前向（≈ 18 GB 常驻，显存够才勾）。
+        # 条件塔的码制策略与 DiT 同一条口径：**有码就直挂**（int8 GEMM / fp8_scaled / w4a8），
+        # 9B 塔 ≈ 9 GB。请求档不因 bf16 把码展开 —— 量化的目的就是省尺寸，能直挂就不展开；
+        # 反量化只落在直挂不了的位（`_no_qt_target`）。
         # 流式档（核心按显存自动降档）：decoder 层留宿主内存逐组上卡/归还，
         # embed_tokens（fp 域查表热路径）常驻上卡。
         te_model, _te_cfg, te_stats = moss_qwen35.load_qwen35_te(
             str(paths["te"]), device="cpu" if opts.get("te_streaming") else device,
-            dtype=dtype, profile=str(opts.get("te_profile", "auto")),
-            dequant_int8=(str(opts.get("quant", "int8")) == "bf16"))
+            dtype=dtype, profile=str(opts.get("te_profile", "auto")))
         if opts.get("te_streaming"):
             moss_qwen35.attach_moss_te_streaming(te_model, device=device)
         assets["te"] = te_model

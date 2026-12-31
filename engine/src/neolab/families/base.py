@@ -408,7 +408,7 @@ class FamilySpec:
     condition_before_dit: bool = False
     # ---- 分档实测峰值预估（动态显存调度）：请求档 -> 该档预估峰值 MiB ----
     # `session.budget_advisory` 的提醒基准按档取值（缺档回退 `budget_peak_mib` 标量）——
-    # 整发峰值随档位差数 GB（int8 码直挂 vs bf16 反量化常驻），单一标量提醒必有一档失真。
+    # 整发峰值随档位差数 GB（码档直挂常驻 vs plain 件整权重常驻），单一标量提醒必有一档失真。
     # 值必须**开窗实测**（reserved 峰 + 余量）：advisory 不是门槛，但假数字会让提醒失信，
     # Studio 靠它预估"这张卡跑不跑得动这一族这一档"。
     budget_by_quant: dict = field(default_factory=dict)

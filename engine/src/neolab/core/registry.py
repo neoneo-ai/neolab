@@ -389,6 +389,21 @@ def check_role_quant(role_spec, path, quant):
     """
     if not role_spec.quant_ok or not quant:
         return
+    if str(quant) == "bf16":
+        # bf16 档不反量化有码件：码本来就能直挂，反量化只是把尺寸翻倍换一次 bf16 前向。
+        # 这一档只给无码制事实的 plain 件；有码件请求它 = 档位错，显式拒。
+        forms = quant_forms_of(path)
+        coded = [f for f in forms if FORM_QUANT.get(f)]
+        if coded:
+            raise EngineError("quant_file_mismatch",
+                              f"bf16 档不反量化有码件：{role_spec.role} 权重是 {quant_form_of(path)}，"
+                              f"码直挂即可；bf16 档只给无码制事实的 plain 件：{Path(path).name}",
+                              details={"role": role_spec.role, "quant": str(quant),
+                                       "header_form": quant_form_of(path),
+                                       "header_forms": list(forms),
+                                       "file": Path(path).name,
+                                       "quant_ok": list(role_spec.quant_ok)})
+        return
     prefix = QUANT_FILE_PREFIX.get(str(quant))
     if not prefix:
         return

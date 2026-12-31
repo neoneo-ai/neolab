@@ -95,9 +95,11 @@ def apply_plato_key(hidden, key, tags=None):
         raise NotImplementedError(
             "plato procrustes schema 的 apply 是后续面（v1 只走 ridge）；"
             "请用 ridge 标定的 key，或扩展本函数实现 R/means/scale 投影")
-    weight = key["weight"].to(hidden.dtype)            # [d_target, d_source]
-    mu_x = key["mu_x"].to(hidden.dtype)                # [d_source]
-    mu_y = key["mu_y"].to(hidden.dtype)                # [d_target]
+    # key 张量常驻宿主（safetensors 读出来在 cpu），而 hidden 在卡上：dtype 与 device
+    # 都要跟随 hidden，否则 (hidden - mu_x) 混 device 显式炸（真机实测）。
+    weight = key["weight"].to(device=hidden.device, dtype=hidden.dtype)   # [d_target, d_source]
+    mu_x = key["mu_x"].to(device=hidden.device, dtype=hidden.dtype)       # [d_source]
+    mu_y = key["mu_y"].to(device=hidden.device, dtype=hidden.dtype)       # [d_target]
     d_source = weight.shape[1]
     if hidden.shape[-1] != d_source:
         raise ValueError(
@@ -122,13 +124,15 @@ def apply_plato_key(hidden, key, tags=None):
             raise ValueError(
                 "plato key 无 vision 分量（weight_vision），而 tags 含视觉行（tag==0）—— "
                 "拒绝把视觉行静默走文本仿射投错；请用带参考图的语料重标 dual key")
-        w_v = key[VISION_WEIGHT].to(hidden.dtype)
+        w_v = key[VISION_WEIGHT].to(device=hidden.device, dtype=hidden.dtype)
         if tuple(w_v.shape) != tuple(weight.shape):
             raise ValueError(
                 f"plato vision 仿射形状 {tuple(w_v.shape)} != 文本仿射 {tuple(weight.shape)}"
                 f"（两支必须同 d_source/d_target）")
-        out[..., is_vis, :] = ((hidden[..., is_vis, :] - key[VISION_MU_X].to(hidden.dtype))
-                               @ w_v.T + key[VISION_MU_Y].to(hidden.dtype))
+        out[..., is_vis, :] = ((hidden[..., is_vis, :]
+                                - key[VISION_MU_X].to(device=hidden.device, dtype=hidden.dtype))
+                               @ w_v.T
+                               + key[VISION_MU_Y].to(device=hidden.device, dtype=hidden.dtype))
     return out
 
 

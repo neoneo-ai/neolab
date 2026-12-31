@@ -326,6 +326,21 @@ def qt_nvfp4_from(qdata, block_scale, global_scale, dtype):
     return QuantizedTensor(qdata.contiguous(), "TensorCoreNVFP4Layout", params)
 
 
+def qt_fp8_from(qdata, scale, dtype):
+    """fp8 码直挂：E4M3 权重留在量化域，`F.linear` 走 comfy_kitchen 的 fp8 核
+    （`TensorCoreFP8Layout`）。
+
+    `scale` 对 plain fp8 件恒 1（`iter_entries` 给的一标量），`fp8_scaled` 件给逐张量 scale。
+    能直挂就不展开：反量化成 bf16 只是把尺寸翻倍换一次前向档。
+    """
+    from comfy_kitchen.tensor.base import QuantizedTensor
+    from comfy_kitchen.tensor.fp8 import TensorCoreFP8Layout
+
+    params = TensorCoreFP8Layout.Params(scale=scale.reshape(-1)[0].float().to("cpu"),
+                                        orig_dtype=dtype, orig_shape=tuple(qdata.shape))
+    return QuantizedTensor(qdata.contiguous(), "TensorCoreFP8Layout", params)
+
+
 def nvfp4_supported():
     """本机能不能跑 nvfp4 直挂（`MIN_SM_VERSION = (10, 0)`：Blackwell 起）。"""
     from comfy_kitchen.tensor.nvfp4 import TensorCoreNVFP4Layout

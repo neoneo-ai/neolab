@@ -795,8 +795,15 @@
       ],
       "size_gb": 0.65,
       "vram_gb": 2,
-      "note": "latent 超分（高清档，缺了走无超分路径）：Neo 侧件，Comfy-Org 各仓库（含 MiniMax-H3 / FastVideo-FastH3）都没这一发 → 清单只认到仓库，给整仓浏览口",
+      "note": "latent 超分（高清档，缺了走无超分路径）。Comfy-Org 各仓库（含 MiniMax-H3 / FastVideo-FastH3）实测无这一发（42 blob 里无 upscale/tae）→ 那一条只认到仓库、给整仓浏览口。2026-12-30 找到直链源：modelscope alex191/minimax_h3_latent_upscaler_3d_fp16.safetensors（690592672 B，sha256 实测回填）。落名 = 源 basename = 本条 alt_files 里那一发，**不是** RoleSpec 出厂名 `minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors`；引擎按出厂名找，故 two-pass / upscale 腿要显式 `--model upscaler=minimax_h3_latent_upscaler_3d_fp16.safetensors`。权重键集与 `MiniMaxH3Upscaler` 双向全覆盖实测（322/322，F16，无缺无余）。",
       "sources": [
+        {
+          "source": "modelscope",
+          "repo": "alex191/minimax_h3_latent_upscaler_3d_fp16.safetensors",
+          "path": "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+          "sha256": "043e5a48e161610ef6c3ea974645220354d06fa618abca15f76d084812eb55c2",
+          "size_bytes": 690592672
+        },
         {
           "source": [
             "modelscope",

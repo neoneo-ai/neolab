@@ -563,7 +563,12 @@ def _load_te_donor(tok, plato_key_value, te_path, device, dtype):
                           f"相对按模型根（{registry.MODEL_ROOT}）解析、绝对原样 —— key 若是在"
                           f"别的机器/根下标的，把件放到记录处或重标（tools/calibrate_plato_key.py）")
     check_vision_geometry(vision_cfg_from_path(str(te_path)), donor_vision_cfg(donor_path))
+    # donor 件本来就是 int8_convrot —— 码直挂，与目标塔同档，不反量化。
     donor, dstats = load_donor_full(donor_path, device="cpu", dtype=dtype)
+    # 与目标塔同一流式档：donor 权重常驻宿主，逐层上卡前向、算完回 CPU。缺这一手，
+    # `encode_presentation` 把 embed_tokens/rotary/norm 搬上卡而后层权重留在宿主
+    # = cuda/cpu 混device 显式炸（真机实测）。
+    attach_te_streaming(donor, device=device, buffer_device="cpu")
     d_key = int(key["weight"].shape[1])
     if d_key != int(dstats["d_source"]):
         raise EngineError("plato_key_invalid",
@@ -573,7 +578,10 @@ def _load_te_donor(tok, plato_key_value, te_path, device, dtype):
              "te_vision": donor_vision_cfg(donor_path),
              # embeds 缓存的 TE 身份：哪座 donor / 什么 dtype / 第几层 + key 文件身份
              # （名:大小:mtime —— 原地重标自动作废旧缓存，见 _te_fingerprint）
-             "te_path": donor_path, "te_dtype": str(dtype), "te_quant": "donor",
+              "te_path": donor_path, "te_dtype": str(dtype),
+              # 档进身份：换档（bf16 标定档 <-> int8 生产档）= hidden 不是同一发能用的东西，
+              # embeds 缓存键必须带它，否则跨档读到旧档的嵌入。
+              "te_quant": f"donor-{dstats.get('quant', 'bf16')}",
              "te_layer": int(dstats["num_layers"]),
              "plato": key, "plato_path": str(key_file)},
             {"resident_bytes": resident_bytes(donor),
@@ -587,6 +595,16 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
     options = dict(options or {})
     roles = tuple(roles) if roles else tuple(r for r in ("te", "video_vae", "audio_vae",
                                                          "dit", "tae", "upscaler") if r in paths)
+    # 点名要而盘上无件的角色：`resolve_models` 对可选角色是「跳过不挡」（请求没点名它），
+    # 但调用方显式点名（two-pass 精修要 upscaler、解码要 tae）时缺件 must be explicit —
+    # 不在这里拦，下面 `paths[role]` 就是裸 KeyError，炸在装载段中段而非入口。
+    absent = [r for r in roles if r not in paths]
+    if absent:
+        raise EngineError(
+            "model_not_found",
+            f"role(s) {absent} requested but not resolved from the model root "
+            f"(optional roles skip silently upstream; this call named them explicitly)",
+            details={"roles": absent})
     assets, stats = {}, {}
     if "te" in roles:
         with timing.span(options, "family.load.te"):
@@ -651,17 +669,20 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
                 assets["dit_fingerprint"] = content_fingerprint(str(paths["dit"]))
             except (OSError, ValueError):
                 assets["dit_fingerprint"] = None
-            # 装载档 = 家族 quant_formats：int8/int4/w4a8/w6a8/nvfp4 = 码直挂 GEMM，bf16 = 反量化后前向。
+            # 装载档 = 家族 quant_formats：int8/int4/w4a8/w6a8/nvfp4 = 码直挂 GEMM；
+            # bf16 = 无码制事实的 plain 件专属档（有码件请求它由 registry 显式拒）。
             # 码制事实由 `registry.check_role_quant` 按 header 执法，装载器不嗅探文件名。
             quantized = quant != "bf16"
             if quant == "nvfp4" and not nvfp4_supported():
                 raise EngineError("quant_unsupported",
                                   "nvfp4 直挂需要 Blackwell（sm_100+）的 fp4 核，本机 GPU 不支持；"
-                                  "改 quant=int8/int4 档（需对应码制文件），或走 quant=bf16 反量化档")
+                                  "改 quant=int8/int4 档（需对应码制文件）—— 有码就直挂，"
+                                  "不为绕过能力位把码反量化成 bf16")
             if quant in ("int4", "w4a8", "w6a8") and not int4_supported():
                 raise EngineError("quant_unsupported",
                                   "int4/w4a8/w6a8 直挂需要 sm_80 起的 int4/int8 分组核（convrot_w4a4 / "
-                                  "asym_w4a8_int8 / w6a8_int8），本机 GPU 不支持；改走 quant=bf16 反量化档")
+                                  "asym_w4a8_int8 / w6a8_int8），本机 GPU 不支持；"
+                                  "改 quant=int8 档（需对应码制文件）—— 有码就直挂，不为绕过能力位把码反量化")
             try:
                 model, injected, _missing, pruned = load_transformer(
                     str(paths["dit"]), device="cpu", dtype=dtype, quant=quant, verify=True)
@@ -2161,7 +2182,7 @@ MINIMAXH3 = register(FamilySpec(
                               vdn=True,
                               plato_keys=True,
                               edit_multi_ref=False),
-    quant_formats=("int8", "int4", "w4a8", "w6a8", "nvfp4", "bf16"),   # 请求档：int8/int4/w4a8/w6a8/fp4 码直挂 GEMM / bf16 反量化后前向
+    quant_formats=("int8", "int4", "w4a8", "w6a8", "nvfp4", "bf16"),   # 请求档：码档 = 码直挂 GEMM；bf16 = plain 件档（有码件请求它显式拒）
     # attn 档词表（按优先级序，缺省取首个可用档 = default_attn_for）：flex = 原生最优
     # （默认；SDPA 同旧路，2026-12-12 长序列 768x1024/1344 实测干净）/ flex_fused = 融合
     # 处理器（显式请求才走；comfy_kitchen rms_rope_split_half_，长序列尚未验收）/ sage =

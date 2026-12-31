@@ -120,7 +120,7 @@ def _no_qt_target(target):
     return target in _NO_QT_TARGETS or target.endswith(_NO_QT_SUFFIXES)
 
 def load_qwen35_te(path, device="cpu", dtype=torch.bfloat16, strict=True, rope_theta=None,
-                   profile="auto", dequant_int8=False):
+                   profile="auto"):
     """TE 装载：header 反解 -> 原生骨架 -> 流式落参（量化域直挂优先，bf16 只落在真 bf16 位）。
 
     产出 `(model, cfg, stats)`，stats 是记账面：`filled`（落参 + 直挂条目数）/ `quantized`
@@ -129,9 +129,9 @@ def load_qwen35_te(path, device="cpu", dtype=torch.bfloat16, strict=True, rope_t
     （按 visual / mtp / lm_head 分桶的丢弃数）/ `resident_bytes`。
 
     `strict=True`：missing 或 unexpected 非空就抛 —— 静默少一层权重就是静默的垃圾条件。
-    常驻口径：int8 件约 9.2 GB（int8 码 + 逐行 scale）；整塔反量化成 bf16 是 18 GB 级，
-    所以默认**不反量化**（`iter_entries` 的量化域档，`dequant_int8=False`）。
-    `dequant_int8=True` = 请求档 bf16：连 int8 码一起展开成 bf16 前向（家族按 quant 档传）。
+    常驻口径：int8 件约 9.2 GB（int8 码 + 逐行 scale）；整塔反量化成 bf16 是 18 GB 级。
+    量化的目的是省尺寸，能直挂就不展开 —— **请求档不因 bf16 把码展开**；反量化只落在
+    直挂不了的位（`_no_qt_target`：查表 / 融合位要 fp 域权重，int8 核只吃矩阵乘）。
     `rope_theta` 是官方 1e7 与本机 ComfyUI 记录的 1e6 之间的显式对照档（默认官方值）。
     """
     p = Path(path)
@@ -157,7 +157,7 @@ def load_qwen35_te(path, device="cpu", dtype=torch.bfloat16, strict=True, rope_t
             continue
         if kind == "int8":
             qdata, scale, convrot, group = payload
-            if dequant_int8 or _no_qt_target(target):
+            if _no_qt_target(target):
                 put_param(model, target, dequant_int8_weight(qdata, scale, convrot, group, dtype,
                                                              key).to(device))
                 dequantized += 1

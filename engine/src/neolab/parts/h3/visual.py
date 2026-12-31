@@ -16,7 +16,7 @@ import torch
 from neolab.quant.mount import attach_qt, build_empty, put_param, qt_from
 from neolab.parts.h3.te import TE_PATH, TEXT_CONFIG, te_meta
 from neolab.quant.header import read_header
-from neolab.quant.dequant import iter_entries, iter_weights
+from neolab.quant.dequant import dequant_int8_weight, iter_entries
 
 # 官方 Qwen3-VL-32B vision_config 里反解不出的两项
 DEEPSTACK_INDEXES = (8, 16, 24)
@@ -183,37 +183,39 @@ def donor_full_config(path, rope_theta=5_000_000.0, rms_norm_eps=1e-5):
     return cfg
 
 
+# 查表路要 fp 域权重（int8 核只吃矩阵乘）：落在这上的 int8 码反量化落地，不直挂。
+# 与 `parts/z_image/te.py`、`parts/moss/qwen35.py` 的 `_NO_QT_TARGETS` 同一口径。
+# QT 挂在 embed_tokens 上还会撞第二条：`encode_presentation` 用 `lm.embed_tokens.to(device)`
+# 搬它，而 `module.to()` 搬不动 QuantizedTensor（非 Parameter）—— 实测 index 在 cuda:0、
+# 权重在 cpu 显式炸。
+_NO_QT_TARGETS = ("embed_tokens.weight",)
+
+
 def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16, quant="int8"):
     """装配 visual + 50 层 language_model。lm_head 直接删：文件无该权重，
     MiniMax-H3 只读 hidden_states[50]，永远不走 vocab 投影（省 1.5GB 常驻）。
 
-    `quant` 是装载档（与 DiT 同一套词表口径），返回 `(model, stats)`：
-      `"int8"`（出厂）= 文本塔的 Linear 保 int8 码直挂（`attach_qt`），**骨架走 meta 不实体化** ——
-        常驻 ~24 GiB，且免掉 24.4B 参数的 CPU 反量化（bf16 档实测装载 172 s / 常驻 48 GiB，
-        int8 档装载是磁盘读主导）。码制事实由 `iter_entries` 按 header 执法，不嗅探文件名。
-      `"bf16"` = 全量反量化后常驻（旧口径，parity 参照与回退用）。
+    `quant` 是装载档，返回 `(model, stats)`：**只认 `"int8"`** —— 文本塔的 Linear 保 int8 码
+    直挂（`attach_qt`），**骨架走 meta 不实体化**，常驻 ~24 GiB，装载是磁盘读主导。
+    码制事实由 `iter_entries` 按 header 执法，不嗅探文件名。
+    量化的目的是省尺寸，能直挂就不展开：bf16 档（全量反量化常驻 ~48 GiB、实测装载 172 s）
+    已删 —— 尺寸翻倍只为把前向从 int8 GEMM 换成 bf16。
     视觉塔与全部 norm / embedding 在检查点里本来就是 fp（实测 552 条 fp / 350 条 int8），
-    两档同路；int8 档一条码都没接到 = 文件不是这一档，显式失败不静默跑成 bf16。
+    照常按 dtype 落地；一条 int8 码都没接到 = 文件不是这一档，显式失败。
     """
     from pathlib import Path
 
     from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLForConditionalGeneration
 
-    quant = str(quant or "bf16").lower()
-    if quant not in ("int8", "bf16"):
-        raise ValueError(f"TE 装载档只认 int8 / bf16，收到 {quant!r}")
-    keep_codes = quant != "bf16"
+    quant = str(quant or "int8").lower()
+    if quant != "int8":
+        raise ValueError(f"TE 装载档只认 int8（有码就直挂，不因请求档反量化），收到 {quant!r}")
     model = build_empty(lambda: Qwen3VLForConditionalGeneration(te_full_config(path)),
-                        device=device, dtype=dtype,
-                        param_device="meta" if keep_codes else None)
+                        device=device, dtype=dtype, param_device="meta")
     del model.lm_head
     model_keys = set(model.state_dict())
     seen, codes = set(), 0
-    if keep_codes:
-        entries = iter_entries(path, dtype, keep_nvfp4=False, keep_int4=False)
-    else:
-        entries = (("fp", k, t) for k, t in iter_weights(path, out_dtype=dtype))
-    for entry in entries:
+    for entry in iter_entries(path, dtype, keep_nvfp4=False, keep_int4=False):
         kind, key = entry[0], entry[1]
         if key.startswith("visual."):
             target = "model." + key
@@ -227,8 +229,13 @@ def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16, quant="int8")
             put_param(model, target, entry[2], dtype=dtype)
         elif kind == "int8":
             _, _, qdata, scale, convrot, group = entry
-            attach_qt(model, target, qt_from(qdata, scale, dtype, convrot, group))
-            codes += 1
+            if target.endswith(_NO_QT_TARGETS):
+                put_param(model, target,
+                          dequant_int8_weight(qdata, scale, convrot, group, dtype, key),
+                          dtype=dtype)
+            else:
+                attach_qt(model, target, qt_from(qdata, scale, dtype, convrot, group))
+                codes += 1
         else:
             raise KeyError(f"TE 检查点出现未接的量化条目 {kind}：{key}"
                            f"（本装载器只接 int8 码与 fp 张量，换码制要显式支持）")
@@ -236,10 +243,9 @@ def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16, quant="int8")
     missing = sorted(model_keys - seen - {"model.language_model.norm.weight"})
     if missing:
         raise KeyError(f"TE(full): {len(missing)} params not filled, e.g. {missing[:4]}")
-    if keep_codes and not codes:
-        raise KeyError(f"TE(full): quant=int8 但 {Path(str(path)).name} 里一条 int8 码都没接到"
-                       f"（{len(seen)} 条全是 fp）—— 这份文件不是 int8 档，显式拒绝，"
-                       f"要跑它请显式传 quant=bf16")
+    if not codes:
+        raise KeyError(f"TE(full): {Path(str(path)).name} 里一条 int8 码都没接到"
+                       f"（{len(seen)} 条全是 fp）—— 这份文件不是 int8 档，显式拒绝")
     norm = model.get_submodule("model.language_model.norm")
     with torch.no_grad():
         # 文件无 final norm：conditioning 取 norm 之前的层输出，占位值不进数值路径。
@@ -253,17 +259,22 @@ def load_te_full(path=TE_PATH, device="cpu", dtype=torch.bfloat16, quant="int8")
 def load_donor_full(path, device="cpu", dtype=torch.bfloat16, rope_theta=5_000_000.0):
     """装配 donor 整模（visual + language_model），供视觉支标定 / 后续生产 donor 路。
 
+    donor 件本来就是 int8_convrot —— 码在文件里，装载就是**保码直挂**（`attach_qt`）、
+    骨架走 meta 不实体化、非量化项照常按 dtype 落地。**不反量化**：量化的目的就是省尺寸，
+    反量化把省下的尺寸又花回去，只为把前向从 int8 GEMM 换成 bf16 —— 那是数值档的差别，
+    装载档补不了。装载因此是磁盘读主导，没有逐张量 CPU 反量化的工时。
+
     donor 文件键布局（8B int8_convrot 实测 1258 键）：`model.visual.*` / `model.layers.*` /
     `model.embed_tokens.*` / `model.norm.weight` / `lm_head.*`，无 mtp / expert。映射：
     `model.visual.*` 原样（Qwen3VLModel.visual 同名），其余 `model.*` ->
     `model.language_model.*`；lm_head 跳过（H3 条件只读 hidden，不走 vocab 投影）。
-    权重全量经 iter_weights 反量化到 dtype（donor bf16 ~17.5 GiB 常驻；标定 sequential
-    跑在 target 释放后，有余量）；骨架走 meta、put_param 逐张量落地（与 load_te_full
-    的 int8 档同一套路，免整副骨架实体化的装载瞬态）。缺参显式拒（rotary/inv_freq
-    是计算出来的 buffer，不算缺）。返回 (model, stats)：num_layers / d_source 供钩子
-    层数与投影维数校核。
+    骨架走 meta、put_param 逐张量落地（与 load_te_full 同一套路，免整副骨架实体化的装载
+    瞬态）。缺参显式拒（rotary/inv_freq 是计算出来的 buffer，不算缺）。返回 (model, stats)：
+    num_layers / d_source 供钩子层数与投影维数校核。
     """
     from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLForConditionalGeneration
+
+    from pathlib import Path
 
     cfg = donor_full_config(path, rope_theta=rope_theta)
     model = build_empty(lambda: Qwen3VLForConditionalGeneration(cfg),
@@ -271,7 +282,9 @@ def load_donor_full(path, device="cpu", dtype=torch.bfloat16, rope_theta=5_000_0
     del model.lm_head
     model_keys = set(model.state_dict())
     seen = set()
-    for key, tensor in iter_weights(path, out_dtype=dtype):
+    codes = 0
+    for entry in iter_entries(path, dtype, keep_nvfp4=False, keep_int4=False):
+        kind, key = entry[0], entry[1]
         if key.startswith("model.visual."):
             target = key
         elif key.startswith("model."):
@@ -280,16 +293,32 @@ def load_donor_full(path, device="cpu", dtype=torch.bfloat16, rope_theta=5_000_0
             continue  # lm_head.* 与 MiniMax-H3 的条件出口无关
         if target not in model_keys:
             raise KeyError(f"donor key {key} -> {target} not in Qwen3VL full model")
-        put_param(model, target, tensor, dtype=dtype)
+        if kind == "fp":
+            put_param(model, target, entry[2], dtype=dtype)
+        elif kind == "int8":
+            _, _, qdata, scale, convrot, group = entry
+            if target.endswith(_NO_QT_TARGETS):
+                put_param(model, target,
+                          dequant_int8_weight(qdata, scale, convrot, group, dtype, key),
+                          dtype=dtype)
+            else:
+                attach_qt(model, target, qt_from(qdata, scale, dtype, convrot, group))
+                codes += 1
+        else:
+            raise KeyError(f"donor 检查点出现未接的量化条目 {kind}：{key}"
+                           f"（本装载器只接 int8 码与 fp 张量，换码制要显式支持）")
         seen.add(target)
     missing = sorted(k for k in (model_keys - seen)
                      if "rotary" not in k and "inv_freq" not in k)
     if missing:
         raise KeyError(f"donor(full): {len(missing)} params not filled, e.g. {missing[:4]}")
+    if not codes:
+        raise KeyError(f"donor(full): {Path(str(path)).name} 里一条 int8 码都没接到"
+                       f"（{len(seen)} 条全是 fp）—— donor 条件路要码直挂，这份文件不是 int8 档")
     model.eval()
     return model, {"num_layers": int(cfg.text_config.num_hidden_layers),
                    "d_source": int(cfg.text_config.hidden_size),
-                   "params": len(seen)}
+                   "params": len(seen), "quant": "int8", "int8_weights": codes}
 
 
 def check_vision_geometry(cfg_left, cfg_right, left="target", right="donor"):

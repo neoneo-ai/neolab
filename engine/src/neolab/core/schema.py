@@ -218,6 +218,11 @@ class VideoRequest:
     # 解析规则住家族（绝对路径 > 模型根相对 > 模型根 plato_keys/ 子目录找裸名）；donor 塔
     # 由 key metadata 记录的文件解析。空 = 生产目标塔（32B TE）。
     plato_key: str = ""
+    # 条件塔驻留档（与出图请求同一套词表/口径，见 GenerateRequest.residency）：
+    # "" = 家族默认档；"off" = 编完即卸（宿主不常驻，下一发重读磁盘）。
+    # 宿主内存是约束时（DiT 整副已占十几 GiB）用这一位把条件塔让出去。
+    # 落档进 metrics.te_residency。
+    residency: str = ""
     # continuation 链（能力位：家族 capabilities.continuation）：源 = 记录 id（64-hex）
     # 或成片 mp4 路径（引擎算媒体包哈希得 id）。空 = 常规作业。链限制（≤8 段 / <10s 段
     # ≤4 段）住调用方（D8），引擎只管单段续接；尾部几何/钉扎/校验全住家族侧。
@@ -660,6 +665,11 @@ def validate_video(req, spec):
     if not req.audio and spec.capabilities.audio:
         raise EngineError("capability_unsupported",
                           f"{spec.id} is a dual-stream family; audio track always produced (audio=False is meaningless)")
+    # 条件塔驻留档与出图请求同一套词表（"" = 家族默认）。越表显式失败，不静默当"没写"。
+    if req.residency not in RESIDENCY_STAGES:
+        raise EngineError("residency_unsupported",
+                          f"residency valid values {list(RESIDENCY_STAGES)} (empty = family default), "
+                          f"got {req.residency!r}")
     video_tokens = lt * lh * lw // spec.latent.patch ** 2
     v = {"req": req, "spec": spec, "shift": shift, "shift_audio": shift_audio,
          "grid": (lt, lh, lw), "tokens": video_tokens,

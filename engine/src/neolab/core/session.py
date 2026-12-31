@@ -891,6 +891,10 @@ class EngineSession:
                 int(self.info.get("host_shadow_dropped_bytes", 0)) + int(dropped))
         self.assets[role] = None
         self.info.get("residency", {}).pop(role, None)
+        # 常驻账跟着角色走：卸掉之后这一格还留着装载时的数，就是假账 ——
+        # 「TE 已释放」与「TE 仍占 25 GiB 宿主」同时进 metrics，读账的人无法判哪个真。
+        # 释放前已把 `freed` 取走（上面），这里归零不改任何返回值。
+        self.info.get("resident_bytes", {})[role] = 0
         gc.collect()
         self.info["released"] = self.info.get("released", []) + [role]
         self._log_residency("release", role=role, freed_gib=round(freed / 1024**3, 2))

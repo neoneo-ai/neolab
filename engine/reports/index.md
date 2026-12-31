@@ -49,6 +49,7 @@ reports/
 | serve 弹性（闲置让卡）+ 旋钮目录 | `core/{api,server,session,cli,knobs}.py` | `engine-core/serve-elasticity.md`（真机端到端：出图 + **出片**压力档让卡实测、`--yield off` 对照、参数拒绝路径、宿主 RAM 约束） |
 | 叶子工具 | `src/neolab/{media,metrics}/` + `errors.py` | `media/review.md` |
 | 性能对标 | `scripts/perf/` + `tools/reference/` | `perf/`（保留原名） |
+| 视频性能实测（12GB / 4070 Ti） | `scripts/perf/{h3_video_bench,vp_batch_leg,vp_summarize,vp_t0_matrix,vp_t0_piflow}.py` + `scripts/harness/gpu_window.py` | `perf/video-perf-report.md`（T3–T9 全腿真机账 + T0 决策映射 `perf/t0/T0-findings.md`） |
 | 外部 Provider 对标 | `scripts/perf/provider_ab.py` + `scripts/harness/gpu_window.py` | `tela/evaluation.md` · `comfyui-provider/evaluation.md`（原始账在各自 `raw/`） |
 | LLM provider 协调 | `scripts/harness/llm_providers.py` + `scripts/harness/gpu_window.py` | `llm_providers/evaluation.md` |
 | 一次性探针 | `scripts/spike/` | `spike/`（保留原名） |

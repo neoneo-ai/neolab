@@ -191,7 +191,9 @@ neolab job <job_id>
 `quant` 与权重文件的码制形态也要吻合，形态的出处是 **header**（`registry.quant_form_of`：int8 码 + 层表 /
 `.weight_scale` / `.weight_scale_2` / `.weight_s_rel`），文件名里那串标记只在 header 判不出形态时兜底，不参与家族判定；
 不吻合 = `quant_file_mismatch`（details 带 `header_form`）。`int8`/`fp8`/`nvfp4` 是量化码直挂 GEMM，
-`bf16` 是反量化后前向，任何码制都能跑。`minimax_h3` 另支持显式 `w4a8` / `w6a8` 请求档；`int4` 保留为旧的分组量化总档，
+`bf16` 是**无码制事实的 plain 件**专属档 —— 有码件请求它同样 `quant_file_mismatch`：码本来就能直挂，
+反量化只是把尺寸翻倍换一次 bf16 前向。量化的目的就是省尺寸，能直挂就不展开。
+`minimax_h3` 另支持显式 `w4a8` / `w6a8` 请求档；`int4` 保留为旧的分组量化总档，
 三个 grouped header 形态都映射到它；显式档按 header 形态集合校验，允许原生 int8 伴层，不静默换档。
 W4A8/W6A8 共用 `AsymW4A8Int8Layout`，逻辑宽度按 `s_rel` 分组数与 `group_size` 还原；`int4` 总档可挂 grouped/int8 混合文件，其他不匹配混合码制显式拒绝。
 `nvfp4` 直挂要 Blackwell（sm_100+）的 fp4 核，非 Blackwell 卡请求它
@@ -199,7 +201,7 @@ W4A8/W6A8 共用 `AsymW4A8Int8Layout`，逻辑宽度按 `s_rel` 分组数与 `gr
 快路（`quant/mount.py:enable_nvfp4_activation_quant`，钉在 `aten.mm`/`addmm`/`linear`）：与 ComfyUI 的 nvfp4 前向
 同口径，真机同尺寸 0.913 s/步（不装快路 8.93 s/步）。ComfyUI repack 的
 `model.diffusion_model.` 前缀在签名、cfg 反解、装载三条路上同一条规则归一（全键同前缀才剥）。
-装载瞬态与 `quant` 档无关（int8 档全程不反量化），见"阶段机与角色契约"节的装载瞬态口径。
+装载瞬态与 `quant` 档无关（量化码全程直挂、不反量化），见"阶段机与角色契约"节的装载瞬态口径。
 
 未知字段 = `request_field_unknown`（不忽略、不静默丢弃）。
 
@@ -1131,7 +1133,7 @@ turbo 档（无 LoRA 仍 8 步），`default_lora` 空串。
 | `shift`            | float  | null      | null = 家族 `video_sampling.shift_video`（H3 是 12.0）     |
 | `models`           | dict   | `{}`      | role -> 相对模型文件名（`dit/te/video_vae/audio_vae/tae/upscaler/lora/adapter`） |
 | `lora`             | list   | `[]`      | 需要 `lora=True`                                           |
-| `quant`            | string | `"int8"`  | DiT 装载档：合法值在家族 `quant_formats` 内（H3 = `int8`/`int4`/`w4a8`/`w6a8`/`nvfp4`/`bf16`；`int8` = int8-GEMM 直算，`bf16` = 反量化后前向） |
+| `quant`            | string | `"int8"`  | DiT 装载档：合法值在家族 `quant_formats` 内（H3 = `int8`/`int4`/`w4a8`/`w6a8`/`nvfp4`/`bf16`；码档 = 码直挂 GEMM，`bf16` = 无码制事实的 plain 件档 —— 有码件请求它 = `quant_file_mismatch`，不反量化） |
 | `attn`             | string | `""`（空 = 家族首个可用档） | 注意力实现：合法值在家族 `attn_modes` 内（minimax_h3 = `flex`/`flex_fused`/`sage`/`sol`，缺省 = **flex**；flex_fused 长序列未验收、sage 长序列数值回退，均显式选），见「注意力后端（flex / flex_fused / sage / sol）」；越表 = `attn_unsupported`） |
 | `tae`              | bool   | false     | taeh3 预览解码（跳过视频 VAE），需要 `tae_preview=True`；`false` 时解码阶段不装 TAE 角色 |
 | `upscale`          | float  | 0.0       | latent 空间上采样倍数，需要 `latent_upscale=True`；`0` = 不升且不装上采样角色，负数 = `request_invalid` |

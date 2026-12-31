@@ -23,8 +23,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from neolab.parts.q21.keymap import is_sidecar
-from neolab.quant.mount import (attach_qt, build_empty, put_param, qt_from, qt_nvfp4_from,
-                                resident_bytes)
+from neolab.quant.mount import (attach_qt, build_empty, put_param, qt_fp8_from, qt_from,
+                                qt_nvfp4_from, resident_bytes)
 from neolab.quant.header import (logical_weight_shape, read_header, strip_model_prefix,
                                  strip_prefix_key)
 from neolab.quant.dequant import iter_entries
@@ -537,15 +537,5 @@ def load_krea2_dit(path, device="cpu", dtype=torch.bfloat16, strict=True, keep_f
              "prefix": krea2_header_prefix(path),
              "file_bytes": Path(path).stat().st_size, "resident_bytes": resident_bytes(model)}
     return model, cfg, stats
-
-
-def qt_fp8_from(qdata, scale, dtype):
-    """fp8_scaled 直挂：fp8 权重留在量化域，`F.linear` 走 comfy_kitchen 的 fp8 核。"""
-    from comfy_kitchen.tensor.base import QuantizedTensor
-    from comfy_kitchen.tensor.fp8 import TensorCoreFP8Layout
-
-    params = TensorCoreFP8Layout.Params(scale=scale.reshape(-1)[0].to("cpu"),
-                                        orig_dtype=dtype, orig_shape=tuple(qdata.shape))
-    return QuantizedTensor(qdata.contiguous(), "TensorCoreFP8Layout", params)
 
 

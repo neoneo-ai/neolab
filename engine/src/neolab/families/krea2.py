@@ -66,7 +66,8 @@ def load_assets(paths, device="cuda", dtype=torch.bfloat16, options=None, roles=
             # 不静默反量化：12.1B 反量化成 bf16 是 24 GiB 级，这张卡装不下，静默换路只会 OOM
             raise EngineError("quant_unsupported",
                               "nvfp4 直挂需要 Blackwell（sm_100+）的 fp4 核，本机 GPU 不支持；"
-                              "改 quant=int8/fp8 档（需对应码制文件），或走 bf16 反量化档")
+                              "改 quant=int8/fp8 档（需对应码制文件）—— 有码就直挂，"
+                              "不为绕过能力位把码反量化")
         if keep_nvfp4:
             # fp4 核的快路要两个操作数都是 fp4：装激活侧现量化（W4A4），否则逐次反量化权重
             enable_nvfp4_activation_quant()

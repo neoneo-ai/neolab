@@ -45,14 +45,14 @@ def load_q21_dit(path, device="cpu", dtype=torch.bfloat16, strict=True, quant="i
 
     `quant` 是**请求档**（家族 `quant_formats` 声明、`req.quant` 传进来，不是文件名嗅探）：
       int8 = int8 码直挂量化域（GPU 走 int8 GEMM），fp8 码反量化注入；
-      bf16 = 连 int8 码一起反量化成 bf16 前向（常驻变大，GEMM 走 bf16 核）。
+      bf16 = **同一条直挂路** —— 有码就直挂，不因请求档把码展开成 bf16。
+      量化的目的是省尺寸，能直挂就不展开。
 
     骨架走 meta（`build_q21_dit` 默认），逐张量落地：装载瞬态 = 单张量。
     旧口径把 7B 的 bf16 骨架整块实体化在卡上（14 GiB）再被量化码逐张量替换，
     峰值 ≈ 2x 常驻——那才是 reports/engine-core/families-api.md §4 的装载瞬态，与反量化无关
     （int8 档全程不反量化）。
     """
-    dequant_int8 = str(quant) == "bf16"
     is_gguf = str(path).lower().endswith(".gguf")
     if is_gguf:
         # GGUF 容器没有 safetensors header：张量表就是键数（quant/gguf.py）
@@ -74,8 +74,7 @@ def load_q21_dit(path, device="cpu", dtype=torch.bfloat16, strict=True, quant="i
     # strip_prefix=True：ComfyUI repack 的 `model.diffusion_model.` 前缀在这里归一
     # （真机 `Qwen21-rayQwen21_v1_int8_convrot.safetensors` 全键带前缀，不剥就整副 missing）。
     # device：GGUF 的 Q8_0 重量化（Hadamard 旋转）在卡上算才快，safetensors 路忽略这一项。
-    for entry in iter_entries(path, dtype, dequant_int8=dequant_int8,
-                              strip_prefix=True, device=device):
+    for entry in iter_entries(path, dtype, strip_prefix=True, device=device):
         kind, key = entry[0], entry[1]
         targets = [t for _, t in map_dit_keys([key])]
         if not targets:

@@ -457,6 +457,11 @@ def _add_generation_flags(sp, video=False):
                     help="step cache threshold (0 = family default; higher skips more aggressively: cheaper but rougher)")
     sp.add_argument("--check-determinism", dest="check_determinism", action="store_true",
                     help="double forward on the first step as a self-check (off by default)")
+    # 条件塔驻留档：图/片契约都有这一位（GenerateRequest.residency / VideoRequest.residency），
+    # 所以加在共用段 —— 放任何一侧都会让 `plan`（video=None，两侧都加）撞 argparse 重名。
+    sp.add_argument("--residency",
+                    help="condition tower residency tier: off / cpu / vram "
+                         "(empty string = the family default; \"off\" frees host RAM after encoding)")
     if video is None or video:
         sp.add_argument("--frames", type=int, help="decoded frames (duration window comes from the family)")
         sp.add_argument("--fps", type=int)
@@ -495,8 +500,6 @@ def _add_generation_flags(sp, video=False):
                         help="reference image path (repeatable; order is the condition order)")
         sp.add_argument("--ref-method", dest="ref_method")
         sp.add_argument("--ref-resolution", dest="ref_resolution", type=int)
-        sp.add_argument("--residency",
-                        help="condition tower residency tier: off / cpu / vram (empty string = the family default)")
         sp.add_argument("--dit-residency", dest="dit_residency",
                         help="DiT tier before decode: off / cpu / vram (empty string = the family default)")
 

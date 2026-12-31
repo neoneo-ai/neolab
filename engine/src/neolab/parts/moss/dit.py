@@ -655,7 +655,8 @@ def load_moss_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", strict
     `quant` 是**请求档**（家族 `quant_formats = ("int8", "bf16")`，schema 侧已验收，
     装载器不嗅探文件名）：
       int8 = int8 码直挂量化域（`F.linear` 走 int8 核），plain 键原样落参；
-      bf16 = 连 int8 码一起反量化成 bf16 前向（常驻变大，GEMM 走 bf16 核）。
+      bf16 = **同一条直挂路** —— 有码就直挂，不因请求档把码展开成 bf16。
+      量化的目的是省尺寸，能直挂就不展开。
     骨架走 meta、逐张量落地：装载瞬态 = 单张量。前向未实现（`MossDiT.forward` 显式 not_ready）。
     """
     plan = moss_dit_plan(path)
@@ -674,7 +675,6 @@ def load_moss_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", strict
     params = dict(model.named_parameters())
     injected, quantized, zero_filled = set(), 0, []
     on_gpu = torch.device(device).type != "cpu"
-    dequant_int8 = str(quant) == "bf16"
 
     def put(key, tensor, as_quant=None):
         target = params[key]
@@ -692,7 +692,7 @@ def load_moss_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", strict
         else:
             attach_qt(model, key, as_quant)
 
-    for entry in iter_entries(path, dtype, dequant_int8=dequant_int8, strip_prefix=False):
+    for entry in iter_entries(path, dtype, strip_prefix=False):
         kind, raw = entry[0], entry[1]
         if moss_is_sidecar(raw):
             continue

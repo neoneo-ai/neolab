@@ -252,7 +252,7 @@ QWEN21 = register(FamilySpec(
                           default_steps=25),
     capabilities=Capabilities(t2i=True, edit_multi_ref=True, negative_cfg=True,
                               lora=True, tae_preview=False, video=False),
-    quant_formats=("int8", "bf16"),     # 请求档：int8 码直挂 GEMM / bf16 反量化后前向
+    quant_formats=("int8", "bf16"),     # 请求档：码档 = 码直挂 GEMM；bf16 = plain 件档（有码件请求它显式拒）
     attn_modes=("flex", "segmented"),   # 家族消费 attn：segmented = 拆成逐段 SDPA
     budget_peak_mib=20000,
     te_unload_after_condition=True,

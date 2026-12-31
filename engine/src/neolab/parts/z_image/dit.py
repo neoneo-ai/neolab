@@ -100,6 +100,7 @@ from neolab.quant.mount import (
     attach_qt,
     build_empty,
     put_param,
+    qt_fp8_from,
     qt_from,
     resident_bytes,
 )
@@ -763,20 +764,6 @@ def build_z_image_dit(shapes, device="cpu", dtype=torch.bfloat16, param_device="
     return model, arch
 
 
-def qt_fp8_from(qdata, scale, dtype):
-    """fp8 码直挂：E4M3 权重留在量化域，`F.linear` 走 comfy_kitchen 的 fp8 核。
-
-    与 `parts/krea2/dit.py:qt_fp8_from` 同一份 layout 口径（R7 不许零件互相 import，
-    两族各自持有自己的挂载件）；`scale` 对 plain fp8 文件恒 1（`iter_entries` 给的一标量）。
-    """
-    from comfy_kitchen.tensor.base import QuantizedTensor
-    from comfy_kitchen.tensor.fp8 import TensorCoreFP8Layout
-
-    params = TensorCoreFP8Layout.Params(scale=scale.reshape(-1)[0].float().to("cpu"),
-                                        orig_dtype=dtype, orig_shape=tuple(qdata.shape))
-    return QuantizedTensor(qdata.contiguous(), "TensorCoreFP8Layout", params)
-
-
 def _quant_pair(header, key, bare):
     """这组键在不在逐键量化域（`.comfy_quant` 档，带前缀/裸键两种记账都查）。"""
     for candidate in (key, bare):
@@ -885,7 +872,9 @@ def load_z_image_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", str
     `quant` 是**请求档**（家族 `quant_formats`，schema 侧已验收，装载器不嗅探文件名）：
       int8 = int8 码直挂量化域（`F.linear` 走 int8 核），plain 原样落参；
       fp8  = fp8 码直挂（含无 scale 附属键的 E4M3 直存件，scale 恒 1），int8 码留在 int8 域；
-      bf16 = 连 int8/fp8 码一起反量化成 bf16 前向（常驻变大，GEMM 走 bf16 核）。
+      bf16 = **同一条直挂路** —— 有码就直挂，不因请求档把码展开成 bf16。这一档只给
+        无码制事实的 plain 件；有码件请求它由 `registry.check_role_quant` 显式拒。
+      量化的目的是省尺寸，能直挂就不展开。
     骨架走 meta、逐张量落地：装载瞬态 = 单张量。
     """
     plan = zimage_dit_plan(path)
@@ -903,7 +892,6 @@ def load_z_image_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", str
     model, arch = build_z_image_dit(zimage_dit_shapes(path), device=device, dtype=dtype)
     params = dict(model.named_parameters())
     quant = str(quant)
-    dequant_int8 = quant == "bf16"
     keep_fp8 = quant == "fp8"
     injected, quantized, zero_filled = set(), 0, []
     on_gpu = torch.device(device).type != "cpu"
@@ -924,7 +912,7 @@ def load_z_image_dit(path, device="cpu", dtype=torch.bfloat16, quant="int8", str
         else:
             attach_qt(model, key, as_quant)
 
-    for entry in iter_entries(path, dtype, dequant_int8=dequant_int8, keep_fp8=keep_fp8,
+    for entry in iter_entries(path, dtype, keep_fp8=keep_fp8,
                               keep_nvfp4=False, strip_prefix=False):
         kind, raw = entry[0], entry[1]
         if zimage_is_sidecar(raw):

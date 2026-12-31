@@ -84,6 +84,16 @@ def refine_streams(assets, res, req, spec, v, device, dtype, runner=None):
                           "two_pass refine needs runner context (session/paths for upscaler)")
     up_assets = runner.session.get_assets(spec, runner.paths, options=runner.options,
                                           roles=("upscaler",))
+    if "upscaler" not in up_assets:
+        # 可选角色缺件在 resolve_models 里是「跳过不挡」（请求没点名它），但 two-pass
+        # 精修离了上采样器走不了 —— 不在这里显式拒，就会以裸 KeyError 炸在采样段后面。
+        default = next((r.default for r in spec.roles if r.role == "upscaler"), "")
+        raise EngineError(
+            "model_not_found",
+            f"two_pass refine needs the latent upscaler role (family default {default!r}); "
+            "the role is optional at request level, so a missing file skips silently "
+            "upstream — fetch it, or run single-pass",
+            details={"role": "upscaler"})
     up, (mean, std) = up_assets["upscaler"], up_assets["upscaler_stats"]
     with torch.no_grad():
         latent2 = up(latent1.to(device, torch.float16), (lt1, lh1 * factor, lw1 * factor),

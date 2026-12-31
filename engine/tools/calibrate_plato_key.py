@@ -10,7 +10,7 @@ ref2va 参考的视觉块）走视觉支、其余走文本支；视觉行存在�
 两条路：
   A. GPU 真标定（**必须在 GPU 窗内跑**，见 engine/AGENTS.md 硬口径）：target 走生产口径
      int8 码直挂（`load_te_full(quant=int8)`，常驻 ~24 GiB，不是 bf16 的 48 GiB）+ 逐层流式上卡，
-     donor 走 `load_donor_full` 整模（visual + language_model，bf16 反量化）+ 逐层流式；
+     donor 走 `load_donor_full` 整模（visual + language_model，int8 码直挂）+ 逐层流式；
      sequential（target 全编完->释放->donor），峰值 RAM = target 一档。
      窗口封装（unload Strata -> 跑标定 -> 恢复；运行中不与 Strata 会话交互）：
        python scripts/harness/gpu_window.py --hold-down --min-free-ram-gb=35 -- ^
@@ -236,7 +236,7 @@ def collect_hiddens(donor_path, target_path, entries, device="cuda", tokenizer_p
     target = 32B TE **int8 码直挂**（`load_te_full(quant="int8")`，常驻 ~24 GiB、免 bf16 的 48 GiB）
     + 逐层流式上卡（`attach_te_streaming`）+ `build_presentation`/`encode_presentation`（第 50 层
     未归一化 hidden）—— 与生产 `text_embeds` 同源，标定数值对齐 DiT 真实吃的条件。
-    donor = `load_donor_full` 整模（visual + language_model，bf16 反量化）+ 逐层流式 + 同一套
+    donor = `load_donor_full` 整模（visual + language_model，int8 码直挂）+ 逐层流式 + 同一套
     `encode_presentation`（末层 hidden）。带参考图的条目走视觉支：`reference_pixels`（短边 512）
     -> `patchify_image` -> `build_presentation`（视觉块 tag=0），两塔吃同一份像素表/同一份 ids，
     行对齐由构造保证 + 逐条 ids/行数校验；两塔 patchify 几何必须全同（`check_vision_geometry`）。
@@ -311,7 +311,7 @@ def collect_hiddens(donor_path, target_path, entries, device="cuda", tokenizer_p
         torch.cuda.empty_cache()
     log(f"[calib] target 已释放  (RAM avail={_ram_avail_gb()}GB)")
 
-    # ---- 腿 2：donor（整模 bf16 反量化，逐层流式，encode_presentation 末层 hidden）----
+    # ---- 腿 2：donor（整模 int8 码直挂，逐层流式，encode_presentation 末层 hidden）----
     log(f"[calib] donor 整模装载: {donor_path}  (RAM avail={_ram_avail_gb()}GB)")
     donor, dstats = load_donor_full(donor_path, device="cpu", dtype=torch.bfloat16,
                                     rope_theta=rope_theta)

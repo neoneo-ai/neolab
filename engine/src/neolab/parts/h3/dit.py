@@ -48,7 +48,8 @@ def load_transformer(path, device="cpu", dtype=torch.bfloat16, verify=False, int
       int8  = int8 码直挂 GEMM（plain 张量照常注入）；
       int4  = convrot_w4a4 / asym_w4a8_int8 / w6a8_int8 的旧总档；
       w4a8/w6a8 = 对应 grouped 码直挂；nvfp4 = fp4 核（Blackwell）；
-      bf16  = 全量反量化后前向（任何码制都跑得动，显存换正确性）。
+      bf16  = 无码制事实的 plain 件档 —— 有码就直挂，不为这一档把码反量化；
+        有码件请求 bf16 由 `registry.check_role_quant` 显式拒（`quant_file_mismatch`）。
     `int8=True` 是旧口径别名（等价 quant="int8"），保留给已验脚本。
 
     pruned 档（header 有 `adaln_t_table` 且块内 adaln 入维 == 表秩）自动走 pruned 骨架：

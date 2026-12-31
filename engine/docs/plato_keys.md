@@ -61,7 +61,7 @@ schema 词表：`ridge`（当前唯一实现）/ `procrustes`（tela/ComfyUI 的
   1. target 先：`load_te_full(quant="int8")` 码直挂（免 bf16 的 48 GiB）+ `attach_te_streaming` 逐层流式上卡
      + `build_presentation`/`encode_presentation`（`te_layer` = header `num_hidden_layers` = 50，
      hook 在 `layers[49]`，末层未归一化 hidden，与生产 `text_embeds` 同源，标定数值对齐 DiT 真实吃的条件）；
-  2. target 全编完 → 释放 → donor 后：`load_donor_full` **整模**（visual + language_model，bf16 反量化，
+  2. target 全编完 → 释放 → donor 后：`load_donor_full` **整模**（visual + language_model，int8 码直挂，
      键映射 `model.visual.*` 原样 / 其余 `model.*` -> `model.language_model.*`，lm_head 跳过）
      + 同一套 `encode_presentation`（末层 hidden，4096-d）；
   3. 带参考图的条目走视觉支：`reference_pixels`（短边 512，生产 ref2va 几何）-> `patchify_image`

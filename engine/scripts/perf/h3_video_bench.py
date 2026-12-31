@@ -48,19 +48,71 @@ def parse_sizes(text):
     return out
 
 
+def resolve_lora_path(path):
+    """LoRA 路径落绝对：绝对原样 → 原样/CWD/模型根 → 模型根下按 basename 递归找。
+
+    引擎视频路径的 LoRA 不做相对解析（`schema.validate_video` 不调 `lora_entries`，
+    `api._check_lora_files` 直接 `is_file`），裸名与模型根相对名在这里先落绝对，
+    透传位才与 CLI 的「模型根相对」口径一致。找不到原样回（引擎显式拒不吞）。
+    """
+    from neolab.core import registry
+    p = Path(path)
+    if p.is_absolute():
+        return str(p)
+    for cand in (p, Path.cwd() / p, registry.MODEL_ROOT / p):
+        if cand.is_file():
+            return str(cand)
+    hits = sorted(q for q in registry.MODEL_ROOT.rglob(p.name) if q.is_file())
+    return str(hits[0]) if hits else str(p)
+
+
+def parse_loras(text):
+    """`--lora` 透传位：name[:strength] 逗号分隔（空 = 不挂，落家族默认语义）。
+
+    强度用 `rsplit`（与 `cli.lora_entries` 同口径）：Windows 路径自带盘符冒号，
+    按第一个冒号切会把盘符切成空 path。尾段不是数字 = 没有强度段。
+    """
+    out = []
+    for item in str(text or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        head, sep, tail = item.rpartition(":")
+        if sep and tail.strip().lstrip("-").replace(".", "", 1).isdigit():
+            path, strength = head, float(tail)
+        else:
+            path, strength = item, 1.0
+        out.append({"path": resolve_lora_path(path), "strength": strength})
+    return out
+
+
 def run_leg(api, args, size, seed, prefix):
     """一发出片：返回整发墙钟 / 阶段账 / 装载驻留账 / 显存读数 / 产物哈希 / 出片判据。"""
     width, height = size
     free_before, total = torch.cuda.mem_get_info() if torch.cuda.is_available() else (0, 0)
-    payload = {"prompt": args.prompt, "family": "minimax_h3", "models": {},
+    models = {k: v for k, v in (("dit", args.dit), ("te", args.te),
+                                ("video_vae", args.video_vae),
+                                ("audio_vae", args.audio_vae),
+                                ("adapter", args.adapter),
+                                 ("vdn_stage", args.vdn)) if v}
+    # 通用角色点名位（`--model 角色=名`，可重复）：具名位之外的角色（upscaler / tae
+    # 一类）走这里 —— 落名与家族出厂名不同时引擎按名找，必须显式点名。
+    for item in args.model or ():
+        role, _, name = str(item).partition("=")
+        if name.strip():
+            models[role.strip()] = name.strip()
+    payload = {"prompt": args.prompt, "family": "minimax_h3", "models": models,
                "width": width, "height": height, "frames": args.frames,
                "steps": args.steps, "seed": seed, "quant": args.quant,
-               "cfg": 1.0, "fps": 24, "audio": True,
+               "cfg": 1.0, "fps": 24, "audio": not args.no_audio,
                "sampler": args.sampler, "scheduler": args.scheduler,
                "attn": args.attn, "step_cache": args.step_cache,
                "step_cache_threshold": args.step_cache_threshold,
-               "lora": [], "ref_images": [], "ref_videos": [], "ref_audios": [],
+               "lora": parse_loras(args.lora),
+               "ref_images": [], "ref_videos": [], "ref_audios": [],
                "first_frame": "", "last_frame": "", "tae": False, "upscale": 0,
+               "plato_key": args.plato_key, "two_pass": bool(args.two_pass),
+               "residency": args.residency,
                "out_prefix": prefix}
     t0 = time.perf_counter()
     res = api.run_video(payload)
@@ -69,10 +121,18 @@ def run_leg(api, args, size, seed, prefix):
     v = m.get("video") or {}
     mp4 = m.get("mp4")
     return {
+        "label": args.label,
         "size": f"{width}x{height}", "frames": args.frames, "steps": args.steps,
         "seed": seed, "quant": args.quant, "sampler": args.sampler,
         "scheduler": args.scheduler, "attn": args.attn,
+        "models": models, "lora": payload["lora"],
+        "plato_key": args.plato_key, "two_pass": bool(args.two_pass),
+        "audio": not args.no_audio, "residency": args.residency,
+        "te_residency_actual": m.get("te_residency"),
         "step_cache": args.step_cache, "cache_skipped": m.get("cache_skipped"),
+        "plato_key_metric": m.get("plato_key"),
+        "vdn_stage_metric": m.get("vdn_stage"),
+        "adapter_metric": m.get("adapter"),
         "wall_seconds": round(wall, 3),
         "condition_seconds": m.get("condition_seconds"),
         "mean_step_seconds": m.get("mean_step_seconds"),
@@ -115,13 +175,37 @@ def main(argv=None):
     ap.add_argument("--te", default="")
     ap.add_argument("--video-vae", default="")
     ap.add_argument("--audio-vae", default="")
+    ap.add_argument("--model", action="append", default=None, metavar="ROLE=NAME",
+                    help="通用角色点名位（可重复）：具名位之外的角色走这里，"
+                         "例 --model upscaler=minimax_h3_latent_upscaler_3d_fp16.safetensors")
+    ap.add_argument("--adapter", default="",
+                    help="pi-H3 蒸馏 adapter 文件名（role=adapter；配 scheduler=pi_flow）")
+    ap.add_argument("--vdn", default="",
+                    help="VDN stage 目录名（role=vdn_stage；配 er_sde/beta/8 步契约）")
+    ap.add_argument("--plato-key", default="",
+                    help="Plato Keys donor 投影 key（裸名按模型根 plato_keys/ 解析）")
+    ap.add_argument("--lora", default="",
+                    help="LoRA 透传位：name[:strength] 逗号分隔（空 = 家族默认语义）")
+    ap.add_argument("--two-pass", action="store_true",
+                    help="两遍精修（首遍半画布 → 2x latent upscale → 重噪 → 目标步数）")
+    ap.add_argument("--no-audio", action="store_true",
+                    help="静音出流（默认带音轨）")
+    ap.add_argument("--residency", default="",
+                    help="条件塔驻留档 off/cpu/vram（空 = 家族默认 cpu）；"
+                         "off = 编码完即卸，宿主不常驻（DiT 占大头时用）")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--label", default="h3vid")
     args = ap.parse_args(argv)
 
     models = {k: v for k, v in (("dit", args.dit), ("te", args.te),
                                 ("video_vae", args.video_vae),
-                                ("audio_vae", args.audio_vae)) if v}
+                                ("audio_vae", args.audio_vae),
+                                ("adapter", args.adapter),
+                                ("vdn_stage", args.vdn)) if v}
+    for item in args.model or ():
+        role, _, name = str(item).partition("=")
+        if name.strip():
+            models[role.strip()] = name.strip()
 
     from neolab.core.api import EngineAPI
     from neolab.errors import EngineError
@@ -145,7 +229,11 @@ def main(argv=None):
                               f"{prefix}_{size[0]}x{size[1]}_r{round_i}")
             except EngineError as exc:
                 blocked += 1
-                legs.append({"size": f"{size[0]}x{size[1]}", "round": round_i,
+                legs.append({"label": args.label, "round": round_i,
+                             "size": f"{size[0]}x{size[1]}", "frames": args.frames,
+                             "steps": args.steps, "quant": args.quant,
+                             "sampler": args.sampler, "scheduler": args.scheduler,
+                             "attn": args.attn,
                              "error": exc.code, "error_message": exc.message,
                              "error_details": exc.details})
                 print("   BLOCKED:", exc.code, exc.message[:150], flush=True)
@@ -174,6 +262,9 @@ def main(argv=None):
             "seed": args.seed, "quant": args.quant, "attn": args.attn,
             "step_cache": args.step_cache,
             "step_cache_threshold": args.step_cache_threshold,
+            "sampler": args.sampler, "scheduler": args.scheduler,
+            "lora": parse_loras(args.lora), "plato_key": args.plato_key,
+            "two_pass": bool(args.two_pass), "audio": not args.no_audio,
             # 验证旋钮来源记录（模拟/强制档的可复现证据）：NEO_* 与分配器配置
             "env_neo": {k: v for k, v in sorted(os.environ.items())
                         if k.startswith("NEO_") or k == "PYTORCH_CUDA_ALLOC_CONF"},

@@ -42,6 +42,7 @@ from neolab.quant.mount import (
     build_empty,
     move_qt_weights,
     put_param,
+    qt_fp8_from,
     qt_from,
     resident_bytes,
 )
@@ -259,9 +260,12 @@ def load_qwen3_te(path, device="cpu", dtype=torch.bfloat16, quant="bf16", strict
     路径由调用方给（家族/registry 解析角色路径）；不给 = `te_path_required`，不猜默认件。
 
     档口径（家族 `quant_formats = ("int8","fp8","bf16")`，与 DiT 同一套请求词表）：
-      · `int8` = int8 码直挂 `QuantizedTensor`（`embed_tokens` 例外：查表路要 fp 域权重 -> 反量化）；
-      · `bf16` = 连 int8 码一起反量化成 bf16 前向（`dequant_int8`）；
-      · `fp8`  = fp8 码展开成 bf16（本机 TE 没有纯 fp8 发：`fp8_mixed` 是 nvfp4 混装 -> 见下）。
+      · `int8` = int8 码直挂 `QuantizedTensor`；
+      · `fp8`  = fp8 码直挂 `QuantizedTensor`（`TensorCoreFP8Layout`，与 DiT 同一份挂载件）；
+      · `bf16` = **同一条直挂路** —— 有码就直挂，不因请求档把码展开成 bf16。
+        `quant` 只进记账面（`stats["quant"]`），不改装载路径。
+    反量化只落在**直挂不了**的位：`_NO_QT_TARGETS`（查表路要 fp 域权重，量化核只吃矩阵乘）。
+    量化的目的是省尺寸，能直挂就不展开。
     码制执法：header 的 `comfy_quant.format` 里出现取证集合之外的档位就整发
     `quant_unsupported`（Z-Image 侧零取证，不挑能装的一半）。
     `strict=True`：missing 或 unexpected 非空即 `te_load_mismatch`。
@@ -285,7 +289,6 @@ def load_qwen3_te(path, device="cpu", dtype=torch.bfloat16, quant="bf16", strict
     cfg = te_cfg(shapes, strict=strict)
     targets, dropped = te_key_map(shapes)
     model = build_qwen3_template(cfg, device=device, dtype=dtype)
-    dequant_int8 = (quant == "bf16")
     filled = quantized = dequantized = plain = dropped_seen = 0
     seen, unexpected = set(), []
     for kind, key, *payload in iter_entries(p, dtype=dtype, keep_fp8=True,
@@ -299,7 +302,7 @@ def load_qwen3_te(path, device="cpu", dtype=torch.bfloat16, quant="bf16", strict
             continue
         if kind == "int8":
             qdata, scale, convrot, group = payload
-            if dequant_int8 or target in _NO_QT_TARGETS:
+            if target in _NO_QT_TARGETS:
                 put_param(model, target, dequant_int8_weight(qdata, scale, convrot, group, dtype,
                                                              key).to(device))
                 dequantized += 1
@@ -309,8 +312,12 @@ def load_qwen3_te(path, device="cpu", dtype=torch.bfloat16, quant="bf16", strict
                 quantized += 1
         elif kind == "fp8":
             w, scale = payload
-            put_param(model, target, (w.float() * scale.reshape(-1)[0]).to(dtype).to(device))
-            dequantized += 1
+            if target in _NO_QT_TARGETS:
+                put_param(model, target, (w.float() * scale.reshape(-1)[0]).to(dtype).to(device))
+                dequantized += 1
+            else:
+                attach_qt(model, target, qt_fp8_from(w, scale, dtype))
+                quantized += 1
         else:                                       # "fp"：plain 张量，或已反量化成 fp 的码
             put_param(model, target, payload[0].to(device))
             plain += 1
