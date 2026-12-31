@@ -2990,6 +2990,20 @@ textarea.ns-guide-prompt {
 }
 .ns-engineenv-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
+/* ---------- 版本更新段（lib/update.ts，host 驱动更新机制；「关于」档入口） ----------
+   状态行 + 下载进度条（填充 = received/total，与装中进度条同一视觉口径）。 */
+.ns-update {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--ns-border-3);
+}
+.ns-update-title { font-size: 13px; font-weight: 600; color: var(--ns-fg-strong); }
+.ns-update-status { font-size: 12px; line-height: 1.5; }
+.ns-update-bar {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: var(--ns-inset-surface); border: 1px solid var(--ns-border-3);
+}
+.ns-update-barfill { height: 100%; width: 0%; background: var(--ns-primary); transition: width 0.3s ease; }
+
 /* ---------- 提示词浮层（preset-picker.ts） ---------- */
 .ns-preset-list-overlay {
   position: fixed; flex-direction: column; width: min(420px, 92vw);

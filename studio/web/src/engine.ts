@@ -664,6 +664,28 @@ export interface EngineEnvStatus {
   } | null;
 }
 
+/** `/studio/update` 的一发（host 驱动更新机制）：最新 release 与本机版本对比。
+ *  检查失败后端给显式码（update_repo_unreachable / update_check_failed），不静默。 */
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  has_update: boolean;
+  url: string;
+  asset_url: string;
+  asset_name: string;
+  published_at: string;
+  notes: string;
+}
+
+/** `/studio/update/progress` 的一发：安装包下载进度（内存态）。 */
+export interface UpdateProgress {
+  phase: "idle" | "downloading" | "done" | "failed";
+  received: number;
+  total: number;
+  path: string;
+  error: string;
+}
+
 /** 设置页那一份（后端 `settings.current()`）：根类设置带生效来源与「改了要重启」清单。
  *  `*_source`：env / config / packaged / probe / default —— 界面不许把默认兜底显示成用户钉的。 */
 export interface StudioSettings {
@@ -745,6 +767,13 @@ export const studio = {
   /* ---- 引擎环境（A1 首跑分发） ---- */
   engineEnv: () => call<EngineEnvStatus>("/studio/engine-env"),
   engineEnvSetup: () => studioPost<EngineEnvStatus>("/studio/engine-env/setup"),
+
+  /* ---- 版本更新（host 驱动；安装编排在壳的 spawn_update_wrapper，见 lib/update.ts） ---- */
+  updateCheck: (force = false) =>
+    call<UpdateInfo>(`/studio/update${force ? "?force=1" : ""}`),
+  updateInstall: () =>
+    studioPost<{ started: boolean } & UpdateProgress>("/studio/update/install"),
+  updateProgress: () => call<UpdateProgress>("/studio/update/progress"),
 
   /* ---- 首页版式 ---- */
   homeLayout: () => call<HomeLayout>("/studio/home/layout"),

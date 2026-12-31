@@ -3,6 +3,19 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-31 · UI 轮（六）：版本更新机制（host 驱动，查新 → 下载 → 壳内静装 → 重启）
+
+- **背景**：用户问「是不是还没有版本更新机制」——确认没有（无 updater 插件、无检查代码、release.yml 只建 Release 不带更新 feed）。要有更新机制，参照桌面版「查新 → 下载 → 装 → 重启」。
+- **为什么 host 驱动（不是 tauri-plugin-updater）**：仓库当前私有 —— updater 插件用裸 HTTP 拉 latest.json 与 asset（无 token），私有仓 404。host 侧可带凭据（`NEO_GITHUB_TOKEN`，凭据类走环境变量、不进参数面，与 AGENTS 口径一致），公开仓无 token 也照查；检查失败一律显式码（update_repo_unreachable / update_check_failed / update_asset_missing / update_download_failed），不静默。
+- **做了什么**：
+  1. **host 核心 `core/update.ts`**：`checkUpdate`（查 GitHub releases/latest、与 `APP_VERSION` 比 semver、缓存 1 小时、force 破缓存）、`compareSemver`（纯函数）、`downloadInstaller`（流式落 `<TEMP>/neolab-update/`、进度内存态、幂等不叠发）、`resetUpdateState`（判据缝）。
+  2. **host 路由 `plugins/update.ts`**：GET `/studio/update`、GET `/studio/update/progress`、POST `/studio/update/install`（不 await 装完，进度走 GET 轮询；已是最新 / 无安装包资产显式 409）。挂进 app.ts。
+  3. **壳命令 `spawn_update_wrapper`（lib.rs）**：安装编排为什么在壳不在 host —— host 是 sidecar 挂进 KILL_ON_JOB_CLOSE 的作业，应用退出时 host 与引擎全收，host 拉起的壳会被 job 连坐杀掉、等不到应用退出。壳（NeoStudio.exe）不在 job 里，它拉起的壳存活：等本进程退出（`std::process::id()`）→ 静装（/S）→ 重启新 exe。进 invoke_handler + shell.toml + ACL 判据（三来源全放行）。
+  4. **web `lib/update.ts`**：「关于」档更新段（检查钮 / 状态行 / 下载进度条 / 更新钮）；桌面壳走「下载 → 轮询 → spawn_update_wrapper → quit」，浏览器直连走「交系统浏览器下安装包手动装」；启动静检 `maybeToastUpdate`（有新版本落一条 toast 指路，离线静默）。engine.ts 加 updateCheck / updateInstall / updateProgress（挂 `studio` 对象，/studio/* 路由）。
+- **判据结果**：host 672/672（新判据 +9：semver 比对 / release 解析 / has_update / 404 显式码 / 网络失败显式码 / 缓存命中 / 流式下载翻 done / 无资产显式码 / 装中幂等不叠发）+ typecheck 零错；web typecheck 零错、test:js 全绿（i18n 2223 项全覆盖 +15 新 EN 条目、ui 49 条）、vite build 绿；cargo 15/15（`spawn_update_wrapper` 三来源 ACL 全放行、app manifest 生成）。
+- **产物文件**：`studio/host/src/core/update.ts`、`studio/host/src/plugins/update.ts`、`studio/host/src/app.ts`、`studio/host/tests/update.test.ts`、`studio/desktop/src-tauri/src/lib.rs`、`studio/desktop/src-tauri/permissions/shell.toml`、`studio/desktop/src-tauri/src/shell_acl_tests.rs`、`studio/web/src/lib/update.ts`、`studio/web/src/engine.ts`、`studio/web/src/views/settings.ts`、`studio/web/src/main.ts`、`studio/web/src/lib/i18n-en.ts`、`studio/web/src/styles.css`、`CHANGELOG.md`、`CHANGELOG.en.md`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push / tag `v0.1.0` 前移 → release.yml 重跑 → 装机位升级（用户在「关于」档验检查 / 更新；私有仓无 token 时显式报 update_repo_unreachable 属预期）。
+
 ## 2026-12-31 · UI 轮（五）：设置外部提供方按家拆 tab + 引擎环境装中进度条
 
 - **背景**：用户报两件事 —— ① 设置「外部提供方」太复杂（六格 + 状态行 + 进程控制堆成一摊），应按提供方单独设置，参考预设引导页的 tab 形式；② 引擎环境安装要有进度条，参考 Unsloth 桌面版安装/更新设计。
@@ -13,6 +26,7 @@
 - **判据结果**：host 663/663（新判据 +1：分段进度如实上账 —— torch 段 index=2 / total=5、detail 捕到 torch 下载行、started_at>0、落定后 progress 清空）+ typecheck 零错；web typecheck 零错、test:js 全绿（i18n 2208 项全覆盖 +6 新 EN 条目）、vite build 绿。
 - **产物文件**：`studio/host/src/core/engine_env.ts`、`studio/host/tests/engine_env.test.ts`、`studio/web/src/engine.ts`、`studio/web/src/lib/engine-env.ts`、`studio/web/src/lib/i18n-en.ts`、`studio/web/src/styles.css`、`studio/web/src/views/settings.ts`、`studio/web/src/lib/provider-settings.ts`、`CHANGELOG.md`、`CHANGELOG.en.md`、`studio/PROGRESS.md`。
 - **下一步**：提交 / push / tag `v0.1.0` 前移 → release.yml 重跑 → 装机位升级（用户在桌面壳验证新界面与进度条）。
+- **补记（7ffd8c2）**：拆 tab 初始态修正 —— 建完两家 body 后先收第一档（`select(PROVIDER_TABS[0])`）：此前 `hidden` 只在点 tab 时才设，初始两家设置叠着摆（用户报「初始还是有两家的设置」）。判据钉进 `ui.test.mjs`（初始收第一档 + 状态行只说自己那家）。
 
 ## 2026-12-31 · v0.1.0 发布工程收口（四）：桌面壳破图——直链双 `?` 把 mode 粘死
 ## 2026-12-31 · v0.1.0 发布工程收口（四）：桌面壳破图——直链双 `?` 把 mode 粘死

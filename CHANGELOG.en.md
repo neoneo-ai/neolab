@@ -91,6 +91,12 @@ GitHub Release).
   torch → engine dependencies → finalize), with the stage name, elapsed time, and the pip detail tail
   shown as-is; pip's piped output carries no byte-level percentage, so no fake percentages are made
   (honest accounting).
+- Version update mechanism (host-driven): check for updates under Settings → About (compares the latest
+  GitHub release against the local version; failures surface explicit codes, never silent). In the desktop
+  shell, "Download and update" (download → silent install → auto-restart); in a direct browser connection
+  the system browser downloads the installer. A quiet startup check drops one notice when a newer version
+  exists. When the repo is private and no `NEO_GITHUB_TOKEN` is set, it explicitly reports
+  update_repo_unreachable (expected, not faked).
 - **Unsigned in this release** (B1): the SmartScreen "More info → Run anyway" steps are written into
   the install docs and the Release notes.
 

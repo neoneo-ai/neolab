@@ -31,6 +31,7 @@ import { renderCanvas } from "./views/canvas/page";
 import { renderAgent } from "./views/agent";
 import { renderPresetGuide } from "./lib/preset-guide";
 import { checkEngineEnvGate } from "./lib/engine-env";
+import { maybeToastUpdate } from "./lib/update";
 import { t, tf } from "./lib/i18n";
 
 /** 页实现按 id 点名：注册表里 ready 的页必须有这里的一项，缺一项就是「页签在、页不在」。
@@ -403,5 +404,7 @@ void probeEngine();
 void syncTheme();
 // 首跑引擎环境门（A1）：missing / failed 摆 setup 入口；读不到不拦启动（引擎失败码照旧上屏）。
 void checkEngineEnvGate();
+// 版本静检（host 驱动更新机制）：有新版本落一条 toast 指路「关于」档；离线 / 查不动静默。
+void maybeToastUpdate();
 window.setInterval(() => void probeEngine(), 5000);
 window.addEventListener("error", (e) => toast(tf("前端异常：{0}", e.message)));

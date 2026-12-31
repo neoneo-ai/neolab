@@ -143,6 +143,40 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// 更新安装编排（host 驱动更新机制，2026-12-31）：host 是 sidecar、挂进 KILL_ON_JOB_CLOSE 的作业 ——
+/// 应用退出时 host 与引擎全收；host 拉起的安装壳会随 job 被杀、等不到应用退出。所以安装壳由
+/// **壳**自己拉起（NeoStudio.exe 不在 job 里，它拉起的壳也不在）：等本应用进程退出 → 静装（/S）
+/// → 重启新 exe。调用方（web）先 POST /studio/update/install 下载、再发这一发、再 quit ——
+/// 「等进程退出」保证先后，不靠时序碰运气。
+#[tauri::command]
+fn spawn_update_wrapper(installer: String) -> Result<String, String> {
+    let path = installer.trim();
+    if path.is_empty() {
+        return Err("安装包路径为空".to_string());
+    }
+    // 等的是本程序（NeoStudio.exe）退出：std::process::id() 就是它 —— AppHandle 这版没有 .pid()。
+    let pid = std::process::id();
+    let exe = std::env::current_exe().map_err(|e| format!("读本程序路径失败：{e}"))?;
+    let exe_s = exe.to_string_lossy().to_string();
+    // 单引号字面包裹；内嵌单引号双写逃逸（PowerShell 的 '' 约定）。
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let script = format!(
+        "$p = {pid}; while (Get-Process -Id $p -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}; Start-Process -FilePath {inst} -ArgumentList '/S' -Wait; if (Test-Path {exe}) {{ Start-Process {exe} }}",
+        pid = pid,
+        inst = quote(path),
+        exe = quote(&exe_s),
+    );
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW：不闪控制台黑窗
+    }
+    cmd.spawn().map_err(|e| format!("拉起安装壳失败：{e}"))?;
+    Ok(path.to_string())
+}
+
 /// 打开目录：资源管理器打开数据目录 / 输入 / 输出 / 日志（目录不存在就先建）。
 #[tauri::command]
 fn open_dir(kind: String) -> Result<String, String> {
@@ -592,6 +626,7 @@ pub fn run() {
             open_dir,
             open_url,
             pick_file,
+            spawn_update_wrapper,
             ping,
             win_chrome::win_state,
             win_chrome::win_minimize,

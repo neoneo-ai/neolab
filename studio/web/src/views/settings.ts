@@ -18,6 +18,7 @@ import { button, checkbox, clear, el, errorBox, field, kv, panel, row, select, t
 import { setLang, t, tf } from "../lib/i18n";
 import { llmSettingsForm } from "../lib/llm-settings";
 import { providerSettingsForm } from "../lib/provider-settings";
+import { updateSection } from "../lib/update";
 import {
   SETTINGS_PANELS, resolveSettingsTab, settingsAllPanelIds,
   settingsTabHash, settingsTabHint, settingsTabPanels, settingsTabRows,
@@ -551,6 +552,8 @@ async function buildAbout(mount: MountPanel): Promise<void> {
   const version = el("div", { class: "ns-about-version", text: t("读取中…") });
   const rows = el("div", { class: "ns-about-rows" });
   box.body.append(version, rows);
+  // 版本更新段（host 驱动更新机制）：检查 / 下载 / 壳内安装编排都在这段收口。
+  box.body.appendChild(updateSection());
   mount(box.root, SETTINGS_PANELS.about);
 
   try {

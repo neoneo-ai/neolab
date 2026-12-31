@@ -29,6 +29,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "open_dir",
     "open_url",
     "ping",
+    "spawn_update_wrapper",
     "win_state",
     "win_minimize",
     "win_maximize",
