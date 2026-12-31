@@ -2463,4 +2463,11 @@ export const EN: Record<string, string> = {
   "引擎环境安装失败：{0} · {1}{2}": "Engine environment setup failed: {0} · {1}{2}",
   "随包 Python 运行时不在（安装目录缺 runtime/python）：这一套装不了引擎环境。补包（重新解压便携版 / 重装），或在设置页「引擎解释器」钉一枚带引擎依赖的 python.exe。": "The bundled Python runtime is missing (no runtime/python under the install directory): this package cannot set up the engine environment. Repair the package (re-extract the portable build / reinstall), or pin a python.exe with engine dependencies in Settings → Engine interpreter.",
   "引擎环境还没装。首跑会用随包 Python 在数据根建隔离环境（engine-env），按钉版清单安装引擎依赖（约 3GB 下载，进度可见）。装好后引擎解释器自动命中，不需要再配。": "The engine environment is not installed yet. On first run the bundled Python creates an isolated environment at the data root (engine-env) and installs the engine dependencies from the pinned manifest (~3GB download, progress shown). Once installed, the engine interpreter is picked up automatically - no further configuration needed.",
+  /* ---- 装中进度条（分段口径：host 给段 id，这里翻人话；时长与段序模板） ---- */
+  "选择基底解释器": "Selecting base interpreter",
+  "创建虚拟环境": "Creating virtual environment",
+  "安装 torch（CUDA）": "Installing torch (CUDA)",
+  "安装引擎依赖": "Installing engine dependencies",
+  "校验并落定": "Finalizing",
+  "第 {0}/{1} 段 · {2} · 已用 {3}": "Stage {0}/{1} · {2} · elapsed {3}",
 };

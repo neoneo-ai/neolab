@@ -653,6 +653,15 @@ export interface EngineEnvStatus {
   packaged_python_present: boolean;
   error: Record<string, unknown> | null;
   lines: string[];
+  /** 装中分段进度（只有 installing 态有）：pip 管输出口径没有字节级百分比，
+   *  进度条走分段口径 —— 段序号如实，detail 是 pip 明细尾，started_at 供算已用时长。 */
+  progress: {
+    stage: string;
+    index: number;
+    total: number;
+    started_at: number;
+    detail: string;
+  } | null;
 }
 
 /** 设置页那一份（后端 `settings.current()`）：根类设置带生效来源与「改了要重启」清单。

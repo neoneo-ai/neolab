@@ -33,6 +33,22 @@ export interface EngineEnvError {
   trace?: string
 }
 
+/** 装中进度（只有 installing 态有）：分段口径 —— pip 管输出口径没有字节级百分比
+ * （2026-12-31 探针证实：管输只有 `Downloading X (Y)` 干净行），不假造百分比，
+ * 段序号如实报，pip 明细尾（detail）供 UI 显示当下在干什么。 */
+export interface EngineEnvProgress {
+  /** 当前段 id（语言中立；UI 查表翻人话）。 */
+  stage: string
+  /** 当前段 0 起序号。 */
+  index: number
+  /** 总段数。 */
+  total: number
+  /** 装 started_at（毫秒时刻；UI 算已用时长）。 */
+  started_at: number
+  /** pip 明细尾（Downloading / Using cached / Installing collected packages 等；空 = 还没捕到）。 */
+  detail: string
+}
+
 export interface EngineEnvStatus {
   state: EngineEnvState
   env_root: string
@@ -49,7 +65,12 @@ export interface EngineEnvStatus {
   error: EngineEnvError | null
   /** 装中进度尾（内存态；落定后清空）。 */
   lines: string[]
+  /** 装中分段进度（内存态；非 installing 态为 null）。 */
+  progress: EngineEnvProgress | null
 }
+
+/** 装发五段（顺序即代码顺序；UI 进度条按这五段报，段名 UI 查表翻）。 */
+const SETUP_STAGES = ['base', 'venv', 'torch', 'deps', 'finalize'] as const
 
 export interface SetupOptions {
   /** 判据注入：跳过候选链直接用这一枚基底（能力闸照走 runner）。 */
@@ -113,10 +134,30 @@ const LINE_RING = 200
 
 let installing = false
 let installLines: string[] = []
+let installProgress: EngineEnvProgress | null = null
+let installStartedAt = 0
+
+/** pip 明细行口径：Downloading / Using cached 带包名与大小，Installing / Successfully installed
+ *  是安装段里程碑 —— 这四类上屏当 detail（原样 trim，界面自己截断），其余行只进尾 ring。 */
+const PIP_DETAIL = /^\s*(Downloading|Using cached|Installing collected packages|Successfully installed)/
 
 function pushLine(line: string): void {
   installLines.push(line)
   if (installLines.length > LINE_RING) installLines.splice(0, installLines.length - LINE_RING)
+  if (installProgress !== null && PIP_DETAIL.test(line)) {
+    installProgress = { ...installProgress, detail: line.trim() }
+  }
+}
+
+/** 段边界落账：UI 进度条吃这一发（段序号如实，不插值假百分比）。 */
+function setStage(stage: (typeof SETUP_STAGES)[number]): void {
+  installProgress = {
+    stage,
+    index: SETUP_STAGES.indexOf(stage),
+    total: SETUP_STAGES.length,
+    started_at: installStartedAt,
+    detail: '',
+  }
 }
 
 function runCmd(cmd: string, args: string[], onLine: (line: string) => void): Promise<number> {
@@ -181,9 +222,10 @@ export function engineEnvStatus(): EngineEnvStatus {
     packaged_python_present: fs.existsSync(packaged),
     error: null,
     lines: [],
+    progress: null,
   }
   if (installing) {
-    return { ...base, state: 'installing', lines: [...installLines] }
+    return { ...base, state: 'installing', lines: [...installLines], progress: installProgress ? { ...installProgress } : null }
   }
   const marker = readMarker()
   if (!marker) return base
@@ -266,6 +308,8 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
   if (installing) return engineEnvStatus()
   installing = true
   installLines = []
+  installStartedAt = Date.now()
+  setStage('base')
   try {
     const base = await pickBasePython(opts.basePython)
     if (!base) {
@@ -275,6 +319,7 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
       })
     }
     logLine('info', 'engine', `engine-env setup: base=${base.python} (${base.version})`)
+    setStage('venv')
     // 半成品清理（重试语义）：标记不是 installed 就清掉重装，不留半旧账。
     const marker = readMarker()
     if (fs.existsSync(paths.engineEnvRoot()) && String(marker?.state ?? '') !== 'installed') {
@@ -296,6 +341,7 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
         remedy: '随包形态检查 <引擎根>/gpu-deps.txt；开发形态检查仓库 constraints/gpu-deps.txt',
       })
     }
+    setStage('torch')
     // torch 走 CUDA 通道（与 setup_venv.ps1 同配方：先 torch 后 engine[gpu]）。
     const torchCode = await runCmd(
       paths.engineEnvPython(),
@@ -309,6 +355,7 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
         remedy: '网络中断 / 超时就重试 setup（半成品会清掉重装）；代理或防火墙挡了 pytorch.org 就先放行',
       })
     }
+    setStage('deps')
     const depsCode = await runCmd(
       paths.engineEnvPython(),
       ['-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'off',
@@ -321,6 +368,7 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
         remedy: '重试 setup；逐条报错看安装输出尾行（本面板 / 数据根 logs）',
       })
     }
+    setStage('finalize')
     writeMarker({
       state: 'installed',
       python: paths.engineEnvPython(),
@@ -346,6 +394,7 @@ export async function runEngineSetup(opts: SetupOptions = {}): Promise<EngineEnv
   } finally {
     installing = false
     installLines = []
+    installProgress = null
   }
   return engineEnvStatus()
 }

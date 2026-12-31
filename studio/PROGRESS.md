@@ -3,6 +3,18 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-31 · UI 轮（五）：设置外部提供方按家拆 tab + 引擎环境装中进度条
+
+- **背景**：用户报两件事 —— ① 设置「外部提供方」太复杂（六格 + 状态行 + 进程控制堆成一摊），应按提供方单独设置，参考预设引导页的 tab 形式；② 引擎环境安装要有进度条，参考 Unsloth 桌面版安装/更新设计。
+- **做了什么**：
+  1. **按家拆 tab**：设置「外部提供方」面板加 `ns-guide-tabs` / `ns-guide-tab` 页签条（tela / ComfyUI，与预设引导页步内 tab 同一形态），各 tab 吃共用件拆格档 `providerSettingsForm(cur, only)` —— 只摆那家的格、保存只写那家的键；状态行按 `only` 过滤（每档只说自己那家，别家状态不再噪声）。许可红线段恒摆 tab 下（两家共用）。
+  2. **进度条（分段口径）**：host `engine_env.ts` 加五段进度（base → venv → torch → deps → finalize）：`EngineEnvProgress`（stage / index / total / started_at / detail），`setStage` 段边界落账，`pushLine` 捕 pip 明细尾（Downloading / Using cached / Installing collected packages / Successfully installed 四类）；状态加 `progress`（内存态，落定清空）。web 弹窗加真进度条（填充 = 已完成段 / 总段）+ 段名人话（i18n 查表）+ 已用时长 + pip 明细尾；非 installing 态整条藏。
+  3. **取证（为何不假造百分比）**：pip 管输出口径探针（pip 26.2.1，`2>&1` 管输）—— 只有 `Downloading X (Y)` 干净行、无字节级百分比 → 进度条走分段口径，段序号如实、不插值不假造（诚实账；字节级监控留作后续）。
+- **判据结果**：host 663/663（新判据 +1：分段进度如实上账 —— torch 段 index=2 / total=5、detail 捕到 torch 下载行、started_at>0、落定后 progress 清空）+ typecheck 零错；web typecheck 零错、test:js 全绿（i18n 2208 项全覆盖 +6 新 EN 条目）、vite build 绿。
+- **产物文件**：`studio/host/src/core/engine_env.ts`、`studio/host/tests/engine_env.test.ts`、`studio/web/src/engine.ts`、`studio/web/src/lib/engine-env.ts`、`studio/web/src/lib/i18n-en.ts`、`studio/web/src/styles.css`、`studio/web/src/views/settings.ts`、`studio/web/src/lib/provider-settings.ts`、`CHANGELOG.md`、`CHANGELOG.en.md`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push / tag `v0.1.0` 前移 → release.yml 重跑 → 装机位升级（用户在桌面壳验证新界面与进度条）。
+
+## 2026-12-31 · v0.1.0 发布工程收口（四）：桌面壳破图——直链双 `?` 把 mode 粘死
 ## 2026-12-31 · v0.1.0 发布工程收口（四）：桌面壳破图——直链双 `?` 把 mode 粘死
 
 - **背景**：用户报「引擎起来了，但进入绘图看到一张破图」。取证：产物文件本身健康（像素统计亮底+结构）；媒体路由直取 200；**带 token 的直链才破** —— `assetUrl` 等三处把 `q(...)` 与 `qs()` 拼接，两个 `?` 使第二个落进查询串，`mode=file?neo_token=…` 粘死末位参数 → 媒体路由 mode 校验不过 → 400 → `<img>` 破图。桌面壳有 token 故中招；浏览器直连无 token 故此前未暴露。

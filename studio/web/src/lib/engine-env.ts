@@ -55,6 +55,43 @@ function renderProgress(box: HTMLElement, lines: string[]): void {
   pre.scrollTop = pre.scrollHeight;
 }
 
+/** 段名查表（host 给语言中立的段 id，这里翻人话）：与 host SETUP_STAGES 一一对应。 */
+const STAGE_TEXT: Record<string, () => string> = {
+  base: () => t("选择基底解释器"),
+  venv: () => t("创建虚拟环境"),
+  torch: () => t("安装 torch（CUDA）"),
+  deps: () => t("安装引擎依赖"),
+  finalize: () => t("校验并落定"),
+};
+
+function elapsedText(secs: number): string {
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return m > 0 ? tf("{0} 分 {1} 秒", m, s) : tf("{0} 秒", s);
+}
+
+/** 进度条：分段口径（pip 管输出口径没有字节级百分比，不假造）——
+ *  填充 = 已完成段 / 总段，段名 + 已用时长 + pip 明细尾如实上屏。非 installing 态整条藏。 */
+function renderBar(box: HTMLElement, status: EngineEnvStatus): void {
+  const wrap = box.querySelector(".ns-engineenv-barwrap");
+  if (!wrap) return;
+  const p = status.progress;
+  if (!p) {
+    wrap.classList.add("ns-hidden");
+    return;
+  }
+  wrap.classList.remove("ns-hidden");
+  const fill = wrap.querySelector(".ns-engineenv-barfill") as HTMLElement;
+  fill.style.width = `${Math.round((p.index / p.total) * 100)}%`;
+  const stageEl = wrap.querySelector(".ns-engineenv-stage") as HTMLElement;
+  const label = STAGE_TEXT[p.stage]?.() ?? p.stage;
+  const secs = Math.max(0, Math.round((Date.now() - p.started_at) / 1000));
+  stageEl.textContent = tf("第 {0}/{1} 段 · {2} · 已用 {3}", p.index + 1, p.total, label, elapsedText(secs));
+  const detailEl = wrap.querySelector(".ns-engineenv-detail") as HTMLElement;
+  detailEl.textContent = p.detail;
+  detailEl.hidden = !p.detail;
+}
+
 function setBusy(box: HTMLElement, busy: boolean, label: string): void {
   const btn = box.querySelector(".ns-engineenv-setup");
   if (!btn) return;
@@ -62,9 +99,14 @@ function setBusy(box: HTMLElement, busy: boolean, label: string): void {
   btn.textContent = label;
 }
 
-/** 弹窗本体：状态文案 + 进度区 + 动作钮。装中轮询状态翻转，终态（installed / failed）落定。 */
+/** 弹窗本体：状态文案 + 进度条 + 进度区 + 动作钮。装中轮询状态翻转，终态（installed / failed）落定。 */
 function openDialog(status: EngineEnvStatus): void {
   const msg = el("div", { class: "ns-engineenv-msg", text: bodyMessage(status) });
+  const barWrap = el("div", { class: "ns-engineenv-barwrap ns-hidden" }, [
+    el("div", { class: "ns-engineenv-bar" }, [el("div", { class: "ns-engineenv-barfill" })]),
+    el("div", { class: "ns-engineenv-stage" }),
+    el("div", { class: "ns-engineenv-detail ns-hidden" }),
+  ]);
   const progress = el("pre", { class: "ns-engineenv-progress ns-hidden" });
   const actions = el("div", { class: "ns-engineenv-actions" });
   const closeBtn = el("button", {
@@ -81,7 +123,7 @@ function openDialog(status: EngineEnvStatus): void {
     el("div", { class: "ns-engineenv-head" }, [
       el("span", { class: "ns-engineenv-title", text: t("引擎环境") }),
     ]),
-    el("div", { class: "ns-engineenv-body" }, [msg, progress, actions]),
+    el("div", { class: "ns-engineenv-body" }, [msg, barWrap, progress, actions]),
   ]);
   overlay = el("div", { class: "ns-engineenv-overlay" }, [box]);
   document.body.appendChild(overlay);
@@ -90,6 +132,7 @@ function openDialog(status: EngineEnvStatus): void {
     setBusy(box, true, t("安装中……"));
     progress.classList.remove("ns-hidden");
     renderProgress(box, status.lines);
+    renderBar(box, status);
     void poll(box);
   }
 }
@@ -126,6 +169,7 @@ async function poll(box: HTMLElement): Promise<void> {
   if (status.state === "installing") {
     progress?.classList.remove("ns-hidden");
     renderProgress(box, status.lines);
+    renderBar(box, status);
     pollTimer = window.setTimeout(() => void poll(box), POLL_MS);
     return;
   }
@@ -138,6 +182,7 @@ async function poll(box: HTMLElement): Promise<void> {
   if (msg) msg.textContent = bodyMessage(status);
   setBusy(box, false, t("重试安装"));
   progress?.classList.add("ns-hidden");
+  renderBar(box, status);
 }
 
 /** 开机门：查一发状态，missing / failed 摆弹窗（会话内一次）。读不到不拦启动。 */

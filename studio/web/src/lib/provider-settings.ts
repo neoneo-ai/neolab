@@ -120,11 +120,13 @@ export function providerSettingsForm(
   }
 
   /** 注册表状态行：各家可用性 + 降级明账（探测失败如实上屏，不装绿）。
-   *  连不上 = 「未启动」不叫「不可用」—— 只是没起，下面控制行给主动起。 */
+   *  连不上 = 「未启动」不叫「不可用」—— 只是没起，下面控制行给主动起。
+   *  拆格档（only）只说自己那家：设置页按家分 tab 后，别家的状态不在这档噪声。 */
   function refresh(): void {
     status.textContent = t("读取中…");
     engine.providers().then((res) => {
-      const lines = res.providers.map((p) => {
+      const rows = only ? res.providers.filter((p) => p.id === only) : res.providers;
+      const lines = rows.map((p) => {
         const proc = p.proc;
         const ok = p.available ? t("可用")
           : proc && !proc.running ? t("未启动")

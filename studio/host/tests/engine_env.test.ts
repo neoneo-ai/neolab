@@ -190,6 +190,48 @@ describe('engine_env（A1 首跑分发：状态机四态 + 失败显式可重试
     expect(engineEnvStatus().state).toBe('installed')
   })
 
+  it('installing：分段进度如实上账（段序号 / 总数 / pip 明细尾），落定后清空', async () => {
+    // pip 管输出口径没有字节级百分比（探针证实）——进度条走分段口径：
+    // 段序号如实、detail 捕 pip 明细行、started_at 供 UI 算已用；不假造百分比。
+    useTmpEngineRoot(true)
+    let releaseTorch!: () => void
+    const torchGate = new Promise<void>((resolve) => { releaseTorch = resolve })
+    const runner: SetupRunner = async (cmd, args, onLine) => {
+      if (args[0] === '--version') { onLine('Python 3.12.10'); return 0 }
+      if (args[0] === '-m' && args[1] === 'venv') {
+        const target = String(args[2])
+        fs.mkdirSync(path.join(target, 'Scripts'), { recursive: true })
+        fs.copyFileSync(process.execPath, path.join(target, 'Scripts', 'python.exe'))
+        return 0
+      }
+      if (args[0] === '-m' && args[1] === 'pip') {
+        if (args.includes('torch')) {
+          onLine('Downloading torch-2.9.1+cu132-cp313-cp313-win_amd64.whl (2.5 GB)')
+          await torchGate
+          return 0
+        }
+        onLine('Installing collected packages: neolab')
+        return 0
+      }
+      void cmd
+      return 0
+    }
+    setSetupRunner(runner)
+    const setup = runEngineSetup({ basePython: path.join(tmp, 'fake-python.exe') })
+    await tick(30)
+    const mid = engineEnvStatus()
+    expect(mid.state).toBe('installing')
+    expect(mid.progress?.stage).toBe('torch')
+    expect(mid.progress?.index).toBe(2)
+    expect(mid.progress?.total).toBe(5)
+    expect(mid.progress?.started_at).toBeGreaterThan(0)
+    expect(mid.progress?.detail).toContain('torch')
+    releaseTorch()
+    const done = await setup
+    expect(done.state).toBe('installed')
+    expect(done.progress).toBeNull()
+  })
+
   it('失败重试：venv 建不成 = 显式 engine_env_venv_failed；再发清掉半成品重装成 installed', async () => {
     useTmpEngineRoot(true)
     const failing: SetupRunner = async (_cmd, args, onLine) => {

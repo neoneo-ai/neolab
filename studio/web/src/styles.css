@@ -2976,6 +2976,18 @@ textarea.ns-guide-prompt {
   background: var(--ns-inset-surface); padding: 6px 8px;
   font-family: Consolas, monospace; font-size: 11px; color: var(--ns-dim); white-space: pre-wrap;
 }
+/* 装中进度条（分段口径：填充 = 已完成段 / 总段；段名 + 已用时长 + pip 明细尾如实上屏） */
+.ns-engineenv-barwrap { display: flex; flex-direction: column; gap: 5px; }
+.ns-engineenv-bar {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: var(--ns-inset-surface); border: 1px solid var(--ns-border-3);
+}
+.ns-engineenv-barfill { height: 100%; width: 0%; background: var(--ns-primary); transition: width 0.4s ease; }
+.ns-engineenv-stage { font-size: 12px; color: var(--ns-fg); }
+.ns-engineenv-detail {
+  font-family: Consolas, monospace; font-size: 11px; color: var(--ns-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .ns-engineenv-actions { display: flex; gap: 8px; justify-content: flex-end; }
 
 /* ---------- 提示词浮层（preset-picker.ts） ---------- */

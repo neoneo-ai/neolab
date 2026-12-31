@@ -318,12 +318,35 @@ function buildTheme(cur: Record<string, unknown>, mount: MountPanel): void {
   }
 }
 
-/** 外部提供方一档（P2 双家）：tela / ComfyUI 两家的引擎设置与注册表状态。
- *  表单与状态行是共用件（lib/provider-settings.ts）—— 预设引导页的提供方步吃同一份，
- *  改了一处另一处不会旧；保存即落盘（热生效：provider 缝每请求读设置，不进重启族）。 */
+/** 外部提供方一档（P2 双家）：tela / ComfyUI 各成一 tab（预设引导页步内 tab 同一形态：
+ *  ns-guide-tabs / ns-guide-tab），各吃共用件的拆格档（only）—— 只摆那家的格、保存只写那家的键、
+ *  状态行只说自己那家。改了一处另一处不会旧；保存即落盘（热生效：provider 缝每请求读设置）。 */
 function buildProviders(cur: Record<string, unknown>, mount: MountPanel): void {
   const box = panel(t("外部提供方"), t("tela / ComfyUI 两家外部引擎：只作客户端连接 · 用户自装前置"));
-  box.body.appendChild(providerSettingsForm(cur).el);
+  const PROVIDER_TABS = ["tela", "comfyui"] as const;
+  const tabBar = el("div", { class: "ns-guide-tabs" });
+  const bodies = new Map<string, HTMLElement>();
+  const select = (id: string): void => {
+    for (const key of PROVIDER_TABS) {
+      const tab = tabBar.querySelector<HTMLElement>(`[data-provider="${key}"]`);
+      tab?.classList.toggle("on", key === id);
+      const body = bodies.get(key);
+      if (body) body.hidden = key !== id;
+    }
+  };
+  for (const id of PROVIDER_TABS) {
+    tabBar.appendChild(el("button", {
+      class: id === PROVIDER_TABS[0] ? "ns-guide-tab on" : "ns-guide-tab",
+      attrs: { type: "button", "data-provider": id },
+      text: id === "tela" ? "tela" : "ComfyUI",
+      on: { click: () => select(id) },
+    }));
+    const body = el("div", {});
+    body.appendChild(providerSettingsForm(cur, id).el);
+    bodies.set(id, body);
+  }
+  box.body.appendChild(tabBar);
+  for (const id of PROVIDER_TABS) box.body.appendChild(bodies.get(id) as HTMLElement);
   box.body.appendChild(el("p", { class: "muted", text: t("许可红线：第三方 = 独立进程/HTTP 服务，neolab 零 import、零源码复制、零随包分发；tela BUSL-1.1（个人/非商业允许，2030 转 Apache），ComfyUI GPL-3.0（HTTP 客户端连接不构成衍生）。详见 docs/third-party-providers.md。") }));
   mount(box.root, SETTINGS_PANELS.providers);
 }

@@ -84,6 +84,13 @@ GitHub Release).
   repo-wide portability policy.
 - After the first-run setup completes, the engine retries once automatically (failed → restart):
   the user does not need to restart the app after clicking install.
+- Settings → External providers split per provider: tela and ComfyUI each get their own tab (the same
+  form as the in-step tabs on the preset-guide page); each tab shows only that provider's fields and
+  status line - no more six fields in one flat pile.
+- Engine-environment install progress bar: reported per stage (base interpreter → virtual environment →
+  torch → engine dependencies → finalize), with the stage name, elapsed time, and the pip detail tail
+  shown as-is; pip's piped output carries no byte-level percentage, so no fake percentages are made
+  (honest accounting).
 - **Unsigned in this release** (B1): the SmartScreen "More info → Run anyway" steps are written into
   the install docs and the Release notes.
 
