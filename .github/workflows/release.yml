@@ -61,5 +61,13 @@ jobs:
           [System.IO.File]::WriteAllText($notesPath, $notes, (New-Object System.Text.UTF8Encoding($false)))
           $artifacts = @(Get-ChildItem -Path dist -File | Where-Object { $_.Extension -in ".exe", ".zip" } | ForEach-Object { $_.FullName })
           if ($artifacts.Count -eq 0) { throw "no release artifacts under dist/" }
-          gh release create $tag @artifacts --title "neolab $tag" --notes-file $notesPath
-          Write-Host ("release created: " + $tag + " with " + $artifacts.Count + " artifacts")
+          # 幂等：tag 前移重跑时更新 notes/title + 覆盖上传附件（gh release create 撞已有 release 会报错）。
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "neolab $tag" --notes-file $notesPath
+            gh release upload $tag @artifacts --clobber
+            Write-Host ("release updated: " + $tag + " with " + $artifacts.Count + " artifacts")
+          } else {
+            gh release create $tag @artifacts --title "neolab $tag" --notes-file $notesPath
+            Write-Host ("release created: " + $tag + " with " + $artifacts.Count + " artifacts")
+          }
