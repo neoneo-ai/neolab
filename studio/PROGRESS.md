@@ -21,7 +21,9 @@
   - ④ **LLM 溢出压缩真长会话观察 —— PASS**（同会话 8 发累积超携带上限 → `context_compacted=True`，超限丢条压成 398 字符摘要、marker 落会话日志 `context_summary`，会话续跑正常；strata 上下文 512k，run 级主动压缩阈值未在本会话触及，会话级携带上限 60k 字符触发即观察点）。
   - ② **故事板 parity A/B —— 本机阻塞**：源端桌面（`F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`）不在盘；`D:\Work\AiStudio\StableStudio` 为未配置 yarn 源码。判据留原机器 / 后续。
   - ③ **P2.7 外部提供方各一发 —— 本机阻塞**：`tela.exe` 不在（缺省 `%LOCALAPPDATA%\tela\bin\tela.exe` 无件）；三套 ComfyUI（windows_portable 0.18.2 / `D:\Work\ComfyUI` 0.19.1 / ComfyUI_Neo 0.18.2）都无 `MiniMaxH3ImageToVideo` 节点（台架基线件也不在 `D:\Work\ComfyUI\models`）。判据留原机器 / 后续。
-- **下一步**：提交 / push / tag `v0.1.0` → release.yml 出 GitHub Release（核验附件齐全）。
+- **发布核验（任务 5）**：commit `0a6ee2e`（29 文件 +1815/-68）→ push main → 注记 tag `v0.1.0` → release.yml 绿 → GitHub Release「neolab v0.1.0」published：附件 NSIS `Neo.Studio_0.1.0_x64-setup.exe` 2.4MB + `NeoStudio-portable.zip` 80.5MB；notes 6116 字符双语同文（中文段 + 英文段 + SmartScreen 绕行说明），CHANGELOG 0.1.0 条目逐字提取。
+- **CI 存量红落账**：build.yml host-tests 自 2026-12-26 起连红（2a18aa7 / 7e6e281 / 073790f 三连，非本次引入）：Windows 路径字面量判据在 Linux runner 炸（`media_dirs_cloud.test.ts:32` 的 `E:/elsewhere/...`、`model_families.test.ts:60` 的 `d:\work\projects`、`llm_window.test.ts:870`）；web-build 绿、desktop-windows skipped。留专项修（非本次发布工程范围）。
+- **下一步**：无（v0.1.0 发布收口）。后续候选：CI host-tests 跨平台判据修；故事板 parity A/B 与 P2.7 双 provider 判据回原机器跑；`gpu_accept_vdn.json` 重跑补档。
 
 ## 2026-12-26 · 全参考复跑收口：LLM 上下文管理 + dry_run 视频解析修复 + 会话记录媒体显示 + 故事板参考连线口径
 
