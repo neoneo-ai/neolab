@@ -48,6 +48,9 @@
 - 发布通道：`.github/workflows/release.yml`（`v*` tag → 打包 → GitHub Release，双语 notes）。
 - NSIS 安装器自含（Tauri resources：host/、runtime/、engine/、web/、skills/、plugins/ 落 exe 旁）——
   装机不再依赖仓库路径，与便携形态同一份 staging 资产。
+- 引擎环境自愈：解释器在盘但跑不动（基底文件被清理）或基底升级致版本错位 → 判 failed 并给
+  setup 重试入口；setup 可换一枚可用 Python 作基底重建（不必手删环境）。
+- 随包 Python 钉版 3.12.10 → 3.13.15（对齐系统 launcher 档；能力闸仍是契约）。
 - 壳的模型根与引擎根缺省留空串：壳不钉盘符，宿主侧派生缺省接住（模型根 = 安装目录同级
   `models/`，自动建）——新机器开箱即用，与全仓可移植口径一致。
 - 首跑 setup 装好后引擎自动重试一发（failed → restart）：用户点完安装不必重启应用。

@@ -119,8 +119,11 @@ Write-Host ("  runtime/node.exe (" + $nodeVer + ", node:sqlite capability gate p
 # actually run python.exe --version (>= 3.10) + create a throwaway venv + run venv pip.
 # Fails the gate = not bundled (embeddable-style runtimes without the venv module are rejected).
 # Source: -PythonSrc (a full CPython install DIRECTORY, not a bare venv) or download the
-# official installer for the pinned version and quiet-install it to staging.
-$pyVersion = "3.12.10"
+# official installer for the pinned version and quiet-install it to staging; if the installer
+# no-ops (version already present per-user), the registered install location is the fallback.
+# Pin note: 3.13.15 matches the system launcher line on dev machines - an older pin (3.12.10)
+# gets refused by the newer launcher (Downgrade) and no-ops, so the pin tracks the launcher.
+$pyVersion = "3.13.15"
 $pyStage = Join-Path $out "python-stage"
 if (Test-Path -LiteralPath $pyStage) { Remove-Item -LiteralPath $pyStage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $pyStage | Out-Null

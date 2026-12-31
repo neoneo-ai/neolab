@@ -70,6 +70,11 @@ GitHub Release).
 - The NSIS installer is self-contained (Tauri resources: host/, runtime/, engine/, web/, skills/,
   plugins/ beside the exe) — installation no longer depends on a repository path; the portable form
   and the installer share one staging pass.
+- Engine-environment self-healing: when the interpreter is on disk but cannot run (base files were
+  cleaned away) or the base was upgraded under it (version mismatch), the environment is judged
+  failed and a setup retry is offered; setup can rebuild on any available Python (no manual cleanup).
+- Bundled Python pin 3.12.10 → 3.13.15 (aligned with the system launcher line; the capability gate
+  remains the contract).
 - The shell's model-root and engine-root defaults are now empty strings: the shell no longer pins a
   drive letter; the host-side derived default takes over (model root = a sibling `models/` next to
   the install directory, auto-created) — new machines work out of the box, consistent with the

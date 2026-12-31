@@ -62,11 +62,12 @@ describe('engine_env（A1 首跑分发：状态机四态 + 失败显式可重试
     expect(status.packaged_python_present).toBe(false)
   })
 
-  it('installed：标记 installed 且解释器在盘 = 装好态（随包明账认得出）', () => {
+  it('installed：标记 installed 且解释器在盘跑得动 = 装好态（随包明账认得出）', () => {
     usePackagedInstall(true)
     useTmpEngineRoot(true)
     fs.mkdirSync(path.join(paths.engineEnvRoot(), 'Scripts'), { recursive: true })
-    fs.writeFileSync(paths.engineEnvPython(), 'fake', 'utf8')
+    // 真跑得动的「解释器」：node.exe 副本（--version 退 0）——文本假件过不了实跑探测。
+    fs.copyFileSync(process.execPath, paths.engineEnvPython())
     fs.writeFileSync(paths.engineSetupMarkerPath(), JSON.stringify({
       state: 'installed',
       python: paths.engineEnvPython(),
@@ -83,6 +84,56 @@ describe('engine_env（A1 首跑分发：状态机四态 + 失败显式可重试
     // 标记 installed 但解释器被删（半破坏）：不认装好，落回 missing。
     fs.rmSync(paths.engineEnvPython())
     expect(engineEnvStatus().state).toBe('missing')
+  })
+
+  it('解释器在盘但跑不动 = failed（engine_env_python_broken），重试档可用', () => {
+    // 2026-12-31 真机账的判据化：基底文件被清理工具扫走，venv 解释器剩空壳 ——
+    // 在盘却跑不动，不能一瞥判装好把用户卡在 engine_spawn_failed 上没有重试入口。
+    useTmpEngineRoot(true)
+    fs.mkdirSync(path.join(paths.engineEnvRoot(), 'Scripts'), { recursive: true })
+    fs.writeFileSync(paths.engineEnvPython(), 'fake', 'utf8')
+    fs.writeFileSync(paths.engineSetupMarkerPath(), JSON.stringify({
+      state: 'installed',
+      python: paths.engineEnvPython(),
+      base_python: 'C:/fake/python.exe',
+      engine_root: paths.engineLabRoot(),
+      installed_at: 1735000000000,
+      python_version: 'Python 3.12.10',
+    }), 'utf8')
+    const status = engineEnvStatus()
+    expect(status.state).toBe('failed')
+    expect(status.error?.code).toBe('engine_env_python_broken')
+    expect(String(status.error?.remedy ?? '')).toContain('setup')
+  })
+
+  it('基底升级过旧 venv 错位 = failed（engine_env_version_mismatch）；对上了才认 installed', () => {
+    // 2026-12-31 真机账的第二半：NSIS 升级换了随包 runtime（3.12 → 3.13），
+    // 旧 venv 的 C 扩展全错位（cp312 轮子跑 3.13 → torch 载不动）—— major.minor 对账。
+    const sysDir = path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Python', 'Python313')
+    const sysPy = path.join(sysDir, 'python.exe')
+    if (!fs.existsSync(sysPy)) return // 无系统 Python 的机器（CI Linux）跳过
+    useTmpEngineRoot(true)
+    fs.mkdirSync(path.join(paths.engineEnvRoot(), 'Scripts'), { recursive: true })
+    for (const f of ['python.exe', 'python313.dll', 'python3.dll']) {
+      fs.copyFileSync(path.join(sysDir, f), path.join(paths.engineEnvRoot(), 'Scripts', f))
+    }
+    const cfgPath = path.join(paths.engineEnvRoot(), 'pyvenv.cfg')
+    fs.writeFileSync(cfgPath, 'home = C:/base\nversion = 3.12.10\n', 'utf8')
+    fs.writeFileSync(paths.engineSetupMarkerPath(), JSON.stringify({
+      state: 'installed',
+      python: paths.engineEnvPython(),
+      base_python: sysPy,
+      engine_root: paths.engineLabRoot(),
+      installed_at: 1735000000000,
+      python_version: 'Python 3.12.10',
+    }), 'utf8')
+    let status = engineEnvStatus()
+    expect(status.state).toBe('failed')
+    expect(status.error?.code).toBe('engine_env_version_mismatch')
+    // 对账对上（环境记录改成基底实际版本）：认 installed。
+    fs.writeFileSync(cfgPath, 'home = C:/base\nversion = 3.13.15\n', 'utf8')
+    status = engineEnvStatus()
+    expect(status.state).toBe('installed')
   })
 
   it('failed：标记 failed = 失败态，明细原样上屏（不静默降级）', () => {
@@ -109,7 +160,7 @@ describe('engine_env（A1 首跑分发：状态机四态 + 失败显式可重试
       if (args[0] === '-m' && args[1] === 'venv') {
         const target = String(args[2])
         fs.mkdirSync(path.join(target, 'Scripts'), { recursive: true })
-        fs.writeFileSync(path.join(target, 'Scripts', 'python.exe'), 'fake', 'utf8')
+        fs.copyFileSync(process.execPath, path.join(target, 'Scripts', 'python.exe'))
         onLine('Creating variables...')
         return 0
       }
@@ -157,7 +208,7 @@ describe('engine_env（A1 首跑分发：状态机四态 + 失败显式可重试
       if (args[0] === '-m' && args[1] === 'venv') {
         const target = String(args[2])
         fs.mkdirSync(path.join(target, 'Scripts'), { recursive: true })
-        fs.writeFileSync(path.join(target, 'Scripts', 'python.exe'), 'fake', 'utf8')
+        fs.copyFileSync(process.execPath, path.join(target, 'Scripts', 'python.exe'))
         return 0
       }
       return 0

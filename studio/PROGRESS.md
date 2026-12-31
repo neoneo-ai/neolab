@@ -3,6 +3,18 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2026-12-31 · v0.1.0 发布工程收口（三）：桌面快捷方式 engine_spawn_failed 根因与自愈修复
+
+- **背景**：用户报「桌面快捷方式打开显示 engine spawn failed」。
+- **根因链（真机取证）**：快捷方式指向模拟安装残留（`%TEMP%\kilo\user-sim-nsis-…`）；该安装 `runtime\python` 的顶层件（exe/dll）在 17:24:37 被系统性清掉（Lib/Scripts 幸存；回收站空 = 永久删除；Defender 无当日记录——清理/维护事件，未定论）；engine-env 的 venv `pyvenv.cfg home` 指向被清基底 → venv 解释器报 `No Python at …`（exit 103）→ `engine_spawn_failed`。同事件波及全部 CPython 目录（含构建注册落点 `pybundle-probe\pyfull`）。另查得本机 3.13 launcher 压 3.12 安装器（Downgrade → no-op），构建钉版 3.12.10 在本机装不动。
+- **做了什么**：
+  1. **自愈判据（host）**：`probeInterpreter` 实跑探测（缓存按 path+mtime）——解释器在盘跑不动 = `engine_env_python_broken`；`pyvenv.cfg` 版本对账——基底升级致错位（cp312 轮子跑 3.13 → torch 载不动）= `engine_env_version_mismatch`；两者都落 failed + setup 重试档（基底候选链换可用 Python 重建）。判据 +2（662/662）。
+  2. **构建钉版 3.12.10 → 3.13.15**（对齐系统 launcher 档；本机注册落点兜底即系统 Python313 树，能力闸过）。
+  3. **用户侧**：新构建静装到稳定位 `%LOCALAPPDATA%\Programs\Neo Studio`（/D 强制；NSIS 升级会认旧落点，默认位覆写回了 TEMP——已纠）；桌面快捷方式随之指向稳定位；TEMP 模拟残留全清。
+- **判据结果**：稳定位用户模拟 PASS（首跑 setup installed（3.13 基底）→ 引擎自动恢复 ready → krea2 出图 succeeded → × 退出干净）；host 662/662 + typecheck 零错；构建链绿（NSIS 51.2MB 自含 + 便携 77.1MB）。
+- **产物文件**：`studio/host/src/core/engine_env.ts`、`studio/host/tests/engine_env.test.ts`、`studio/packaging/build.ps1`、`CHANGELOG.md`、`CHANGELOG.en.md`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push / tag `v0.1.0` 前移 → release.yml 重跑（核验附件与 notes）。
+
 ## 2026-12-31 · v0.1.0 发布工程收口（二）：英文文档入口 + 打包实件用户模拟验证（四条缺口修复）
 
 - **背景**：用户反馈两件事 —— 英文文档入口看不到；需要用打包的文件模拟用户做测试验证。

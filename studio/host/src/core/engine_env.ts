@@ -18,7 +18,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import * as paths from './paths.ts'
 import { logLine } from './diag_log.ts'
 import { STATE_FAILED, type EngineLink } from './engine_link.ts'
@@ -62,6 +62,48 @@ let runnerOverride: SetupRunner | null = null
 
 export function setSetupRunner(next: SetupRunner | null): void {
   runnerOverride = next
+}
+
+/** 解释器实跑探测（缓存按 path+mtime）：标记 installed 不等于能用 —— 基底文件被清掉
+ *  （2026-12-31 真机账：runtime 顶层件被清理工具扫走，venv 只剩空壳）时解释器在盘却跑不动，
+ *  一瞥判「装好」会把用户卡在 engine_spawn_failed 上没有重试入口。跑不动 = failed，
+ *  UI 给 setup 重试档；setup 的基底候选链会换一枚可用的 Python 重建。
+ *  返回 { ok, version }：version 供对账（见下）。 */
+let probeCache: { path: string; mtimeMs: number; ok: boolean; version: string } | null = null
+
+export function probeInterpreter(python: string): { ok: boolean; version: string } {
+  let st: fs.Stats
+  try {
+    st = fs.statSync(python)
+  } catch {
+    return { ok: false, version: '' }
+  }
+  if (probeCache !== null && probeCache.path === python && probeCache.mtimeMs === st.mtimeMs) {
+    return { ok: probeCache.ok, version: probeCache.version }
+  }
+  let ok = false
+  let version = ''
+  try {
+    const res = spawnSync(python, ['--version'], { windowsHide: true, timeout: 10_000, encoding: 'utf8' })
+    ok = res.status === 0 && res.error === undefined
+    const match = /Python (\d+\.\d+)/.exec(String(res.stdout ?? '') + String(res.stderr ?? ''))
+    if (match) version = match[1]
+  } catch {
+    ok = false
+  }
+  probeCache = { path: python, mtimeMs: st.mtimeMs, ok, version }
+  return { ok, version }
+}
+
+/** pyvenv.cfg 的 version（建 venv 时的基底版本）：读不到回空串（不做对账）。 */
+function pyvenvCfgVersion(envRoot: string): string {
+  try {
+    const raw = fs.readFileSync(path.join(envRoot, 'pyvenv.cfg'), 'utf8')
+    const match = /version\s*=\s*(\d+\.\d+)/.exec(raw)
+    return match ? match[1] : ''
+  } catch {
+    return ''
+  }
 }
 
 /** torch 的 CUDA 通道（与 scripts/setup_venv.ps1 -Cuda 缺省同档；改档随引擎 RUNTIME 口径走）。 */
@@ -156,6 +198,33 @@ export function engineEnvStatus(): EngineEnvStatus {
     }
   }
   if (markerState === 'installed' && fs.existsSync(python) && fs.statSync(python).isFile()) {
+    // 标记 installed 还要解释器真跑得动（探测缓存）：跑不动 = failed，UI 给重试档。
+    const probe = probeInterpreter(python)
+    if (!probe.ok) {
+      return {
+        ...base,
+        state: 'failed',
+        base_python: String(marker.base_python ?? ''),
+        error: setupError('engine_env_python_broken', '引擎解释器在盘但跑不动（基底文件可能已被清理）', {
+          detail: `解释器 = ${python}`,
+          remedy: '重跑 setup 重建引擎环境：基底候选链会换一枚可用的 Python（随包 runtime 坏就用系统 Python）',
+        }),
+      }
+    }
+    // 版本对账：基底被升级过（如 NSIS 升级换了随包 runtime），旧 venv 的 C 扩展全错位
+    // （cp312 轮子跑在 3.13 上 → torch 载不动）—— major.minor 对不上 = failed，setup 重建。
+    const cfgVersion = pyvenvCfgVersion(paths.engineEnvRoot())
+    if (cfgVersion !== '' && probe.version !== '' && cfgVersion !== probe.version) {
+      return {
+        ...base,
+        state: 'failed',
+        base_python: String(marker.base_python ?? ''),
+        error: setupError('engine_env_version_mismatch', '引擎环境与基底版本错位（基底升级过，旧环境的扩展载不动）', {
+          detail: `环境记录 = ${cfgVersion}；基底实际 = ${probe.version}`,
+          remedy: '重跑 setup 重建引擎环境（按当前基底版本重装依赖）',
+        }),
+      }
+    }
     return {
       ...base,
       state: 'installed',
