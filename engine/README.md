@@ -9,7 +9,8 @@
 | --- | --- |
 | krea2 文生图 512×512 | qwen21 参考编辑 512×512 |
 
-[minimax_h3 出片循环预览（1280×704 · 5.2 秒）](../docs/assets/sample-video-minimax-h3.gif)
+![minimax_h3 出片循环预览（1280×704 · 5.2 秒）](../docs/assets/sample-video-minimax-h3.gif)
+
 ——[下载 mp4](../docs/assets/sample-video-minimax-h3.mp4)
 
 文档导航在 [`docs/index.md`](docs/index.md)（分层 + 模块 → 代码 → 文档 → 证据）；
