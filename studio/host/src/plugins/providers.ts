@@ -1,7 +1,9 @@
 /**
  * 外部 provider 路由（P2 双家：tela + ComfyUI）：
  *
- * - GET  /studio/providers            注册表状态面（各家可用性与降级明账；探测失败不炸这一发）
+ * - GET  /studio/providers            注册表状态面（各家可用性与降级明账；探测失败不炸这一发）；
+ *                                     尾部带 changes（最近的状态变化，漂移账读侧）
+ * - GET  /studio/providers/changes    变化账尾（新在前 + 分页；形状照 /studio/agent/audit）
  * - POST /studio/providers/video/generate  显式选家的视频生成（neolab 缺省，走现成引擎代理语义）
  * - GET  /studio/providers/jobs/:job_id   外部作业轮询（neolab 作业不在这条 —— 走 /engine/jobs）
  * - POST /studio/providers/jobs/:job_id/cancel 外部作业取消
@@ -16,9 +18,9 @@
  *   都是同机同卡重作业（与同卡闸同一假设）—— 提交前开窗口、终态收账；管理器与
  *   engine_proxy 共用机器级一枚（llm_window.sharedManager），在飞计数全局一本账。
  *   外部作业的终态词表在进账处映射（completed → succeeded）—— 管理器只认引擎词表。
+ * - 健康巡检（30s 一轮，代码常量 HEALTH_PROBE_MS）：只探 activeLegs（配置过的家），
+ *   只记**变化**（漂移账）；没配置的家零探、零入账、零日志；unknown 不入账不覆盖上一态。
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { studioOf } from '../kernel/seam.ts'
@@ -30,41 +32,39 @@ import * as llmWindow from '../core/llm_window.ts'
 import { forwardEngine, gateBlocked } from '../core/engine_forward.ts'
 import {
   PROVIDERS, PROVIDER_NEOLAB, PROVIDER_TELA, PROVIDER_COMFYUI,
-  ProviderError, ProviderBusy, ProviderGate, makeAdapter, providerConfig, providerOf, normalizeProviderId,
+  ProviderError, ProviderBusy, ProviderGate, providerConfig, providerOf, normalizeProviderId,
   providerTaggedText, forwardNeolabVideo, ComfyUiAdapter, COMFY_YIELD_FREE_MIB,
   resolveComfyNames, telaRolePaths, telaOverrides,
   type ProviderAdapter, type SubmitParams,
 } from '../core/providers/index.ts'
-import { comfyuiProcStatus, startComfyuiProc, stopComfyuiProc } from '../core/providers/comfyui_serve.ts'
-import { startTelaServe, stopTelaServe, telaServeStatus } from '../core/providers/tela_serve.ts'
+import { cachedAdapter, clearAdapterCache } from '../core/providers/registry.ts'
+import { probeAllLegs, readChanges, sweepHealth } from '../core/providers/health.ts'
+import { startComfyuiProc, stopComfyuiProc } from '../core/providers/comfyui_serve.ts'
+import { startTelaServe, stopTelaServe } from '../core/providers/tela_serve.ts'
+
+/** 健康巡检节拍（代码常量，不进设置页）：30s 一轮，只探 activeLegs、只记变化。 */
+export const HEALTH_PROBE_MS = 30_000
 
 const gate = new ProviderGate()
 /** 外部作业登记：job id → provider 与提交时刻（闸的 in-flight 判据与取消口共用）。 */
 const externalJobs = new Map<string, { provider: string; created: number; prompt: string }>()
 /** 闲置让卡的上一态（诊断日志按状态变化记，不每 5 s 刷一条）。 */
 let yieldState = ''
-/**
- * 适配器按 provider 共享一份（2026-12-14 实机事故）：tela CLI 的进程跟踪表是**实例字段**，
- * 每请求新建适配器 = submit 与 poll 落在两个实例上，poll 必报 provider_job_not_found。
- * 配置（comfyui 地址 / tela 形态与路径 / serve 端口）变了才重建 —— 设置热生效口径不变。
- */
-const adapterCache = new Map<string, { cfgKey: string; adapter: ProviderAdapter }>()
 
-/** 导出给判据直打：适配器共享是纯映射（同配置同实例、配置变才重建），不该等真子进程来验。 */
+/**
+ * 适配器按 provider 共享一份（缓存在 registry.ts —— 探测腿 health.ts 共用同一份）：
+ * tela CLI 的进程跟踪表是**实例字段**，每请求新建适配器 = submit 与 poll 落在两个实例上，
+ * poll 必报 provider_job_not_found。配置变了才重建 —— 设置热生效口径不变。
+ */
 export function adapterFor(svc: ReturnType<typeof studioOf>, id: string): ProviderAdapter | null {
   if (id === PROVIDER_NEOLAB) return null
   const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
-  const cfgKey = JSON.stringify(cfg)
-  const hit = adapterCache.get(id)
-  if (hit && hit.cfgKey === cfgKey) return hit.adapter
-  const adapter = makeAdapter(id as 'tela' | 'comfyui', cfg, paths.modelRoot(), paths.outRoot())
-  adapterCache.set(id, { cfgKey, adapter })
-  return adapter
+  return cachedAdapter(id as 'tela' | 'comfyui', cfg, paths.modelRoot(), paths.outRoot())
 }
 
 /** 测试钩子：清适配器缓存（换数据根 / 换配置后不留旧实例）。 */
 export function resetProviderAdapters(): void {
-  adapterCache.clear()
+  clearAdapterCache()
   externalJobs.clear()
 }
 
@@ -122,57 +122,24 @@ export const providersPlugin = {
     }
 
     // ---------------- 注册表状态面 ----------------
-
+    // 行生成改调 probeAllLegs（单腿探测唯一实现在 health.ts，不抄第二份）；
+    // 响应形状向后兼容（既有消费位 video.ts / canvas/gen.ts 不动），尾部加 changes（最近若干条）。
     svc.http.get('/studio/providers', async (_req, reply) => {
-      const cfg = providerConfig((svc.config.current() ?? {}) as Record<string, unknown>)
-      const rows: Array<Record<string, unknown>> = []
-      for (const id of PROVIDERS) {
-        if (id === PROVIDER_NEOLAB) {
-          rows.push({
-            id, available: svc.engineHandle?.ready === true,
-            detail: svc.engineHandle?.unavailable ?? null,
-            degraded: [], mode: 'neolab',
-          })
-          continue
-        }
-        const adapter = adapterFor(svc, id)
-        try {
-          const unavail = await adapter?.probe() ?? null
-          const row: Record<string, unknown> = {
-            id, available: unavail === null, detail: unavail,
-            degraded: ['metrics', 'provenance', 'determinism', 'session_ledger'],
-            mode: id === PROVIDER_TELA ? cfg.telaMode : 'client',
-          }
-          // ComfyUI 行带常驻管理腿的状态：界面要把「未启动」（连不上 = 只是没起，可主动起）
-          // 与「不可用」（应答了但报错 / 起不来）分开说 —— 探测码本身分不出这两态。
-          if (id === PROVIDER_COMFYUI) {
-            const proc = await comfyuiProcStatus(cfg)
-            if (proc.ok) {
-              row.proc = {
-                running: proc.running, ready: proc.ready, port: proc.port,
-                started_at: proc.started_at, exe_set: Boolean(cfg.comfyuiExe),
-              }
-            }
-          }
-          // tela 只有 serve 形态有常驻进程：未启动可以主动起（与 comfyui 同一管理腿口径）；
-          // cli 形态一发一个进程、没有常驻可起，不占这一格（exe 缺 = 显式不可用，cli 照拒）。
-          if (id === PROVIDER_TELA && cfg.telaMode === 'serve') {
-            const st = await telaServeStatus(cfg)
-            if (st.ok) {
-              row.proc = {
-                running: st.running, ready: st.ready, port: st.port,
-                started_at: st.started_at, exe_set: fs.existsSync(cfg.telaExe),
-              }
-            }
-          }
-          rows.push(row)
-        } catch (exc) {
-          const text = providerTaggedText(id, String(exc))
-          logLine('error', id, `探测失败：${text}`)
-          rows.push({ id, available: false, detail: { code: 'provider_unavailable', message: text }, degraded: [], mode: '' })
-        }
-      }
-      sendJson(reply, { providers: rows, external_in_flight: gate.inFlight })
+      const probes = await probeAllLegs(svc)
+      sendJson(reply, {
+        providers: probes.map((probe) => probe.row),
+        external_in_flight: gate.inFlight,
+        changes: readChanges(10, 0).entries,
+      })
+    })
+
+    // 变化账尾（监控页「状态变化」块数据源）：新在前 + limit / offset 分页，
+    // 形状照 GET /studio/agent/audit（entries / total / skipped / limit / offset / path）。
+    svc.http.get('/studio/providers/changes', (req, reply) => {
+      const query = (req.query ?? {}) as Record<string, unknown>
+      const limit = Math.max(1, Math.min(200, Math.trunc(Number(query.limit ?? 50) || 50)))
+      const offset = Math.max(0, Math.trunc(Number(query.offset ?? 0) || 0))
+      sendJson(reply, readChanges(limit, offset))
     })
 
     // ---------------- 模型路径解析面（预设引导的提供方步要摆「外部引擎实际吃哪几枚件」） ----------------
@@ -593,5 +560,16 @@ export const providersPlugin = {
       }
     }, 5000)
     sweep.unref()
+
+    // ---------------- 健康巡检（漂移账） ----------------
+    // 30s 一轮：只探 activeLegs（没配置的家零探零入账零日志），与状态真源比对，
+    // 变化 → logLine（英文 ASCII）+ 追加变化账；恢复（broken→ok）也记。
+    // unknown 不入账也不覆盖上一已知态（防抖动刷屏）；配置热生效（每轮现读设置）。
+    const healthTimer = setInterval(() => {
+      void sweepHealth(svc).catch((exc) => {
+        logLine('warn', 'health', `sweep failed: ${String(exc)}`)
+      })
+    }, HEALTH_PROBE_MS)
+    healthTimer.unref()
   },
 }

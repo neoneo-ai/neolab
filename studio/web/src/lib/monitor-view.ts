@@ -842,5 +842,91 @@ export function snapshotText(input: SnapshotInput): string {
   return lines.join("\n");
 }
 
+/** 「状态变化」块的一行（新在前）：时间 · 腿 · from→to · 码/文案。 */
+export interface ProviderChangeRow {
+  ts: string;
+  leg: string;
+  from: string;
+  to: string;
+  code: string;
+  message: string;
+  /** 一行文字（视图层前缀时间）：`腿 · from→to · 码/文案`。 */
+  text: string;
+}
+
+/** 变化账条目归一成显示行：认不出的行不收（不拿空串冒充）；detail 有码带码、有文案带文案。 */
+export function providerChangeRows(entries: unknown): ProviderChangeRow[] {
+  const list = Array.isArray(entries) ? entries : [];
+  return list
+    .filter(isRecord)
+    .map((row) => {
+      const leg = String(row.leg ?? "");
+      const from = String(row.from ?? "");
+      const to = String(row.to ?? "");
+      const code = String(row.code ?? "");
+      const message = String(row.message ?? "");
+      const detail = [code, message].filter(Boolean).join(" · ");
+      return {
+        ts: String(row.ts ?? ""),
+        leg, from, to, code, message,
+        text: `${leg || "—"} · ${from || "?"}→${to || "?"}${detail ? ` · ${detail}` : ""}`,
+      };
+    });
+}
+
+/** 「能力状态」块的一行（GET /studio/features 的读侧形状）：动作归一成三形（补缺 / 深链 / 无）。 */
+export interface FeatureRowView {
+  id: string;
+  kind: string;
+  tier: string;
+  label: string;
+  state: string;
+  detail: string;
+  actionKind: "fetch_family" | "jump" | "";
+  /** fetch_family 的家族名（补缺钮入队用）。 */
+  family: string;
+  /** jump 的深链（`#/settings?tab=x` / `#/models`）。 */
+  href: string;
+}
+
+/** 能力行归一：认不出的行不收；动作缺 = 空形（不编钮）。 */
+export function featureRows(features: unknown): FeatureRowView[] {
+  const list = Array.isArray(features) ? features : [];
+  return list
+    .filter(isRecord)
+    .map((row) => {
+      const action = isRecord(row.action) ? row.action : null;
+      const rawKind = action ? String(action.kind ?? "") : "";
+      const actionKind = rawKind === "fetch_family" || rawKind === "jump" ? rawKind : "";
+      return {
+        id: String(row.id ?? ""),
+        kind: String(row.kind ?? ""),
+        tier: String(row.tier ?? ""),
+        label: String(row.label ?? ""),
+        state: String(row.state ?? ""),
+        detail: String(row.detail ?? ""),
+        actionKind,
+        family: action ? String(action.family ?? "") : "",
+        href: action ? String(action.href ?? "") : "",
+      };
+    });
+}
+
+/** 能力状态的色档：ok 绿 / broken 红 / missing 与 not_started 黄 / 其余中性（不粉饰）。 */
+export function featureStateTone(state: string): "ok" | "warn" | "bad" | "" {
+  if (state === "ok") return "ok";
+  if (state === "broken") return "bad";
+  if (state === "missing" || state === "not_started") return "warn";
+  return "";
+}
+
+/** tier 的人话：default 缺省 / optional 可选 / experimental 实验（认不出的原样上屏）。 */
+export function featureTierLabel(tier: string): string {
+  if (tier === "default") return t("缺省");
+  if (tier === "optional") return t("可选");
+  if (tier === "experimental") return t("实验");
+  return tier;
+}
+
 
 

@@ -385,4 +385,36 @@ describe('agent 循环全链路（假 LLM 端点）', () => {
     const log = sessions.readLog(session_id)
     expect(log.some((entry) => entry.text.includes('不要这样'))).toBe(true)
   })
+
+  // ---------------- 运行中插话全链路（P4） ----------------
+
+  it('全链路运行中插话：第二发决策请求体带插话 user 消息（真实 streamChat 接线）', async () => {
+    const llm = await pointLlmAtFake([
+      { text: JSON.stringify({ action: 'tool', tool: 'studio_settings_get', args: {} }), delayMs: 300 },
+      { text: '{"action":"finish","summary":"插话后收尾"}' },
+    ])
+    const started = await inject('POST', '/studio/agent/run', { goal: '插话全链路' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    // 等第一发决策请求在飞（排队不抢占），再插话。
+    const pollStarted = Date.now()
+    for (;;) {
+      if (llm.requests.length >= 1) break
+      if (Date.now() - pollStarted > 4000) throw new Error('第一发决策请求未到')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const queued = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '插话内容' })
+    expect(queued.statusCode).toBe(202)
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    expect(llm.requests.length).toBe(2)
+    // 第二发决策请求体带插话 user 消息（前「[用户插话]」）—— 步界注入的真实接线。
+    const secondMessages = (llm.requests[1]?.messages ?? []) as Array<{ role: string; content: string }>
+    expect(secondMessages.some((m) => m.role === 'user' && m.content === '[用户插话] 插话内容')).toBe(true)
+    // 第一发决策请求体没有它（还没到步界 —— 不抢占）。
+    const firstMessages = (llm.requests[0]?.messages ?? []) as Array<{ role: string; content: string }>
+    expect(firstMessages.some((m) => m.content.startsWith('[用户插话]'))).toBe(false)
+    // 会话日志：kind steer 落盘（原文）。
+    const log = sessions.readLog(session_id)
+    expect(log.some((entry) => entry.kind === 'steer' && entry.text === '插话内容')).toBe(true)
+  })
 })

@@ -18,15 +18,17 @@ import { t, tf } from "../lib/i18n";
 import { errText } from "../composer";
 import { fmtMib, jobStatusLabel, memFreedText, seedJobs } from "../lib/tasks-view";
 import {
-  GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, jobRows, jobSpeed,
+  GPU_TEMP_CRIT_C, MONITOR_POLL_MS, aggregate, elapsedLabel, enginePhase, featureRows,
+  featureStateTone, featureTierLabel, jobRows, jobSpeed,
   mergeStepBars, numberOf,
-  STAGE_MIN_SECONDS, procRows, pushSample, ratioLevel, residentRows, residencyLogRows, residencyText,
+  STAGE_MIN_SECONDS, procRows, providerChangeRows, pushSample, ratioLevel, residentRows,
+  residencyLogRows, residencyText,
   sampleOf, seriesOf,
   snapshotText, sourceLabel, sparkPaths, stageBars, stageFloor, stepSeries, tempLevel,
   timingLogPath, timingSpans, vramLevel,
   yieldFact,
-  type EnginePhase, type JobRow, type MonitorSample, type ProcRow, type ResidencyLogRow,
-  type Telemetry, type TimingWindow,
+  type EnginePhase, type FeatureRowView, type JobRow, type MonitorSample, type ProcRow,
+  type ProviderChangeRow, type ResidencyLogRow, type Telemetry, type TimingWindow,
 } from "../lib/monitor-view";
 
 /** 分阶段的显示名（引擎写的是契约串，页面上补一句人话；认不出的原样上屏）。 */
@@ -68,11 +70,18 @@ interface MonitorState {
   logFilter: string;
   /** 资源占用大户（`/studio/processes`；读不到 = null，面板空着不编数）。 */
   procs: StudioProcesses | null;
+  /** 状态变化账（`/studio/providers/changes`；新在前；读不到留空不编）。 */
+  changes: ProviderChangeRow[];
+  /** 能力开通状态面（`/studio/features`；30s 一拍 + 挂载即取；读不到留空不编）。 */
+  features: FeatureRowView[];
   at: number;
 }
 
 /** 日志面板一次取的条数（环上限 500，面板铺最近这一截；滚动可见更早的）。 */
 const LOG_TAIL = 500;
+
+/** 能力状态面的取数节拍：30s 一拍（与宿主健康巡检同节拍）+ 挂载即取 + 刷新钮即刻。 */
+const FEATURES_FETCH_MS = 30_000;
 
 /** 一张读数卡的把手：值 / 单位 / 副读数 / spark 只更新文本与路径，不重建骨架。 */
 interface CardRefs {
@@ -121,10 +130,13 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   const state: MonitorState = {
     telemetry: null, health: null, healthError: null,
     jobs: [], history: [], samples: [], caps: null, logs: [], logPath: "", logFilter: "",
-    procs: null, at: 0,
+    procs: null, changes: [], features: [], at: 0,
   };
   let stopped = false;
   let timer: number | null = null;
+  /** 能力状态面取数：上次取的时刻 + 刷新钮置的即刻取旗标。 */
+  let featuresAt = 0;
+  let forceFeatures = false;
   /** 运行中作业的采样窗口（SSE 里 `stage="denoise"` 的首末两拍）：速度只按这一段算。 */
   const sampling = new Map<string, { t0: number; step0: number; lastT: number; lastStep: number }>();
   const streams = new Map<string, () => void>();
@@ -136,6 +148,8 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   const stagesHost = el("div", { class: "ns-monitor-panel-body" });
   const procsHost = el("div", { class: "ns-monitor-panel-body" });
   const jobsHost = el("div", { class: "ns-monitor-panel-body" });
+  const featuresHost = el("div", { class: "ns-monitor-panel-body" });
+  const changesHost = el("div", { class: "ns-monitor-panel-body" });
   const logView = el("div", { class: "ns-monitor-logview" });
   const logPathFoot = el("p", { class: "ns-monitor-foot ns-monitor-log" });
 
@@ -209,6 +223,16 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       el("h2", { class: "ns-monitor-panel-title", text: t("近期作业") }),
       el("p", { class: "ns-monitor-panel-note", text: t("实时队列 + 持久历史，新的在前；错误码原样上屏") }),
       jobsHost,
+    ]),
+    el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
+      el("h2", { class: "ns-monitor-panel-title", text: t("能力状态") }),
+      el("p", { class: "ns-monitor-panel-note", text: t("功能开通与好坏（与设置页「本机能力」是两个维度）：模型家族缺件行摆「补缺」钮——点击入队取件 hub，入队即明账；坏行 detail 原样上屏不粉饰") }),
+      featuresHost,
+    ]),
+    el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
+      el("h2", { class: "ns-monitor-panel-title", text: t("状态变化") }),
+      el("p", { class: "ns-monitor-panel-note", text: t("provider / 引擎健康巡检的漂移账：只在状态变化时记一条（新在前）；没配置的家不探不记") }),
+      changesHost,
     ]),
     el("section", { class: "ns-monitor-panel ns-monitor-panel-wide" }, [
       el("div", { class: "ns-monitor-panel-head" }, [
@@ -812,6 +836,77 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     }
   }
 
+  /** 状态变化块：新在前；行 = 时间 · 腿 · from→to · 码/文案。空账不编行。 */
+  function paintChanges(): void {
+    clear(changesHost);
+    if (!state.changes.length) {
+      changesHost.appendChild(el("p", {
+        class: "ns-monitor-empty",
+        text: t("还没有状态变化：健康巡检只在状态变化时记一条"),
+      }));
+      return;
+    }
+    for (const row of state.changes) {
+      const at = Date.parse(row.ts);
+      changesHost.appendChild(el("div", { class: "ns-monitor-logline" }, [
+        el("span", { class: "ns-monitor-logtime", text: Number.isFinite(at) ? clockOf(at / 1000) : "—" }),
+        el("span", { class: "ns-monitor-logtext", text: row.text }),
+      ]));
+    }
+  }
+
+  /** 能力状态块：tier 徽标 + 状态 + detail（坏行原样上屏不粉饰）；
+   *  家族缺件行摆「补缺」钮（入队现有取件 hub，入队即明账）；其余行 jump 深链。 */
+  function paintFeatures(): void {
+    clear(featuresHost);
+    if (!state.features.length) {
+      featuresHost.appendChild(el("p", {
+        class: "ns-monitor-empty",
+        text: t("能力状态面还没读到：服务起来之后这里会摆各家开通状态"),
+      }));
+      return;
+    }
+    for (const row of state.features) {
+      const tone = featureStateTone(row.state);
+      const actionCell: HTMLElement[] = [];
+      if (row.actionKind === "fetch_family" && row.family !== "") {
+        const btn = el("button", {
+          class: "btn btn-ghost",
+          attrs: { type: "button", title: t("把这一家缺的条目入队取件 hub（与向导一键补缺同一条路；用户显式动作）") },
+          text: t("补缺"),
+        }) as HTMLButtonElement;
+        btn.addEventListener("click", () => {
+          btn.setAttribute("disabled", "");
+          void (async () => {
+            try {
+              const st = await engine.modelHubStartBatch([], row.family);
+              const queued = (st.queue?.length ?? 0) + (st.active ? 1 : 0);
+              toast(tf("补缺已入队：{0} 条", queued));
+              forceFeatures = true;
+              void tick();
+            } catch (exc) {
+              toast(errText(exc));
+            } finally {
+              btn.removeAttribute("disabled");
+            }
+          })();
+        });
+        actionCell.push(btn);
+      } else if (row.actionKind === "jump" && row.href !== "") {
+        actionCell.push(el("a", { class: "ns-monitor-foot", attrs: { href: row.href }, text: t("查看") }));
+      }
+      featuresHost.appendChild(el("div", { class: "ns-monitor-logline" }, [
+        el("span", { class: "ns-monitor-logsource", attrs: { title: row.tier }, text: featureTierLabel(row.tier) }),
+        el("span", {
+          class: "ns-monitor-logtext",
+          attrs: { "data-tone": tone },
+          text: `${row.label} · ${row.state}${row.detail !== "" ? ` · ${row.detail}` : ""}`,
+        }),
+        ...actionCell,
+      ]));
+    }
+  }
+
   function paint(): void {
     const jobs = mergedJobs();
     const last = latestWithMetrics(jobs);
@@ -823,6 +918,8 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     const totalMb = aggregate(state.telemetry?.gpus ?? [], "mem_total_mb", "sum");
     paintJobs(jobRows(jobs, state.caps, 12, windowsOf(),
       totalMb === null ? null : totalMb * 1024 * 1024));
+    paintFeatures();
+    paintChanges();
     paintLogs();
   }
 
@@ -830,7 +927,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     if (stopped) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     const at = Date.now();
-    const [telemetry, health, jobs, history, logs, procs] = await Promise.all([
+    const [telemetry, health, jobs, history, logs, procs, changes] = await Promise.all([
       studio.telemetry().catch(() => null),
       engine.health()
         .then((value) => ({ value, error: null as { code?: string; message?: string } | null }))
@@ -839,6 +936,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
       studio.tasks(24).then((res) => res.rows ?? []).catch(() => [] as StudioTaskRow[]),
       studio.logs(LOG_TAIL).catch(() => null),
       studio.processes().catch(() => null),
+      engine.providerChanges(20).catch(() => null),
     ]);
     if (stopped) return;
     state.telemetry = telemetry;
@@ -850,6 +948,17 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
     if (logs) {
       state.logs = logs.lines ?? [];
       if (logs.path) state.logPath = logs.path;
+    }
+    if (changes) state.changes = providerChangeRows(changes.entries);
+    // 能力状态面：30s 一拍 + 挂载即取 + 刷新钮即刻（探测腿有 HTTP 超时，不随 1.5s 轮）。
+    const wantFeatures = forceFeatures || featuresAt === 0 || Date.now() - featuresAt >= FEATURES_FETCH_MS;
+    forceFeatures = false;
+    if (wantFeatures) {
+      const features = await studio.features().catch(() => null);
+      if (features) {
+        state.features = featureRows(features.features);
+        featuresAt = Date.now();
+      }
     }
     state.at = at;
     state.samples = pushSample(state.samples, sampleOf(telemetry, at));
@@ -941,7 +1050,7 @@ export async function renderMonitor(host: HTMLElement): Promise<void> {
   unloadBtn.addEventListener("click", () => void unloadModels());
   restartBtn.addEventListener("click", () => void restartEngine());
   copyBtn.addEventListener("click", () => void copySummary());
-  refreshBtn.addEventListener("click", () => void tick());
+  refreshBtn.addEventListener("click", () => { forceFeatures = true; void tick(); });
   dirBtn.addEventListener("click", () => {
     void (async () => {
       try {

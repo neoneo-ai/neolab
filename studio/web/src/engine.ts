@@ -396,8 +396,13 @@ export const engine = {
   /** 设置面：GET 带 cb 破浏览器启发缓存 —— 开关热生效，翻面回来必须见新状态。 */
   settings: () => call<Record<string, unknown>>(`/studio/settings?cb=${Date.now()}`),
   /** 外部 provider 注册表状态面（可用性 + 降级明账）；探测失败不炸这一发。
-   *  comfyui 行带 proc（常驻管理腿态）：界面把「未启动」与「不可用」分开说。 */
-  providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string; proc?: { running: boolean; ready: boolean | null; port: number; started_at: number; exe_set: boolean } }>; external_in_flight: boolean }>("/studio/providers"),
+   *  comfyui 行带 proc（常驻管理腿态）：界面把「未启动」与「不可用」分开说。
+   *  尾部带 changes（最近的状态变化，漂移账读侧）。 */
+  providers: () => call<{ providers: Array<{ id: string; available: boolean; detail: unknown; degraded: string[]; mode: string; proc?: { running: boolean; ready: boolean | null; port: number; started_at: number; exe_set: boolean } }>; external_in_flight: boolean; changes?: Array<{ ts: string; leg: string; from: string; to: string; code: string; message: string }> }>("/studio/providers"),
+  /** 变化账尾（新在前 + 分页；形状照 /studio/agent/audit）：provider / 引擎状态漂移账。 */
+  providerChanges: (limit = 20, offset = 0) =>
+    call<{ entries: Array<{ ts: string; leg: string; from: string; to: string; code: string; message: string }>; total: number; skipped: number; limit: number; offset: number; path: string }>(
+      `/studio/providers/changes${q({ limit, offset })}`),
   /** ComfyUI 常驻管理腿：起（就绪等待有界，没就绪回 ready=false，界面轮询注册表看进程态）/ 停（杀我们拉起的进程树）。 */
   comfyuiStart: (readyTimeoutMs?: number) =>
     call<{ port: number; ready: boolean; started_at: number }>("/studio/providers/comfyui/start", { method: "POST", body: JSON.stringify(readyTimeoutMs ? { ready_timeout_ms: readyTimeoutMs } : {}) }),
@@ -477,9 +482,10 @@ export const engine = {
     studioPost<{ success: boolean; settings: HubSettings }>("/studio/models/hub/settings", patch),
   modelHubStart: (payload: { item_id: string; source?: string; path?: string; filename?: string }) =>
     studioPost<HubState>("/studio/models/hub/start", payload),
-  /** 批量取件（一键补缺）：后端先整批解析 + 放行，任一条被拒整批不动。 */
-  modelHubStartBatch: (itemIds: string[]) =>
-    studioPost<HubState>("/studio/models/hub/start_batch", { item_ids: itemIds }),
+  /** 批量取件（一键补缺）：后端先整批解析 + 放行，任一条被拒整批不动。
+   *  `family` 与 item_ids 二选一（能力面「补缺」钮走 family，与 studio_model_fetch 同一条路）。 */
+  modelHubStartBatch: (itemIds: string[], family = "") =>
+    studioPost<HubState>("/studio/models/hub/start_batch", family ? { family } : { item_ids: itemIds }),
   modelHubPause: () => studioPost<HubState>("/studio/models/hub/pause", {}),
   modelHubCancel: (queue = false) => studioPost<HubState>("/studio/models/hub/cancel", { queue }),
   modelHubFiles: (repo: string, source = "", refresh = false) =>
@@ -752,6 +758,12 @@ export interface FitVerdict {
 
 export const studio = {
   caps: async () => shortenCapsFamilies(await call<Caps>("/studio/caps")),
+  /** 能力开通状态面（P2，只读聚合）：tier 徽标 + 状态 + 动作（补缺 / 深链）；坏行 detail 原样。 */
+  features: () =>
+    call<{ features: Array<{
+      id: string; kind: string; tier: string; label: string; state: string; detail: string;
+      action: { kind: "fetch_family"; family: string } | { kind: "jump"; href: string } | null;
+    }> }>("/studio/features"),
   info: () => call<StudioInfo>("/studio/info"),
   memory: () => call<StudioMemory>("/studio/memory"),
   /** 监控页的逐卡遥测：NVML 优先、`nvidia-smi` 兜底，都没有给 `source="unavailable"`。 */
@@ -1113,6 +1125,11 @@ export const agent = {
   /** 取消：步间生效；在飞引擎作业同一条腿取消。 */
   cancelRun: (id: string) =>
     studioPost<{ run: AgentRun | null; cancelled: boolean }>(`/studio/agent/runs/${encodeURIComponent(id)}/cancel`),
+  /** 运行中插话（P4）：排队不抢占，每步 LLM 决策之前注入。回 {queued} = 排入后的队列深度。
+   *  码：运行不存在 404 / 空文本 400 agent_steer_empty / 不在飞 409 agent_run_not_running /
+   *  队满 409 agent_steer_queue_full。 */
+  steerRunMessage: (id: string, text: string) =>
+    studioPost<{ queued: number }>(`/studio/agent/runs/${encodeURIComponent(id)}/message`, { text }),
   /** 审批（计划模式）：approve → 进执行相；reject → 回规划相带反馈。 */
   approveRun: (id: string, decision: 'approve' | 'reject', feedback = '') =>
     studioPost<{ run: AgentRun; decision: string }>(`/studio/agent/runs/${encodeURIComponent(id)}/approve`, { decision, feedback }),

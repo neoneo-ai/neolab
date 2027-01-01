@@ -5,6 +5,8 @@
  *   新建会话唯一入口 = 条末加号（回空态）；最近清单在空态面板里（删除挂清单行上）。
  * - 会话视图（kilo 式 composer）：目标输入 + 底栏胶囊行（技能 / 模型 / 思考档）
  *   + 右下角单枚发起 / 停止钮（同一枚：空闲 = 发起 send 形，运行中 = 停止方块形）；
+ *   运行中插话（P4）：输入框可打字 + 单列「插话」钮（排队不抢占，当前步做完才收到；
+ *   输入框上方摆排队待注入计数，注入后消失）；
  *   步骤时间线逐条上屏（SSE 补发历史 + live tail，frames 形状与作业事件流同口径）；
  *   错误码原样上屏不粉饰（三条铁律）。
  * - 运行级覆盖：技能绑定 / 模型 / 推理强度都随这一发走（空 = 跟配置走）。
@@ -37,7 +39,9 @@ import {
 import {
   artifactLeaf, formatDecision, historyLabelOf, isMediaCoord, parseToolFeed,
   sessionLabel, skillChipLabel, statusClass, statusLabel, stepLabelOf, toolFeedArtifacts,
-  planCardData, detectFunctionCallSyntax, type PlanStep,
+  planCardData, detectFunctionCallSyntax,
+  pendingAfterInjection, pendingLabel, steerErrorText, steerUiState,
+  type PlanStep,
 } from "../lib/agent-view";
 import type { PageContext } from "../lib/registry";
 
@@ -63,6 +67,8 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   let skillRows: SkillRow[] = [];
   /** Run-in-progress bit: the button in the bottom bar switches between start / stop shapes based on this. */
   let runActive = false;
+  /** 运行中插话（P4）：已排未注入的计数（发送成功 +1，观察到注入 -1；终态 / 切会话归零）。 */
+  let steerPending = 0;
   /** Recent list state: whether expanded to all + the list and "show more" button (both built inside the empty state). */
   let recentAll = false;
   let recentList: HTMLElement | null = null;
@@ -179,19 +185,32 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
     if (runActive) void cancelRun();
     else void startRun();
   });
+  /** 运行中插话钮（P4，Kilo 式）：与停止钮分开（停止钮不动），仅运行中可见。
+   *  排队不抢占 —— 当前步做完才收到；成功清空输入框。 */
+  const steerBtn = el("button", {
+    class: "btn btn-ghost ns-agent-steer",
+    text: t("插话"),
+    attrs: { type: "button", title: t("运行中插话：排队不抢占，当前步做完才收到") },
+    on: { click: () => void sendSteer() },
+  }) as HTMLButtonElement;
+  setIconLabel(steerBtn, "send", t("插话"));
+  steerBtn.hidden = true;
   const runBar = el("div", { class: "ns-agent-runbar" }, [
     atBtn, skillChip.el, modelChip.el, reasoningChip.el, skillBound, planToggle,
   ]);
   // 状态 chip 挂进底栏（runBtn 前）：setStatus 一直在写它，缺这一挂它就是悬空节点 ——
   // 运行中 / 已完成那枚状态徽标上不了屏（浏览器 smoke 抓到）。
-  runBar.append(statusChip, runBtn);
+  // 插话钮在状态 chip 与停止钮之间（单列，不与停止钮同槽）。
+  runBar.append(statusChip, steerBtn, runBtn);
   /** @ 提及浮层：自输入盒上缘向上弹（kilo 式菜单浮层，不占流）；开时铺行、关时收掉。 */
   const mentionBox = el("div", { class: "ns-agent-mention", attrs: { hidden: "" } });
   /** kilo 式输入框：textarea 与底栏（胶囊 + 单枚钮）同住一个带边框的盒；
    *  盒自己吃边框与焦点环，里面的 textarea 无边框透明。 */
   /** @ 提及的缩略图条：进入目标的文件摆缩略图不摆名字（名字进 title），× 摘掉连词元一起收。 */
   const mentionStrip = el("div", { class: "ns-agent-mention-strip", attrs: { hidden: "" } });
-  const inputShell = el("div", { class: "ns-agent-input-shell" }, [goalBox, mentionStrip, mentionBox, runBar]);
+  /** 排队待注入计数（kilo 式）：输入框上方摆「N 条排队中」；注入后消失（0 收掉不摆）。 */
+  const steerPendingEl = el("div", { class: "ns-agent-steer-pending", attrs: { hidden: "" } });
+  const inputShell = el("div", { class: "ns-agent-input-shell" }, [steerPendingEl, goalBox, mentionStrip, mentionBox, runBar]);
   const composer = el("div", { class: "ns-agent-composer" }, [inputShell]);
   /** 空态面板：无会话无运行时给引导 + 候选目标 + 当前读数（引擎 / LLM / 窗口档）。 */
   const emptyState = el("div", { class: "ns-agent-empty-state", attrs: { hidden: "" } });
@@ -479,13 +498,44 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
 
   function setRunning(running: boolean): void {
     runActive = running;
-    goalBox.disabled = running;
+    // 运行中（P4）：输入框可打字（插话）+ 插话钮单列可见；空闲态照旧（新目标）。
+    // 纯逻辑在 lib/agent-view.ts（steerUiState），这里只落 DOM。
+    const steer = steerUiState(running);
+    goalBox.disabled = !steer.inputEnabled;
+    steerBtn.hidden = !steer.steerVisible;
     atBtn.disabled = running;
     skillChip.setDisabled(running);
     modelChip.setDisabled(running);
     reasoningChip.setDisabled(running);
     (planToggle as HTMLButtonElement).disabled = running;
     setIconLabel(runBtn, running ? "stop" : "send", running ? t("停止") : t("发起"));
+    updateSteerPending();
+  }
+
+  /** 排队待注入计数上屏：>0 摆「N 条排队中」；0 收掉（不摆「0 条」）。 */
+  function updateSteerPending(): void {
+    const label = pendingLabel(steerPending);
+    steerPendingEl.textContent = label;
+    steerPendingEl.hidden = label === "";
+  }
+
+  /** 运行中插话（P4）：读输入框 → 排队路由；成功清空输入（含 @ 提及条）；
+   *  失败码分支 toast 原码上屏（队满 / 不在飞等，不粉饰）。 */
+  async function sendSteer(): Promise<void> {
+    const runId = activeRunId || currentRun?.run_id || "";
+    const text = goalBox.value.trim();
+    if (!runId || !text) return;
+    try {
+      await agent.steerRunMessage(runId, text);
+      goalBox.value = "";
+      mentionedIds.length = 0;
+      renderMentionStrip();
+      steerPending += 1;
+      updateSteerPending();
+    } catch (exc) {
+      const err = exc instanceof EngineError ? exc : null;
+      toast(steerErrorText(err?.code ?? "unknown"));
+    }
   }
 
   /* ---------- 底栏胶囊数据源（运行级覆盖）：技能 / 模型 / 思考档 ---------- */
@@ -1306,6 +1356,13 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   const jobProgressRows = new Map<string, HTMLElement>();
 
   function renderStep(step: AgentStep): void {
+    // 插话注入（P4）：步骤流里的插话 note = 队列里一条已注入 —— 待注入计数减一
+    // （kilo 式：排队计数随注入消失）。认 data.steer 形（不认中文前缀 —— i18n 档不炸）。
+    // note 照旧上屏（注记行）。
+    if (step.kind === "note" && (step.data as Record<string, unknown> | undefined)?.steer === true) {
+      steerPending = pendingAfterInjection(steerPending);
+      updateSteerPending();
+    }
     if (step.kind === "job_progress") {
       const jobId = String((step.data as Record<string, unknown> | undefined)?.job_id ?? "");
       let row = jobProgressRows.get(jobId);
@@ -1448,6 +1505,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
   function renderRunFinal(run: AgentRun): void {
     setStatus(statusLabel(run.status), run.status);
     setRunning(false);
+    // 终态：排队计数归零（队列随运行清，不留孤儿计数）。
+    steerPending = 0;
+    updateSteerPending();
     // 绑定槽以运行记录为准（SSE final 与回看同一口径）。
     showSkill(run.skill ?? "");
     // 计划卡由 appendHistory 在历史中渲染（正确位置），这里不重复渲染。
@@ -1552,6 +1612,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       clear(stream);
       clearLive();
       clearPendingTools();
+      // 切会话：排队计数归零（那是上一发运行的账）。
+      steerPending = 0;
+      updateSteerPending();
       const runs = await agent.sessionRuns(id);
       const latest = runs.runs[0] ?? null;
       // 绑定槽以最新一发的运行记录为准（未绑定收掉胶囊）。
@@ -1614,6 +1677,9 @@ export async function renderAgent(host: HTMLElement, ctx: PageContext = { query:
       activeRunId = started.run_id;
       setStatus(t("运行中"), "running");
       setRunning(true);
+      // 新运行：排队计数归零（上一发的残留不带走）。
+      steerPending = 0;
+      updateSteerPending();
       // 目标位宿主发起时已落盘；本地先铺一行（SSE 补发只覆盖步骤位）。
       // 短目标直接摆标签同一行；太长才摘要截断 + 正文展开全显。绑了技能：技能位同线缀前（中点隔）。
       const goalLong = [...goal].length > 120;

@@ -705,3 +705,98 @@ async function startTreeServer(siblings: Array<Record<string, unknown>>): Promis
     }),
   }
 }
+
+// ---------------- 家族 → 缺件 id 解析（单份共用：studio_model_fetch / hub 路由 / 能力面） ----------------
+
+describe('model_hub：resolveFamilyGapIds 单份解析（契约对照）', () => {
+  let env: EnvSnapshot
+  let tmp: string
+  let lab: string
+
+  beforeEach(() => {
+    env = snapshotEnv()
+    tmp = makeTmpDir('hub-family-')
+    process.env.NEO_STUDIO_DATA = tmp
+    process.env.NEO_MODEL_ROOT = path.join(tmp, 'models')
+    // 假引擎仓库：catalog 真源吃 engineSrcRoot 解析链（同 model_catalog.test 口径）。
+    lab = path.join(tmp, 'lab')
+    fs.mkdirSync(path.join(lab, 'src', 'neolab', 'core', 'catalog'), { recursive: true })
+    process.env.NEO_ENGINE_LAB = lab
+    paths.resetPathCache()
+    paths.ensureDirs()
+    hub.resetHubState()
+  })
+
+  afterEach(() => {
+    hub.resetHubState()
+    restoreEnv(env)
+    paths.resetPathCache()
+    rmTmp(tmp)
+  })
+
+  function writeCatalog(items: Array<Record<string, unknown>>): void {
+    fs.writeFileSync(
+      path.join(lab, 'src', 'neolab', 'core', 'catalog', 'models.json'),
+      JSON.stringify({ version: 1, items, warnings: [] }),
+      'utf8',
+    )
+  }
+
+  function gapItem(id: string, family: string, pathValue: string): Record<string, unknown> {
+    return {
+      id, family, role: 'dit', kind: 'main', group: 'core', required: true,
+      category: 'diffusion_models', files: [`${id}.safetensors`], alt_files: [],
+      size_gb: 1, vram_gb: 0, note: '',
+      sources: [{ source: 'modelscope', repo: 'org/Repo', path: pathValue, size_bytes: 10 }],
+    }
+  }
+
+  it('resolveFamilyGapIds：该家族缺的且有精确源的条目入队；整仓浏览条目与他家不进', async () => {
+    writeCatalog([
+      gapItem('qwen-dit', 'qwen21', 'x/dit.safetensors'),
+      gapItem('qwen-browse', 'qwen21', ''),
+      gapItem('other-dit', 'other', 'y/dit.safetensors'),
+    ])
+    expect(await hub.resolveFamilyGapIds(null, 'qwen21')).toEqual(['qwen-dit'])
+    expect(await hub.resolveFamilyGapIds(null, 'other')).toEqual(['other-dit'])
+    // 空家族 id / 认不出的家族 = 空表（调用方照旧显式 note，不静默）。
+    expect(await hub.resolveFamilyGapIds(null, '')).toEqual([])
+    expect(await hub.resolveFamilyGapIds(null, 'nope')).toEqual([])
+    // 家族名大小写归一（与缺口扫描同口径）。
+    expect(await hub.resolveFamilyGapIds(null, 'Qwen21')).toEqual(['qwen-dit'])
+  })
+
+  it('resolveFamilyGapIds 与 studio_model_fetch 同输入同输出（契约对照，不抄第二份）', async () => {
+    writeCatalog([
+      gapItem('qwen-dit', 'qwen21', 'qwen-dit.safetensors'),
+      gapItem('qwen-browse', 'qwen21', ''),
+    ])
+    // 落点先造好：startBatch 走「本机已有」分支，判据不联网。
+    const dest = hub.targetFor('diffusion_models', 'qwen-dit.safetensors')
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(dest, 'x', 'utf8')
+    const { listAgentTools } = await import('../src/core/agent/tools.ts')
+    const tool = listAgentTools().find((row) => row.name === 'studio_model_fetch')
+    expect(tool).toBeDefined()
+    const svc = {
+      config: { current: () => ({ agent_writes: true }) },
+      engine: null,
+    } as unknown as import('../src/kernel/studio.ts').StudioService
+    const result = await tool!.run(svc, { family: 'qwen21' }) as Record<string, unknown>
+    const expected = await hub.resolveFamilyGapIds(null, 'qwen21')
+    expect(expected).toEqual(['qwen-dit'])
+    expect(result.success).toBe(true)
+    expect(result.fetched).toEqual(expected)
+  })
+
+  it('studio_model_fetch：写闸关 = 显式拒（与既往同码）', async () => {
+    const { listAgentTools } = await import('../src/core/agent/tools.ts')
+    const tool = listAgentTools().find((row) => row.name === 'studio_model_fetch')
+    const svc = {
+      config: { current: () => ({ agent_writes: false }) },
+      engine: null,
+    } as unknown as import('../src/kernel/studio.ts').StudioService
+    await expect(tool!.run(svc, { item_ids: ['x'] }))
+      .rejects.toMatchObject({ code: 'agent_writes_disabled' })
+  })
+})

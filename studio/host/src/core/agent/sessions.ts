@@ -42,7 +42,7 @@ export interface SessionRecord {
   run_count: number
 }
 
-export type LogKind = 'goal' | 'action' | 'tool_result' | 'note' | 'context_summary'
+export type LogKind = 'goal' | 'action' | 'tool_result' | 'note' | 'context_summary' | 'steer'
 
 export interface LogEntry {
   ts: string
@@ -198,7 +198,7 @@ export function readLog(sid: string): LogEntry[] {
         ts: String(row.ts ?? ''),
         run_id: String(row.run_id ?? ''),
         role: row.role === 'assistant' ? 'assistant' : 'user',
-        kind: ['goal', 'action', 'tool_result', 'note', 'context_summary'].includes(String(row.kind))
+        kind: ['goal', 'action', 'tool_result', 'note', 'context_summary', 'steer'].includes(String(row.kind))
           ? (row.kind as LogKind) : 'note',
         text: String(row.text ?? ''),
       })

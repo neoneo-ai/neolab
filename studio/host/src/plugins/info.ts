@@ -1,6 +1,7 @@
 /**
  * 信息面路由：`/studio/version`（壳的就绪判据，刻意做轻）+ `/studio/info`
- * + `/studio/caps` + `/studio/startup/status`。参照实现 service.py 的对应四发。
+ * + `/studio/caps` + `/studio/startup/status` + `/studio/features`。
+ * 参照实现 service.py 的对应四发；features 是能力开通状态面（P2，只读聚合）。
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { studioOf } from '../kernel/seam.ts'
@@ -8,6 +9,7 @@ import { sendJson } from '../kernel/http.ts'
 import { APP_NAME, APP_VERSION } from '../core/version.ts'
 import * as paths from '../core/paths.ts'
 import { buildCaps } from '../core/caps.ts'
+import { buildFeatureRows } from '../core/features.ts'
 import { cloudStatusPayload } from '../core/cloud.ts'
 import { statusPayload } from '../core/startup.ts'
 import { engineVersion } from '../core/engine_version.ts'
@@ -83,6 +85,12 @@ export const infoPlugin = {
     // 能力闸门单独一条：前端启动时先取这张表，再决定各页出不出控件。
     svc.http.get('/studio/caps', async (_req, reply) => {
       sendJson(reply, await capsPayload())
+    })
+
+    // 能力开通状态面（P2，只读聚合）：与 caps 档是两个维度 —— 本面管功能开通与好坏，
+    // caps 档管机器能力位。模型家族缺件行摆「补缺」钮（fetch_family，走现有 hub 路由）。
+    svc.http.get('/studio/features', async (_req, reply) => {
+      sendJson(reply, { features: await buildFeatureRows(svc) })
     })
 
     svc.http.get('/studio/info', async (_req, reply) => {

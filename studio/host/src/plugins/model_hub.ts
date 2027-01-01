@@ -11,8 +11,8 @@ import * as fsutil from '../core/fsutil.ts'
 import * as paths from '../core/paths.ts'
 import {
   HubError, SOURCES, cancelActive, catalogIndex, enrichRepoFiles, loadSettings,
-  pauseActive, publicSettings, repoFiles, saveSettings, snapshot, startBatch,
-  startDownload, validateRepo,
+  pauseActive, publicSettings, repoFiles, resolveFamilyGapIds, saveSettings, snapshot,
+  startBatch, startDownload, validateRepo,
 } from '../core/model_hub.ts'
 
 function hubFail(reply: FastifyReply, exc: unknown): void {
@@ -79,9 +79,24 @@ export const modelHubPlugin = {
     })
 
     // 批量取件（向导一键补缺）：整批解析 + 放行 + 磁盘对账都在入队前，任一条被拒整批不动。
+    // `family` 入参与 `item_ids` 二选一（与 studio_model_fetch 同语义：item_ids 非空时优先）：
+    // 解析共用 resolveFamilyGapIds（单份）；解析为空照工具侧文案显式回 note，不静默。
     svc.http.post('/studio/models/hub/start_batch', async (req, reply) => {
       try {
         const body = hubBody(req)
+        const family = String(body.family ?? '').trim().toLowerCase()
+        const explicitIds = Array.isArray(body.item_ids) ? body.item_ids.length : 0
+        if (family !== '' && explicitIds === 0) {
+          const ids = await resolveFamilyGapIds(svc.engine, family)
+          if (ids.length === 0) {
+            sendJson(reply, {
+              success: true, fetched: [],
+              note: '没有可入队的缺件（未给 item_ids / family，或该家族缺的条目都无精确源）',
+            })
+            return
+          }
+          body.item_ids = ids
+        }
         const state = await startBatch(body, loadSettings())
         sendJson(reply, { success: true, ...state }, 202)
       } catch (exc) {

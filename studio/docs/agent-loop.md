@@ -177,23 +177,27 @@
 | `GET /studio/agent/sessions` | 会话清单（分页） |
 | `GET /studio/agent/sessions/{id}` | 会话记录 + 对话历史（limit 分页）；未知 404 `agent_session_not_found` |
 | `DELETE /studio/agent/sessions/{id}` | 级联删 run 记录与步骤日志；该会话有运行在飞 409 `agent_run_busy` |
-| `POST /studio/agent/run` | `{goal, session_id?, max_steps?, skill?, model?, reasoning_effort?, mentions?}`；goal 空 400 `agent_goal_missing`；LLM 未就绪 409 `llm_key_missing`；全局在飞 409 `agent_run_busy`；`session_id` 缺省自动新建；`skill` 点名不存在 404 `skills_not_found`；`reasoning_effort` 坏档 400 `llm_config_reasoning_invalid`；`mentions` 逐枚 `media.resolveId` 解析（认不出 400 `media_id_invalid`、不存在 404 `file_not_found`、超 12 枚 400 `agent_mentions_too_many`） |
+| `POST /studio/agent/run` | `{goal, session_id?, max_steps?, skill?, model?, reasoning_effort?, mentions?, plan_mode?, readonly_mode?, tool_scope?}`；goal 空 400 `agent_goal_missing`；LLM 未就绪 409 `llm_key_missing`；全局在飞 409 `agent_run_busy`；`session_id` 缺省自动新建；`skill` 点名不存在 404 `skills_not_found`；`reasoning_effort` 坏档 400 `llm_config_reasoning_invalid`；`mentions` 逐枚 `media.resolveId` 解析（认不出 400 `media_id_invalid`、不存在 404 `file_not_found`、超 12 枚 400 `agent_mentions_too_many`）；`tool_scope` 坏档 400 `agent_scope_invalid` / `agent_scope_unknown`（见下「运行级工具范围」） |
 | `GET /studio/agent/history` | `{limit?}`；全局目标历史（新在前、相邻重复折叠）—— 输入框 ↑↓ 召回从这里取 |
 | `GET /studio/agent/runs` | 全局运行清单（分页） |
 | `GET /studio/agent/sessions/{id}/runs` | 会话内运行清单 |
 | `GET /studio/agent/runs/{id}` | 单份运行全记录 + 已落盘步骤；未知 404 `agent_run_not_found` |
 | `GET /studio/agent/runs/{id}/events` | SSE：先补发落盘步骤，再接 live tail；终态 `final` 收流 |
 | `POST /studio/agent/runs/{id}/cancel` | 取消（步间生效） |
+| `POST /studio/agent/runs/{id}/message` | 运行中插话（`{text}`）：排队不抢占，每步 LLM 决策之前注入 → `{queued}`（202）。运行不存在 404 `agent_run_not_found`；空文本 400 `agent_steer_empty`；不在飞 409 `agent_run_not_running`（文案指路：awaiting_user 走 answer、awaiting_approval 走 approve）；队满（5 条）409 `agent_steer_queue_full` |
 
 ## 持久化（`<数据根>/agent/`）
 
 ```
 sessions/<sid>.json        会话记录：标题（首个 goal 截断）、created/updated、run 数
 sessions/<sid>.log.jsonl   对话历史 append-only（各条带 run_id 归属；kind 含
-                           goal/action/tool_result/note/context_summary —— 末者为压缩摘要 marker）
-runs/<rid>.json            运行记录：session_id / goal / 状态 / 步数 / 配置快照（不含密钥）/
+                           goal/action/tool_result/note/context_summary/steer ——
+                           context_summary 为压缩摘要 marker；steer 为运行中插话原文）
+runs/<rid>.json            运行记录：session_id / goal / 状态 / 步数 / tool_scope（工具家族
+                           白名单，空表 = 全放行）/ 配置快照（不含密钥）/
                            产物引用 / 终态摘要 / 耗时 / context_truncated 与 context_compacted 位
-runs/<rid>.steps.jsonl     步骤日志逐步追加（ts / step / kind / 内容或摘要）
+runs/<rid>.steps.jsonl     步骤日志逐步追加（ts / step / kind / 内容或摘要；插话注记带
+                           data.steer 认形位）
 ```
 
 写失败只 warn 不带崩运行（审计同口径）。启动清扫：`running` 态运行一律改标 `interrupted`；
@@ -204,6 +208,10 @@ runs/<rid>.steps.jsonl     步骤日志逐步追加（ts / step / kind / 内容�
 `agent_run_busy`（409）· `agent_run_not_found`（404）· `agent_session_not_found`（404）·
 `agent_goal_missing`（400）· `agent_action_parse_failed`（运行终态 failed）·
 `agent_tool_unknown`（回喂对话，不炸运行）· `agent_budget_exceeded`（运行终态）·
+`agent_scope_invalid`（400：`tool_scope` 非字符串数组或空数组）·
+`agent_scope_unknown`（400：认不出的工具家族，文案带有效家族清单）·
+`agent_tool_out_of_scope`（回喂对话，不炸运行，文案带允许家族清单）·
+`agent_steer_empty`（400）· `agent_run_not_running`（409）· `agent_steer_queue_full`（409）·
 `skills_not_found`（404：绑定 / load 点名的技能不存在 —— 与 `/studio/skills/load` 逐字同源）·
 `llm_config_reasoning_invalid`（400：运行级推理强度坏档 —— 与配置写侧同源）·
 LLM 腿错误码原样透传（`llm_*` 不翻译）。
@@ -299,3 +307,53 @@ awaiting 期间取消允许 → `cancelled`；会话级联删除允许（awaitin
   透传 `plan_mode`。
 - 运行视图：`awaiting_approval` 渲染计划卡（步骤清单 + 批准 / 拒绝带反馈按钮）；决策后卡上
   明账决策结果与反馈；纯逻辑独立可测（`lib/agent-view.ts`）。
+
+## 运行级工具范围（`tool_scope`，2027-01-01 落地）
+
+工具按**家族**分五枚：`read` / `gen` / `write` / `shell` / `ext`（每枚工具恰好一个家族；
+家族表在 `core/agent/tools.ts` —— gen / shell 按域定义块整块归、write 按名表、其余缺省 read；
+扩展工具缺省 `ext`，加载器收账处定）。
+
+- `POST /studio/agent/run` 入参 `tool_scope`（家族白名单）：缺省 = 全放行；非字符串数组或
+  空数组 → 400 `agent_scope_invalid`；含认不出的家族名 → 400 `agent_scope_unknown`（文案带
+  有效家族清单）。校验码同源在 loop 侧（`validateToolScope`），路由只透传。
+- 运行记录 `RunRecord.tool_scope`（空表 = 全放行；旧记录缺位回落全放行，不炸）。
+- **执行点闸序**（钉死，紧挨规划相闸）：
+  ① 规划相 / 只读禁集 → `agent_plan_phase_forbidden`；
+  ② scope 闸：家族不在范围 → `agent_tool_out_of_scope` 显式回喂（不炸运行，文案带允许家族
+  清单）；
+  ③ 查工具 → `agent_tool_unknown`；
+  ④ 工具自身闸（writes / shell）照旧。
+- `readonly_mode` 把范围再收窄到 `read`（交集，只收窄不放大总闸）。
+- 系统位挂家族白名单规则（非空时，同规划相规则的形式）。
+- **编排腿豁免**：`cancelJob` 等经 `runToolDefault` 直打注册表，不经 dispatch（只读范围下
+  取消照常）。MCP 面不受 scope 影响（scope 是运行级的）。
+- 本阶段不做 composer UI（运行记录与步骤流明摆 `tool_scope`，可回放）。
+
+## 运行中插话（steerable，2027-01-01 落地）
+
+借鉴 Kilo 的 steerable：**排队不抢占** —— 插话在当前步做完后的**下一个步界**注入，
+不抢占在飞决策 / 生成轮询（要中断用取消，语义不混）。
+
+- `POST /studio/agent/runs/{id}/message`（`{text}`）→ `enqueueSteer`：运行不存在 404
+  `agent_run_not_found`；空文本 400 `agent_steer_empty`；不在飞 409 `agent_run_not_running`
+  （文案指路：awaiting_user 走 answer、awaiting_approval 走 approve）；队满 409
+  `agent_steer_queue_full`。成功回 `{queued}`（排入后的队列深度，202）。
+- 队列：模块级 `Map<runId, string[]>`，上限 `STEER_QUEUE_MAX = 5`；FIFO 逐枚注入不合并。
+- **注入点 = 每步 LLM 决策之前**：逐枚 `sessions.appendLog(sid, rid, 'user', 'steer', text)`
+  （会话日志新 kind `steer`；`takeContext` 通用携带自动生效、`goalHistory` 不受染）+
+  对话 user 消息（前「[用户插话]」）+ `appendStep` note（`data.steer` 认形位，SSE 立即可见）。
+- 生成腿在飞只排不抢；awaiting 态排队消息等运行续跑（approve / answer）后在首个步界注入。
+- 运行终态队列随 `active` 清（不留孤儿）；取消同清。
+- Web 面：运行中输入框可打字 + 底栏单列「插话」发送钮（与停止钮分开，停止钮不动）；
+  成功清空输入；输入框上方摆排队待注入计数（注入后消失）；失败码分支 toast 原码上屏；
+  `historyLabelOf` 加 `steer` 分支（前「用户插话」，与 context_summary 标记同渲染形态）；
+  纯逻辑在 `lib/agent-view.ts`（`steerUiState` / `pendingLabel` / `pendingAfterInjection` /
+  `steerErrorText`），`engine.ts` 客户端加 `steerRunMessage`。
+
+### 常量
+
+| 常量 | 值 | 落点 |
+| --- | --- | --- |
+| `STEER_QUEUE_MAX` | 5（每运行一枚队列上限） | `loop.ts` |
+| `TOOL_FAMILIES` | read / gen / write / shell / ext | `toolkit.ts` |

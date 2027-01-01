@@ -42,6 +42,8 @@ export interface RunRecord {
   status: RunStatus
   steps: number
   max_steps: number
+  /** 运行级工具范围（P3）：工具家族白名单；空表 = 全放行（缺省）。旧记录缺位回落全放行。 */
+  tool_scope: string[]
   /** 上下文携带有没有从头截断过（明账位，不静默）。 */
   context_truncated: boolean
   /** 上下文有没有压缩过（可靠性借鉴 2026-12-17）：丢条压成摘要写回 marker（明账位）。 */
@@ -116,6 +118,8 @@ export function getRun(rid: string): RunRecord | null {
     status,
     steps: Math.trunc(fsutil.num(raw.steps, 0)),
     max_steps: Math.trunc(fsutil.num(raw.max_steps, 0)),
+    // 运行级工具范围（P3）：旧记录缺位回落空表（= 全放行，不炸）。
+    tool_scope: Array.isArray(raw.tool_scope) ? raw.tool_scope.map((item) => String(item ?? '')) : [],
     context_truncated: Boolean(raw.context_truncated),
     context_compacted: Boolean(raw.context_compacted),
     plan_mode: Boolean(raw.plan_mode),

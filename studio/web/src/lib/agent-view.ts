@@ -59,7 +59,37 @@ export function historyLabelOf(entry: { role: string; kind: string }): string {
     : entry.kind === "action" ? t("决策")
     : entry.kind === "tool_result" ? t("结果")
     : entry.kind === "context_summary" ? t("上下文压缩")
+    : entry.kind === "steer" ? t("用户插话")
     : entry.role === "assistant" ? t("决策") : t("注记");
+}
+
+/** 运行中插话（P4，Kilo 式）：运行中输入框可打字 + 底栏单列「插话」发送钮
+ *  （与停止钮分开，停止钮不动）；非运行态收掉。 */
+export function steerUiState(running: boolean): { inputEnabled: boolean; steerVisible: boolean } {
+  return { inputEnabled: running, steerVisible: running };
+}
+
+/** 排队待注入计数显示：>0 摆「N 条排队中」（注入后消失）；0 收掉（不摆「0 条」）。 */
+export function pendingLabel(count: number): string {
+  return count > 0 ? tf("{0} 条排队中", count) : "";
+}
+
+/** 观察到注入（步骤流里的插话 note）：待注入计数减一（下限 0，不摆负数）。 */
+export function pendingAfterInjection(count: number): number {
+  return Math.max(0, count - 1);
+}
+
+/** 插话发送失败码 → 上屏文案（错误码原样上屏，不粉饰；认不出的原样给码）。 */
+export function steerErrorText(code: string): string {
+  const raw = String(code ?? "").trim();
+  if (!raw) return "";
+  switch (raw) {
+    case "agent_steer_queue_full": return `${raw} · ${t("插话队列已满：等注入后再发")}`;
+    case "agent_run_not_running": return `${raw} · ${t("运行不在飞：等待态走回答 / 批准，终态不再收")}`;
+    case "agent_steer_empty": return `${raw} · ${t("插话内容不能为空")}`;
+    case "agent_run_not_found": return `${raw} · ${t("运行不存在")}`;
+    default: return raw;
+  }
 }
 
 /** 历史位走 markdown 渲染的类别：决策位（LLM 动作原文）。其余保持原样。 */

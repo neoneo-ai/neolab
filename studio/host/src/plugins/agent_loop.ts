@@ -13,7 +13,7 @@ import { studioOf } from '../kernel/seam.ts'
 import { sendErr, sendJson, rawText } from '../kernel/http.ts'
 import * as sessions from '../core/agent/sessions.ts'
 import * as agentRuns from '../core/agent/runs.ts'
-import { AgentLoopError, answerRun, approveRun, cancelAgentRun, startAgentRun } from '../core/agent/loop.ts'
+import { AgentLoopError, answerRun, approveRun, cancelAgentRun, enqueueSteer, startAgentRun } from '../core/agent/loop.ts'
 import { readAudit } from '../core/agent/tools.ts'
 import { LlmError } from '../core/llm.ts'
 import type { StudioService } from '../kernel/studio.ts'
@@ -123,6 +123,7 @@ export const agentLoopPlugin = {
     // ---------------- 运行 ----------------
 
     // 发起：goal 空显式拒；会话缺省自动新建；LLM 未就绪 409；全局活跃运行在飞 409。
+    // tool_scope（P3）透传：校验码同源在 loop 侧（agent_scope_invalid / agent_scope_unknown）。
     svc.http.post('/studio/agent/run', async (req, reply) => {
       try {
         const body = bodyJson(req)
@@ -136,6 +137,7 @@ export const agentLoopPlugin = {
           mentions: body.mentions,
           plan_mode: body.plan_mode === true,
           readonly_mode: body.readonly_mode === true,
+          tool_scope: body.tool_scope,
         })
         sendJson(reply, result, 201)
       } catch (exc) {
@@ -283,6 +285,21 @@ export const agentLoopPlugin = {
         const answer = String(body.answer ?? '')
         const record = answerRun(svc, id, answer)
         sendJson(reply, { run: record })
+      } catch (exc) {
+        respondError(reply, exc)
+      }
+    })
+
+    // 运行中插话（P4，Kilo 式）：排队不抢占，每步 LLM 决策之前注入。
+    // 码：运行不存在 404 agent_run_not_found / 空文本 400 agent_steer_empty /
+    // 不在飞 409 agent_run_not_running（文案指路：awaiting_user 走 answer、
+    // awaiting_approval 走 approve）/ 队满 409 agent_steer_queue_full。
+    svc.http.post('/studio/agent/runs/:id/message', (req, reply) => {
+      const id = String((req.params as Record<string, string>)?.id ?? '')
+      try {
+        const body = bodyJson(req)
+        const result = enqueueSteer(id, body.text)
+        sendJson(reply, result, 202)
       } catch (exc) {
         respondError(reply, exc)
       }

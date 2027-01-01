@@ -31,6 +31,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import * as llm from '../llm.ts'
 import { AgentToolError, argsDigest, auditToolCall, listAgentTools, setActiveRun } from './tools.ts'
+import { TOOL_FAMILIES, type ToolFamily } from './toolkit.ts'
 import * as llmWindow from '../llm_window.ts'
 import {
   fetchJobSnapshot, pollJobEvents,
@@ -66,6 +67,8 @@ export const CONTEXT_BUFFER_TOKENS = 20000
 export const PLAN_STEPS_MAX = 12
 /** doom loop 检测阈值：连续 N 次相同 (tool, argsDigest) = 疑似死循环，回喂提示不炸运行。 */
 export const DOOM_LOOP_THRESHOLD = 3
+/** 运行中插话队列上限（P4）：每运行一枚，满了显式拒（不静默丢）。 */
+export const STEER_QUEUE_MAX = 5
 
 /** 生成 / 预热类工具：detach 回 job id（批量回 job_ids[]），循环内部轮询到终态。 */
 const GEN_TOOLS = new Set([
@@ -468,7 +471,8 @@ function skillSnapshot(): string {
 
 /** 系统位：循环契约 + 运行启动时从注册表快照的工具清单（提示词与工具面不漂移）
  *  + 技能目录快照；绑定了技能再挂技能段（正文 + 默认参数）。
- *  计划模式：规划相挂规划规则（只读工具面 + plan 动作）；执行相挂已批准计划段。 */
+ *  计划模式：规划相挂规划规则（只读工具面 + plan 动作）；执行相挂已批准计划段。
+ *  运行级工具范围（P3）：非空时挂家族白名单规则（同规划相规则 8 的形式）。 */
 export function buildSystemPrompt(
   toolList: string,
   pinned: PinnedSkill | null = null,
@@ -476,6 +480,7 @@ export function buildSystemPrompt(
   phase: 'planning' | 'execution' = 'planning',
   approvedPlan: agentRuns.PlanStep[] = [],
   readonlyMode = false,
+  toolScope: string[] = [],
 ): string {
   const parts = [
     '你是 Neo Studio 内嵌的自主 agent。用户给了一个目标，你自己规划、调工具、看结果、迭代，直到完成或触顶。',
@@ -528,6 +533,12 @@ export function buildSystemPrompt(
     parts.push(
       '10. 本轮是只读模式：生成 / 写工具全程禁止（等价永久规划相），只读工具可用；',
       '   有歧义用 ask 动作问用户，不要猜。',
+    )
+  }
+  if (toolScope.length > 0) {
+    parts.push(
+      `11. 本轮工具范围限于工具家族：${toolScope.join(' / ')} —— 范围外的工具显式回喂`,
+      '   agent_tool_out_of_scope（不炸运行：换一枚范围内的工具，或请用户放宽范围）。',
     )
   }
   if (pinned !== null) {
@@ -597,6 +608,83 @@ export function activeRunId(): string | null {
   return active?.runId ?? null
 }
 
+// ---------------- 运行中插话（P4，Kilo 式） ----------------
+// 模块级队列：runId → 排队中的插话文本。注入点 = 每步 LLM 决策之前
+// （当前步做完才收到，不抢占）；生成腿在飞只排不抢（要中断用取消）；
+// 运行终态随 active 清（不留孤儿）。
+
+const steerQueues = new Map<string, string[]>()
+
+/** 排一条插话：运行不存在 / 不在飞 / 队列满 = 显式拒（码见 agent_loop.ts 路由）；
+ *  成功回 {queued}（排入后的队列深度）。文本逐枚排，不合并（FIFO 逐枚注入）。 */
+export function enqueueSteer(runId: string, text: unknown): { queued: number } {
+  const id = String(runId ?? '').trim()
+  const record = agentRuns.getRun(id)
+  if (record === null) {
+    throw new AgentLoopError('agent_run_not_found', `运行不存在：${id}`, 404)
+  }
+  const body = String(text ?? '').trim()
+  if (!body) {
+    throw new AgentLoopError('agent_steer_empty', '插话内容不能为空', 400)
+  }
+  if (active === null || active.runId !== id) {
+    const hint = record.status === 'awaiting_user'
+      ? '运行在等回答：走 /answer'
+      : record.status === 'awaiting_approval'
+        ? '运行在等批准：走 /approve'
+        : '运行不在飞（终态或等待态）：插话只收在飞运行'
+    throw new AgentLoopError('agent_run_not_running', `${hint}（${id} · ${record.status}）`, 409)
+  }
+  const queue = steerQueues.get(id) ?? []
+  if (queue.length >= STEER_QUEUE_MAX) {
+    throw new AgentLoopError('agent_steer_queue_full',
+      `插话队列已满（${STEER_QUEUE_MAX} 条）：等注入后再发`, 409)
+  }
+  queue.push(fsutil.text(body, 4000))
+  steerQueues.set(id, queue)
+  return { queued: queue.length }
+}
+
+/** 排入 / 取空一枚运行的插话队列（executeRun 步界用；终态清账用）。 */
+function drainSteer(runId: string): string[] {
+  const queue = steerQueues.get(runId) ?? []
+  steerQueues.delete(runId)
+  return queue
+}
+
+/** 一枚运行的插话队列深度（测试与读侧用；终态清账后归零）。 */
+export function steerQueueDepth(runId: string): number {
+  return steerQueues.get(runId)?.length ?? 0
+}
+
+/** 运行终态 / 取消：清队列（不留孤儿）。 */
+function clearSteer(runId: string): void {
+  steerQueues.delete(runId)
+}
+
+/**
+ * 运行级工具范围校验（P3）：缺省 = 全放行（空表）；非字符串数组或空数组 →
+ * agent_scope_invalid；含认不出的家族名 → agent_scope_unknown（文案带有效家族清单）。
+ */
+export function validateToolScope(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw) || raw.some((item) => typeof item !== 'string')) {
+    throw new AgentLoopError('agent_scope_invalid',
+      'tool_scope 须为字符串数组（缺省 = 全放行；每枚一个工具家族名）')
+  }
+  const scope = [...new Set(raw.map((item) => item.trim()).filter((item) => item !== ''))]
+  if (scope.length === 0) {
+    throw new AgentLoopError('agent_scope_invalid',
+      'tool_scope 须为非空字符串数组（缺省 = 全放行；给空数组 = 显式拒）')
+  }
+  const unknown = scope.filter((item) => !(TOOL_FAMILIES as readonly string[]).includes(item))
+  if (unknown.length > 0) {
+    throw new AgentLoopError('agent_scope_unknown',
+      `认不出的工具家族：${unknown.join('、')}（有效家族：${TOOL_FAMILIES.join(' / ')}）`)
+  }
+  return scope
+}
+
 export interface StartRunOptions {
   goal: string
   session_id?: string
@@ -613,6 +701,8 @@ export interface StartRunOptions {
   plan_mode?: unknown
   /** Readonly mode: PLAN_PHASE_FORBIDDEN applies for entire run (no writes, no generation). */
   readonly_mode?: unknown
+  /** Per-run tool scope (P3): family whitelist; omitted = all pass. Only narrows (readonly_mode ∩ {read}). */
+  tool_scope?: unknown
 }
 
 export interface StartRunResult {
@@ -686,6 +776,8 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
   const maxSteps = clampMaxSteps(opts.max_steps)
   const planMode = opts.plan_mode === true
   const readonlyMode = opts.readonly_mode === true
+  // 运行级工具范围（P3）：校验显式（坏码不静默）；缺省空表 = 全放行。
+  const toolScope = validateToolScope(opts.tool_scope)
   const run: agentRuns.RunRecord = {
     run_id: agentRuns.newRunId(),
     session_id: session.id,
@@ -695,6 +787,7 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
     status: 'running',
     steps: 0,
     max_steps: maxSteps,
+    tool_scope: toolScope,
     context_truncated: false,
     context_compacted: false,
     plan_mode: planMode,
@@ -729,6 +822,10 @@ export function startAgentRun(svc: StudioService, opts: StartRunOptions): StartR
       active = null
       setActiveRun('')
     }
+    // 运行终态：插话队列随 active 清（不留孤儿）。awaiting 态不清
+    // （批准 / 回答后续跑，排队消息在首个步界注入）。
+    const settled = agentRuns.getRun(run.run_id)
+    if (settled !== null && agentRuns.TERMINAL_STATUSES.has(settled.status)) clearSteer(run.run_id)
   })
   return { session_id: session.id, run_id: run.run_id }
 }
@@ -744,6 +841,8 @@ export function cancelAgentRun(svc: StudioService, runId: string): agentRuns.Run
     active.cancelled = true
     // 断在飞 LLM 流式请求：取消即断流，不等当前决策发完。
     active.abort.abort()
+    // 取消即终态：插话队列随运行清（不留孤儿）。
+    clearSteer(runId)
     if (active.inFlightJob) {
       const jobId = active.inFlightJob
       void depsOf().cancelJob(svc, jobId).catch((exc: unknown) => {
@@ -927,7 +1026,15 @@ async function executeRun(
         text: `上下文携带自会话历史，超上限已从最旧消息截断（${modeNote}）`,
       })
     }
-    const dialog: Message[] = [{ role: 'system', content: buildSystemPrompt(toolSnapshot(), pinned, mentions, phase, approvedPlan, readonlyMode) }]
+    // 运行级工具范围（P3）：空表 = 全放行；readonly_mode 把范围再收窄到 read
+    // （只收窄不放大总闸——规划相 / 只读相的禁集照旧）。旧记录缺位回落全放行。
+    const scopeRaw = Array.isArray(run.tool_scope) ? run.tool_scope : []
+    const scope = scopeRaw.length > 0 ? scopeRaw : TOOL_FAMILIES.slice()
+    const effectiveScope: string[] = readonlyMode
+      ? scope.filter((family) => family === 'read')
+      : scope
+
+    const dialog: Message[] = [{ role: 'system', content: buildSystemPrompt(toolSnapshot(), pinned, mentions, phase, approvedPlan, readonlyMode, effectiveScope) }]
     for (const item of window.messages) dialog.push({ role: item.role, content: item.content })
     dialog.push({ role: 'user', content: run.goal })
     if (rejectFeedback) {
@@ -1040,6 +1147,21 @@ async function executeRun(
       run.steps += 1
       const step = run.steps
 
+      // 运行中插话（P4，Kilo 式）：每步 LLM 决策之前排空队列 —— 当前步做完才收到，
+      // 不抢占；生成腿在飞只排不抢（要中断用取消）。FIFO 逐枚注入不合并：
+      // 会话日志（kind steer，takeContext 通用携带自动生效、goalHistory 不受染）
+      // + 对话 user 消息（前「[用户插话]」）+ 步骤 note（SSE 立即可见）。
+      for (const text of drainSteer(run.run_id)) {
+        sessions.appendLog(run.session_id, run.run_id, 'user', 'steer', text)
+        dialog.push({ role: 'user', content: `[用户插话] ${text}` })
+        agentRuns.appendStep(run.run_id, {
+          ts: nowIso(), step, kind: 'note',
+          text: `用户插话：${text}`,
+          // data 位是读侧的认形位（web 按 data.steer 减排队计数，不认中文前缀 —— i18n 档不炸）。
+          data: { steer: true },
+        })
+      }
+
       // 一发决策（流式：逐段 live 帧上屏，收尾整段落账）+ 解析容错重试
       // （同一 step 内最多 PARSE_RETRIES 次纠错；瞬态重试嵌在其内）。
       let action: ParsedAction | null = null
@@ -1120,13 +1242,24 @@ async function executeRun(
         data: { tool: name, args: action.args },
       })
       let result: Record<string, unknown>
-      // 规划相工具闸：生成 / 写工具显式回喂 agent_plan_phase_forbidden（不炸运行，同 agent_tool_unknown 纪律）。
+      // 执行点闸序（P3 钉死，紧挨规划相闸）：
+      // ① 规划相 / 只读禁集 → agent_plan_phase_forbidden；
+      // ② scope 闸：家族不在范围 → agent_tool_out_of_scope 显式回喂（不炸运行，
+      //    同 agent_plan_phase_forbidden / agent_tool_unknown 纪律，文案带允许家族清单）；
+      // ③ 查工具 → agent_tool_unknown；
+      // ④ 工具自身闸（writes / shell）照旧。
+      // 编排腿豁免：cancelJob 等经 runToolDefault 直打注册表，不经此 dispatch（只读范围下取消照常）。
       if ((phase === 'planning' || readonlyMode) && PLAN_PHASE_FORBIDDEN.has(name)) {
         result = { code: 'agent_plan_phase_forbidden', error: `规划相禁止调用 ${name}：只读工具面（生成 / 写工具等批准后进执行相）` }
       } else {
       const tool = listAgentTools().find((candidate) => candidate.name === name)
       if (tool === undefined) {
         result = { code: 'agent_tool_unknown', error: `没有这个工具：${name}` }
+      } else if (!effectiveScope.includes(tool.family ?? 'read')) {
+        result = {
+          code: 'agent_tool_out_of_scope',
+          error: `工具 ${name}（家族 ${tool.family ?? 'read'}）不在本轮工具范围：${effectiveScope.join(' / ')}（允许家族：${effectiveScope.join(' / ')}）`,
+        }
       } else {
         try {
           result = await deps.runTool(svc, name, action.args)

@@ -13,15 +13,17 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   GPU_TEMP_CRIT_C, GPU_TEMP_WARN_C, MONITOR_SAMPLES, STAGE_MIN_SECONDS, aggregate, enginePhase,
+  featureRows, featureStateTone, featureTierLabel,
   jobRows, jobSpeed, mergeStepBars,
-  numberOf, phaseSeconds, procRows, pushSample, ratioLevel, residentRows, residencyLogRows,
-  residencyText, sampleOf, seriesOf,
+  numberOf, phaseSeconds, procRows, providerChangeRows, pushSample, ratioLevel, residentRows,
+  residencyLogRows, residencyText, sampleOf, seriesOf,
   snapshotText,
   sourceLabel,
   sparkPaths, stageBars, stageFloor, stepSeries, tempLevel, timingLogPath, timingSpans,
   yieldFact,
 } from "../../.tmp-m7/lib/monitor-view.js";
 import { EN } from "../../.tmp-m7/lib/i18n-en.js";
+import { resolveSettingsTab, SETTINGS_TABS } from "../../.tmp-m7/lib/settings-view.js";
 
 let n = 0;
 const ok = (label, fn) => { fn(); n += 1; console.log(`  ok  ${label}`); };
@@ -690,6 +692,102 @@ async function main() {
     assert.ok(view.includes("paintLogs()"), "paint 没铺日志");
     const css = srcOf("../../src/styles.css");
     assert.ok(css.includes(".ns-monitor-logview"), "日志面板样式不在");
+  });
+
+  /* ---------- 状态变化块（P1 漂移账读侧） ---------- */
+
+  ok("providerChangeRows：新在前原样收；detail 有码带码有文案带文案；认不出的行不收", () => {
+    const rows = providerChangeRows([
+      { ts: "2027-01-01T00:00:00Z", leg: "neolab", from: "ok", to: "broken", code: "engine_import_failed", message: "boom" },
+      { ts: "2027-01-01T00:01:00Z", leg: "tela", from: "broken", to: "ok", code: "", message: "" },
+      "not-a-record",
+      null,
+    ]);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].leg, "neolab");
+    assert.equal(rows[0].text, "neolab · ok→broken · engine_import_failed · boom");
+    assert.equal(rows[1].text, "tela · broken→ok");
+  });
+
+  ok("状态变化块接线：吃 /studio/providers/changes、新在前、paint 铺、空账不编行", () => {
+    const view = srcOf("../../src/views/monitor.ts");
+    assert.ok(view.includes("engine.providerChanges("), "状态变化块没接变化账读侧");
+    assert.ok(view.includes("providerChangeRows("), "变化账没走纯逻辑归一");
+    assert.ok(view.includes("paintChanges()"), "paint 没铺状态变化");
+    assert.ok(view.includes('t("还没有状态变化'), "空账文案不在（不编行）");
+  });
+
+  /* ---------- 能力状态块（P2 能力开通状态面） ---------- */
+
+  ok("featureRows：动作归一成三形（fetch_family / jump / 空）；认不出的行不收", () => {
+    const rows = featureRows([
+      { id: "family:qwen21", kind: "family", tier: "default", label: "qwen21", state: "missing",
+        detail: "缺 1 项", action: { kind: "fetch_family", family: "qwen21" } },
+      { id: "llm", kind: "llm", tier: "optional", label: "LLM", state: "ok",
+        detail: "", action: { kind: "jump", href: "#/settings?tab=llm" } },
+      { id: "models", kind: "models", tier: "default", label: "模型库", state: "unknown",
+        detail: "认出 0", action: null },
+      "not-a-record",
+    ]);
+    assert.equal(rows.length, 3);
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.actionKind, row.family, row.href]),
+      [
+        ["family:qwen21", "fetch_family", "qwen21", ""],
+        ["llm", "jump", "", "#/settings?tab=llm"],
+        ["models", "", "", ""],
+      ],
+    );
+  });
+
+  ok("featureStateTone：ok 绿 / broken 红 / missing 与 not_started 黄 / 其余中性（不粉饰）", () => {
+    assert.equal(featureStateTone("ok"), "ok");
+    assert.equal(featureStateTone("broken"), "bad");
+    assert.equal(featureStateTone("missing"), "warn");
+    assert.equal(featureStateTone("not_started"), "warn");
+    assert.equal(featureStateTone("unknown"), "");
+    assert.equal(featureStateTone(""), "");
+  });
+
+  ok("featureTierLabel：三档人话；认不出的原样上屏", () => {
+    assert.equal(featureTierLabel("default"), "缺省");
+    assert.equal(featureTierLabel("optional"), "可选");
+    assert.equal(featureTierLabel("experimental"), "实验");
+    assert.equal(featureTierLabel("weird"), "weird");
+  });
+
+  ok("能力面 jump 深链全部可解析：tab 段落认 settings 十档，其余只认 #/models", () => {
+    // 后端 features 行的 jump href 形状（与 host 判据同一份清单）：
+    const hrefs = [
+      "#/settings?tab=caps",       // neolab（引擎健康在本机能力档）
+      "#/settings?tab=providers",  // tela / comfyui（开通本质是配置路径）
+      "#/settings?tab=llm",        // LLM 链
+      "#/settings?tab=agent",      // 扩展（工具走 agent 闸面）
+      "#/models",                  // 模型库 / 家族齐了
+    ];
+    for (const href of hrefs) {
+      if (href === "#/models") continue;
+      const matched = /^#\/settings\?tab=(.+)$/.exec(href);
+      assert.ok(matched !== null, `${href} 形状不认`);
+      // resolveSettingsTab 认这一档（认不出落第一档不炸 —— 这里更严：必须在十档清单里）。
+      const tab = resolveSettingsTab(matched[1]);
+      assert.ok(SETTINGS_TABS.some((entry) => entry.id === tab), `${href} 解析不出`);
+      assert.ok(SETTINGS_TABS.some((entry) => entry.id === matched[1]), `${href} 的 tab 不在十档`);
+    }
+    // 认不出的 tab 落第一档（不炸）。
+    assert.equal(resolveSettingsTab("nope"), SETTINGS_TABS[0].id);
+  });
+
+  ok("能力状态块接线：吃 /studio/features、补缺钮走 start_batch(family)、坏行 detail 原样、paint 铺", () => {
+    const view = srcOf("../../src/views/monitor.ts");
+    assert.ok(view.includes("studio.features("), "能力状态块没接 /studio/features");
+    assert.ok(view.includes("featureRows("), "能力面没走纯逻辑归一");
+    assert.ok(view.includes("modelHubStartBatch([], row.family)"), "补缺钮没走 start_batch 的 family 位");
+    assert.ok(view.includes("featureStateTone("), "状态色档不在（坏行要看得见）");
+    assert.ok(view.includes("row.detail"), "坏行 detail 没原样上屏");
+    assert.ok(view.includes("paintFeatures()"), "paint 没铺能力状态");
+    const css = srcOf("../../src/styles.css");
+    assert.ok(css.includes('.ns-monitor-logtext[data-tone="ok"]'), "能力行色档样式不在");
   });
 
   ok("阈值只有一份：页面不吃第二套 60% / 85%", () => {

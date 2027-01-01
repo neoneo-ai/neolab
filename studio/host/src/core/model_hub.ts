@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { EnvHttpProxyAgent, fetch as hubFetch, type Dispatcher } from 'undici'
 import * as fsutil from './fsutil.ts'
+import type { EngineProvider } from './engine_provider.ts'
 import * as modelCatalog from './model_catalog.ts'
 import * as modelFamilies from './model_families.ts'
 import * as paths from './paths.ts'
@@ -936,6 +937,27 @@ export async function startDownload(
     spawnWorker(settings)
   }
   return snapshot()
+}
+
+/**
+ * 家族 → 缺件 id 表（单份共用：`studio_model_fetch` handler、hub 路由 start_batch 的
+ * family 位、P2 能力面都吃这一份，不抄第二份）：缺口扫描里这一家缺的、
+ * 且有精确源（非整仓浏览）的条目全入队。空家族 id = 空表。
+ */
+export async function resolveFamilyGapIds(
+  engine: EngineProvider | null, family: string,
+): Promise<string[]> {
+  const id = String(family ?? '').trim().toLowerCase()
+  if (!id) return []
+  const listing = await modelFamilies.listingCached(engine, false)
+  const manifest = engine === null
+    ? null
+    : await engine.manifest().catch(() => null) as { families?: Record<string, unknown> } | null
+  const gaps = modelCatalog.scan(listing, undefined, manifest?.families ?? null)
+  return gaps.items
+    .filter((item) => item.family === id && !item.present
+      && (item.sources ?? []).some((src) => String(src.path ?? '').trim()))
+    .map((item) => item.id)
 }
 
 /**

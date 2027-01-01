@@ -15,9 +15,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  TERMINAL_STATUSES, artifactLeaf, formatDecision, historyLine, isMediaCoord, isTerminal, parseToolFeed,
+  TERMINAL_STATUSES, artifactLeaf, formatDecision, historyLabelOf, historyLine, isMediaCoord,
+  isTerminal, parseToolFeed,
   sessionLabel, skillChipLabel, statusClass, statusLabel, stepLine, toolFeedArtifacts,
   planCardData,
+  pendingAfterInjection, pendingLabel, steerErrorText, steerUiState,
 } from "../../.tmp-m7/lib/agent-view.js";
 
 let n = 0;
@@ -207,6 +209,59 @@ ok("计划卡纯逻辑：awaiting 出按钮 / 决策后出结果", () => {
   // 非计划模式：不出卡。
   const noPlan = planCardData({ run_id: "r3", status: "running", plan_mode: false, plan: [] });
   assert.equal(noPlan, null);
+});
+
+/* ---------- 运行中插话（P4，Kilo 式） ---------- */
+
+ok("插话按钮状态：运行中输入框可打字 + 插话钮可见；非运行态收掉", () => {
+  const running = steerUiState(true);
+  assert.equal(running.inputEnabled, true);
+  assert.equal(running.steerVisible, true);
+  const idle = steerUiState(false);
+  assert.equal(idle.inputEnabled, false);
+  assert.equal(idle.steerVisible, false);
+});
+
+ok("排队待注入计数：>0 摆「N 条排队中」；0 收掉（不摆「0 条」）；注入减一到下限 0", () => {
+  assert.equal(pendingLabel(0), "");
+  assert.equal(pendingLabel(1), "1 条排队中");
+  assert.equal(pendingLabel(3), "3 条排队中");
+  assert.equal(pendingAfterInjection(2), 1);
+  assert.equal(pendingAfterInjection(1), 0);
+  assert.equal(pendingAfterInjection(0), 0);
+});
+
+ok("插话失败码分支：原码上屏不粉饰（队满 / 不在飞 / 空文本 / 不存在；认不出的原样给码）", () => {
+  assert.ok(steerErrorText("agent_steer_queue_full").startsWith("agent_steer_queue_full"));
+  assert.ok(steerErrorText("agent_run_not_running").startsWith("agent_run_not_running"));
+  assert.ok(steerErrorText("agent_steer_empty").startsWith("agent_steer_empty"));
+  assert.ok(steerErrorText("agent_run_not_found").startsWith("agent_run_not_found"));
+  assert.equal(steerErrorText("weird_code"), "weird_code");
+  assert.equal(steerErrorText(""), "");
+});
+
+ok("历史行 steer 分支：前「用户插话」（与 context_summary 标记同一渲染形态）", () => {
+  assert.equal(historyLabelOf({ role: "user", kind: "steer" }), "用户插话");
+  assert.equal(historyLine({ role: "user", kind: "steer", text: "先看这个" }), "用户插话 · 先看这个");
+  // 其余形态不动（回归护栏）。
+  assert.equal(historyLabelOf({ role: "user", kind: "goal" }), "目标");
+  assert.equal(historyLabelOf({ role: "assistant", kind: "context_summary" }), "上下文压缩");
+  assert.equal(historyLabelOf({ role: "user", kind: "note" }), "注记");
+});
+
+ok("接线：运行中插话钮 / 排队计数 / steerRunMessage 客户端都在", () => {
+  const view = srcOf("../../src/views/agent.ts");
+  assert.ok(view.includes("sendSteer"), "views/agent.ts 缺插话发送");
+  assert.ok(view.includes("steerUiState"), "views/agent.ts 缺按钮状态纯逻辑接线");
+  assert.ok(view.includes("pendingAfterInjection"), "views/agent.ts 缺注入减一接线");
+  assert.ok(view.includes("pendingLabel"), "views/agent.ts 缺排队计数显示");
+  assert.ok(view.includes("steerErrorText"), "views/agent.ts 缺失败码分支");
+  assert.ok(view.includes("ns-agent-steer-pending"), "views/agent.ts 缺排队计数位");
+  assert.ok(view.includes('t("插话")'), "views/agent.ts 缺插话钮文案");
+  assert.ok(view.includes("steerRunMessage"), "views/agent.ts 缺 steerRunMessage 调用");
+  const engine = srcOf("../../src/engine.ts");
+  assert.ok(engine.includes("steerRunMessage"), "engine.ts 缺 steerRunMessage 客户端");
+  assert.ok(engine.includes("/message"), "engine.ts 插话路由不在");
 });
 
 console.log(`agent: ${n} checks passed`);

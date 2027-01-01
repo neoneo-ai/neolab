@@ -21,11 +21,21 @@ export class AgentToolError extends Error {
   }
 }
 
+/**
+ * 工具家族（运行级工具范围，P3）：read / gen / write / shell / ext。
+ * 每枚工具恰好一个家族 —— 家族表是运行级 scope 闸的判据（loop.ts 执行点闸），
+ * 也是系统提示词向模型声明的范围。扩展工具缺省 ext（加载器收账处定）。
+ */
+export type ToolFamily = 'read' | 'gen' | 'write' | 'shell' | 'ext'
+export const TOOL_FAMILIES: ToolFamily[] = ['read', 'gen', 'write', 'shell', 'ext']
+
 export interface AgentTool {
   name: string
   description: string
   /** JSON Schema（MCP 工具入参）。 */
   inputSchema: Record<string, unknown>
+  /** 工具家族（恰好一枚）：运行级 scope 闸的判据；缺省按 read 兜（最窄）。 */
+  family?: ToolFamily
   run(svc: StudioService, args: Record<string, unknown>): Promise<Record<string, unknown>>
   /** 写工具的事后审计补遗（删除前后快照等）；只读工具不给。 */
   auditDetail?(result: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown>

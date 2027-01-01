@@ -19,8 +19,12 @@ import path from 'node:path'
 import * as paths from '../src/core/paths.ts'
 import * as sessions from '../src/core/agent/sessions.ts'
 import * as agentRuns from '../src/core/agent/runs.ts'
-import { __setLoopDeps, activeRunBusy, parseAction, type LoopDeps } from '../src/core/agent/loop.ts'
-import { listAgentTools } from '../src/core/agent/tools.ts'
+import {
+  __setLoopDeps, activeRunBusy, parseAction, steerQueueDepth, validateToolScope,
+  type LoopDeps,
+} from '../src/core/agent/loop.ts'
+import { listAgentTools, setExtAgentTools } from '../src/core/agent/tools.ts'
+import { TOOL_FAMILIES } from '../src/core/agent/toolkit.ts'
 import { LlmError } from '../src/core/llm.ts'
 import { createStudioHost, type StudioHost } from '../src/app.ts'
 import { makeTmpDir, rmTmp, restoreEnv, snapshotEnv, type EnvSnapshot } from './helpers/tmp.ts'
@@ -103,6 +107,7 @@ describe('程序内 agent 循环', () => {
 
   afterEach(async () => {
     __setLoopDeps(null)
+    setExtAgentTools([])
     await host?.close()
     host = null
     restoreEnv(env)
@@ -808,7 +813,7 @@ describe('程序内 agent 循环', () => {
     sessions.appendLog(session.id, 'old-run', 'user', 'goal', '旧目标')
     agentRuns.saveRun({
       run_id: 'stale-run', session_id: session.id, goal: '旧目标', skill: '', mentions: [],
-      status: 'running', steps: 2, max_steps: 40, context_truncated: false,
+      status: 'running', steps: 2, max_steps: 40, tool_scope: [], context_truncated: false,
       context_compacted: false, plan_mode: false, plan: [], plan_replans: 0,
       artifacts: [], jobs: [], summary: '', code: '', message: '',
       config: {}, created: new Date().toISOString(), updated: new Date().toISOString(),
@@ -1042,5 +1047,455 @@ describe('程序内 agent 循环', () => {
     expect(modelsList?.resultMaxChars).toBe(8000)
     const logs = listAgentTools().find((t) => t.name === 'studio_logs')
     expect(logs?.resultMaxChars).toBe(8000)
+  })
+
+  // ---------------- 运行级工具范围（P3） ----------------
+
+  it('坏 scope 发起显式拒：非数组 / 空数组 agent_scope_invalid；认不出的家族 agent_scope_unknown 带有效清单', async () => {
+    // 校验函数直打（码与文案同源）。
+    const codeOf = (raw: unknown): string => {
+      try { validateToolScope(raw); return '' } catch (exc) { return String((exc as { code?: string }).code ?? '') }
+    }
+    expect(validateToolScope(undefined)).toEqual([])
+    expect(validateToolScope(null)).toEqual([])
+    expect(codeOf('read')).toBe('agent_scope_invalid')
+    expect(codeOf([])).toBe('agent_scope_invalid')
+    expect(codeOf(['read', 3])).toBe('agent_scope_invalid')
+    expect(codeOf(['read', 'bogus'])).toBe('agent_scope_unknown')
+    // 文案带认不出的名与有效家族清单。
+    let msg = ''
+    try { validateToolScope(['nope']) } catch (exc) { msg = String((exc as Error).message) }
+    expect(msg).toContain('nope')
+    for (const family of TOOL_FAMILIES) expect(msg).toContain(family)
+    // 路由级：坏 scope 不建运行。
+    const bad = await inject('POST', '/studio/agent/run', { goal: '坏范围', tool_scope: [] })
+    expect(bad.statusCode).toBe(400)
+    expect((bad.json() as { error?: { code?: string } }).error?.code).toBe('agent_scope_invalid')
+    const badFamily = await inject('POST', '/studio/agent/run', { goal: '坏范围', tool_scope: ['nope'] })
+    expect(badFamily.statusCode).toBe(400)
+    const badBody = (badFamily.json() as { error?: { code?: string; message?: string } }).error
+    expect(badBody?.code).toBe('agent_scope_unknown')
+    expect(badBody?.message).toContain('read')
+    const runs = await inject('GET', '/studio/agent/runs')
+    expect((runs.json() as { runs: unknown[] }).runs).toHaveLength(0)
+  })
+
+  it('范围外工具：agent_tool_out_of_scope 显式回喂（带允许家族清单），运行不炸', async () => {
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_prompts_save', { name: 'x', text: 'y' }),
+        finishAction('收尾'),
+      ]),
+      runTool: async () => ({ ok: true }),
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '试写工具', tool_scope: ['read'] })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('agent_tool_out_of_scope')
+    expect(feed?.text).toContain('read')
+  })
+
+  it('闸序：规划相禁集先于 scope（① 在 ② 前）—— gen 在范围内但规划相照禁', async () => {
+    // scope ['read']：gen 既在规划相禁集（①）又范围外（②）—— ① 先，回 plan_phase_forbidden。
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_gen_image', { prompt: 'x' }),
+        finishAction('收尾'),
+      ]),
+      runTool: async () => ({ ok: true }),
+    })
+    const started = await inject('POST', '/studio/agent/run', {
+      goal: '规划相', plan_mode: true, tool_scope: ['read'],
+    })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('agent_plan_phase_forbidden')
+    expect(feed?.text).not.toContain('agent_tool_out_of_scope')
+  })
+
+  it('闸序：readonly_mode 把范围与 read 交集（只收窄）—— write 工具 out_of_scope', async () => {
+    // readonly 强制规划相；studio_model_fetch（write 族）不在规划相禁集 → 过 ①，
+    // ② scope 闸：effective = ['write'] ∩ ['read'] = 空 → out_of_scope。
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_model_fetch', { family: 'qwen21' }),
+        finishAction('收尾'),
+      ]),
+      runTool: async () => ({ ok: true }),
+    })
+    const started = await inject('POST', '/studio/agent/run', {
+      goal: '只读取件', readonly_mode: true, tool_scope: ['write'],
+    })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    const feed = sessions.readLog(session_id).find((entry) => entry.kind === 'tool_result')
+    expect(feed?.text).toContain('agent_tool_out_of_scope')
+  })
+
+  it('闸序：shell 子闸照旧（④）且 scope 闸在前（② 在 ④ 前）', async () => {
+    // (a) scope ['shell'] + 写闸开 + 终端子闸关 → 过 scope 闸，工具自身闸拒 agent_shell_disabled。
+    host!.studio.config.update({ agent_writes: true, agent_shell: false })
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_shell', { command: process.execPath }),
+        finishAction('收尾'),
+      ]),
+    })
+    const first = await inject('POST', '/studio/agent/run', { goal: 'shell 子闸', tool_scope: ['shell'] })
+    const firstId = (first.json() as { run_id: string }).run_id
+    const firstRecord = await awaitTerminal(firstId)
+    expect(firstRecord.status).toBe('succeeded')
+    const firstFeed = sessions.readLog(firstRecord.session_id)
+      .find((entry) => entry.kind === 'tool_result')
+    expect(firstFeed?.text).toContain('agent_shell_disabled')
+
+    // (b) scope ['read'] + studio_shell → scope 闸在前：out_of_scope（不吃 shell 子闸文案）。
+    host!.studio.config.update({ agent_writes: true, agent_shell: true })
+    __setLoopDeps({
+      chat: chatScript([
+        toolCall('studio_shell', { command: process.execPath }),
+        finishAction('收尾'),
+      ]),
+      runTool: async () => ({ ok: true }),
+    })
+    const second = await inject('POST', '/studio/agent/run', { goal: 'shell 范围', tool_scope: ['read'] })
+    const secondId = (second.json() as { run_id: string }).run_id
+    const secondRecord = await awaitTerminal(secondId)
+    expect(secondRecord.status).toBe('succeeded')
+    const secondFeed = sessions.readLog(secondRecord.session_id)
+      .find((entry) => entry.kind === 'tool_result')
+    expect(secondFeed?.text).toContain('agent_tool_out_of_scope')
+    expect(secondFeed?.text).not.toContain('agent_shell_disabled')
+    host!.studio.config.update({ agent_writes: false, agent_shell: false })
+  })
+
+  it('只读范围下取消照常生效（编排腿豁免 scope 闸），tool_scope 落盘', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    __setLoopDeps({
+      chat: chatScript([toolCall('studio_settings_get'), finishAction()]),
+      runTool: async () => { await gate; return { ok: true } },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '慢读', tool_scope: ['read'] })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const pollStarted = Date.now()
+    for (;;) {
+      if (agentRuns.readSteps(run_id).some((step) => step.kind === 'tool_call')) break
+      if (Date.now() - pollStarted > 4000) throw new Error('tool_call 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const cancelled = await inject('POST', `/studio/agent/runs/${run_id}/cancel`)
+    expect(cancelled.statusCode).toBe(200)
+    release()
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('cancelled')
+    // tool_scope 落盘（持久位）。
+    expect(record.tool_scope).toEqual(['read'])
+    // 取消路不产工具回喂（编排腿不经 scope 闸，无 out_of_scope 冒出来）。
+    const log = sessions.readLog(session_id)
+    expect(log.some((entry) => entry.text.includes('agent_tool_out_of_scope'))).toBe(false)
+  })
+
+  it('RunRecord.tool_scope 持久 + 旧记录缺位回落全放行（不炸）', async () => {
+    // 持久：发起带 tool_scope → 记录读回同表。
+    __setLoopDeps({ chat: chatScript([finishAction('done')]) })
+    const started = await inject('POST', '/studio/agent/run', { goal: '范围持久', tool_scope: ['read'] })
+    const record = await awaitTerminal((started.json() as { run_id: string }).run_id)
+    expect(record.tool_scope).toEqual(['read'])
+
+    // 旧记录：落盘缺 tool_scope 键 → 读侧回落空表（= 全放行）。
+    const session = sessions.newSession()
+    agentRuns.saveRun({
+      run_id: 'legacy-run', session_id: session.id, goal: '旧目标', skill: '', mentions: [],
+      status: 'succeeded', steps: 1, max_steps: 40, tool_scope: undefined,
+      context_truncated: false, context_compacted: false, plan_mode: false,
+      plan: [], plan_replans: 0, artifacts: [], jobs: [], summary: '', code: '', message: '',
+      config: {}, created: new Date().toISOString(), updated: new Date().toISOString(),
+      started: new Date().toISOString(), finished: new Date().toISOString(),
+    } as unknown as agentRuns.RunRecord)
+    expect(agentRuns.getRun('legacy-run')?.tool_scope).toEqual([])
+  })
+
+  it('扩展工具缺省 ext 族且受 scope 管（注册表收账处定族）', async () => {
+    setExtAgentTools([{
+      name: 'studio_ext_demo', description: 'demo', inputSchema: { type: 'object', properties: {} },
+      run: async () => ({ ok: true }),
+    }])
+    expect(listAgentTools().find((tool) => tool.name === 'studio_ext_demo')?.family).toBe('ext')
+
+    // scope ['read']：ext 工具范围外 → 显式回喂，运行不炸。
+    __setLoopDeps({
+      chat: chatScript([toolCall('studio_ext_demo'), finishAction('收尾')]),
+      runTool: async () => ({ ok: true }),
+    })
+    const first = await inject('POST', '/studio/agent/run', { goal: 'ext 工具', tool_scope: ['read'] })
+    const firstId = (first.json() as { run_id: string }).run_id
+    const firstRecord = await awaitTerminal(firstId)
+    expect(firstRecord.status).toBe('succeeded')
+    const firstFeed = sessions.readLog(firstRecord.session_id)
+      .find((entry) => entry.kind === 'tool_result')
+    expect(firstFeed?.text).toContain('agent_tool_out_of_scope')
+
+    // scope ['ext']：放行（工具自身执行，无 out_of_scope）。
+    __setLoopDeps({
+      chat: chatScript([toolCall('studio_ext_demo'), finishAction('收尾')]),
+      runTool: async () => ({ ok: true, demo: true }),
+    })
+    const second = await inject('POST', '/studio/agent/run', { goal: 'ext 工具 2', tool_scope: ['ext'] })
+    const secondId = (second.json() as { run_id: string }).run_id
+    const secondRecord = await awaitTerminal(secondId)
+    expect(secondRecord.status).toBe('succeeded')
+    const secondFeed = sessions.readLog(secondRecord.session_id)
+      .find((entry) => entry.kind === 'tool_result')
+    expect(secondFeed?.text).not.toContain('agent_tool_out_of_scope')
+    expect(secondFeed?.text).toContain('"demo":true')
+  })
+
+  it('内置工具每枚恰好一个家族（家族表完备，缺省 read 兜底不出现）', async () => {
+    for (const tool of listAgentTools()) {
+      expect(tool.family, `${tool.name} 缺家族`).toBeDefined()
+      expect(TOOL_FAMILIES).toContain(tool.family)
+    }
+    // 逐族抽查：gen / shell / write 三表认名，只读批落 read。
+    const familyOf = (name: string): string | undefined =>
+      listAgentTools().find((tool) => tool.name === name)?.family
+    expect(familyOf('studio_gen_image')).toBe('gen')
+    expect(familyOf('studio_job_cancel')).toBe('gen')
+    expect(familyOf('studio_shell')).toBe('shell')
+    expect(familyOf('studio_shell_bg')).toBe('shell')
+    expect(familyOf('studio_prompts_save')).toBe('write')
+    expect(familyOf('studio_model_fetch')).toBe('write')
+    expect(familyOf('studio_tela_serve')).toBe('write')
+    expect(familyOf('studio_settings_get')).toBe('read')
+    expect(familyOf('studio_providers')).toBe('read')
+    expect(familyOf('studio_media_list')).toBe('read')
+    expect(familyOf('studio_gen_presets_list')).toBe('read')
+  })
+
+  // ---------------- 运行中插话（P4） ----------------
+
+  it('插话四码逐一：运行不存在 404 / 空文本 400 / 不在飞 409 / 队满 409', async () => {
+    // 运行不存在。
+    const missing = await inject('POST', '/studio/agent/runs/no-such-run/message', { text: 'x' })
+    expect(missing.statusCode).toBe(404)
+    expect((missing.json() as { error?: { code?: string } }).error?.code).toBe('agent_run_not_found')
+
+    // 在飞运行：空文本 400。
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    __setLoopDeps({
+      chat: chatScript([toolCall('studio_settings_get'), finishAction()]),
+      runTool: async () => { await gate; return { ok: true } },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '慢读插话' })
+    const { run_id } = started.json() as { run_id: string }
+    const empty = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '   ' })
+    expect(empty.statusCode).toBe(400)
+    expect((empty.json() as { error?: { code?: string } }).error?.code).toBe('agent_steer_empty')
+
+    // 队满 409：排满 5 枚后第 6 发显式拒。
+    for (let i = 0; i < 5; i += 1) {
+      const ok = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: `t${i}` })
+      expect(ok.statusCode).toBe(202)
+      expect((ok.json() as { queued?: number }).queued).toBe(i + 1)
+    }
+    const full = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: 't5' })
+    expect(full.statusCode).toBe(409)
+    expect((full.json() as { error?: { code?: string } }).error?.code).toBe('agent_steer_queue_full')
+    expect(steerQueueDepth(run_id)).toBe(5)
+    release()
+    await awaitTerminal(run_id)
+
+    // 终态后：不在飞 409（文案指路）。
+    const done = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: 'x' })
+    expect(done.statusCode).toBe(409)
+    expect((done.json() as { error?: { code?: string } }).error?.code).toBe('agent_run_not_running')
+  })
+
+  it('步界注入：排队消息在下一发决策前到达对话，FIFO 逐枚不合并', async () => {
+    const seenMessages: Array<Array<{ role: string; content: string }>> = []
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const replies = [toolCall('studio_settings_get'), finishAction('收尾')]
+    __setLoopDeps({
+      chat: async (messages, onChunk) => {
+        seenMessages.push(messages.map((m) => ({ role: m.role, content: String(m.content ?? "") })))
+        const reply = replies.shift() ?? finishAction()
+        onChunk(reply, 'content')
+        return reply
+      },
+      runTool: async () => { await gate; return { ok: true } },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '插话注入' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    // 等第一发工具在飞（第一发决策已交回）。
+    const pollStarted = Date.now()
+    for (;;) {
+      if (agentRuns.readSteps(run_id).some((step) => step.kind === 'tool_call')) break
+      if (Date.now() - pollStarted > 4000) throw new Error('tool_call 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    // 排两条（FIFO）。
+    const first = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '先看这个' })
+    expect(first.statusCode).toBe(202)
+    const second = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '再看那个' })
+    expect(second.statusCode).toBe(202)
+    // 注入发生在下一发决策之前：放行工具 → 第二发决策的对话里两条 user 消息按序。
+    release()
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    const secondCall = seenMessages[1]
+    const steerMessages = secondCall.filter((m) => m.role === 'user' && m.content.startsWith('[用户插话]'))
+    expect(steerMessages.map((m) => m.content)).toEqual(['[用户插话] 先看这个', '[用户插话] 再看那个'])
+    // 会话日志：kind steer 落盘（原文）。
+    const log = sessions.readLog(session_id)
+    const steerEntries = log.filter((entry) => entry.kind === 'steer')
+    expect(steerEntries.map((entry) => entry.text)).toEqual(['先看这个', '再看那个'])
+    // 步骤流：插话 note（SSE 立即可见）。
+    const steps = agentRuns.readSteps(run_id)
+    expect(steps.some((step) => step.kind === 'note' && step.text.includes('用户插话：先看这个'))).toBe(true)
+    expect(steps.some((step) => step.kind === 'note' && step.text.includes('用户插话：再看那个'))).toBe(true)
+  })
+
+  it('kind steer 持久并被下一发运行的 takeContext 携带', async () => {
+    // 第一发：排一条插话并注入。
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    __setLoopDeps({
+      chat: chatScript([toolCall('studio_settings_get'), finishAction('收尾')]),
+      runTool: async () => { await gate; return { ok: true } },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '第一发' })
+    const { session_id, run_id } = started.json() as { session_id: string; run_id: string }
+    const pollStarted = Date.now()
+    for (;;) {
+      if (agentRuns.readSteps(run_id).some((step) => step.kind === 'tool_call')) break
+      if (Date.now() - pollStarted > 4000) throw new Error('tool_call 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '记住这件事' })
+    release()
+    await awaitTerminal(run_id)
+
+    // 第二发（同会话）：steer 条目随 takeContext 通用携带进对话（user 消息原文带上）。
+    const seenMessages: Array<Array<{ role: string; content: string }>> = []
+    __setLoopDeps({
+      chat: async (messages, onChunk) => {
+        seenMessages.push(messages.map((m) => ({ role: m.role, content: String(m.content ?? "") })))
+        const reply = finishAction('第二发收尾')
+        onChunk(reply, 'content')
+        return reply
+      },
+    })
+    const second = await inject('POST', '/studio/agent/run', { goal: '第二发', session_id })
+    await awaitTerminal((second.json() as { run_id: string }).run_id)
+    const carried = seenMessages[0].some(
+      (m) => m.role === 'user' && m.content.includes('记住这件事'),
+    )
+    expect(carried).toBe(true)
+  })
+
+  it('生成腿在飞只排不抢：poll 期间插话排队，步界才注入', async () => {
+    const seenMessages: Array<Array<{ role: string; content: string }>> = []
+    let releasePoll!: () => void
+    const pollGate = new Promise<void>((resolve) => { releasePoll = resolve })
+    const replies = [toolCall('studio_gen_image', { prompt: 'x' }), finishAction('收尾')]
+    __setLoopDeps({
+      chat: async (messages, onChunk) => {
+        seenMessages.push(messages.map((m) => ({ role: m.role, content: String(m.content ?? "") })))
+        const reply = replies.shift() ?? finishAction()
+        onChunk(reply, 'content')
+        return reply
+      },
+      runTool: async () => ({ id: 'job-1', status: 'queued' }),
+      pollGen: async (_svc, _jobId, isCancelled) => {
+        await pollGate
+        return isCancelled() ? { id: 'job-1', status: 'queued' }
+          : { id: 'job-1', status: 'succeeded', artifacts: [] }
+      },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '生成插话' })
+    const { run_id } = started.json() as { run_id: string }
+    // 等生成腿在飞（job_progress 或 poll 进入）。
+    const pollStarted = Date.now()
+    for (;;) {
+      if (agentRuns.readSteps(run_id).some((step) => step.kind === 'tool_call')) break
+      if (Date.now() - pollStarted > 4000) throw new Error('tool_call 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    // poll 在飞时排一条：202 排队，不抢占（poll 还挂着）。
+    const queued = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '插一句' })
+    expect(queued.statusCode).toBe(202)
+    expect(steerQueueDepth(run_id)).toBe(1)
+    // 第一发决策的对话里没有插话（还没到步界）。
+    expect(seenMessages[0].some((m) => m.content.startsWith('[用户插话]'))).toBe(false)
+    // 放行 poll → 终态 → 步界注入（第二发决策带插话）。
+    releasePoll()
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    const secondCall = seenMessages[1]
+    expect(secondCall.some((m) => m.role === 'user' && m.content === '[用户插话] 插一句')).toBe(true)
+  })
+
+  it('终态清队列：取消后插话队列随运行清（不留孤儿）', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    __setLoopDeps({
+      chat: chatScript([toolCall('studio_settings_get'), finishAction()]),
+      runTool: async () => { await gate; return { ok: true } },
+    })
+    const started = await inject('POST', '/studio/agent/run', { goal: '取消清队' })
+    const { run_id } = started.json() as { run_id: string }
+    const pollStarted = Date.now()
+    for (;;) {
+      if (agentRuns.readSteps(run_id).some((step) => step.kind === 'tool_call')) break
+      if (Date.now() - pollStarted > 4000) throw new Error('tool_call 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '排队中' })
+    expect(steerQueueDepth(run_id)).toBe(1)
+    const cancelled = await inject('POST', `/studio/agent/runs/${run_id}/cancel`)
+    expect(cancelled.statusCode).toBe(200)
+    release()
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('cancelled')
+    expect(steerQueueDepth(run_id)).toBe(0)
+  })
+
+  it('只读范围运行插话不受影响（插话不是工具选择，不经 scope 闸）', async () => {
+    const seenMessages: Array<Array<{ role: string; content: string }>> = []
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const replies = [toolCall('studio_settings_get'), finishAction('收尾')]
+    __setLoopDeps({
+      chat: async (messages, onChunk) => {
+        seenMessages.push(messages.map((m) => ({ role: m.role, content: String(m.content ?? "") })))
+        const reply = replies.shift() ?? finishAction()
+        onChunk(reply, 'content')
+        return reply
+      },
+      runTool: async () => { await gate; return { ok: true } },
+    })
+    const started = await inject('POST', '/studio/agent/run', {
+      goal: '只读插话', tool_scope: ['read'],
+    })
+    const { run_id } = started.json() as { run_id: string }
+    const pollStarted = Date.now()
+    for (;;) {
+      if (agentRuns.readSteps(run_id).some((step) => step.kind === 'tool_call')) break
+      if (Date.now() - pollStarted > 4000) throw new Error('tool_call 未出现')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const queued = await inject('POST', `/studio/agent/runs/${run_id}/message`, { text: '插一句' })
+    expect(queued.statusCode).toBe(202)
+    release()
+    const record = await awaitTerminal(run_id)
+    expect(record.status).toBe('succeeded')
+    expect(seenMessages[1].some((m) => m.role === 'user' && m.content === '[用户插话] 插一句')).toBe(true)
   })
 })

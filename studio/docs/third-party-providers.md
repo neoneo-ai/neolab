@@ -51,6 +51,33 @@ provider 作业无 neolab 的 metrics / 出处内嵌 / 确定性自检 / 会话�
 - **诊断日志**：provider 的探测失败 / 提交被拒 / 轮询失败 / 作业失败 / 取消都进宿主
   诊断日志环（监控页「日志」面板，`source` = provider id；落盘 `<数据根>/logs/studio.log`）。
 
+## 健康漂移账（2027-01-01）
+
+借鉴 Agent-Reach 的渠道健康 tier 模型：「上次还好现在坏了」比「一直不好」更值得响。
+单腿探测一份共用（`core/providers/health.ts` 的 `probeLeg`）——providers 路由行生成、
+能力面（`GET /studio/features`）、巡检三处吃同一份，不抄第二份；映射表吃现成探测结果
+（引擎句柄三态 / 适配器 probe / 管理腿 proc 状态），不新造判据。
+
+- **状态五枚**：`ok` / `missing` / `broken` / `not_started` / `unknown`。
+  - neolab：`engineHandle.ready` → ok；unavailable 带码 → broken；starting → unknown（不记抖动）。
+  - tela cli：exe 缺 → missing；在 → ok。
+  - tela serve：proc 未跑 → not_started；跑了但探针失败 → broken；就绪 → ok。
+  - comfyui：exe 未设且探不通 → missing；管理腿 proc 未跑 → not_started；应答报错 → broken；200 → ok。
+  - 读不出 / 异常 → unknown（**不入变化账、不覆盖上一已知态** —— 防抖动刷屏）。
+- **状态真源** `<数据根>/cache/provider_health.json`：每腿一行 `{state, code, message, ts}`。
+- **变化账** `<数据根>/logs/provider-changes.jsonl`：只在 state **变化**时追加
+  `{ts, leg, from, to, code, message}`；恢复（broken→ok）也记。读侧
+  `GET /studio/providers/changes`（新在前 + limit/offset 分页，形状照 `/studio/agent/audit`；
+  坏行跳过计 skipped）。`GET /studio/providers` 尾部带 `changes`（最近若干条）。
+- **巡检范围 = 配置过的家**（「配置过 = 被选」）：neolab 恒在（缺省家）∪
+  tela（`tela_exe` 非空或 `tela_mode=serve`）∪ comfyui（`comfyui_base_url` 或 `comfyui_exe`
+  非空）。**没配置的家永不探、永不入账、永不出日志**（无关日志的根）。配置热生效：
+  30s 巡检（`HEALTH_PROBE_MS`，代码常量）每轮现读设置，改动下一轮就换集。
+- **腿离开集合**（用户清掉配置）= 静默摘账：删状态条目、不记变化、不出日志
+  （用户自己的动作不是漂移）；腿新进入集合 = 按冷启动建基线（首发不报漂移）。
+- **冷启动**：状态文件缺 = 建基线不报漂移；坏文件 = 回落重建 + warn 一次（不静默）。
+- 写失败只 warn 不带崩（账不是巡检的成功判据）。
+
 ## GPU 纪律（P2.5 政策位）
 
 同卡不并发两 provider 重作业：外部作业在途时新外部提交**显式拒**（409 `provider_busy`），

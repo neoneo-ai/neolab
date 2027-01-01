@@ -35,7 +35,10 @@ import { memoryPayload, telemetryPayload } from '../sysinfo.ts'
 import {
   TURBO_TABLE, turboOptionOf, type TurboRow,
 } from '../turbo.ts'
-import { AgentToolError, type AgentTool, engineErrorOf, requireWrites, stripToken } from './toolkit.ts'
+import {
+  AgentToolError, type AgentTool, type ToolFamily,
+  engineErrorOf, requireWrites, stripToken,
+} from './toolkit.ts'
 export { AgentToolError, type AgentTool, stripToken } from './toolkit.ts'
 import { GEN_TOOLS, turboContext } from './tooldefs/gen.ts'
 import { GEN_PRESET_TOOLS } from './tooldefs/gen_presets.ts'
@@ -411,16 +414,8 @@ export const BUILTIN_TOOLS: AgentTool[] = [
       let ids = Array.isArray(args.item_ids) ? args.item_ids.map(String) : []
       const family = String(args.family ?? '').trim().toLowerCase()
       if (ids.length === 0 && family !== '') {
-        // 按家族补缺：缺口扫描里这一家缺的、且有精确源（非整仓浏览）的条目全入队。
-        const listing = await modelFamilies.listingCached(svc.engine, false)
-        const manifest = svc.engine === null
-          ? null
-          : await svc.engine.manifest().catch(() => null) as { families?: Record<string, unknown> } | null
-        const gaps = scanGaps(listing, undefined, manifest?.families ?? null)
-        ids = gaps.items
-          .filter((item) => item.family === family && !item.present
-            && (item.sources ?? []).some((src) => String(src.path ?? '').trim()))
-          .map((item) => item.id)
+        // 按家族补缺：单份解析（resolveFamilyGapIds 与 hub 路由 / 能力面共用，不抄第二份）。
+        ids = await modelHub.resolveFamilyGapIds(svc.engine, family)
       }
       if (ids.length === 0) {
         return { success: true, fetched: [], note: '没有可入队的缺件（未给 item_ids / family，或该家族缺的条目都无精确源）' }
@@ -678,12 +673,59 @@ export const BUILTIN_TOOLS: AgentTool[] = [
   },
 ]
 
+/* ---------------- 工具家族表（运行级工具范围，P3） ----------------
+ * 每枚工具恰好一个家族 —— 家族表是运行级 scope 闸的判据（loop.ts 执行点闸）：
+ *   read    tools.ts 只读批 + 素材 list/text + 生成预设 list + provider 状态面
+ *           + 技能 / info / caps / tasks / telemetry / memory 等全部只读枚举；
+ *   gen     tooldefs/gen.ts 全部（四发生成 + preview + 会话装载卸载 + 三枚 job）；
+ *   write   tools.ts 写批（prompts / recipes / canvas 存取删 + model_fetch / models_scan /
+ *           engine_restart）+ gen_presets_save / _delete + 素材 take / delete / upload
+ *           + studio_tela_serve / studio_comfyui；
+ *   shell   studio_shell / studio_shell_bg；
+ *   ext     扩展工具缺省（加载器收账处定，manifest 不加新字段）。
+ * gen / shell 两族按域定义块整块归（GEN_TOOLS / SHELL_TOOLS 全枚），
+ * write 按名表（含只读名撞写闸的例外逐枚列死），其余缺省 read（最窄）。 */
+
+const GEN_FAMILY_NAMES = new Set(GEN_TOOLS.map((tool) => tool.name))
+const SHELL_FAMILY_NAMES = new Set(SHELL_TOOLS.map((tool) => tool.name))
+const WRITE_FAMILY_NAMES = new Set([
+  'studio_prompts_save', 'studio_prompts_delete',
+  'studio_recipes_save', 'studio_recipes_delete',
+  'studio_canvas_save', 'studio_canvas_delete',
+  'studio_model_fetch', 'studio_models_scan', 'studio_engine_restart',
+  'studio_gen_presets_save', 'studio_gen_presets_delete',
+  'studio_media_take', 'studio_media_delete', 'studio_media_upload',
+  'studio_tela_serve', 'studio_comfyui',
+])
+
+/** 家族归属（恰好一枚）：gen / shell / write 三表认名，其余缺省 read。 */
+export function toolFamilyOf(name: string): ToolFamily {
+  if (GEN_FAMILY_NAMES.has(name)) return 'gen'
+  if (SHELL_FAMILY_NAMES.has(name)) return 'shell'
+  if (WRITE_FAMILY_NAMES.has(name)) return 'write'
+  return 'read'
+}
+
+/** 给注册表整份派家族（内置批在挂载时派一次；已带 family 的不覆盖）。 */
+function assignToolFamilies(tools: AgentTool[]): void {
+  for (const tool of tools) {
+    if (tool.family === undefined) tool.family = toolFamilyOf(tool.name)
+  }
+}
+
+assignToolFamilies(BUILTIN_TOOLS)
+
 /* ---------------- 扩展工具登记（加载器填充；撞名拒在加载器那侧，收进来的都是净名） ---------------- */
 
 let extTools: AgentTool[] = []
 
-/** 加载器每轮 reload 收账后整份写入（空数组 = 没有扩展工具）。 */
+/** 加载器每轮 reload 收账后整份写入（空数组 = 没有扩展工具）。
+ *  扩展工具缺省 ext 族（manifest 不加新字段；信任观见 docs/extensions.md）：
+ *  已声明 family 的认它自己的，没声明的一律落 ext。 */
 export function setExtAgentTools(tools: AgentTool[]): void {
+  for (const tool of tools) {
+    if (tool.family === undefined) tool.family = 'ext'
+  }
   extTools = tools
 }
 

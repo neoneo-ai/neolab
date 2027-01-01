@@ -6425,6 +6425,10 @@ textarea.ns-guide-prompt {
 .ns-monitor-logline[data-level="warn"] .ns-monitor-logtext { color: var(--ns-warn); }
 .ns-monitor-logline[data-level="error"] .ns-monitor-logsource,
 .ns-monitor-logline[data-level="error"] .ns-monitor-logtext { color: var(--ns-err); }
+/* 能力状态行：色档吃 --ns token（ok 绿 / warn 黄 / bad 红），不引第二套色板 */
+.ns-monitor-logtext[data-tone="ok"] { color: var(--ns-ok); }
+.ns-monitor-logtext[data-tone="warn"] { color: var(--ns-warn); }
+.ns-monitor-logtext[data-tone="bad"] { color: var(--ns-err); }
 
 /* 分阶段：名字 / 占比条 / 秒数（条宽 = metrics.stage_seconds 的占比） */
 .ns-monitor-stage { display: grid; grid-template-columns: 84px 1fr 62px; align-items: center; gap: 8px; font-size: 12px; }
@@ -6535,6 +6539,9 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 /* @ 提及缩略图条：进入目标的文件摆缩略图不摆名字，× 摘掉连词元一起收 */
 .ns-agent-mention-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 0; }
 .ns-agent-mention-strip[hidden] { display: none; }
+/* 排队待注入计数（kilo 式，P4）：输入框上方摆「N 条排队中」；注入后消失（0 收掉）。 */
+.ns-agent-steer-pending { padding: 4px 10px 0; font-size: 11px; color: var(--ns-warn); }
+.ns-agent-steer-pending[hidden] { display: none; }
 .ns-agent-mention-chip { position: relative; display: inline-flex; }
 .ns-agent-mention-chip .ns-agent-mention-thumb { width: 40px; height: 40px; border-radius: 6px; }
 
@@ -6587,6 +6594,9 @@ video.ns-agent-mention-thumb { background: var(--ns-sunken); }
 .ns-agent-plan-result { margin-top: 12px; font-size: 12px; color: var(--ns-fg-6); }
 /* 底栏单枚发起 / 停止钮：钉右下角（kilo 式 send→stop 同一枚槽）。 */
 .ns-agent-runbar .btn { margin-left: auto; }
+/* 运行中插话钮（P4）：与停止钮同组钉右（插话钮吃 auto 边距，停止钮归零跟随）；停止钮形状不动。 */
+.ns-agent-runbar .ns-agent-steer { margin-left: auto; }
+.ns-agent-runbar .btn-primary { margin-left: 0; }
 .ns-agent-runbar .ns-chip { flex: none; max-width: none; }
 /* 底栏胶囊宽度跟实际内容走：不夹上限、整值读得全；挤不下由 runbar 自己换行（flex-wrap），不靠省略号。 */
 .ns-agent-runbar .ns-chip-select { max-width: none; }

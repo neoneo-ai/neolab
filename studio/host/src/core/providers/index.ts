@@ -9,7 +9,8 @@
  * - neolab.ts   neolab 腿：转发现有引擎代理，不新开进程；
  * - tela.ts      tela 腿：cli / serve 两形态；
  * - comfyui.ts   ComfyUI 腿：只客户端连用户实例，永不 bind；
- * - registry.ts  闸与注册表（同卡不并发政策位）。
+ * - registry.ts  闸与注册表（同卡不并发政策位）；
+ * - health.ts    健康漂移账（状态真源 + 变化账 + 巡检范围 + 单腿探测唯一实现）。
  *
  * 红线（三家统一，文档化于 studio/docs/third-party-providers.md）：
  * - 第三方 = 独立进程 / HTTP 服务；零 import、零源码复制、零随包分发（用户自装前置）；
@@ -30,3 +31,4 @@ export * from './neolab.ts'
 export * from './tela.ts'
 export * from './comfyui.ts'
 export * from './registry.ts'
+export * from './health.ts'
