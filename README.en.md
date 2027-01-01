@@ -10,6 +10,8 @@
 [![Release](https://img.shields.io/github/v/release/neoneo-ai/neolab)](https://github.com/neoneo-ai/neolab/releases)
 [![Build](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml/badge.svg)](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml)
 
+![Neo Studio home — intent-card page, "engine online" at a glance](docs/assets/screenshot-home.png)
+
 A self-built image/video generation engine with its desktop app — **one repository, two packages**:
 
 | Subtree | Package | What it is |
@@ -55,6 +57,26 @@ Unsloth Studio source.
 5. Generate images / video.
 
 Full steps, system requirements, updating, and uninstalling: [`docs/INSTALL.en.md`](docs/INSTALL.en.md).
+
+## Screens
+
+| Image page | Video page |
+| --- | --- |
+| ![Image page](docs/assets/screenshot-image.png)<br>Result area loads the latest krea2 output (a fox); generation bar at the bottom (family / size / steps / prompt). | ![Video page](docs/assets/screenshot-video.png)<br>MiniMaxH3 + VDN acceleration; text-to-video / first-last frame / reference, generation bar at the bottom. |
+
+![Settings page](docs/assets/screenshot-settings.png)<br>Settings: data directory / model root / LLM / external providers (tela / ComfyUI split per family) / version update.
+
+## Generated samples
+
+Real engine output, unretouched:
+
+| krea2 text-to-image 512×512 | qwen21 reference edit 512×512 |
+| --- | --- |
+| ![krea2 text-to-image](docs/assets/sample-t2i-krea2.png) | ![qwen21 reference edit](docs/assets/sample-ref-edit-qwen21.png) |
+
+minimax_h3 video (480×256):
+
+<video src="docs/assets/sample-video-minimax-h3.mp4" controls width="480"></video>
 
 ## Command-line entry points
 

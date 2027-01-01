@@ -6,6 +6,8 @@
 [![Release](https://img.shields.io/github/v/release/neoneo-ai/neolab)](https://github.com/neoneo-ai/neolab/releases)
 [![Build](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml/badge.svg)](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml)
 
+![Neo Studio 首页——意图卡页，「引擎在线」一目了然](docs/assets/screenshot-home.png)
+
 自研图像/视频生成引擎与其桌面端，**一个仓库、两个包**：
 
 | 子树 | 包 | 是什么 |
@@ -39,6 +41,26 @@
 5. 出图 / 出片。
 
 完整步骤、系统要求、更新与卸载见 [`docs/INSTALL.md`](docs/INSTALL.md)。
+
+## 界面
+
+| 出图页 | 出片页 |
+| --- | --- |
+| ![出图页](docs/assets/screenshot-image.png)<br>结果区载入最近一发 krea2 产物（狐狸）；底部生成条（家族 / 尺寸 / 步数 / 提示词）。 | ![出片页](docs/assets/screenshot-video.png)<br>MiniMaxH3 + VDN 加速；文生视频 / 首尾帧 / 参考，底部生成条。 |
+
+![设置页](docs/assets/screenshot-settings.png)<br>设置页：数据目录 / 模型根 / LLM / 外部提供方（tela / ComfyUI 按家拆 tab）/ 版本更新。
+
+## 生成样例
+
+以下为引擎真实产物，未修图：
+
+| krea2 文生图 512×512 | qwen21 参考编辑 512×512 |
+| --- | --- |
+| ![krea2 文生图](docs/assets/sample-t2i-krea2.png) | ![qwen21 参考编辑](docs/assets/sample-ref-edit-qwen21.png) |
+
+minimax_h3 出片（480×256）：
+
+<video src="docs/assets/sample-video-minimax-h3.mp4" controls width="480"></video>
 
 ## 命令行入口
 
