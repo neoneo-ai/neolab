@@ -3,6 +3,18 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2027-01-01 · 文档轮（五）：引擎文档按模块化拆分——engine_api 只留契约，机制拆 11 份二级文档 + 样例与实测账
+
+- **背景**：用户指「引擎的文档太集中于 engine_api 了，engine_api 应该只是 api，应该比较简洁；文档这块按模块化重构下，并逐步补齐样例」，追加「实测的性能也可以放入文档中」。
+- **做了什么**：
+  1. **`engine/docs/engine_api.md` 从 1437 行瘦到 382 行**，只留契约本身：路由、CLI 入口与子命令、退出码、出图/出片请求体、图像批与批量出片、作业快照、错误码 → HTTP、Studio 不支持节点清单。顶部加「二级文档」索引表（12 行出口）。
+  2. **拆出 11 份二级文档**（脚本按标题边界逐字搬运，1051 行迁出、零改写）：`cli.md`（参数面全表 + 两条腿怎么选）· `attn-backends.md` · `lora.md`（注入 + 家族识别）· `families.md`（TE/VAE 识别 + 请求面插件 + 阶段机与角色契约 + 装载瞬态）· `model-index.md`（list_models memo + 取件与缺口）· `vram-window.md`（显存窗口 + provider 泛化 + 常驻让卡）· `session-reuse.md`（会话复用 + 预装载）· `observability.md`（逐段计时账 + 显存遥测 + 实时计时日志 + 出处内嵌）· `distill.md`（pi-H3 蒸馏 + DWD + VDN-H3）· `video-modes.md`（锚点/参考腿口径 + 帧网格 + 产物）· `continuation.md`（续接链）。
+  3. **新增 `docs/samples.md`：真机样例与实测性能账**。收仓库内图像/视频样例（含本轮 4 发批量样例，已拷进 `docs/assets/` 并给雪原红狐做 560px 循环 GIF），实测性能账三条全来自本机实跑（`timings.jsonl` 摘录）：krea2 出图 512×512/4 步 墙钟 48.5 s·峰值 8464 MiB；minimax_h3 单发 1280×704×124/20 步 墙钟 2845.3 s·平均 131.75 s/步·峰值 11057 MiB；minimax_h3 批量 4 发 832×480×73/8 步 墙钟 270.8 s·峰值 9794 MiB。写清三条结论：批量省装载不省采样（几何不同不能直接相除）、显存窗口是批量跑得起来的前提（12 GB 卡不腾必 OOM）、单发 1280×704×124/20 步峰值已贴近上限（同几何批量预算预测 17921 vs 可用 11053，超 6868）。附「怎么复现」命令与「待补」清单。
+  4. **导航与权威源同轮更新**：`docs/index.md` 分层表加 11 行二级文档 + 模块→文档映射补 LoRA / 注意力后端 / 显存窗口 / 模型索引 / 样例五行；`engine/AGENTS.md` 与根 `AGENTS.md` 的读顺序改成「engine_api 只放契约 + 机制指向各二级文档」；`engine/README.md` 模块地图三行改指新文档、表后指引段重写。
+  5. **英文镜像同轮补齐**：`engine_api.en.md` 与 `index.en.md` 按新源重写；11 份新二级文档各配 `.en.md`（共 13 枚）。
+- **判据结果**：`engine/docs` 全部中文档 + 英文镜像 **标题数逐份齐平（0 处不齐）**、**0 断链**、**0 处 U+FFFD / 0 处 mojibake**；`engine/README.md` 与两份 `AGENTS.md` 0 断链。
+- **产物文件**：`engine/docs/engine_api.md`（1437→382）、`engine/docs/{cli,attn-backends,lora,families,model-index,vram-window,session-reuse,observability,distill,video-modes,continuation,samples}.md` + 各 `.en.md`、`engine/docs/{engine_api,index}.en.md`（重写）、`engine/docs/index.md`、`engine/README.md`、`engine/AGENTS.md`、`AGENTS.md`、`docs/assets/sample-batch-*.{mp4,gif}`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push（纯文档 + 资产，不前移 tag）。样例账「待补」清单（各模式同几何对照、蒸馏与 VDN 对照、注意力后端同机对照、图像家族批量账）逐步补。
 ## 2027-01-01 · 文档轮（四）：英文镜像补齐——两份子 README + 24 份 docs 二级文档
 
 - **背景**：用户指「目前仅首页有英文，其他没有英文文档」。盘一遍：根级 README / CHANGELOG / CONTRIBUTING / CODE_OF_CONDUCT / docs/INSTALL 五枚早有镜像（SECURITY 是单档双语，GitHub 安全标签页直接渲染，不另开镜像）；缺的是 **studio/README、engine/README 与两份 docs 树下的全部二级文档**。

@@ -7,10 +7,16 @@ neolab 引擎（monorepo `engine/` 子树）：自研图像/视频生成引擎�
 
 1. `README.md` — 项目定位、模块地图、CLI 入口
 2. `docs/architecture.md` — 分层与依赖方向的**唯一权威**（R1–R5，`tests/test_architecture.py` 执法）
-3. `docs/engine_api.md` — HTTP 路由、CLI 参数面、退出码、家族识别、LoRA、会话复用
+3. `docs/engine_api.md` — **只放契约本身**：HTTP 路由、CLI 入口与退出码、请求体、作业快照、错误码。
+   机制不在这里：家族识别 / 阶段机看 `docs/families.md`，LoRA 看 `docs/lora.md`，注意力后端看
+   `docs/attn-backends.md`，蒸馏与 VDN 看 `docs/distill.md`，视频腿口径看 `docs/video-modes.md`，
+   续接链看 `docs/continuation.md`，显存窗口看 `docs/vram-window.md`，会话复用看 `docs/session-reuse.md`，
+   模型索引与取件看 `docs/model-index.md`，计时与出处看 `docs/observability.md`，CLI 参数面看 `docs/cli.md`。
+   导航在 `docs/index.md`。
 4. `RUNTIME.md` — 解释器、环境变量、测试 lane 与资源门禁
 5. `reports/index.md` — 验收证据的模块归档
-6. `skills/neolab/SKILL.md` — agent 任务式 cookbook（Kilo 经根 `kilo.json` 的 `skills.paths` 自动加载）
+6. `docs/samples.md` — 真机样例与实测性能账（逐步补齐）
+7. `skills/neolab/SKILL.md` — agent 任务式 cookbook（Kilo 经根 `kilo.json` 的 `skills.paths` 自动加载）
 
 ## 硬口径
 

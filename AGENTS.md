@@ -9,7 +9,12 @@ Node/TS 插件式宿主 `host/` + Tauri 2 壳 + Vite/TS 前端；Python 服务�
 
 1. `README.md` —— 仓库定位、两子树导航、CLI 入口
 2. `engine/docs/architecture.md` —— 分层与依赖方向的**唯一权威**（R1–R8，`engine/tests/test_architecture.py` 执法）
-3. `engine/docs/engine_api.md` —— HTTP 路由、CLI 参数面、退出码、家族识别、LoRA、会话复用
+3. `engine/docs/engine_api.md` —— **只放契约本身**：HTTP 路由、CLI 入口与退出码、请求体、作业快照、错误码。
+   机制拆在二级文档：家族识别 / 阶段机 `families.md`、LoRA `lora.md`、注意力后端 `attn-backends.md`、
+   蒸馏与 VDN `distill.md`、视频腿口径 `video-modes.md`、续接链 `continuation.md`、显存窗口
+   `vram-window.md`、会话复用 `session-reuse.md`、模型索引与取件 `model-index.md`、计时与出处
+   `observability.md`、CLI 参数面 `cli.md`。导航在 `engine/docs/index.md`；真机样例与实测账在
+   `engine/docs/samples.md`。
 4. 根 `RUNTIME.md` —— 解释器映射（仓库自有 `.venv`，只服务引擎）、安装口径、端口表、GPU window 纪律
 5. `engine/RUNTIME.md` —— 引擎侧根环境变量、CLI 运行口径、lane 门禁明细
 6. `studio/README.md` —— Studio 模块与能力表（唯一真源）与开发命令

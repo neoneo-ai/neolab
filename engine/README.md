@@ -27,9 +27,9 @@ agent 任务式 cookbook 在 [`skills/neolab/SKILL.md`](skills/neolab/SKILL.md)
 | 模块 | 代码 | 职责 | 状态 | 权威文档与证据 |
 | --- | --- | --- | --- | --- |
 | 量化与挂载基座 | `src/neolab/quant/` | safetensors header 解剖、量化签名规则、挂载 4 原语、sidecar、model_index、dequant、gguf。**不含任何模型知识** | 完成（header 分类 + ComfyUI→diffusers keymap 覆盖率 100%） | [`architecture.md`](docs/architecture.md) §2 · [`reports/quant/`](reports/quant/) |
-| 引擎核心运行时 | `src/neolab/core/` | 通用运行时：契约 / 注册表 / manifest / 采样生命周期 / 产物 / 串行作业 / aiohttp 服务 / CLI。**家族中立**（R1 执法：核心不写家族名） | 完成（7 条冒烟全 PASS） | [`engine_api.md`](docs/engine_api.md) · [`reports/engine-core/`](reports/engine-core/) |
-| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | t2va 双流（视频 + 音轨，`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样、运镜 LoRA bake、pruned 骨架 + pi-H3 蒸馏 adapter | 完成（判定表 4 条全 PASS；24G 峰值 ≤10 GiB） | [`engine_api.md`](docs/engine_api.md)「出片」· [`plato_keys.md`](docs/plato_keys.md) · [`reports/h3/`](reports/h3/) |
-| 图像引擎与家族（krea2 / q21） | `families/{krea2,qwen21}.py` + `parts/{krea2,q21}/` | 零 comfy import 出 Krea2 T2I 与 Qwen2.1 的 T2I / 参考编辑 / 扩图 / 局部编辑 / 控制图直连；对 diffusers 同权重参照逐步潜变量对账；LoRA 注入 | 完成（bf16 全步逐位同；int8 2304 token 达标） | [`engine_api.md`](docs/engine_api.md) · [`reports/images/`](reports/images/) |
+| 引擎核心运行时 | `src/neolab/core/` | 通用运行时：契约 / 注册表 / manifest / 采样生命周期 / 产物 / 串行作业 / aiohttp 服务 / CLI。**家族中立**（R1 执法：核心不写家族名） | 完成（7 条冒烟全 PASS） | [`engine_api.md`](docs/engine_api.md)（契约）· [`session-reuse.md`](docs/session-reuse.md) · [`observability.md`](docs/observability.md) · [`reports/engine-core/`](reports/engine-core/) |
+| H3 视频家族 | `families/minimaxh3.py` + `parts/h3/` + `parts/qwen3vl/` | t2va 双流（视频 + 音轨，`17n+5` 帧网格）、fl2va 首尾帧锚点、ref2va 全参考（图 ≤9 / 视频 ≤3 / 音频 ≤3）、TAE 预览、latent 上采样、运镜 LoRA bake、pruned 骨架 + pi-H3 蒸馏 adapter | 完成（判定表 4 条全 PASS；24G 峰值 ≤10 GiB） | [`video-modes.md`](docs/video-modes.md) · [`continuation.md`](docs/continuation.md) · [`distill.md`](docs/distill.md) · [`plato_keys.md`](docs/plato_keys.md) · [`reports/h3/`](reports/h3/) |
+| 图像引擎与家族（krea2 / q21） | `families/{krea2,qwen21}.py` + `parts/{krea2,q21}/` | 零 comfy import 出 Krea2 T2I 与 Qwen2.1 的 T2I / 参考编辑 / 扩图 / 局部编辑 / 控制图直连；对 diffusers 同权重参照逐步潜变量对账；LoRA 注入 | 完成（bf16 全步逐位同；int8 2304 token 达标） | [`engine_api.md`](docs/engine_api.md) · [`lora.md`](docs/lora.md) · [`reports/images/`](reports/images/) |
 | MOSS-Image 家族 | `families/moss.py` + `parts/moss/` | 识别面（签名 / cfg 反解 / LoRA 配对 / 解析期验宽）+ DiT 骨架与装载 + T2I 主路前向 + Qwen3.5 条件塔接线 + LoRA 注入 + Flux2 AE builder | **进行中·preview**（本机全验真，卡在参图条件面 `ref_conditioning`） | [`reports/moss/`](reports/moss/) |
 | Z-Image 家族 | `families/z_image.py` + `parts/z_image/` | 识别面 + DiT 装载三档 + 主路前向与 9 步 Euler 采样链 + LoRA；TE(Qwen3-4B) 与 AE(Flux.1 16ch) 已接 | 完成（Tier A 528 passed / Tier B PASS；832×1216/9 步 int8 常驻 5.86 GiB·0.367 s/步） | [`z_image.md`](docs/z_image.md) · [`reports/perf/`](reports/perf/) |
 | Flux2 | `parts/flux2/ae.py` | 只有 AE 件，**无家族声明**；被 Z-Image 借用 | 零件已备、家族未接 | [`docs/index.md`](docs/index.md) §3 |
@@ -38,8 +38,15 @@ agent 任务式 cookbook 在 [`skills/neolab/SKILL.md`](skills/neolab/SKILL.md)
 | 桌面壳启动口径 | `core/api.py` · `core/registry.py` · `families/minimaxh3.py` | 引擎根全部可配（`NEO_ENGINE_CACHE` / `NEO_OUT_ROOT`，**不设时逐位保持现状**）+ 启动期不拖官方重件（官方 modular 件改函数内惰性 import） | 完成（同机同解释器 `import neolab.core.api` **5840→1697 ms**、`engine_link.build()` **5480→1627 ms**） | [`../RUNTIME.md`](RUNTIME.md) · [`reports/engine-core/`](reports/engine-core/) |
 
 逐模块的**能力细节**不在这一张表里——架构与依赖方向看 [`architecture.md`](docs/architecture.md)，
-接口与参数面看 [`engine_api.md`](docs/engine_api.md)，家族机制看对应家族文档，数值与验收账看
-[`reports/`](reports/index.md)。这张表只回答「有哪些模块、在哪、什么状态、去哪儿读」。
+**契约**（路由 / 请求体 / 退出码 / 错误码）看 [`engine_api.md`](docs/engine_api.md)，
+**机制**看拆分出去的二级文档（[`families.md`](docs/families.md) 家族识别与阶段机 ·
+[`lora.md`](docs/lora.md) · [`attn-backends.md`](docs/attn-backends.md) ·
+[`distill.md`](docs/distill.md) · [`video-modes.md`](docs/video-modes.md) ·
+[`continuation.md`](docs/continuation.md) · [`vram-window.md`](docs/vram-window.md) ·
+[`session-reuse.md`](docs/session-reuse.md) · [`model-index.md`](docs/model-index.md) ·
+[`observability.md`](docs/observability.md) · [`cli.md`](docs/cli.md)），导航在
+[`docs/index.md`](docs/index.md)；**真机样例与实测性能账**看 [`docs/samples.md`](docs/samples.md)，
+数值与验收账看 [`reports/`](reports/index.md)。这张表只回答「有哪些模块、在哪、什么状态、去哪儿读」。
 
 架构分层与依赖方向（R1–R8）的唯一权威在 [`docs/architecture.md`](docs/architecture.md)，
 `tests/test_architecture.py` 按它执法。
