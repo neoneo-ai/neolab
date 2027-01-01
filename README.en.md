@@ -16,8 +16,8 @@ A self-built image/video generation engine with its desktop app — **one reposi
 
 | Subtree | Package | What it is |
 | --- | --- | --- |
-| [`engine/`](engine/README.md) | `neolab` (Python ≥3.10) | The engine: safetensors header anatomy & quantized mounting, family registry (minimax_h3 / krea2 / qwen21 / moss / z_image), image & video generation, CLI and a resident HTTP service. **Family-neutral** (R1), zero ComfyUI (R2) |
-| [`studio/`](studio/README.md) | Node/TS host (`host/`) + Tauri 2 desktop shell + Vite/TS frontend | Desktop & Web clients: the Node host spawns the engine as an HTTP subprocess (window first, engine in background), with Home / Image / Video / Edit / Canvas / Media library / Model library / Task center / Settings (the Python service stack was retired in Phase 2) |
+| [`engine/`](engine/README.en.md) | `neolab` (Python ≥3.10) | The engine: safetensors header anatomy & quantized mounting, family registry (minimax_h3 / krea2 / qwen21 / moss / z_image), image & video generation, CLI and a resident HTTP service. **Family-neutral** (R1), zero ComfyUI (R2) |
+| [`studio/`](studio/README.en.md) | Node/TS host (`host/`) + Tauri 2 desktop shell + Vite/TS frontend | Desktop & Web clients: the Node host spawns the engine as an HTTP subprocess (window first, engine in background), with Home / Image / Video / Edit / Canvas / Media library / Model library / Task center / Settings (the Python service stack was retired in Phase 2) |
 
 All model assets live in the model root (`--model-root` > `NEO_MODEL_ROOT` > derived default
 `<repo root>/models`, created automatically; no drive-letter special-casing). The repository stores
@@ -79,10 +79,10 @@ minimax_h3 video (1280×704 · 5.2s) — [download mp4](https://github.com/neone
 ## Command-line entry points
 
 Interpreter = the repo-root `.venv` (created by `scripts/setup_venv.ps1`, engine-only; the Studio
-backend is a Node host, see `studio/README.md`); bare `python` below means that interpreter or an
+backend is a Node host, see `studio/README.en.md`); bare `python` below means that interpreter or an
 activated one.
 
-Engine (full CLI surface in [`engine/docs/engine_api.md`](engine/docs/engine_api.md)):
+Engine (full CLI surface in [`engine/docs/engine_api.en.md`](engine/docs/engine_api.en.md)):
 
 ```powershell
 python -m neolab.core manifest --pretty          # or console script: neolab
@@ -93,7 +93,7 @@ python -m neolab.core serve --port 8765          # resident service; add --base-
 stdout is always a single JSON document, progress goes to stderr, success/failure is the exit code
 (0 success / 2 rejected before enqueue / 3 job failed / 4 timeout / 5 unreachable / 130 Ctrl-C).
 
-Studio (run under `studio/`, details in [`studio/README.md`](studio/README.md)):
+Studio (run under `studio/`, details in [`studio/README.en.md`](studio/README.en.md)):
 
 ```powershell
 cd studio
@@ -107,7 +107,7 @@ npm run tauri:dev                                  # desktop shell, full stack
 1. [`AGENTS.md`](AGENTS.md) — agent working conventions (reading order, hard rules, test lanes)
 2. [`RUNTIME.md`](RUNTIME.md) — interpreter mapping (repo-owned `.venv`), install conventions, port
    table, GPU window discipline
-3. [`engine/docs/architecture.md`](engine/docs/architecture.md) — the single authority on layering
+3. [`engine/docs/architecture.en.md`](engine/docs/architecture.en.md) — the single authority on layering
    and dependency direction (R1–R8)
 4. [`docs/merge-plan.md`](docs/merge-plan.md) — the execution plan for merging this repo from
    neo-engine-lab + Neo-Studio, with acceptance records
