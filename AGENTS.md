@@ -12,7 +12,7 @@ Node/TS 插件式宿主 `host/` + Tauri 2 壳 + Vite/TS 前端；Python 服务�
 3. `engine/docs/engine_api.md` —— HTTP 路由、CLI 参数面、退出码、家族识别、LoRA、会话复用
 4. 根 `RUNTIME.md` —— 解释器映射（仓库自有 `.venv`，只服务引擎）、安装口径、端口表、GPU window 纪律
 5. `engine/RUNTIME.md` —— 引擎侧根环境变量、CLI 运行口径、lane 门禁明细
-6. `studio/README.md` —— Studio 模块状态表（唯一真源）与开发命令
+6. `studio/README.md` —— Studio 模块与能力表（唯一真源）与开发命令
 7. `engine/reports/index.md` —— 验收证据的模块归档
 8. `engine/skills/neolab/SKILL.md` —— agent 任务式 cookbook（Kilo 经根 `kilo.json` 自动加载）
 

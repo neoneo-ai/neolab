@@ -9,7 +9,7 @@
 
 权威源按序读：根 `README.md` → `engine/docs/architecture.md`（分层与依赖方向 R1–R8）→
 `engine/docs/engine_api.md` → 根 `RUNTIME.md`（解释器映射 / 端口表 / GPU 窗口纪律）→
-`engine/RUNTIME.md` → `studio/README.md`（模块状态表与开发命令）→ `engine/AGENTS.md`。
+`engine/RUNTIME.md` → `studio/README.md`（模块与能力表与开发命令）→ `engine/AGENTS.md`。
 
 ## 开发环境
 

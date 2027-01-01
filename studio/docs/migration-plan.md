@@ -8,7 +8,7 @@
 > 状态：**迁移主体已落地**——后端 `/studio/*` 全路由、前端基座、首页 / 出图 / 出片 / 编辑 / 画布 /
 > 素材库 / 提示词库 / 反推 / 技能 / 3D 姿势 / 模型库 / 任务中心 / 监控 / 向导 / 设置均已收口；
 > 余**导演页**（前置 = 引擎侧锚点原语 E1）与 **SAM3 分割服务**（删除已走遮罩腿，不依赖它）。
-> 全局状态唯一真源 = [README「模块状态」表](../README.md)；逐轮判据与落地记录 = [PROGRESS.md](../PROGRESS.md)；
+> 全局状态唯一真源 = [README「模块与能力」表](../README.md)；逐轮判据与落地记录 = [PROGRESS.md](../PROGRESS.md)；
 > 判据证据落 `reports/`。本文承载**每个模块的范围、文件、路由、关键口径与验收**。
 > 基线 commit `3290b60`（桌面壳 P0 收口）
 > 源：[neoneo-ai/comfyui-neo-studio](https://github.com/neoneo-ai/comfyui-neo-studio)
@@ -387,5 +387,5 @@ LoRA 探测（`CAPS_VERSION` 2 起）：`LORA_PRESETS` 逐字照源端三张 pre
 
 ## 24. 总验收
 
-- **模块验收以 [README「模块状态」表](../README.md) 为准**；逐轮判据记录在 [PROGRESS.md](../PROGRESS.md)，判据证据落 `reports/`。
+- **模块验收以 [README「模块与能力」表](../README.md) 为准**；逐轮判据记录在 [PROGRESS.md](../PROGRESS.md)，判据证据落 `reports/`。
 - **全程铁律**：与原版桌面端**可同时运行**（锁名 / 端口 / 数据根三者互不重叠，逐条见 `docs/isolation.md`）；错误码原样上屏，UI 不粉饰（`capability_unsupported` 不许显示成「生成失败」）。

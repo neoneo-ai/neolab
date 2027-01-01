@@ -13,8 +13,8 @@ Thanks for your interest in neolab. This repository is **one repository, two pac
 
 Read the authoritative sources in order: root `README.md` → `engine/docs/architecture.md` (layering and
 dependency direction R1–R8) → `engine/docs/engine_api.md` → root `RUNTIME.md` (interpreter mapping / port
-table / GPU window discipline) → `engine/RUNTIME.md` → `studio/README.md` (module status table and dev
-commands) → `engine/AGENTS.md`.
+table / GPU window discipline) → `engine/RUNTIME.md` → `studio/README.md` (module capabilities table and
+dev commands) → `engine/AGENTS.md`.
 
 ## Development environment
 
