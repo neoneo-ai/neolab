@@ -97,6 +97,13 @@ GitHub Release).
   the system browser downloads the installer. A quiet startup check drops one notice when a newer version
   exists. When the repo is private and no `NEO_GITHUB_TOKEN` is set, it explicitly reports
   update_repo_unreachable (expected, not faked).
+- Phone-tier adaptation: on narrow screens the top bar folds into two rows (brand and status on one,
+  the tab strip alone on the next) — previously the tab strip was squeezed to 102px (eight tabs need
+  419px), leaving two visible; it now gets the full 370px. Touch-tier tap targets are raised by category:
+  the primary action to 44px, every other button and form control to 40px minimum (checkboxes, radios,
+  and sliders excluded), and icon-only buttons get their width topped up to match. On the image and video
+  pages the composer's action row owns its own line, right-aligned — previously wrapped chips pushed the
+  primary action into the middle of the parameter pile.
 - **Unsigned in this release** (B1): the SmartScreen "More info → Run anyway" steps are written into
   the install docs and the Release notes.
 

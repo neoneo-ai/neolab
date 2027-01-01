@@ -3,7 +3,26 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
-## 2027-01-01 · 文档轮（二）：studio/README 重构（产品现状为主、去迁移视角）+ 本地路径改 GitHub 链接
+## 2027-01-01 · UI 轮（七）：手机档适配——顶栏折两行、页签条独占整幅、点击面抬到手指档
+
+- **背景**：用户报「使用手机查看界面还需要适配好」。先取证再改：早先用 `--window-size=390,844` 截的图不可信（视口没真收到 390，版面按更宽的幅画好再被裁，读出来全是「右边被切」的假症状）。改用 CDP `Emulation.setDeviceMetricsOverride` + `setTouchEmulationEnabled` + `setEmulatedMedia(pointer:coarse, hover:none)` 量真值，才拿到数。
+- **取证（390×844 + 触摸档实测）**：
+  - **页签条被挤没**：`#nav` 实宽 **102px**，8 枚页签要 **419px** —— 看得见两枚，还得在一条藏了滚动条的带里横滚。品牌 + 引擎状态 + 队列 / 通知 / 设置五枚把这一行吃满。
+  - **点击面普遍偏小**：结果卡上那排小钮 **18px**、chip 胶囊 **26px**、搜索框 **24–29px**、设置里的 select **38px**、画布工具 **28px**；触摸档原本只抬 `.nav-btn / .ns-head-btn / .btn / .win-btn` 四枚到 44px，其余一律没管。「生成视频」主行动 **28px**（`.ns-gen-run` 写死 `height:28px`、且不带 `.btn` 类，四枚那一档够不着它）。
+  - **主行动埋进参数堆**：`.ns-gen-bar` 是 `align-items:center` 的单行 flex，芯片在手机上折成两三行把这一行撑高之后，「生成视频」落在芯片堆**正中** —— 拇指够不着也认不出。
+  - **文档横向溢出：无**（`docScrollWidth === clientWidth === 390`，八个页全过）—— 症状全在上面三条，不是溢出。
+- **做了什么**：
+  1. **顶栏高度收成一枚变量** `--ns-topbar-h`（`:root`，基线 44px）：顶栏本体与三个页壳（`.ns-gen-page` / `.ns-g.ns-g-page` / `.ns-canvas-page`）一律按它扣，不再各写一遍 `44px` 死数。这是折两行的前提 —— 顶栏变高之后页壳不会跟着矮一截。
+  2. **窄屏（≤720px）顶栏折两行**：第一行品牌 + 引擎状态 + 队列 / 通知 / 设置（`#engine-state` 吃余隙，那一簇贴右缘，不留半幅空白）；第二行 `#nav` 独占整幅（`order:10` + `flex:1 1 100%` + 顶上一条细线）。两行各自定高 44px → 顶栏总高是确定的 **88px**，`--ns-topbar-h` 同档抬到 88px。队列 / 通知两块浮层是 `#topbar` 的直接孩子但走 `absolute`，**不进**定高那一档（套 44px 会把面板压成一条）。
+  3. **触摸档点击面按类别抬**：主行动（`.ns-gen-run` / `.ns-gen-cancel`）**44px**；其余 `button / select / textarea / input`（排除 checkbox / radio / range / color）**40px 起**。图标小钮（`.ns-gen-reuse / -req / -share / -del / -compare`）宽度跟着补到 40px —— 26px 宽按 40px 高是一根竖条，按下去还是窄。字号不动，抬的是壳不是字。复选 / 单选 / 滑杆不吃这一档（壳由外观决定，抬成方块反而失真）。
+  4. **输入卡行动行独占一行**（窄屏）：`.ns-gen-bar` 换行、芯片 `flex:1 1 100%` 独占一行、`.ns-gen-gap` 收掉、`.ns-gen-actions` 独占一行靠右。舞台底部留白从 340px 收到 300px（实测输入卡 199–249px 高，原值多留 120px 空白）。
+- **判据结果**：
+  - 折行后 `#nav` 实宽 **102px → 370px**（3.6 倍），横滚只剩最后一枚露出一截 —— 那一截就是「还能滚」的提示。顶栏 0→88、页壳 88→844，`--ns-topbar-h` 88px，**窗口无滚动、无横向溢出**。
+  - 八个页（首页 / 绘图 / 出片 / 设置 / 监控 / 画布 / 提示词 / 模型库）触摸档下 **点击面偏小 0 处**（改前：首页 2、设置 1、监控 1、画布 8、提示词 11、模型库 15）。
+  - 桌面档（1280×800）逐条不变：顶栏 44px 单行、`--ns-topbar-h` 44px、页壳 44→800 正好、窗口不滚。两档都只在各自媒体档里生效，桌面一条不吃。
+  - web typecheck 零错；test:js 全绿（**ui 51 条**，新判据 +2：手机档顶栏折两行 / 页壳按变量扣顶栏 / 点击面按类别抬 / 行动行独占一行）；vite build 绿。host typecheck 零错、vitest 全绿（`providers.test.ts` 那一发 `free()` 在并跑时 `fetch failed`  flakes，单跑 43/43 过 —— 网络型 flake，与本轮无关）。
+- **产物文件**：`studio/web/src/styles.css`、`studio/web/tests/js/ui.test.mjs`、`studio/web/tests/js/canvas.test.mjs`、`studio/web/tests/js/gallery.test.mjs`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push；本轮改的是 web/dist 里的样式 —— 装机位要重出包（build.ps1）才算落地。画布页在手机上仍是桌面形态（工具条横滚、节点图靠平移缩放），未动。
 
 - **背景**：用户指两处 —— ① 文档里仍有本地路径 `F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`，应改 `https://github.com/neoneo-ai/comfyui-neo-studio`（原版项目已上 GitHub）；② `studio/README.md` 要重构，不应再以「迁移」视角写——很多地方已重新实现，不能再以之前的代码逻辑为纲。
 - **做了什么**：

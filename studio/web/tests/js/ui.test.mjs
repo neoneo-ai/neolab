@@ -945,4 +945,50 @@ ok("参数壳不铺家族默认值：种子 0 不铺、CFG 被家族钉死时也
     "换家族之后参数壳的关键值没有回填（家族默认步数要点开面板才看得见）");
 });
 
+ok("手机档：顶栏折两行、页签条独占整幅，点击面抬到手指档", () => {
+  // 探针实测（Edge headless，390×844 + pointer:coarse）：
+  //   折行前 #nav 只剩 102px（8 枚页签要 419px），看得见两枚还得横滚；
+  //   折行后 #nav 拿到 370px，只剩最后一枚露出来一截（那一截就是「还能滚」的提示）。
+  //   点击面：结果卡上那排小钮 18px、搜索框 24–29px、设置里的 select 38px —— 隔着玻璃按不准。
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(/:root\s*\{\s*--ns-topbar-h:\s*44px/.test(plain),
+    "顶栏高度没有收成一枚变量：窄屏折两行之后页壳扣的还是那个死数");
+  assert.ok(/#topbar\s*\{[^}]*height:\s*var\(--ns-topbar-h\)/.test(plain),
+    "顶栏没有吃那一枚变量");
+  // 页壳一律按变量扣顶栏：写回死数的页壳在手机上会被顶栏压掉一截
+  const shells = [".ns-gen-page", ".ns-g\\.ns-g-page", ".ns-canvas-page"];
+  for (const sel of shells) {
+    assert.ok(new RegExp(`${sel}\\s*\\{[^}]*height:\\s*calc\\(100d?vh - var\\(--ns-topbar-h\\)\\)`).test(plain),
+      `${sel} 的页壳没有按 --ns-topbar-h 扣顶栏`);
+  }
+  // 窄屏顶栏折两行：页签条独占第二行，顶栏总高跟着抬
+  assert.ok(/#topbar\s*\{[^}]*flex-wrap:\s*wrap/.test(plain),
+    "窄屏顶栏没有折行：页签条还被品牌与状态挤在一行里");
+  assert.ok(/#nav\s*\{[^}]*order:\s*10[^}]*flex:\s*1 1 100%/.test(plain),
+    "页签条没有被挪到第二行独占整幅");
+  assert.ok(/--ns-topbar-h:\s*88px/.test(plain),
+    "窄屏顶栏折成两行之后 --ns-topbar-h 没有跟着抬：页壳会比顶栏矮一截");
+  // 手指档点击面：主行动 44px，其余可点的一律 40px 起
+  assert.ok(/\.ns-gen-run,\s*\.ns-gen-cancel\s*\{[^}]*min-height:\s*44px/.test(plain),
+    "生成 / 取消没有抬到 44px");
+  assert.ok(/button,\s*select,\s*textarea,\s*input:not\(\[type="checkbox"\]\)[^}]*\{[^}]*min-height:\s*40px/.test(plain),
+    "其余按钮与表单控件没有抬到 40px 起");
+  // 复选 / 单选 / 滑杆不吃这一档：壳由外观决定，抬成方块反而失真
+  assert.ok(/input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="range"\]/.test(plain),
+    "点击面那一档没有把复选 / 单选 / 滑杆排除在外");
+});
+
+ok("手机档：输入卡的行动行独占一行（芯片折行之后主行动不钉在芯片堆正中）", () => {
+  // align-items:center 的 .ns-gen-bar 在芯片折成两三行时被撑高，「生成视频」于是落在芯片堆正中 ——
+  // 拇指够不着也认不出。换行之后芯片一行、行动自己一行靠右。
+  // 基线那一条 .ns-gen-bar 不换行，全档只有窄屏那一处换 —— 全局断言即可，不必切块。
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(/\.ns-gen-bar\s*\{[^}]*flex-wrap:\s*wrap/.test(plain),
+    "窄屏输入卡的行动行没有换行：主行动混在一排参数里");
+  assert.ok(/\.ns-gen-actions\s*\{[^}]*justify-content:\s*flex-end/.test(plain),
+    "行动行换行之后没有靠右");
+  assert.ok(/\.ns-gen-gap\s*\{[^}]*display:\s*none/.test(plain),
+    "行动行换行之后那一格撑隙没有收掉：留下一条空白把行动顶偏");
+});
+
 console.log(`ui: ${n} 条判据全过`);

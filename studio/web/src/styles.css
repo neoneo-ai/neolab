@@ -121,6 +121,12 @@ html[data-neo-theme="light"] {
   --ns-pop-shadow: 0 18px 50px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
+/* 顶栏那一格的高度：页壳（生成页 / 素材库 / 画布）按它从视口里扣掉，不各写一遍死数。
+   窄屏顶栏折成两行时这一枚跟着抬（下面窄屏档），页壳自己不用知道。 */
+:root {
+  --ns-topbar-h: 44px;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -175,7 +181,7 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 44px;
+  height: var(--ns-topbar-h);
   padding: 0 10px;
   background: var(--ns-panel);
   border-bottom: 1px solid var(--ns-border-3);
@@ -767,6 +773,46 @@ body.shell-native #win-controls {
   .ns-pair-row {
     flex-wrap: wrap;
   }
+
+  /* 顶栏折两行：第一行品牌 + 引擎状态 + 队列 / 通知 / 设置，第二行页签条独占整幅。
+     单行时页签条被其余几枚挤到 102px（8 枚要 419px），只剩两枚看得见、还得在一条
+     藏了滚动条的带里横滚 —— 页签是主导航，这一格的宽度该它吃。折行后它拿到整幅
+     370px，横滚只剩一点点。第二行与第一行之间一条细线，滚不滚都读得出这是一条带。 */
+  #topbar {
+    flex-wrap: wrap;
+    height: 88px;
+    padding: 0 10px;
+    row-gap: 0;
+  }
+
+  /* 第一行那几枚定高 44px：顶栏总高是个确定的数，--ns-topbar-h 才跟着算得准。
+     队列 / 通知两块浮层是 #topbar 的直接孩子但走 absolute，不在这一档里 ——
+     给它们套 44px 会把面板压成一条。 */
+  #topbar > .brand,
+  #topbar > #engine-state,
+  #topbar > .ns-queue-toggle,
+  #topbar > .ns-head-btn {
+    height: 44px;
+  }
+
+  /* 状态那一枚吃掉这一行的余隙：队列 / 通知 / 设置那一簇贴到右缘，
+     不留下半幅空白把主行动推到画面中间 */
+  #topbar > #engine-state {
+    flex: 1 1 auto;
+  }
+
+  #nav {
+    order: 10;
+    flex: 1 1 100%;
+    min-width: 100%;
+    height: 44px;
+    border-top: 1px solid var(--ns-border-3);
+  }
+
+  /* 顶栏折两行之后整体变高：页壳扣掉的那一格跟着抬 */
+  :root {
+    --ns-topbar-h: 88px;
+  }
 }
 
 @media (hover: none) and (pointer: coarse) {
@@ -788,6 +834,31 @@ body.shell-native #win-controls {
   #app {
     padding-bottom: calc(16px + env(safe-area-inset-bottom));
   }
+
+  /* 手指档的点击面：全站按钮与表单控件原本 18–29px 高（结果卡上那一排小钮 18px、
+     搜索框 24–29px、设置里的 select 38px），隔着一层玻璃按不准。这一档按类别抬：
+     主行动与页签 44px，其余可点的一律 40px 起。复选 / 单选 / 滑杆除外 ——
+     它们的壳由外观决定，抬成方块反而失真。字号不动，抬的是壳不是字。 */
+  .ns-gen-run,
+  .ns-gen-cancel {
+    min-height: 44px;
+  }
+
+  button,
+  select,
+  textarea,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]) {
+    min-height: 40px;
+  }
+
+  /* 图标小钮抬壳之后宽度跟着补：26px 宽按 40px 高是一根竖条，按下去还是窄 */
+  .ns-gen-reuse,
+  .ns-gen-req,
+  .ns-gen-share,
+  .ns-gen-del,
+  .ns-gen-compare {
+    min-width: 40px;
+  }
 }
 
 /* ---------- 生成页：整页舞台 + 钉在页底的聊天框输入卡 ----------
@@ -801,7 +872,7 @@ body.shell-native #win-controls {
 
 .ns-gen-page {
   display: block;
-  height: calc(100vh - 44px);
+  height: calc(100vh - var(--ns-topbar-h));
   overflow: hidden;
 }
 
@@ -2777,12 +2848,12 @@ textarea.ns-guide-prompt {
    hero 卡的 46×54 内衬在手机上连四角括号都顶出幅外 */
 @media (max-width: 720px) {
   .ns-gen-page {
-    height: calc(100dvh - 44px);
+    height: calc(100dvh - var(--ns-topbar-h));
   }
 
   /* 素材库页同一发：手机上是动态视口，视口高度跟着浏览器工具条收放 */
   .ns-g.ns-g-page {
-    height: calc(100dvh - 44px);
+    height: calc(100dvh - var(--ns-topbar-h));
   }
 
   .ns-gen-dock {
@@ -2791,9 +2862,30 @@ textarea.ns-guide-prompt {
   }
 
   .ns-gen-stage {
-    padding: 12px 10px 340px;
+    padding: 12px 10px 300px;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+
+  /* 输入卡的行动行独占一行：芯片在手机上折成两三行之后，`.ns-gen-bar` 那一行被撑高，
+     align-items:center 把「生成视频」钉在芯片堆正中 —— 主行动混在一排参数里，
+     拇指够不着也认不出。换行之后芯片一行、行动自己一行靠右。 */
+  .ns-gen-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .ns-gen-chips {
+    flex: 1 1 100%;
+  }
+
+  .ns-gen-gap {
+    display: none;
+  }
+
+  .ns-gen-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
   }
 
   .ns-gen-results-bar {
@@ -3791,7 +3883,7 @@ textarea.ns-guide-prompt {
  * 这一发是滚动加载的前提：页壳不给高度，`.ns-g { height: 100% }` 的百分比落空、
  * .ns-g-scroll 就跟着内容长，滚动条落在窗口上 —— 哨兵永远待在观察器的 root 里，
  * 接完一页没有新的「相交状态变化」回调，用户只能去点「下一页」。 */
-.ns-g.ns-g-page { height: calc(100vh - 44px); overflow: hidden; }
+.ns-g.ns-g-page { height: calc(100vh - var(--ns-topbar-h)); overflow: hidden; }
 
 .ns-g { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 12px 14px 0; }
 .ns-g-head { display: flex; flex-direction: column; gap: 6px; flex: none; }
@@ -4403,7 +4495,7 @@ textarea.ns-guide-prompt {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100vh - 44px);
+  height: calc(100vh - var(--ns-topbar-h));
   min-height: 0;
   overflow: hidden;
 }

@@ -792,7 +792,7 @@ ok("画布页吃满整页：页壳不给高度，舞台那条 flex:1 塌成 0 �
   // 2026-11-27 的「看不见」真因：.ns-canvas-page 写 height:100%，而 #app 没有确定高度 ——
   // 百分比落空（素材库那条判据早就记过这一枪），舞台 flex:1 跟着内容塌成 0 高。
   // 舞台 0 高连带第二条症状：双击空白加节点「没反应」—— 点的是页面空白，压根没点到舞台上。
-  assert.match(stylesSrc, /\.ns-canvas-page\s*\{[^}]*height:\s*calc\(100vh - 44px\)/,
+  assert.match(stylesSrc, /\.ns-canvas-page\s*\{[^}]*height:\s*calc\(100vh - var\(--ns-topbar-h\)\)/,
     "画布页壳不吃满整页：#app 没有确定高度，height:100% 的百分比落空");
   assert.match(stylesSrc, /#app:has\(\.ns-canvas-page\)\s*\{[^}]*max-width:\s*none/,
     "画布页没撤 #app 那 1180px 夹档：画布不跟着窗口宽度走，节点摆到边上被夹住");

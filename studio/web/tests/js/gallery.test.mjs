@@ -411,7 +411,7 @@ ok("接完一页重观察哨兵：观察器只在相交状态变化那一下回�
 ok("页壳吃满整页：滚动条落在 .ns-g-scroll 上，哨兵才进得了观察器的 root", () => {
   // 页壳没高度 → `.ns-g { height: 100% }` 的百分比落空 → 滚动条落在窗口上 →
   // 哨兵永远待在 root 里，接完一页没有新回调，用户只能去点「下一页」
-  assert.match(stylesSrc, /\.ns-g\.ns-g-page\s*\{[^}]*height:\s*calc\(100vh - 44px\)/,
+  assert.match(stylesSrc, /\.ns-g\.ns-g-page\s*\{[^}]*height:\s*calc\(100vh - var\(--ns-topbar-h\)\)/,
     "素材库页壳不吃满整页：滚动加载的哨兵进不了视野");
   assert.match(stylesSrc, /\.ns-g\.ns-g-page\s*\{[^}]*overflow:\s*hidden/,
     "页壳不裁掉溢出：窗口与 .ns-g-scroll 两根滚动条抢这一发");
