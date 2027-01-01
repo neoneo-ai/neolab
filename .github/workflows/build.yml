@@ -18,7 +18,11 @@ jobs:
   host-tests:
     # 宿主单测不碰 GPU：引擎装不起来时服务照起，/engine/* 显式 503。
     # 阶段 2 起后端是 Node 宿主（studio/host）：旧 service-tests（studio Python pytest）随之退役。
-    runs-on: ubuntu-latest
+    # 跑 windows 而非 ubuntu：宿主是 Windows sidecar，单测通篇编码 Windows 行为（盘符路径、
+    # PATHEXT、Scripts/python.exe、.exe CLI 名）——ubuntu 上得逐条平台化（venv 路径 / CLI 名 /
+    # 盘符字面量）才绿；windows-latest 同样无 GPU（「引擎装不起、/engine/* 503」口径不变），
+    # 是最忠实的跑法。三处路径字面量已平台感知（ba61673），留作本地 Linux 跑的稳健性。
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
