@@ -48,8 +48,6 @@
 | --- | --- |
 | ![出图页](docs/assets/screenshot-image.png)<br>结果区载入最近一发 krea2 产物（狐狸）；底部生成条（家族 / 尺寸 / 步数 / 提示词）。 | ![出片页](docs/assets/screenshot-video.png)<br>MiniMaxH3 + VDN 加速；文生视频 / 首尾帧 / 参考，底部生成条。 |
 
-![设置页](docs/assets/screenshot-settings.png)<br>设置页：数据目录 / 模型根 / LLM / 外部提供方（tela / ComfyUI 按家拆 tab）/ 版本更新。
-
 ## 生成样例
 
 以下为引擎真实产物，未修图：

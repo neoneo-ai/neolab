@@ -64,8 +64,6 @@ Full steps, system requirements, updating, and uninstalling: [`docs/INSTALL.en.m
 | --- | --- |
 | ![Image page](docs/assets/screenshot-image.png)<br>Result area loads the latest krea2 output (a fox); generation bar at the bottom (family / size / steps / prompt). | ![Video page](docs/assets/screenshot-video.png)<br>MiniMaxH3 + VDN acceleration; text-to-video / first-last frame / reference, generation bar at the bottom. |
 
-![Settings page](docs/assets/screenshot-settings.png)<br>Settings: data directory / model root / LLM / external providers (tela / ComfyUI split per family) / version update.
-
 ## Generated samples
 
 Real engine output, unretouched:
