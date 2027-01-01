@@ -3,6 +3,17 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2027-01-01 · 文档优化轮：README 用户面快速开始 + 功能清单、INSTALL 更新机制说明（双语）
+
+- **背景**：仓库转公开后按公开仓视角审文档。README 偏开发 / agent 视角（缺最终用户「能做什么 / 快速开始」）；INSTALL 缺刚上线的「更新」机制说明（UI 轮（六）加的 host 驱动更新没进文档）。
+- **做了什么**：
+  1. **README 双语**：加「能做什么」（出图 / 出片 / 批量 / 画布故事板 / Agent / 模型库 / LLM 链 / 形态八条）+「快速开始（最终用户）」五步（下载 → 运行（SmartScreen 绕行）→ 首跑引擎环境 → 模型根 → 出图出片）；安装包名去硬编码 `Neo Studio_*_x64-setup.exe`（防过期）。
+  2. **INSTALL 双语**：加「更新」段（检查更新 / 壳内静装重启 / 浏览器交系统浏览器 / 启动静检；仓库公开后无需 token、私有仓需 `NEO_GITHUB_TOKEN`；更新只换程序文件，`data/` 与模型根不动）；安装包名去硬编码。
+- **取证（链接与承诺核验）**：`docs/third-party-providers.md` 与 `web.md` 实存于 `studio/docs/`（studio/README 相对链接正确；设置 UI / tela remedy 的「docs/…」措辞略缺 `studio/` 前缀——散文指引非断链，低优先未动）；便携 `启动说明.txt` 实存（build.ps1:340 生成，INSTALL 承诺落实）。
+- **判据结果**：纯文档、无 app 改动；双语镜像同轮更新（README / INSTALL 主档 + 镜像）。
+- **产物文件**：`README.md`、`README.en.md`、`docs/INSTALL.md`、`docs/INSTALL.en.md`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push（纯文档，不前移 tag）。
+
 ## 2026-12-31 · UI 轮（六）：版本更新机制（host 驱动，查新 → 下载 → 壳内静装 → 重启）
 
 - **背景**：用户问「是不是还没有版本更新机制」——确认没有（无 updater 插件、无检查代码、release.yml 只建 Release 不带更新 feed）。要有更新机制，参照桌面版「查新 → 下载 → 装 → 重启」。

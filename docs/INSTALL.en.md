@@ -25,7 +25,8 @@ explicitly (~3GB download). You do not need to configure Python yourself.
 
 ### A. NSIS installer (recommended)
 
-1. Download the Release asset `Neo Studio_0.1.0_x64-setup.exe` and run it.
+1. Download the latest installer from the [Releases](https://github.com/neoneo-ai/neolab/releases)
+   page (`Neo Studio_*_x64-setup.exe`) and run it.
 2. Follow the wizard (default install location is user-writable; the data directory defaults to
    `data/` under the install directory and can be changed in Settings).
 3. On first launch, follow "First-run engine environment install" below.
@@ -57,6 +58,25 @@ The package carries a portable Python runtime (`runtime/python/`) and the engine
 **Failure and retry**: a network interruption / timeout / install error is always an explicit error
 code on screen (following the `engine_import_failed` discipline) — the app never pretends to be
 ready. Retry = click setup again; a half-built environment is cleaned and reinstalled.
+
+## Updating
+
+Settings → About → the "Version update" section:
+
+- **Check for updates**: compares the latest GitHub release against the local version; when the check
+  cannot complete it surfaces an explicit code (`update_repo_unreachable` / `update_check_failed`),
+  never silent.
+- **In-shell update (desktop)**: click "Download and update" → the installer downloads → the app
+  silently installs and restarts (the install wrapper waits for the app to exit before installing, so
+  it never touches files in use; the restart lands on the new version).
+- **Direct browser connection**: there is no in-shell orchestration — click "Download the new version"
+  to hand off to the system browser, then download and run the installer.
+- **Quiet startup check**: when a newer version exists it drops one notice pointing at the About
+  section; when offline / unreachable it stays silent and does not interrupt.
+
+Once the repository is public the check needs no token; a private repository needs `NEO_GITHUB_TOKEN`
+(a credential-class environment variable, kept off the parameter surface). Updating replaces program
+files only — `data/` (settings / engine environment) and the model root are untouched.
 
 ## Model root and fetching
 

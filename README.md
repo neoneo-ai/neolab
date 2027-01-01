@@ -17,6 +17,29 @@
 不特判盘符），仓库只存路径索引、不复制大文件。
 许可 Apache-2.0；只 import Apache/BSD 库，不 import、不复制 Unsloth Studio 的 AGPL 源码。
 
+## 能做什么
+
+- **出图**：文生图、多图编辑、图生图、局部重绘（带 mask）、机位、融合、换头 / 换身、扩图、姿势控制。
+- **出片**：双流视频、首尾帧锚点、帧网格；tela / ComfyUI 外部家显式选（永不自动路由）。
+- **批量**：`batch_video`（N 镜共用会话，TE/DiT 驻留）、`batch_image`（一批 prompts/seeds/refs）。
+- **画布 / 故事板**：拆镜头、分镜图、逐行成片、配方桥；故事板续接记录逐镜落盘。
+- **Agent**：MCP 工具链（读 / 生成 / 写三档闸 + 审计）+ 应用内自主 agent 循环。
+- **模型库**：逐件明账（本机有 / 缺），缺的给取件入口；模型根可放任意盘。
+- **LLM 链**：提示增强、图片 / 视频反推、故事板、自由对话（OpenAI 兼容端点）。
+- **形态**：Tauri 2 桌面壳（Windows）+ 浏览器直连 / 局域网配对；界面中英双语（随系统语言）。
+
+## 快速开始（最终用户）
+
+1. 到 [Releases](https://github.com/neoneo-ai/neolab/releases) 页下载最新安装包
+   `Neo Studio_*_x64-setup.exe`（或便携版 `NeoStudio-portable.zip`）。
+2. 运行。本版未签名 —— SmartScreen 拦「未知发布者」属预期，点「更多信息 → 仍要运行」。
+3. 首次启动会显式安装引擎环境（随包 Python 建隔离环境，约 3GB 下载，进度可见）——
+   不需要你自己配 Python；装好后引擎自动接上，不必重启。
+4. 模型根自动建（安装目录同级 `models/`）；模型库页逐件取件。
+5. 出图 / 出片。
+
+完整步骤、系统要求、更新与卸载见 [`docs/INSTALL.md`](docs/INSTALL.md)。
+
 ## 命令行入口
 
 解释器 = 仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，只服务引擎；Studio 后端是 Node 宿主，见 `studio/README.md`）；

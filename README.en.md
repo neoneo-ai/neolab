@@ -23,6 +23,39 @@ only path indexes, never copies the large files.
 License: Apache-2.0; only Apache/BSD libraries are imported — no import or copy of the AGPL
 Unsloth Studio source.
 
+## What it does
+
+- **Images**: text-to-image, multi-reference editing, image-to-image, local repaint (with mask),
+  camera position, fusion, head / body swap, outpaint, pose control.
+- **Video**: dual-stream video, first/last-frame anchors, frame grids; external tela / ComfyUI
+  providers are picked explicitly (never auto-routed).
+- **Batch**: `batch_video` (N shots share one session — TE/DiT residency), `batch_image` (a batch of
+  prompts/seeds/refs).
+- **Canvas / storyboard**: shot splitting, storyboard frames, per-row completion, recipe bridge;
+  storyboard continuation records written per shot.
+- **Agent**: MCP tool chain (read / generate / write gates + audit) + an in-app autonomous agent loop.
+- **Model library**: per-item accounting (present / missing on this machine), with a fetch entry for
+  missing items; the model root can live on any drive.
+- **LLM chains**: prompt enhancement, image / video reverse inference, storyboard, free chat (OpenAI
+  -compatible endpoints).
+- **Forms**: Tauri 2 desktop shell (Windows) + direct browser / LAN pairing; UI is Chinese–English
+  bilingual (follows the system language).
+
+## Quick start (end users)
+
+1. Download the latest installer `Neo Studio_*_x64-setup.exe` (or the portable
+   `NeoStudio-portable.zip`) from the [Releases](https://github.com/neoneo-ai/neolab/releases) page.
+2. Run it. This release is unsigned — SmartScreen blocking "unknown publisher" is expected; click
+   "More info" then "Run anyway".
+3. On first launch the engine environment installs explicitly (the bundled Python creates an isolated
+   environment, ~3GB download, progress shown) — you do not configure Python yourself; once installed
+   the engine connects automatically, no restart needed.
+4. The model root is created automatically (a sibling `models/` next to the install directory); fetch
+   models per item on the model library page.
+5. Generate images / video.
+
+Full steps, system requirements, updating, and uninstalling: [`docs/INSTALL.en.md`](docs/INSTALL.en.md).
+
 ## Command-line entry points
 
 Interpreter = the repo-root `.venv` (created by `scripts/setup_venv.ps1`, engine-only; the Studio
