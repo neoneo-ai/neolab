@@ -4,6 +4,7 @@
 
 [![License](https://img.shields.io/github/license/neoneo-ai/neolab)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/neoneo-ai/neolab)](https://github.com/neoneo-ai/neolab/releases)
+[![Build](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml/badge.svg)](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml)
 
 自研图像/视频生成引擎与其桌面端，**一个仓库、两个包**：
 

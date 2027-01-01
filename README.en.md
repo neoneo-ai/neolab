@@ -8,6 +8,7 @@
 
 [![License](https://img.shields.io/github/license/neoneo-ai/neolab)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/neoneo-ai/neolab)](https://github.com/neoneo-ai/neolab/releases)
+[![Build](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml/badge.svg)](https://github.com/neoneo-ai/neolab/actions/workflows/build.yml)
 
 A self-built image/video generation engine with its desktop app — **one repository, two packages**:
 
