@@ -72,7 +72,7 @@ Real engine output, unretouched:
 | --- | --- |
 | ![krea2 text-to-image](docs/assets/sample-t2i-krea2.png) | ![qwen21 reference edit](docs/assets/sample-ref-edit-qwen21.png) |
 
-minimax_h3 video (480×256) — [download mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-video-minimax-h3.mp4):
+minimax_h3 video (1280×704 · 5.2s) — [download mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-video-minimax-h3.mp4):
 
 ![minimax_h3 video looping preview](docs/assets/sample-video-minimax-h3.gif)
 
