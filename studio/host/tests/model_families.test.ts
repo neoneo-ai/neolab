@@ -57,7 +57,9 @@ describe('model_families（参照实现 model_families.py 的判据镜像）', (
     const root = path.join(tmp, 'models')
     expect(relUnder(root, path.join(root, 'diffusion_models', 'QwenImage2.1', 'a.safetensors')))
       .toBe('diffusion_models/QwenImage2.1/a.safetensors')
-    expect(relUnder(root, 'E:\\elsewhere\\x\\b.safetensors')).toBe('x/b.safetensors')
+    // 根外路径：Windows 用盘符反斜杠、POSIX 用正斜杠 —— 同一口径（退两级「类别/文件名」）。
+    const outside = process.platform === 'win32' ? 'E:\\elsewhere\\x\\b.safetensors' : '/elsewhere/x/b.safetensors'
+    expect(relUnder(root, outside)).toBe('x/b.safetensors')
   })
 
   function fakeProvider(entries: EngineModelEntry[], families: string[]): EngineProvider {

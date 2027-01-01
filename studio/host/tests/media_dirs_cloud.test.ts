@@ -29,7 +29,12 @@ describe('media_dirs（参照实现 media_dirs.py 的判据镜像）', () => {
 
   it('dirKey：UNC 不做 resolve、本地路径 resolve 后小写、引号剥掉', () => {
     expect(mediaDirs.dirKey('  "\\\\server\\share"  ')).toBe('\\\\server\\share'.toLowerCase())
-    expect(mediaDirs.dirKey('D:\\Work\\Projects')).toBe('d:\\work\\projects')
+    // 盘符路径是 Windows 行为（CI 跑 ubuntu）；POSIX 上拿绝对路径验同一口径（resolve 后小写）。
+    if (process.platform === 'win32') {
+      expect(mediaDirs.dirKey('D:\\Work\\Projects')).toBe('d:\\work\\projects')
+    } else {
+      expect(mediaDirs.dirKey('/Work/Projects')).toBe('/work/projects')
+    }
     expect(mediaDirs.dirKey('')).toBe('')
   })
 

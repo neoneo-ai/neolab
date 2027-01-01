@@ -849,9 +849,10 @@ describe('llm_window（harness 适配器契约的产品层对应物）', () => {
   })
 
   it('Ollama：probe /api/tags；卸载逐个 stop；载回 = 请求自动（不主动）', async () => {
-    const exeDir = path.join(tmp, 'Programs', 'Ollama')
-    fs.mkdirSync(exeDir, { recursive: true })
-    fs.writeFileSync(path.join(exeDir, 'ollama.exe'), '', 'utf8')
+    // CLI 落进 PATH（beforeEach 已把 PATH 钉成 tmp）：Windows 认 .exe（PATHEXT）、POSIX 无后缀 ——
+    // findExecutable 只查 isFile 不查执行位，注入的 runner 也不真跑它，落个空件即可被认领。
+    const exeName = process.platform === 'win32' ? 'ollama.exe' : 'ollama'
+    fs.writeFileSync(path.join(tmp, exeName), '', 'utf8')
     const fake = await startFake(routed({
       'GET /api/tags': { status: 200, body: { models: [] } },
       'GET /api/ps': { status: 200, body: { models: [{ name: 'llama-x' }, { name: 'qwen-y' }] } },
