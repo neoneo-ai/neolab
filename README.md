@@ -56,9 +56,9 @@
 | --- | --- |
 | ![krea2 文生图](docs/assets/sample-t2i-krea2.png) | ![qwen21 参考编辑](docs/assets/sample-ref-edit-qwen21.png) |
 
-minimax_h3 出片（480×256）：
+minimax_h3 出片（480×256）——[下载 mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-video-minimax-h3.mp4)：
 
-<video src="docs/assets/sample-video-minimax-h3.mp4" controls width="480"></video>
+![minimax_h3 出片循环预览](docs/assets/sample-video-minimax-h3.gif)
 
 ## 命令行入口
 
