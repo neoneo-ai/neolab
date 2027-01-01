@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [preset-guide.en.md](preset-guide.en.md)
+
 # 预设引导（`#/preset-guide`）
 
 > 二级文档：`studio/README.md` 的「模块与能力」表只留一行摘要，细节落这一份。

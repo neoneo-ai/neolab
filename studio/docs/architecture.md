@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [architecture.en.md](architecture.en.md)
+
 # 架构
 
 ## 进程拓扑

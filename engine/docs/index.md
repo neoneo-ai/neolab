@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [index.en.md](index.en.md)
+
 # 文档索引（neolab 引擎）
 
 文档按**功能模块**组织，不按里程碑编号（依据：`.clinerules/env.md`「现在开始不用里程碑编号……

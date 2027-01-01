@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [models-library.en.md](models-library.en.md)
+
 # 模型库与家族识别（2026-12-03 收口）
 
 > 相关：`docs/home-cards.md`（首页「模型库」卡）、`docs/engine_gaps.md`（引擎侧家族与签名缓存落点）、

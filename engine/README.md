@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [README.en.md](README.en.md)
+
 # neolab 引擎（engine 子树）
 
 **不启动 ComfyUI，直接出图出片。** 用公开 diffusers + comfy_kitchen 加载模型根里现存的量化模型，

@@ -3,6 +3,19 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2027-01-01 · 文档轮（四）：英文镜像补齐——两份子 README + 24 份 docs 二级文档
+
+- **背景**：用户指「目前仅首页有英文，其他没有英文文档」。盘一遍：根级 README / CHANGELOG / CONTRIBUTING / CODE_OF_CONDUCT / docs/INSTALL 五枚早有镜像（SECURITY 是单档双语，GitHub 安全标签页直接渲染，不另开镜像）；缺的是 **studio/README、engine/README 与两份 docs 树下的全部二级文档**。
+- **做了什么**：
+  1. **新增 26 枚英文镜像**：`studio/README.en.md`、`engine/README.en.md`，加 `studio/docs/` 18 枚与 `engine/docs/` 6 枚二级文档镜像。镜像头一律照根级口径（`> **English** (this document) · **中文**: [...]`+ mirror convention 段）。
+  2. **中文主档回挂镜像链**：两份 README 手工加首行；24 份二级文档用脚本统一加首行（保留各文件原有 BOM 状态——`studio/docs/*.md` 无 BOM、`studio/README.md` 有 BOM，脚本按字节探测后原样写回）。
+  3. **`studio/README.en.md` 的文档出口指向 `.en.md`**（英文读者读英文档）；中文档内部链接保持指向中文档（不改写成 `.en.md`）。
+- **踩坑与修法（落账，下次别再踩）**：
+  - **PS 5.1 读无 BOM 的 `.ps1` 走 ANSI（cp936）**，脚本里的中文字面量会烂。第一版脚本因此写出 `涓枃` 与错名 `host.md.en.md`；第二版改用码点拼串（`[char]0x4E2D` 等）才稳。**档名 bug**：`$f.Name` 已含 `.md`，再拼 `.en.md` 得 `host.md.en.md`，须先 `GetFileNameWithoutExtension`。
+  - **子 agent 写 `engine_api.en.md` 时非 ASCII 全烂**（UTF-8 字节被当 GBK 解）：144 行带烂字。修法是**逆向**——烂串按 GBK 编码回原字节再按 UTF-8 解（`$utf8.GetString($gbk.GetBytes($text))`）；第一版写成 GBK 往返（恒等）是无效操作。三字节 UTF-8 符号（`→ — … ≥ ≤ ✅ ❌`）的第三字节在 GBK 解码时落单丢失，变成字面 `?`，只能按上下文回填：表格符号按中文源逐行对回（✅/❌/—），链路上限 `≤8 / ≤4`、参考上限 `≤9 / ≤3`、`∈{2,4}`、`≥0.6` 等逐处对回；**查询串里的 `?`（`?kind=` / `?name=` / `[?wait=s]`）不动**。
+- **判据结果**：26 枚镜像全数生成；**24 份二级文档 + 2 份 README 加回挂链，26 个中文文件改动、0 删除行**（只加首行两行）。链接全检：英文镜像 **26 份 0 断链**（3 个非路径目标跳过），中文档 **29 份 0 断链**。编码终检：24 份 `.en.md` **0 处 U+FFFD、0 处 mojibake**；`engine_api.en.md` 标题 **41/41**、表格行 **221/221** 与中文源齐平，残留 3 处 `?` 全是合法查询串。
+- **产物文件**：`studio/README.en.md`、`engine/README.en.md`、`studio/docs/*.en.md`（18）、`engine/docs/*.en.md`（6）、26 份中文主档首行回挂、`studio/PROGRESS.md`。
+- **下一步**：提交 / push（纯文档，不前移 tag）。
 ## 2027-01-01 · 文档轮（三）：studio/README 视觉前置 + 能力细节下沉二级文档；engine/README 同轮优化
 
 - **背景**：用户指 `studio/README.md`「仅仅功能列表并不具有吸引力」，要求好好整理并配图配视频；随后要求「具体的能力细节还是放到 docs 目录，作为二级文档」；再指「引擎模块的文档还没有优化」。文档口径参照 GitHub `storytold/artcraft` 的「Show, Don't Tell」写法（用户指定）。

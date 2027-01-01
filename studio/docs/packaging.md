@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [packaging.en.md](packaging.en.md)
+
 # 打包发布（NSIS + 便携 + 随包引擎）
 
 > 二级文档：`studio/README.md` 的「模块与能力」表只留一行摘要，细节落这一份。

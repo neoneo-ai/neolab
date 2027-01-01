@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [gen-pages.en.md](gen-pages.en.md)
+
 # 生成页：出图 / 出片 / 编辑
 
 > 二级文档：`studio/README.md` 的「模块与能力」表只留一行摘要，细节落这一份。

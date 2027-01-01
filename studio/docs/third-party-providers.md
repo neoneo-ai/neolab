@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [third-party-providers.en.md](third-party-providers.en.md)
+
 # 第三方引擎提供方（tela / ComfyUI）
 
 Studio 的引擎提供方缝（P2 双家）：一次生成作业**显式选** provider —— `neolab`（缺省，自研引擎）/

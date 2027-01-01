@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [home-cards.en.md](home-cards.en.md)
+
 # 首页卡片：自建卡的配置与参数预设
 
 首页那一叠卡有两份来源：**注册表派生**（直连本页的卡 + 编辑板块的模式卡，`web/src/lib/registry.ts`）

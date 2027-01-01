@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [director-continuity-spike.en.md](director-continuity-spike.en.md)
+
 # 导演连续性 spike（E1 锚点原语）
 
 > Studio 迁移计划两处引用它：§20「导演页（未开工）—— 前置 = 引擎侧锚点原语（E1）」

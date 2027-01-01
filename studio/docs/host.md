@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [host.en.md](host.en.md)
+
 # 应用服务（Node 宿主）
 
 > 二级文档：`studio/README.md` 的「模块与能力」表只留一行摘要，细节落这一份。

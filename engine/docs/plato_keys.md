@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [plato_keys.en.md](plato_keys.en.md)
+
 # Plato Keys（donor TE 投影）：小号塔冒充大号塔条件的账
 
 H3 的条件塔是 Qwen3-VL-**32B**（bf16 ~48 GiB；生产 int8 码直挂常驻 ~24 GiB），每次生成装载它又慢又吃内存。

@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [engine_api.en.md](engine_api.en.md)
+
 # 引擎 HTTP API
 
 服务入口：`python -m neolab.core.server --host=127.0.0.1 --port=8765 --device=cuda --out=reports/engine`。

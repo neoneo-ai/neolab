@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [z_image.en.md](z_image.en.md)
+
 # Z-Image（Lumina-NextDiT）验收单：DiT-only → 出图路径
 
 分两刀落地：第一刀**只接 DiT**（探测 / header 反解 / 装载 / 前向 / 采样链逐位定档）；

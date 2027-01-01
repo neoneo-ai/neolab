@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [extensions.en.md](extensions.en.md)
+
 # 扩展机制（掉落式扩展，ComfyUI 同款）
 
 扩展 = 一个目录，装进 `<数据根>/plugins/<id>/`（随包兜底 `<安装目录>/plugins/<id>/`），

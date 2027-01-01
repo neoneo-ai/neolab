@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [features.en.md](features.en.md)
+
 # 能力开通状态面（`GET /studio/features`）
 
 Agent-Reach 渠道 tier 模型的 studio 化：一张只读聚合面，把「哪些功能开了、好不好、

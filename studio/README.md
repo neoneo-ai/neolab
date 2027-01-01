@@ -1,4 +1,6 @@
-﻿<h1 align="center">Neo Studio</h1>
+﻿> **中文**（本文，主档）· **English**: [README.en.md](README.en.md)
+
+<h1 align="center">Neo Studio</h1>
 
 <p align="center">
   <a href="https://github.com/neoneo-ai/neolab/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/neoneo-ai/neolab"></a>

@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [phase3-agent-design.en.md](phase3-agent-design.en.md)
+
 # 阶段 3 设计：dsh/agent 接入（MCP server 起步）
 
 > 状态：**3.1 / 3.2 / 3.3 已落地（2026-12-13）；生成预设库三枚 + 会话预热补挂（2026-12-23）**——49 枚工具

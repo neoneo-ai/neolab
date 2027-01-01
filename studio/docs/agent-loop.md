@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [agent-loop.en.md](agent-loop.en.md)
+
 # Agent 循环（程序内自主）设计判据
 
 > 状态：已落地（2026-12-16）。计划真源：仓库根 `.kilo/plans/1797411314387-self-agent-loop.md`

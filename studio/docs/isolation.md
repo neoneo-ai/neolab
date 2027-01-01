@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [isolation.en.md](isolation.en.md)
+
 # 与原版 Neo-Studio 的隔离
 
 用户要求「独立于原版，避免混淆」。逐条钉死，任何一条重叠都算污染。

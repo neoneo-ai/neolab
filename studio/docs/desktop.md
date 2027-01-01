@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [desktop.en.md](desktop.en.md)
+
 # 桌面壳（Tauri 2）
 
 范本是本机已装的 Unsloth Studio：`%USERPROFILE%\.unsloth\studio\`。逐条对照取证：

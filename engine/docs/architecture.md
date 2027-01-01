@@ -1,3 +1,5 @@
+> **中文**（本文，主档）· **English**: [architecture.en.md](architecture.en.md)
+
 # 架构宪法（neolab 引擎）
 
 > 这份文件是**分层与依赖方向的唯一权威**。改代码前先读这里；`tests/test_architecture.py` 按这份文件执法。
