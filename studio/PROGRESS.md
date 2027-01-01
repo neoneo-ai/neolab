@@ -3,6 +3,16 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2027-01-01 · 文档轮（二）：studio/README 重构（产品现状为主、去迁移视角）+ 本地路径改 GitHub 链接
+
+- **背景**：用户指两处 —— ① 文档里仍有本地路径 `F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`，应改 `https://github.com/neoneo-ai/comfyui-neo-studio`（原版项目已上 GitHub）；② `studio/README.md` 要重构，不应再以「迁移」视角写——很多地方已重新实现，不能再以之前的代码逻辑为纲。
+- **做了什么**：
+  1. **studio/README.md 重构**：开篇改产品现状（Tauri 2 桌面壳 + Web 端、Node/TS 宿主、零 ComfyUI），去迁移视角（「独立于原版」降为一条注记、原版项目改 GitHub 链接）；「三层结构」提前；模块状态表清迁移措辞（「随 studio 迁出」→「独立仓库」、「原开机向导并入」删、「SAM3 未迁」→「未接入」），设置页行补「外部提供方按家拆 tab / 关于档版本更新」现状；开发命令删 parity.mjs 死代码（退役参照栈留档，移 PROGRESS）；新增「更新」段（指向 docs/INSTALL.md）；「事实」改「相关文档」。
+  2. **本地路径改 GitHub 链接**：`studio/docs/isolation.md`（代码位置行：原版 → GitHub、本项目 → 本仓）、`studio/docs/migration-plan.md`（源 → GitHub、目标 → 本仓）、`studio/scripts/import_prompts.ps1`（用法示例去盘符）。原版仓 `neoneo-ai/comfyui-neo-studio` 实存已核（公开）。
+- **判据结果**：纯文档、无 app 改动；studio/README 无残留 `F:\` / `D:\` 本地路径（0 处）；表格结构完好（2 列目录表 / 3 列模块表列数一致，导演台行内 `poll|result` 在反引号内不裂格）。PROGRESS / reports 属归档证据（豁免）保留历史路径。
+- **产物文件**：`studio/README.md`、`studio/docs/isolation.md`、`studio/docs/migration-plan.md`、`studio/scripts/import_prompts.ps1`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push（纯文档，不前移 tag）。
+
 ## 2027-01-01 · 文档优化轮：README 用户面快速开始 + 功能清单、INSTALL 更新机制说明（双语）
 
 - **背景**：仓库转公开后按公开仓视角审文档。README 偏开发 / agent 视角（缺最终用户「能做什么 / 快速开始」）；INSTALL 缺刚上线的「更新」机制说明（UI 轮（六）加的 host 驱动更新没进文档）。

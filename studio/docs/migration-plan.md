@@ -11,9 +11,9 @@
 > 全局状态唯一真源 = [README「模块状态」表](../README.md)；逐轮判据与落地记录 = [PROGRESS.md](../PROGRESS.md)；
 > 判据证据落 `reports/`。本文承载**每个模块的范围、文件、路由、关键口径与验收**。
 > 基线 commit `3290b60`（桌面壳 P0 收口）
-> 源：`F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio`
+> 源：[neoneo-ai/comfyui-neo-studio](https://github.com/neoneo-ai/comfyui-neo-studio)
 > **做任何移植先读 `.clinerules/migration-source.md`** —— 参考端逐目录/逐页对照表与「类名不改名、形态照参考端」两条硬规则都在那一份，UI 改动不凭空设计。
-> 目标：`D:\Work\projects\Neo-Studio`（引擎 `D:\Work\projects\neo-engine-lab`）
+> 目标：本仓 [neoneo-ai/neolab](https://github.com/neoneo-ai/neolab)（引擎即其 `engine/` 子树）
 > 前置阅读：`docs/desktop.md`、`docs/engine_gaps.md`、`docs/isolation.md`
 
 ## 0. 基线事实（已逐条读实，非推测）

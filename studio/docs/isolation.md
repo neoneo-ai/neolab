@@ -4,7 +4,7 @@
 
 | 维度 | 原版 ComfyUI-Neo-Studio | 本项目 Neo-Studio |
 | --- | --- | --- |
-| 代码位置 | `F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio` | `D:\Work\projects\Neo-Studio` |
+| 代码位置 | [neoneo-ai/comfyui-neo-studio](https://github.com/neoneo-ai/comfyui-neo-studio) | 本仓 [neoneo-ai/neolab](https://github.com/neoneo-ai/neolab)（`studio/` 子树） |
 | 定位 | ComfyUI 插件 + 插件启动器 | **引擎桌面端 + Web 端**（无插件形态） |
 | 内核 | ComfyUI（8188）+ 桌面离线服务（8188+3 = 8191） | **neolab 引擎（8765）**，零 ComfyUI |
 | 桌面框架 | pywebview + WebView2（Python） | **Tauri 2（Rust）+ WebView2** |

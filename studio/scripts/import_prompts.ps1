@@ -1,7 +1,7 @@
 # import_prompts.ps1 —— 把一份现成的提示词目录导进本机的自定义池（data\prompts\custom\）
 #
 # 用法（仓库根或任意目录都能跑，脚本自己找根）：
-#   pwsh -File scripts\import_prompts.ps1 -Source F:\comfy\Comfyui-WF-2026.8.8\ComfyUI-Neo-Studio\data\prompts
+#   pwsh -File scripts\import_prompts.ps1 -Source <comfyui-neo-studio 检出目录>\data\prompts
 #   pwsh -File scripts\import_prompts.ps1 -Source <目录> -Kind video     # 只导视频池
 #   pwsh -File scripts\import_prompts.ps1 -Source <目录> -DryRun        # 只报会导哪些，不写盘
 #
