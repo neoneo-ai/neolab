@@ -3,6 +3,18 @@
 约定：每个里程碑收口追加一条（倒序，最新在上），写「里程碑 / 做了什么 / 判据结果 / 产物文件 / 下一步」。
 判据不过也照落（写 FAIL 与原因），不粉饰。README 的里程碑表与本文同轮更新。
 ---
+## 2027-01-01 · 文档轮（三）：studio/README 视觉前置 + 能力细节下沉二级文档；engine/README 同轮优化
+
+- **背景**：用户指 `studio/README.md`「仅仅功能列表并不具有吸引力」，要求好好整理并配图配视频；随后要求「具体的能力细节还是放到 docs 目录，作为二级文档」；再指「引擎模块的文档还没有优化」。文档口径参照 GitHub `storytold/artcraft` 的「Show, Don't Tell」写法（用户指定）。
+- **做了什么**：
+  1. **studio/README 视觉前置**：标题居中 + 标语 + 三枚徽章 + **画布 hero 图** + 下载/安装/进展链接行 + 一段价值陈述（不再以架构表开篇）；新增「看得见的工序」能力×预览表（画布节点链 / 出图 / 出片 GIF / 监控台 / 模型库 / 首页，`<a>` 包 `<img width>`，点开看原图）。
+  2. **新增三张截图** `docs/assets/screenshot-{canvas,monitor,models}.png`（1440×900）。画布那张是 seeded 出来的真节点图（提示词 + 参考图 → Krea2 Turbo 生成节点 → 出图，连线可见）；seed 工程落在装机位 `<数据根>/canvas/canvas-demo.json`，参考图落 `<数据根>/input/krea2-fox.png`。
+  3. **能力细节下沉二级文档**：新增 7 份 `studio/docs/` 文档承接从 README 表搬出的细节——`host.md`（Node 宿主两组路由 / 三态闸门 / handoff 鉴权 / 请求体上限 / 为何不是 Python 栈）、`packaging.md`（NSIS + 便携 / A1 随包引擎 / 首跑自愈 / 发布通道 / 不签名）、`gen-pages.md`（出图 / 出片 / 编辑三页：帧网格 `17n+5`、首尾帧锚点、九发出图、窄屏行动行）、`canvas.md`（四层结构 / 离线可用 / 数据落点与归一化 / 节点类型表）、`storyboard.md`（拆镜头 → 镜头行 → 批量坞 → 配方桥 → agent 腿）、`preset-guide.md`（按内容定步数 / 为何步名叫「引擎」）、`llm.md`（五条链 + 显存窗口四档与家族体量预估三个量）。
+  4. **README 表压成一行摘要 + 出口链接**：「模块与能力」30 行每行一行摘要 + 末尾指向二级文档；「相关文档」拆成「二级文档（能力细节）」索引表（18 份）+ 其他。
+  5. **engine/README 同轮优化**：开篇改成「不启动 ComfyUI，直接出图出片」+ 两张真机样例图 + 出片 GIF 循环预览；「模块地图」10 行的职责格收短并逐行挂权威文档与证据链接（`architecture.md` / `engine_api.md` / 家族文档 / `reports/`），表后加一句「能力细节不在这一张表里」的指引。**状态列保留**（家族成熟度是产品信息，不是迁移完成度，与 studio 那次去状态列的理由不同）。
+- **判据结果**：纯文档 + 资产轮，无 app 改动。studio/README 与 engine/README：模块表行数 **30 / 10 不变**（铁律 3 的唯一真源不动）；两份档 **0 断链**（逐条相对路径解析核验）、**0 本地绝对路径**。GitHub 实页核验：studio/README 7 枚 `<img>` 全部落到 `/neoneo-ai/neolab/raw/main/docs/assets/…`、GIF 带 `data-animated-image`（会动）、39 枚文档链接改写正确；7 份新二级文档均 200。
+- **产物文件**：`studio/README.md`、`studio/docs/{host,packaging,gen-pages,canvas,storyboard,preset-guide,llm}.md`、`engine/README.md`、`docs/assets/screenshot-{canvas,monitor,models}.png`、`studio/PROGRESS.md`。
+- **下一步**：提交 / push（纯文档，不前移 tag）。
 ## 2027-01-01 · 借鉴落地轮（四期）：provider/引擎健康漂移账 + 能力开通状态面 + 运行级工具范围 + 运行中插话
 
 - **背景**：借鉴 Agent-Reach（provider/引擎健康与渠道 tier 模型）与 Kilo（steerable、可动作能力面、运行级工具范围）。四期同轮落地，文档同轮落（README 模块表 / docs/agent-loop.md / docs/third-party-providers.md / 新 docs/features.md）。
