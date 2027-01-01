@@ -2,6 +2,9 @@
 
 # neolab
 
+[![License](https://img.shields.io/github/license/neoneo-ai/neolab)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/neoneo-ai/neolab)](https://github.com/neoneo-ai/neolab/releases)
+
 自研图像/视频生成引擎与其桌面端，**一个仓库、两个包**：
 
 | 子树 | 包 | 是什么 |
