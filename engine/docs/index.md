@@ -28,6 +28,7 @@
 | 二级·运行 | [`model-index.md`](model-index.md) | `list_models` 进程内 memo、模型取件与缺口清单 |
 | 二级·观测 | [`observability.md`](observability.md) | 逐段计时账、显存遥测、实时计时日志、出处内嵌 |
 | 二级·样例 | [`samples.md`](samples.md) | **真机样例与实测性能账**（逐步补齐） |
+| 二级·加速 | [`acceleration.md`](acceleration.md) | **加速面测试用例与实测总结**：每种加速方式 → 可复制命令 + 本机实测账 + 取舍结论；`scripts/perf/accel_cases.py` 是本机复现入口 |
 | 家族 | [`z_image.md`](z_image.md) | Z-Image 的识别面、DiT 几何、采样链、LoRA、性能账 |
 | 机制 | [`plato_keys.md`](plato_keys.md) | Plato Keys（H3 条件塔 donor 投影）：原理、key 格式、标定管线、当前账 |
 | 机制 | [`director-continuity-spike.md`](director-continuity-spike.md) | E1 锚点原语 / 续接链：记录 store、前缀钉扎、链拼接的规格、parity 判据与出局条件 |
@@ -60,6 +61,7 @@
 | 叶子工具 | `src/neolab/{errors.py,media/,metrics/}` | `architecture.md` §2 | `reports/media/` |
 | 驱动与工具 | `scripts/{harness,spike,perf}/` · `tools/` | `architecture.md` §2「不是库，不被 import」+ §7 三层门禁 | `reports/{perf,spike}/` |
 | 样例与实测账 | —（产物根） | [`samples.md`](samples.md) | `<产物根>/timings.jsonl` |
+| 加速面 | 家族 `attn_modes` / 调度器 / 量化 / LoRA / adapter | [`acceleration.md`](acceleration.md) | `reports/perf/` + `scripts/perf/accel_cases.py` |
 
 **`parts/` 按模型资产分组、不按引擎家族分组**（`architecture.md` §2）：Qwen3VL 的
 tokenizer / TE / 视觉塔 / VAE 被 h3 · q21 · krea2 交叉共用，按家族分会导致家族之间互相 import。

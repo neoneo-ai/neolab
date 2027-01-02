@@ -12,6 +12,7 @@ neolab 引擎（monorepo `engine/` 子树）：自研图像/视频生成引擎�
    `docs/attn-backends.md`，蒸馏与 VDN 看 `docs/distill.md`，视频腿口径看 `docs/video-modes.md`，
    续接链看 `docs/continuation.md`，显存窗口看 `docs/vram-window.md`，会话复用看 `docs/session-reuse.md`，
    模型索引与取件看 `docs/model-index.md`，计时与出处看 `docs/observability.md`，CLI 参数面看 `docs/cli.md`。
+   **加速方式的测试用例与实测总结**看 `docs/acceleration.md`（本机复现入口 `scripts/perf/accel_cases.py`）。
    导航在 `docs/index.md`。
 4. `RUNTIME.md` — 解释器、环境变量、测试 lane 与资源门禁
 5. `reports/index.md` — 验收证据的模块归档

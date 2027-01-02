@@ -33,6 +33,7 @@ ledger, not something to backfill). The old-to-new cross-reference table is in
 | Second-level · runtime | [`model-index.md`](model-index.md) | `list_models` in-process memo, model fetching and the gap list |
 | Second-level · observability | [`observability.md`](observability.md) | Per-stage timing ledger, VRAM telemetry, live timing logs, provenance embedding |
 | Second-level · samples | [`samples.md`](samples.md) | **Real-machine samples and measured performance ledger** (filled in progressively) |
+| Second-level · acceleration | [`acceleration.en.md`](acceleration.en.md) | **Acceleration test cases and measured summary**: per acceleration method → a copy-paste command, this machine's measured ledger, and the trade-off verdict; `scripts/perf/accel_cases.py` is the local reproduction entry point |
 | Family | [`z_image.en.md`](z_image.en.md) | Z-Image's identification surface, DiT geometry, sampling chain, LoRA, performance ledger |
 | Mechanism | [`plato_keys.en.md`](plato_keys.en.md) | Plato Keys (H3 conditioning-tower donor projection): principle, key format, calibration pipeline, current ledger |
 | Mechanism | [`director-continuity-spike.en.md`](director-continuity-spike.en.md) | E1 anchor primitives / continuation chain: record store, prefix pinning, chain concatenation spec, parity criteria and exit conditions |
@@ -65,6 +66,7 @@ the matching second-level document in the table above, numeric/performance ledge
 | Leaf utilities | `src/neolab/{errors.py,media/,metrics/}` | `architecture.md` §2 | `reports/media/` |
 | Driver and tooling | `scripts/{harness,spike,perf}/` · `tools/` | `architecture.md` §2 "not a library, not imported" + §7 three-layer gates | `reports/{perf,spike}/` |
 | Samples and measured ledger | — (artifact root) | [`samples.md`](samples.md) | `<artifact root>/timings.jsonl` |
+| Acceleration surface | family `attn_modes` / schedulers / quant / LoRA / adapters | [`acceleration.en.md`](acceleration.en.md) | `reports/perf/` + `scripts/perf/accel_cases.py` |
 
 **`parts/` is grouped by model asset, not by engine family** (`architecture.md` §2): Qwen3VL's
 tokenizer / TE / vision tower / VAE are cross-shared by h3 · q21 · krea2, so grouping by family would

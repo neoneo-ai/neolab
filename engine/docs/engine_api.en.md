@@ -35,6 +35,7 @@ read them on demand:
 | [video-modes.md](video-modes.md) | Anchor leg / reference leg weight conventions, frame grid, artifacts |
 | [continuation.md](continuation.md) | Continuation chain (`continue_from`, E1 anchor primitive) |
 | [samples.md](samples.md) | Real-machine samples and measured performance ledger (filled in progressively) |
+| [acceleration.md](acceleration.md) | Acceleration test cases and measured summary: a copy-paste command per acceleration method, this machine's measured ledger, and the trade-off verdict |
 
 ## Routes
 

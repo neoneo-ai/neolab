@@ -28,6 +28,7 @@
 | [video-modes.md](video-modes.md) | 锚点腿 / 参考腿权重口径、帧网格、产物 |
 | [continuation.md](continuation.md) | 续接链（`continue_from`，E1 锚点原语） |
 | [samples.md](samples.md) | 真机样例与实测性能账（逐步补齐） |
+| [acceleration.md](acceleration.md) | 加速面测试用例与实测总结：每种加速方式的可复制命令 + 本机实测账 + 取舍结论 |
 
 ## 路由
 
