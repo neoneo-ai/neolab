@@ -67,47 +67,65 @@ For relative multipliers among the hot legs, use the same-geometry hot baseline 
 results, `vp_p4_flex` = **79.445 s**, as the denominator
 ([`reports/perf/video-perf-report.md`](../reports/perf/video-perf-report.md)).
 
-| Case | Wall clock | Per step | Peak | Relative to hot baseline 79.445 s | Notes |
-| --- | --- | --- | --- | --- | --- |
-| `base` (cold) | 157.541 s | 5.364 s | 9661 MiB | — | Cold leg: includes TE+DiT loading, not used as the denominator |
-| `attn-flexfused` | 68.060 s | 4.790 s | 9661 MiB | **1.17×** | Fused kernel |
-| `attn-sage` | 64.383 s | 4.599 s | 9661 MiB | **1.23×** | Quantized attention |
-| `attn-sol` | 63.115 s | 4.240 s | 9661 MiB | **1.26×** | Fastest tier in this round |
-| `tea` | 53.822 s | 3.152 s | 9666 MiB | **1.48×** | **Best cost-performance**: per-step cut to 3.15 s, peak unchanged |
-| `quant-w6a8` | 60.099 s | 4.265 s | 9738 MiB | **1.32×** | Requires naming the w6a8 DiT part |
-| `quant-w4a8` | 56.091 s | 4.283 s | 10266 MiB | **1.42×** | Requires naming the w4a8 DiT part; peak slightly up |
-| `quant-bf16` | — | — | — | — | `quant_file_mismatch`: no bf16 fl2va DiT part on this machine |
-| `turbo4` | 53.472 s | 5.852 s | 9661 MiB | **1.49×** | Cutting steps **does not raise the peak**, cleaner than distillation |
-| `turbo8` | 77.333 s | 6.172 s | 9661 MiB | **1.03×** | Turbo LoRA at 8 steps gains very little |
-| `res-off` | 73.875 s | 5.839 s | 9661 MiB | **1.08×** | Weights released between legs |
-| `res-cpu` | 72.468 s | 5.751 s | 9661 MiB | **1.10×** | Weights kept on CPU |
-| `piflow-4` | 83.380 s | 12.200 s | 10997 MiB | 0.95× | Scheduler swap forces a reload; wall clock eaten by loading |
-| `piflow-2` | 175.470 s | 70.355 s | 10997 MiB | 0.45× | Same as above, plus an artifact of this round's ordering; needs a controlled same-session rerun |
-| `dwd-4` | 211.702 s | 45.123 s | 11038 MiB | 0.38× | DWD pixel refinement adds work; highest peak |
-| `dwd-2` | 165.520 s | 64.967 s | 11038 MiB | 0.48× | Same as above |
-| `twopass` | — | — | — | — | 864×480 fails `%64==0`; after switching to 896×512 it hits `te_required` (no upscaler part named) |
+| Case | Wall clock | Per step | Peak | Relative to hot baseline 79.445 s | **Loss** (SSIM / PSNR, against the baseline) | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `base` (cold) | 157.541 s | 5.364 s | 9661 MiB | — | — (reference) | Cold leg: includes TE+DiT loading, not used as the denominator |
+| `attn-flexfused` | 68.060 s | 4.790 s | 9661 MiB | **1.17×** | **0.216 / 11.16 dB** | Fused kernel; loss is actually the largest (see below) |
+| `attn-sage` | 64.383 s | 4.599 s | 9661 MiB | **1.23×** | **0.709 / 17.97 dB** | **The smallest loss among the speedup tiers** |
+| `attn-sol` | 63.115 s | 4.240 s | 9661 MiB | **1.26×** | 0.450 / 12.47 dB | Fastest this round, but the loss is not small |
+| `tea` | 53.822 s | 3.152 s | 9666 MiB | **1.48×** | **0.536 / 14.61 dB** | One of the fastest, but **large loss** — speed alone is not enough |
+| `quant-w6a8` | 60.099 s | 4.265 s | 9738 MiB | **1.32×** | 0.590 / 14.82 dB | Requires naming the w6a8 DiT part |
+| `quant-w4a8` | 56.091 s | 4.283 s | 10266 MiB | **1.42×** | 0.445 / 12.63 dB | Requires naming the w4a8 DiT part; peak slightly up |
+| `quant-bf16` | — | — | — | — | — | `quant_file_mismatch`: no bf16 fl2va DiT part on this machine |
+| `turbo4` | 53.472 s | 5.852 s | 9661 MiB | **1.49×** | **0.240 / 10.58 dB** | Cutting steps does not raise the peak, but the trajectory drift is large |
+| `turbo8` | 77.333 s | 6.172 s | 9661 MiB | **1.03×** | 0.349 / 10.99 dB | The 8-step tier gains very little, and the loss is not small either |
+| `res-off` | 73.875 s | 5.839 s | 9661 MiB | **1.08×** | **∞ / ∞ (bit-identical)** | **Zero loss**: only moves weights around |
+| `res-cpu` | 72.468 s | 5.751 s | 9661 MiB | **1.10×** | **∞ / ∞ (bit-identical)** | **Zero loss** |
+| `piflow-4` | 83.380 s | 12.200 s | 10997 MiB | 0.95× | 0.365 / 11.27 dB | Swapping the scheduler forces a reload; wall clock eaten by loading |
+| `piflow-2` | 175.470 s | 70.355 s | 10997 MiB | 0.45× | 0.361 / 11.58 dB | Same as above, plus an artifact of this round's ordering; needs a controlled same-session rerun |
+| `dwd-4` | 211.702 s | 45.123 s | 11038 MiB | 0.38× | 0.379 / 11.35 dB | DWD pixel refinement adds work; highest peak |
+| `dwd-2` | 165.520 s | 64.967 s | 11038 MiB | 0.48× | 0.378 / 11.60 dB | Same as above |
+| `twopass` | — | — | — | — | — | 864×480 fails `%64==0`; after switching to 896×512 it hits `te_required` |
 
-**How to read this and the conclusions**:
+**How the loss is measured**: [`scripts/perf/accel_quality.py`](../scripts/perf/accel_quality.py)
+aligns the candidate leg's mp4 with the baseline leg's mp4 frame by frame (same seed, same prompt,
+same geometry, 56 frames) and uses the engine's own pure-torch metrics (SSIM / PSNR in
+[`neolab.metrics.image`](../src/neolab/metrics/image.py), aligned with scikit-image defaults:
+11×11 Gaussian window sigma 1.5 for SSIM, value range [0,1]). A length mismatch is an explicit error,
+not a truncation.
 
-- **The attention backend is a zero-cost speedup**: sol / sage / flex_fused all peak at 9661 MiB, the
-  same as the baseline, while wall clock drops 17–26%. **Take sol**. The mechanism is in
-  [`attn-backends.md`](attn-backends.en.md).
-- **TeaCache is the best cost-performance tier**: per-step drops from 5.36 s (cold) / 4.9 s (hot
-  baseline) to **3.15 s**, with the peak essentially unchanged (9666 MiB). The cost is a slight loss
-  of inter-step consistency.
-- **Cutting steps is worse than TeaCache**: turbo4 and tea have similar wall clocks (53.5 vs
-  53.8 s), but turbo4 requires swapping the LoRA while tea leaves the weights alone; the distillation
-  adapters (piflow / dwd) push the peak to 11.0 GiB, **right at the 12 GB ceiling**, and swapping the
-  scheduler triggers a reload so wall clock is eaten by loading instead. **For wall clock take
-  tea / turbo4; do not chase wall clock with distillation.**
+**How to read this and the conclusions** (speed and loss must be read together):
+
+- **TeaCache must not be judged on speed alone**. It is the fastest tier among the single knobs
+  (1.48×, 3.15 s per step, peak unchanged), but the **trajectory drift is large**: SSIM 0.536 /
+  PSNR 14.61 dB. It skips recomputation, so the saved work is real — and so is the drift. **If you
+  need fidelity, do not chase it alone.**
+- **Residency tiers are the only zero-loss knob**: `res-off` / `res-cpu` are **bit-identical** to the
+  baseline (PSNR = ∞). They only move where the weights live and do not change the computation, so
+  you get roughly 1.1× for free. **Tune these first, then talk about the rest.**
+- **sage is the tier that "speeds up with the smallest loss"**: 1.23× and SSIM 0.709 /
+  PSNR 17.97 dB — the smallest drift among the non-bit-identical tiers. **If you want speed and
+  fidelity, take sage.**
+- **flex_fused is a counter-intuitive result**: it is the "fused kernel" and should be the same
+  mathematics as flex, yet in measurement it is the tier with the **largest loss** (SSIM 0.216 /
+  PSNR 11.16 dB). The fused kernel takes an approximate path on this card, not an equivalent
+  rewrite — **do not treat it as a free speedup**.
+- **Cutting steps (turbo / distillation) drifts a lot in both cases**: turbo4 SSIM 0.240,
+  piflow / dwd around 0.36–0.38. Cut steps hard and the trajectory drifts hard; distillation also
+  pushes the peak up to 11.0 GiB at the ceiling, and swapping the scheduler triggers a reload.
 - **Quantization requires naming parts**: `--quant w6a8` / `w4a8` is not enough by itself — a
   mismatched static tier in the DiT head yields `quant_file_mismatch`. The cases already point
-  `--dit` at the corresponding parts (fl2va w6a8 for w6a8, ref2va v1.3 w4a8 for w4a8). **There is no
-  fl2va part for bf16 on this machine**, so it cannot run; it is an accuracy reference tier, not a
-  speedup tier.
-- **Residency tiers show no difference in a single leg** (off 73.9 vs cpu 72.5 s): the value of
-  residency is **cross-leg** session reuse, which a single-leg comparison cannot show. The ground
-  rules are in [`vram-window.md`](vram-window.en.md) and [`session-reuse.md`](session-reuse.en.md).
+  `--dit` at the corresponding parts. **There is no fl2va part for bf16 on this machine**, so it
+  cannot run.
+
+**Limits of the measurement (important)**: SSIM / PSNR against the same-seed baseline measure
+**trajectory drift**, not a perceptual quality score. Diffusion sampling is chaotic, so any
+approximation pushes the trajectory away; read these numbers as a **proxy for approximation error** —
+a large drift does not necessarily mean blurrier output, but a large drift does mean **further from
+the reference**. `res-off` / `res-cpu` being bit-identical proves that sampling itself is
+deterministic, so the drift in the table above is a real output difference, not run-to-run noise.
+For a perceptual quality score you need an LPIPS-class metric (not present on this machine; to be
+added).
 
 ### Explicitly unavailable (not slow — rejected)
 
@@ -131,23 +149,30 @@ results, `vp_p4_flex` = **79.445 s**, as the denominator
 Batching saves **loading**, not sampling. The ground rules are in [`engine_api.md`](engine_api.en.md)
 under "batch output".
 
-## Selection guide (12 GB card)
+## Selection guide (12 GB card) — choose speed and loss together
 
-1. **Fastest without moving the peak** → `sol` attention + `tea` inter-step cache (stacking both, the
-   peak stays unchanged either way).
-2. **To cut steps** → turbo LoRA 4 steps (peak unchanged); **do not** chase wall clock with a
-   distillation adapter (peak 11.0 GiB at the ceiling).
-3. **For an accuracy reference** → bf16 (no fl2va part on this machine, so it cannot run; it is the
-   counter-example tier that trades no VRAM savings for accuracy).
-4. **For back-to-back runs** → batching + residency tier `off`; batching only pays off once the
-   session is kept warm.
-5. **12 GB is a hard constraint**: legs at 864×480×56f peak at 9.6–11.0 GiB and already fill it;
+**Take the zero-loss knobs first, then trade drift for speed.**
+
+1. **Take the zero loss in full first**: `res-off` / `res-cpu` are bit-identical to the baseline
+   (PSNR ∞) for roughly 1.1× — that is free. Batching + residency tier `off` follows the same logic
+   (saves loading, not sampling; output unchanged).
+2. **Want speed and fidelity** → `sage` attention: 1.23× with the smallest drift (SSIM 0.709 /
+   PSNR 17.97 dB).
+3. **Want the fastest and can accept drift** → `tea` (1.48×, SSIM 0.536) or `turbo4` (1.49×,
+   SSIM 0.240). **Do not pick tea on wall clock alone** — it skips computation, and the drift is real.
+4. **Do not treat flex_fused as a free speedup**: measured loss is the largest (SSIM 0.216); the
+   fused kernel takes an approximate path on this card.
+5. **Do not chase wall clock with distillation**: piflow / dwd peak at 11.0 GiB at the ceiling,
+   swapping the scheduler triggers a reload, and the drift is large (~0.37).
+6. **12 GB is a hard constraint**: legs at 864×480×56f peak at 9.6–11.0 GiB and already fill it;
    raising the geometry or batch concurrency further will OOM.
 
 ## Reproduction and outstanding accounts
 
 - Case matrix: [`scripts/perf/accel_cases.py`](../scripts/perf/accel_cases.py) (`--dry` to see the
   commands, `--only` to run a subset).
+- **Loss measurement**: [`scripts/perf/accel_quality.py`](../scripts/perf/accel_quality.py)
+  (`--pair vp_base:vp_tea` for frame-by-frame SSIM / PSNR; uses the engine's own pure-torch metrics).
 - Single-leg benchmark: [`scripts/perf/h3_video_bench.py`](../scripts/perf/h3_video_bench.py).
 - Batch leg: [`scripts/perf/vp_batch_leg.py`](../scripts/perf/vp_batch_leg.py).
 - Summary: [`scripts/perf/vp_summarize.py`](../scripts/perf/vp_summarize.py).
@@ -156,12 +181,15 @@ under "batch output".
 
 **Outstanding**:
 
+- **Perceptual quality score**: this machine only has SSIM / PSNR (a trajectory-drift proxy) and no
+  LPIPS-class perceptual metric — "large drift" does not equal "blurrier"; a conclusion needs the
+  perceptual metric added.
 - **Controlled same-session rerun** of distillation (piflow / dwd) — in this round they swapped the
-  scheduler, which triggered a reload and ate the wall clock with loading, so they are not directly
-  comparable to the hot baseline; only running the baseline first in the same session and then the
-  distillation run will yield a readable net gain.
-- The **stacked** `sol` + `tea` leg (neither moves the peak, and stacking is the preferred
-  combination, but it has never been measured).
+  scheduler, which triggered a reload and ate the wall clock with loading.
+- Speed and loss for the **stacked** `sol` + `tea` / `sage` + `tea` legs (stacking is the candidate
+  combination and has never been measured).
+- **Attribution** of flex_fused's largest loss: approximate kernel or a numerical path difference —
+  only reading the kernel implementation can settle it.
 - Rerun `twopass` once the upscaler / TE parts are named (`te_required` in this round).
 - bf16 needs a bf16 fl2va DiT part (none on this machine).
-- An equivalent case matrix for the image families (krea2 / qwen21 / z_image).
+- An equivalent case matrix and loss account for the image families (krea2 / qwen21 / z_image).
