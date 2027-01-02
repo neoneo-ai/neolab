@@ -47,13 +47,24 @@ pika LoRA（`models.lora` 角色位）、int8、832×480 · 73 帧 · 24 fps · 
 | [起跑爆发](../../docs/assets/sample-action-sprinter.gif) · [mp4](../../docs/assets/sample-action-sprinter.mp4) | 快速运动：短跑运动员起跑爆发，低机位追踪，跑道运动模糊 | **0.979** | GIF 循环 |
 | [压弯摩托](../../docs/assets/sample-action-motorcycle.mp4) | 快速运动：摩托高速压弯，低机位，背景拖影 | — | mp4 |
 | [天台跑酷](../../docs/assets/sample-action-parkour.mp4) | 快速运动：跑酷手跨天台跃gap，追拍镜头 | — | mp4 |
-| [同步街舞](../../docs/assets/sample-action-dancers.mp4) | 快速运动：两人同步快舞，旋转与快步，环绕镜头 | — | mp4 |
 
 六发 `video` 形状均 `[3,73,480,832]`、`nan=0`/`inf=0`、`flat=false`、`static=false`（无静帧无塌缩）；
-每发均已落 continuation 记录（可喂 `continue_from` 续接）。第 6 发另附引擎自动出的续接链副本。
+每发均已落 continuation 记录（可喂 `continue_from` 续接）。第 6 发（同步街舞）另附引擎自动出的
+续接链副本，但该发质量不达标（肢体与人数不稳），**撤出样例位**，产物留运行目录未归档。
 
 **这批是宣传可用素材**：打斗与快速运动是扩散视频最容易塌的两类场面，这里六发全过、
 motion 0.66–0.98，说明 Singularity ref2va 在高速运动下不塌。
+
+**第二轮补样（长时长，agent 运行 `6fc9571d`）**：同参数补一条长的——
+
+| 样例 | 场面 | 几何 | 预览 |
+| --- | --- | --- | --- |
+| [压弯摩托 · 长版](../../docs/assets/sample-action-motorcycle-long.gif) · [mp4](../../docs/assets/sample-action-motorcycle-long.mp4) | 摩托高速压弯，低机位，背景拖影（与第 4 发同场面，拉时长） | 832×480 · 124 帧 · 5.22 s | GIF 循环 |
+
+单发 job `59e7e39d` succeeded；墙钟按产物时间戳 **192 s**（含冷装载与 agent 步）。
+124 帧在 17n+5 网格上；长时长一致性过关——前 4 秒稳，末约 1 秒在极限倾角下有轻微几何
+漂移（抽帧可见）。同轮重做的街舞批量（`1f0581ff`，两发候选）肢体与人数仍不稳，质量不达标，
+**撤下不入样例**，job 账留下表。本轮未落引擎逐发 motion/peak（宿主跑完重启，内存账丢失）。
 
 ## 实测性能账
 
@@ -65,6 +76,10 @@ motion 0.66–0.98，说明 Singularity ref2va 在高速运动下不塌。
 | `aba7958a` | video | minimax_h3 | 1280×704 · 124 · 20 步 | **2845.3 s** | 131.75 s | 11057 MiB |
 | `99a0d7f3` | batch_video（4 发） | minimax_h3 | 832×480 · 73 · 8 步 | **270.8 s** | — | 9794 MiB |
 | `a7ba4dd2` | batch_video（6 发·动作） | minimax_h3 | 832×480 · 73 · 8 步 | **488.6 s**（约 81 s/发） | — | 作业未逐发回 peak；运行后遥存 10343/12282 MiB |
+| `59e7e39d` | video（摩托长版） | minimax_h3 | 832×480 · 124 · 8 步 | **192 s**\* | — | 未落账 |
+| `1f0581ff` | batch_video（2 发·舞蹈重做） | minimax_h3 | 832×480 · 73 · 8 步 | **253 s**\* | — | 未落账 |
+
+\* 末两行墙钟按产物文件时间戳（含冷装载与 agent 步）；peak 未落账——引擎跑完后重启，内存账丢失。
 
 读法与结论：
 

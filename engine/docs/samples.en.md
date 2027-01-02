@@ -52,13 +52,27 @@ Each carries a non-silent audio track; `motion` is the engine's per-shot motion 
 | [Sprint start burst](../../docs/assets/sample-action-sprinter.gif) · [mp4](../../docs/assets/sample-action-sprinter.mp4) | Fast motion: sprinter's explosive start, low-angle tracking, motion blur on the track | **0.979** | GIF loop |
 | [Leaning motorcycle](../../docs/assets/sample-action-motorcycle.mp4) | Fast motion: motorcycle leaning hard through a high-speed bend, low angle, background streaked | — | mp4 |
 | [Rooftop parkour](../../docs/assets/sample-action-parkour.mp4) | Fast motion: parkour runner leaping gaps across rooftops, chase-shot camera | — | mp4 |
-| [Synchronized street dance](../../docs/assets/sample-action-dancers.mp4) | Fast motion: two people dancing fast in sync, spins and quick steps, orbiting camera | — | mp4 |
 
 All six `video` shapes are `[3,73,480,832]`, `nan=0`/`inf=0`, `flat=false`, `static=false` (no static frames, no collapse);
-every shot landed a continuation record (feedable to `continue_from`). The sixth shot additionally comes with an engine-generated continuation-chain copy.
+every shot landed a continuation record (feedable to `continue_from`). The sixth shot (synchronized street dance) additionally
+comes with an engine-generated continuation-chain copy, but its quality missed the bar (limbs and figure count unstable) and it
+was **withdrawn from the sample slot**; its artifacts stayed in the run directory, unarchived.
 
 **This batch is promotion-usable material**: fighting and fast motion are the two scene types diffusion video collapses on most easily;
 all six passing here, with motion 0.66–0.98, shows that Singularity ref2va does not collapse under high-speed motion.
+
+**Second-round supplement (long cut, agent run `6fc9571d`)**: same parameters, one more, longer —
+
+| Sample | Scene | Geometry | Preview |
+| --- | --- | --- | --- |
+| [Leaning motorcycle · long cut](../../docs/assets/sample-action-motorcycle-long.gif) · [mp4](../../docs/assets/sample-action-motorcycle-long.mp4) | Motorcycle leaning hard at speed, low angle, background streaked (same scene as shot 4, longer) | 832×480 · 124 frames · 5.22 s | GIF loop |
+
+Single job `59e7e39d` succeeded; wall clock by artifact timestamps **192 s** (including cold load and agent steps).
+124 frames sits on the 17n+5 grid; the longer-duration check passes — the first four seconds hold, the last ~1 s shows
+slight geometric drift under the extreme lean (visible in extracted frames). The same-round dance redo batch (`1f0581ff`,
+two candidates) still had unstable limbs and figure count, missed the quality bar, and was **withdrawn, not entering the
+samples**; its job ledger stays in the table below. This round did not record the engine's per-shot motion/peak
+(the host restarted after the run and the in-memory ledger was lost).
 
 ## Measured performance ledger
 
@@ -70,6 +84,10 @@ Only jobs run on this machine with complete ledgers. `peak` is peak occupancy un
 | `aba7958a` | video | minimax_h3 | 1280×704 · 124 · 20 steps | **2845.3 s** | 131.75 s | 11057 MiB |
 | `99a0d7f3` | batch_video (4 shots) | minimax_h3 | 832×480 · 73 · 8 steps | **270.8 s** | — | 9794 MiB |
 | `a7ba4dd2` | batch_video (6 shots · action) | minimax_h3 | 832×480 · 73 · 8 steps | **488.6 s** (~81 s/shot) | — | Job did not report per-shot peak; post-run telemetry 10343/12282 MiB |
+| `59e7e39d` | video (motorcycle long cut) | minimax_h3 | 832×480 · 124 · 8 steps | **192 s**\* | — | Not recorded |
+| `1f0581ff` | batch_video (2 shots · dance redo) | minimax_h3 | 832×480 · 73 · 8 steps | **253 s**\* | — | Not recorded |
+
+\* Wall clock for the last two rows is by artifact file timestamps (including cold load and agent steps); peak not recorded — the engine restarted after the run and the in-memory ledger was lost.
 
 Reading and conclusions:
 

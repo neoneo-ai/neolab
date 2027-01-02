@@ -78,19 +78,19 @@ minimax_h3 video (1280×704 · 5.2s) — [download mp4](https://github.com/neone
 
 ### Action and fast motion
 
-Fighting and fast motion are the two scene types diffusion video collapses on most easily. The six
-clips below are real outputs from one batch run of the Singularity ref2va model (832×480 · 3 s · with
-audio), unretouched; `motion` is the engine's per-shot motion metric.
+Fighting and fast motion are the two scene types diffusion video collapses on most easily. Everything
+below is real output from actual runs of the Singularity ref2va model (832×480 · with audio),
+unretouched; `motion` is the engine's per-shot motion metric.
 
-| Dojo sparring (motion 0.66) | Rainy-night rooftop sword duel (motion 0.96) |
+| Leaning motorcycle · 5.2 s long cut | Dojo sparring (motion 0.66) |
 | --- | --- |
-| ![Dojo sparring](docs/assets/sample-action-dojo-spar.gif) | ![Rainy-night rooftop sword duel](docs/assets/sample-action-sword-duel.gif) |
+| ![Leaning motorcycle long cut](docs/assets/sample-action-motorcycle-long.gif) | ![Dojo sparring](docs/assets/sample-action-dojo-spar.gif) |
 
-| Explosive start (motion 0.98) | Leaning motorcycle |
+| Rainy-night rooftop sword duel (motion 0.96) | Explosive start (motion 0.98) |
 | --- | --- |
-| ![Explosive start](docs/assets/sample-action-sprinter.gif) | [Leaning motorcycle mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-action-motorcycle.mp4) |
+| ![Rainy-night rooftop sword duel](docs/assets/sample-action-sword-duel.gif) | ![Explosive start](docs/assets/sample-action-sprinter.gif) |
 
-Two more clips — rooftop parkour and synchronized street dance — are in the
+One more clip — rooftop parkour — is in the
 [engine sample ledger](engine/docs/samples.en.md#action-and-fast-motion-singularity-model).
 
 ## Command-line entry points

@@ -62,18 +62,18 @@ minimax_h3 出片（1280×704 · 5.2 秒）——[下载 mp4](https://github.com
 
 ### 动作与快速运动
 
-打斗与快速运动是扩散视频最容易塌的两类场面。下面六条是 Singularity ref2va 模型一次批量
-实跑的真实产物（832×480 · 3 秒 · 带音轨），未修图；`motion` 是引擎逐发回的运动指标。
+打斗与快速运动是扩散视频最容易塌的两类场面。下面均为 Singularity ref2va 模型实跑的真实
+产物（832×480 · 带音轨），未修图；`motion` 是引擎逐发回的运动指标。
 
-| 道场对练（motion 0.66） | 雨夜屋顶剑斗（motion 0.96） |
+| 压弯摩托 · 5.2 秒长版 | 道场对练（motion 0.66） |
 | --- | --- |
-| ![道场对练](docs/assets/sample-action-dojo-spar.gif) | ![雨夜屋顶剑斗](docs/assets/sample-action-sword-duel.gif) |
+| ![压弯摩托长版](docs/assets/sample-action-motorcycle-long.gif) | ![道场对练](docs/assets/sample-action-dojo-spar.gif) |
 
-| 起跑爆发（motion 0.98） | 压弯摩托 |
+| 雨夜屋顶剑斗（motion 0.96） | 起跑爆发（motion 0.98） |
 | --- | --- |
-| ![起跑爆发](docs/assets/sample-action-sprinter.gif) | [摩托压弯 mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-action-motorcycle.mp4) |
+| ![雨夜屋顶剑斗](docs/assets/sample-action-sword-duel.gif) | ![起跑爆发](docs/assets/sample-action-sprinter.gif) |
 
-另有人天台跑酷与同步街舞两条，见
+另有人天台跑酷等条目，见
 [engine 样例账](engine/docs/samples.md#动作与快速运动singularity-模型)。
 
 ## 命令行入口
