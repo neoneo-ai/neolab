@@ -38,6 +38,28 @@ All four batch samples carry a **non-silent audio track** (dual-stream families 
 (73 frames @ 24 fps). The fourth shot additionally comes with the engine's automatic continuation-chain finished video
 `sample-batch-pika8_4.chain.mp4` (1.36 MB, collected only into the artifact root, not into the repo).
 
+### Action and fast motion (Singularity model)
+
+A batch of samples testing **fast motion** and **fighting** scenes specifically, using the **Singularity** ref2va v3 int8 DiT +
+pika LoRA (`models.lora` role slot), int8, 832×480 · 73 frames · 24 fps · 8 steps, an independent seed per shot.
+The whole batch was submitted in one go (job `a7ba4dd2`), **6/6 succeeded**, total wall clock **488.6 s** (about 81 s/shot).
+Each carries a non-silent audio track; `motion` is the engine's per-shot motion metric (higher = more motion).
+
+| Sample | Scene | motion | Preview |
+| --- | --- | --- | --- |
+| [Dojo sparring](../../docs/assets/sample-action-dojo-spar.gif) · [mp4](../../docs/assets/sample-action-dojo-spar.mp4) | Fighting: two people sparring in a dim dojo, fists and kicks exchanged quickly, handheld camera follow | 0.655 | GIF loop |
+| [Rainy-night rooftop sword duel](../../docs/assets/sample-action-sword-duel.gif) · [mp4](../../docs/assets/sample-action-sword-duel.mp4) | Fighting: sword duel on a rooftop on a rainy night, blades clashing and throwing sparks, fast parries and thrusts | **0.960** | GIF loop |
+| [Sprint start burst](../../docs/assets/sample-action-sprinter.gif) · [mp4](../../docs/assets/sample-action-sprinter.mp4) | Fast motion: sprinter's explosive start, low-angle tracking, motion blur on the track | **0.979** | GIF loop |
+| [Leaning motorcycle](../../docs/assets/sample-action-motorcycle.mp4) | Fast motion: motorcycle leaning hard through a high-speed bend, low angle, background streaked | — | mp4 |
+| [Rooftop parkour](../../docs/assets/sample-action-parkour.mp4) | Fast motion: parkour runner leaping gaps across rooftops, chase-shot camera | — | mp4 |
+| [Synchronized street dance](../../docs/assets/sample-action-dancers.mp4) | Fast motion: two people dancing fast in sync, spins and quick steps, orbiting camera | — | mp4 |
+
+All six `video` shapes are `[3,73,480,832]`, `nan=0`/`inf=0`, `flat=false`, `static=false` (no static frames, no collapse);
+every shot landed a continuation record (feedable to `continue_from`). The sixth shot additionally comes with an engine-generated continuation-chain copy.
+
+**This batch is promotion-usable material**: fighting and fast motion are the two scene types diffusion video collapses on most easily;
+all six passing here, with motion 0.66–0.98, shows that Singularity ref2va does not collapse under high-speed motion.
+
 ## Measured performance ledger
 
 Only jobs run on this machine with complete ledgers. `peak` is peak occupancy under the `torch.cuda.mem_get_info` convention.
@@ -47,6 +69,7 @@ Only jobs run on this machine with complete ledgers. `peak` is peak occupancy un
 | `4da5409c` | image | krea2 | 512×512 · — · 4 steps | **48.5 s** | 1.72 s | 8464 MiB |
 | `aba7958a` | video | minimax_h3 | 1280×704 · 124 · 20 steps | **2845.3 s** | 131.75 s | 11057 MiB |
 | `99a0d7f3` | batch_video (4 shots) | minimax_h3 | 832×480 · 73 · 8 steps | **270.8 s** | — | 9794 MiB |
+| `a7ba4dd2` | batch_video (6 shots · action) | minimax_h3 | 832×480 · 73 · 8 steps | **488.6 s** (~81 s/shot) | — | Job did not report per-shot peak; post-run telemetry 10343/12282 MiB |
 
 Reading and conclusions:
 

@@ -76,6 +76,23 @@ minimax_h3 video (1280×704 · 5.2s) — [download mp4](https://github.com/neone
 
 ![minimax_h3 video looping preview](docs/assets/sample-video-minimax-h3.gif)
 
+### Action and fast motion
+
+Fighting and fast motion are the two scene types diffusion video collapses on most easily. The six
+clips below are real outputs from one batch run of the Singularity ref2va model (832×480 · 3 s · with
+audio), unretouched; `motion` is the engine's per-shot motion metric.
+
+| Dojo sparring (motion 0.66) | Rainy-night rooftop sword duel (motion 0.96) |
+| --- | --- |
+| ![Dojo sparring](docs/assets/sample-action-dojo-spar.gif) | ![Rainy-night rooftop sword duel](docs/assets/sample-action-sword-duel.gif) |
+
+| Explosive start (motion 0.98) | Leaning motorcycle |
+| --- | --- |
+| ![Explosive start](docs/assets/sample-action-sprinter.gif) | [Leaning motorcycle mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-action-motorcycle.mp4) |
+
+Two more clips — rooftop parkour and synchronized street dance — are in the
+[engine sample ledger](engine/docs/samples.en.md#action-and-fast-motion-singularity-model).
+
 ## Command-line entry points
 
 Interpreter = the repo-root `.venv` (created by `scripts/setup_venv.ps1`, engine-only; the Studio

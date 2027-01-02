@@ -60,6 +60,22 @@ minimax_h3 出片（1280×704 · 5.2 秒）——[下载 mp4](https://github.com
 
 ![minimax_h3 出片循环预览](docs/assets/sample-video-minimax-h3.gif)
 
+### 动作与快速运动
+
+打斗与快速运动是扩散视频最容易塌的两类场面。下面六条是 Singularity ref2va 模型一次批量
+实跑的真实产物（832×480 · 3 秒 · 带音轨），未修图；`motion` 是引擎逐发回的运动指标。
+
+| 道场对练（motion 0.66） | 雨夜屋顶剑斗（motion 0.96） |
+| --- | --- |
+| ![道场对练](docs/assets/sample-action-dojo-spar.gif) | ![雨夜屋顶剑斗](docs/assets/sample-action-sword-duel.gif) |
+
+| 起跑爆发（motion 0.98） | 压弯摩托 |
+| --- | --- |
+| ![起跑爆发](docs/assets/sample-action-sprinter.gif) | [摩托压弯 mp4](https://github.com/neoneo-ai/neolab/raw/main/docs/assets/sample-action-motorcycle.mp4) |
+
+另有人天台跑酷与同步街舞两条，见
+[engine 样例账](engine/docs/samples.md#动作与快速运动singularity-模型)。
+
 ## 命令行入口
 
 解释器 = 仓库根 `.venv`（`scripts/setup_venv.ps1` 创建，只服务引擎；Studio 后端是 Node 宿主，见 `studio/README.md`）；

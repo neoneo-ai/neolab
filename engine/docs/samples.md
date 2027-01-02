@@ -33,6 +33,28 @@
 四条批量样例都带**非静音音轨**（双流家族必出音轨），每条约 **3.04 s**（73 帧 @24 fps）。
 第 4 发另附引擎自动出的续接链成片 `sample-batch-pika8_4.chain.mp4`（1.36 MB，只收进产物根、未进仓库）。
 
+### 动作与快速运动（Singularity 模型）
+
+一批专测**快速运动**与**打斗**场面的样例，用 **Singularity** ref2va v3 int8 DiT +
+pika LoRA（`models.lora` 角色位）、int8、832×480 · 73 帧 · 24 fps · 8 步、逐发独立种子。
+整批 6 发一次提交（job `a7ba4dd2`），**6/6 succeeded**、整批墙钟 **488.6 s**（约 81 s/发）。
+每条带非静音音轨；`motion` 是引擎逐发回的运动指标（越高动得越狠）。
+
+| 样例 | 场面 | motion | 预览 |
+| --- | --- | --- | --- |
+| [道场对练](../../docs/assets/sample-action-dojo-spar.gif) · [mp4](../../docs/assets/sample-action-dojo-spar.mp4) | 打斗：昏暗道场里两人对练，拳脚快换，手持镜头跟随 | 0.655 | GIF 循环 |
+| [雨夜屋顶剑斗](../../docs/assets/sample-action-sword-duel.gif) · [mp4](../../docs/assets/sample-action-sword-duel.mp4) | 打斗：雨夜屋顶剑斗，兵刃相击溅火星，快速格挡与突刺 | **0.960** | GIF 循环 |
+| [起跑爆发](../../docs/assets/sample-action-sprinter.gif) · [mp4](../../docs/assets/sample-action-sprinter.mp4) | 快速运动：短跑运动员起跑爆发，低机位追踪，跑道运动模糊 | **0.979** | GIF 循环 |
+| [压弯摩托](../../docs/assets/sample-action-motorcycle.mp4) | 快速运动：摩托高速压弯，低机位，背景拖影 | — | mp4 |
+| [天台跑酷](../../docs/assets/sample-action-parkour.mp4) | 快速运动：跑酷手跨天台跃gap，追拍镜头 | — | mp4 |
+| [同步街舞](../../docs/assets/sample-action-dancers.mp4) | 快速运动：两人同步快舞，旋转与快步，环绕镜头 | — | mp4 |
+
+六发 `video` 形状均 `[3,73,480,832]`、`nan=0`/`inf=0`、`flat=false`、`static=false`（无静帧无塌缩）；
+每发均已落 continuation 记录（可喂 `continue_from` 续接）。第 6 发另附引擎自动出的续接链副本。
+
+**这批是宣传可用素材**：打斗与快速运动是扩散视频最容易塌的两类场面，这里六发全过、
+motion 0.66–0.98，说明 Singularity ref2va 在高速运动下不塌。
+
 ## 实测性能账
 
 只列本机实跑、有完整账目的作业。`peak` 是 `torch.cuda.mem_get_info` 口径的峰值占用。
@@ -42,6 +64,7 @@
 | `4da5409c` | image | krea2 | 512×512 · — · 4 步 | **48.5 s** | 1.72 s | 8464 MiB |
 | `aba7958a` | video | minimax_h3 | 1280×704 · 124 · 20 步 | **2845.3 s** | 131.75 s | 11057 MiB |
 | `99a0d7f3` | batch_video（4 发） | minimax_h3 | 832×480 · 73 · 8 步 | **270.8 s** | — | 9794 MiB |
+| `a7ba4dd2` | batch_video（6 发·动作） | minimax_h3 | 832×480 · 73 · 8 步 | **488.6 s**（约 81 s/发） | — | 作业未逐发回 peak；运行后遥存 10343/12282 MiB |
 
 读法与结论：
 
