@@ -124,8 +124,13 @@ export const staticPlugin = {
 
     // 兜底放最后：/engine/* 与 /studio/* 的显式路由先匹配，其余先问兜底链
     // （姿势包三级前缀等，参照实现把静态伺服挂在 `/` 兜底之前），再落前端。
-    // 非 GET/HEAD 的不给 SPA（参照实现只挂 web.get）：照 aiohttp 默认回纯文本 404。
+    // 兜底链不分方法先问一遍：扩展热重载新增的路由（含 POST）挂在兜底分发位上，
+    // 非 GET 直接拒会把热路由整条掐死（ext 加载器的热路由兜底本就支持 POST）。
     svc.http.setNotFound((req, reply) => {
+      for (const handler of svc.http.fallbacks) {
+        if (handler(req, reply)) return
+      }
+      // 非 GET/HEAD 的不给 SPA（参照实现只挂 web.get）：照 aiohttp 默认回纯文本 404。
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         reply.status(404).type('text/plain').send('404: Not Found')
         return
@@ -134,9 +139,6 @@ export const staticPlugin = {
       if (decoded === null) {
         sendErr(reply, 'not_found', `资源不存在：${req.url || '/'}`, 404)
         return
-      }
-      for (const handler of svc.http.fallbacks) {
-        if (handler(req, reply)) return
       }
       serve(decoded, reply)
     })

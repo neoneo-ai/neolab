@@ -27,10 +27,13 @@ function stopPoll(): void {
   }
 }
 
+const DISMISSED_KEY = "ns-engineenv-dismissed";
+
 function closeDialog(): void {
   stopPoll();
   overlay?.remove();
   overlay = null;
+  try { localStorage.setItem(DISMISSED_KEY, "1"); } catch { /* 存储不可用：退回会话内一次 */ }
 }
 
 /** 状态 → 人话（弹窗主文案）。失败态带码与明细原样上屏，不粉饰。 */
@@ -195,6 +198,8 @@ export async function checkEngineEnvGate(): Promise<void> {
     return;
   }
   if (status.state === "installed" || status.state === "installing") return;
+  // 用户已关闭过：不再每刷新一次拦（failed 仍摆，保留重试入口）
+  try { if (localStorage.getItem(DISMISSED_KEY) && status.state !== "failed") return; } catch { /* 存储不可用：照旧摆 */ }
   gateShown = true;
   openDialog(status);
 }
